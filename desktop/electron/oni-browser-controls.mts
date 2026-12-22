@@ -73,3 +73,9 @@ export function oniDefaultHint(rows: OniBrowser[]): string | undefined {
 // Palette-only and never-opened rows change when the owner acts, and the page reads again on focus.
 export const oniNeedsPoll = (rows: OniBrowser[]) =>
   rows.some(row => row.registered && !row.reason && !row.unknown && (row.pending || row.state === "awaiting-selection"));
+
+// A browser verb can end with the very sentence its row now shows. The page keeps the row's.
+export const oniRowSaysIt = (notice: string | undefined, rows: OniBrowser[] | undefined) => {
+  const line = oniNoCommand((notice ?? "").trim());
+  return !!line && !!rows?.some(row => oniBrowserInstruction(row) === line);
+};

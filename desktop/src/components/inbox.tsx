@@ -1,5 +1,5 @@
 // The inbox follows Paperclip's, MIT. See licenses/paperclip-MIT.txt.
-import { ArrowClockwiseIcon, ChatCircleIcon, CheckIcon, FlagIcon, ShieldCheckIcon, SquareIcon, TrayIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ChatCircleIcon, FlagIcon, ShieldCheckIcon, SquareIcon, TrayIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
@@ -135,7 +135,7 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
           setAnswering(task.id);
           try { await call({ op: "task-resume", taskId: task.id }); }
           finally { setAnswering(""); }
-        }}><ArrowClockwiseIcon /> Retry</Button>
+        }}>Retry</Button>
       </Row>;
     }
     const { task, run } = item, owner = bot(task.botId), failed = item.kind === "failed";
@@ -143,10 +143,10 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
       detail={task.flow ? plain(task.flow.report).slice(0, 260) : lastReply(workspace, run)} open={() => openTask(task)}>
       {failed ? <>
         <Button size="compact" variant="ghost-muted" onClick={() => dismiss(item.run)}>Dismiss</Button>
-        <Button size="compact" variant="outline" onClick={() => start(task)}><ArrowClockwiseIcon /> Retry</Button>
+        <Button size="compact" variant="outline" onClick={() => start(task)}>Retry</Button>
       </> : <>
         <Button size="compact" variant="ghost-muted" onClick={() => openTask(task)}>Open</Button>
-        <Button size="compact" variant="outline" onClick={() => finish(task)}><CheckIcon /> Done</Button>
+        <Button size="compact" variant="outline" onClick={() => finish(task)}>Done</Button>
       </>}
       {failed && <WarningCircleIcon className="inbox-failed" size={14} aria-hidden="true" />}
     </Row>;

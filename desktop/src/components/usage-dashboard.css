@@ -133,3 +133,4 @@
   .usage-totals > div { padding-inline: 6px 3px; }
 }
 @media (prefers-reduced-motion: reduce) { .usage-chart-bar { transition: none; } }
+.usage-none { padding-inline: 2px; color: var(--muted); font-size: 12px; line-height: 1.5; }

@@ -8,7 +8,7 @@
 .vault-help { padding: 6px 2px; }
 .vault-gate, .vault-choices > button, .vault-import { background: var(--paper); border: 1px solid var(--line); border-radius: var(--control-radius); }
 .vault-gate { padding: 14px; gap: 14px; }
-.vault-seal { display: grid; place-items: center; flex: none; width: 42px; height: 46px; border-radius: var(--control-radius); background: var(--signal-wash); color: var(--signal); }
+.vault-seal { display: grid; place-items: center; flex: none; width: 42px; height: 46px; color: var(--muted); }
 .vault-fields, .vault-methods, .vault-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 195px), 1fr)); gap: 8px; }
 .vault-fields > label { min-width: 0; }
 .vault-gate .vault-row, .vault-access label { justify-content: space-between; flex-wrap: wrap; }
@@ -69,7 +69,7 @@
 .vault-project-intro { border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--paper); }
 .vault-project-intro .vault-row { padding: 13px 14px; }
 .vault-project-intro strong small { display: inline-block; margin-inline-start: 4px; }
-.vault-row > span.vault-terminal { display: grid; place-items: center; flex: none; width: 36px; height: 36px; background: var(--signal-wash); color: var(--signal); border-radius: var(--control-radius); }
+.vault-row > span.vault-terminal { display: grid; place-items: center; flex: none; width: 36px; height: 36px; color: var(--muted); }
 .vault-guide { border-top: 1px solid var(--line); padding-block: 14px; }
 .vault-guide > div { display: grid; gap: 3px; align-content: start; }
 .vault-guide small { font-size: 12px; }

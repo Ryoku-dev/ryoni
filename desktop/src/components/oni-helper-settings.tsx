@@ -2,7 +2,7 @@ import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon, DownloadSimpleIcon } 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { oniKeepLeft, type OniLeft } from "./oni-helper-catalog";
 import { OniConnections } from "./oni-connections";
-import { oniNeedsPoll } from "../../electron/oni-browser-controls.mjs";
+import { oniNeedsPoll, oniRowSaysIt } from "../../electron/oni-browser-controls.mjs";
 import type { OniAction, OniChange, OniExclusion, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
 import type { EngineCall } from "../engine-api";
 import { harnessNames } from "../harness/harness-api";
@@ -67,7 +67,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     if (revision.current !== checkId) return;
     if (!quiet) setChecking(false);
     setIntegration(reply);
-    if (action !== "integrations") setNotice(reply);
+    if (action !== "integrations") setNotice(oniRowSaysIt(reply?.notice, reply?.browsers) ? undefined : reply);
   }, []);
 
   useEffect(() => {

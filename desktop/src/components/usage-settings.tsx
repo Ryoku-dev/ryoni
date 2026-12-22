@@ -13,14 +13,16 @@ const money = new Intl.NumberFormat(undefined, { style: "currency", currency: "U
 export function UsageSummary({ overview, allowances }: { overview?: UsageOverview; allowances?: UsageAllowance[] }) {
   return <>
     <h2 className="settings-subtitle">Allowances</h2>
-    <SettingsGroup>
-      <div className="field settings-row" data-setting="usage-allowance">
-        {allowances?.length ? <ul className="usage-quotas">{allowances.map((item, index) =>
-          <Quota key={`${item.provider}-${item.label}-${item.account}-${index}`} allowance={item} />)}</ul>
-          : <span>{allowances ? "Nothing left to show" : "Loading allowances…"}<small>
-            {allowances ? "Connected providers have not reported what is left of a plan or pool." : "Asking each connected provider."}</small></span>}
-      </div>
-    </SettingsGroup>
+    {allowances?.length === 0
+      // Nothing to list is a sentence, not a card with an empty row in it.
+      ? <p className="usage-none" data-setting="usage-allowance">Connected providers have not reported what is left of a plan or pool.</p>
+      : <SettingsGroup>
+        <div className="field settings-row" data-setting="usage-allowance">
+          {allowances ? <ul className="usage-quotas">{allowances.map((item, index) =>
+            <Quota key={`${item.provider}-${item.label}-${item.account}-${index}`} allowance={item} />)}</ul>
+            : <span>Loading allowances…<small>Asking each connected provider.</small></span>}
+        </div>
+      </SettingsGroup>}
     <h2 className="settings-subtitle">Spend</h2>
     <SettingsGroup>
       <div className="field settings-row" data-setting="usage-spend"><span>{overview ? `Last ${overview.days} days` : "Loading usage…"}
