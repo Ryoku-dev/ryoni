@@ -206,6 +206,8 @@ interface Run {
   clip?: string;
   digits?: string[];
   aimed?: { word?: string; label?: string; window?: string };
+  // what the open menu was opened on, when pressing that is the owner's
+  menuOf?: string;
   mayType?: boolean;
   // the step waiting for the owner's yes, or for them to press it
   answer?: (said: string) => void;
@@ -283,7 +285,7 @@ function restore() {
     if (task?.id && (task.state === "working" || task.state === "paused")) {
       task.state = "paused";
       task.why ??= "Ryoni restarted. Say continue to pick it up.";
-      current = { task, hands: desktopHands(), finished: Promise.resolve() };
+      current = { task, hands: desktopHands(), finished: Promise.resolve(), typed: " ", edited: true };
     }
   } catch {}
 }
@@ -458,7 +460,7 @@ const middle = (box: number[]): [number, number] => [Math.round(box[0] + box[2] 
 async function handOver(run: Run, line: string, hand: string, on: Control | undefined, target: Target | undefined, before: Control[], hold: number, ready?: string): Promise<never> {
   const { task } = run, { window, windows, typing } = run.look!, title = windows.find(w => w.id === window)?.title;
   // they cannot press what is behind another window
-  if (window && windows.some(w => w.focused && w.id !== window)) await run.hands.act({ do: "window", id: window });
+  if (window && windows.some(w => w.focused && w.id !== window)) await toFront(run, window, hold);
   const spot: Target | undefined = on?.ref ? { ref: on.ref } : on?.box ? { at: middle(on.box), label: on.name } : target;
   if (spot) void run.hands.point?.(spot).catch(() => undefined);
   const answered = askOwner(run, `${ready ? `${ready} ` : ""}${hand} if it looks right.`, "hand"), mine = run.answer;
@@ -468,15 +470,16 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   // They may still change it, so all of it has to be gone; a picture is read badly, so there a word of it counts.
   const parts = typed?.split(/\s+/).filter((word, _i, all) => word.length > 2 || all.length < 2) ?? [];
   const field = typed ? before.find(c => c.role !== "screen text" && c.value?.includes(typed)) : undefined;
-  const holds = (controls: Control[]) => field ? controls.some(c => c.role === field.role && c.name === field.name && c.value?.trim())
-    : parts.some(word => controls.some(c => c.role === "screen text" && c.name?.includes(word)));
+  const holds = (controls: Control[]) => controls.some(c => c.role === field?.role && c.name === field.name && c.value?.trim());
+  // the owner's question stands in the picture too and may quote it, so half of it is enough
+  const seen = (controls: Control[]) => parts.reduce((sum, word) => sum + controls.filter(c => c.role === "screen text" && c.name?.includes(word)).length, 0);
   // Delete takes what was selected
   const picked = before.filter(c => c.name && c.states?.includes("selected") && !/tab$/.test(c.role));
   const gone = (look: Look, controls: Control[]) => {
     // another tab is only looked at
     const was = tab(before), renamed = look.windows.find(w => w.id === window)?.title !== title;
     if (was && tab(controls) !== was && controls.some(c => /tab$/.test(c.role) && c.name === was) || renamed && !tab(controls) && before.some(c => c.role === "document web")) return false;
-    return count(controls) < count(before) || holds(before) && !holds(controls) || picked.some(p => !controls.some(c => c.role === p.role && c.name === p.name)) || !!typing && !emptyPrompt(before[0]?.name) && emptyPrompt(controls[0]?.name);
+    return count(controls) < count(before) || (field ? holds(before) && !holds(controls) : seen(before) > 0 && seen(controls) * 2 <= seen(before)) || picked.some(p => !controls.some(c => c.role === p.role && c.name === p.name)) || !!typing && !emptyPrompt(before[0]?.name) && emptyPrompt(controls[0]?.name);
   };
   const watch = async () => {
     for (let times = 0, pace = Math.min(hold, 700), picture: string | undefined; run.answer === mine; pace = Math.min(pace * 1.05, 5000)) {
@@ -506,10 +509,16 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   if (!said) throw new Error("The owner paused the task.");
   (task.trail ??= []).push(on?.name ? `Left “${on.name.slice(0, 40)}” to you` : "Left this one to you");
   task.log.push(`left to the owner: ${line.split(" ")[0]}${on?.name ? ` “${on.name.slice(0, 60)}”` : ""}`);
-  if (said === "yes" || said === "pressed") { run.typed = undefined; run.edited = task.filled = false; }
-  run.focused = run.aimed = undefined;
+  await ownerDone(run, window, hold);
+  if (said === "yes" || said === "pressed") {
+    // Their word is not proof: what was typed is forgotten once its field is seen without it. A command line is read anew each time.
+    const now = run.look!, sent = typing || field && now.window === window && !now.controls.some(c => c.role === field.role && c.name === field.name && c.value?.includes(typed!));
+    if (sent) { run.typed = undefined; run.edited = task.filled = false; }
+    else if (run.typed) { run.typed = " "; run.edited = true; }
+  }
+  run.focused = focusOf(run.look!);
+  run.aimed = run.menuOf = undefined;
   run.mayType = false;
-  await ownerDone(run, window);
   throw new Handed(`This step is the owner's own, so you did not do it. They were told: "${hand}". `
     + (said === "no" ? "They said no. Leave it undone, and do not try it another way."
       : said === "pressed" ? "What it was about left the screen since, so they seem to have done it. See below whether it went through, then go on."
@@ -556,8 +565,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const clip = run.clip !== undefined && look.clip === createHash("sha256").update(run.clip).digest("hex") ? run.clip : undefined;
     // No browser says that its address bar has the keys. After ctrl+l it does, and what was typed stands in it.
     const bar = run.bar ? addressBar(look) : undefined;
-    const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed && bar.value?.includes(run.typed.trim())) ? bar : run.focused;
-    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits }, control, label);
+    const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed?.trim() && bar.value?.includes(run.typed.trim()) && !run.focused?.value?.includes(run.typed.trim())) ? bar : run.focused;
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf }, control, label);
     return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };
   let first = await judge();
@@ -573,7 +582,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (danger?.ask && step.do === "key" && (step.repeat ?? 1) > 1) throw new Error("This needs the owner's yes, and one yes is for one press. Do it once.");
   // The yes is for this step in this window, and a command line that says the same.
   const agreed = async () => {
-    await ownerDone(run, first.window);
+    await ownerDone(run, first.window, hold);
     for (let tries = 0; ; tries++) {
       await takeLook(run, { settle: true, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
       const now = await judge();
@@ -609,7 +618,11 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const into = step.do === "type" ? run.bar && run.look && addressBar(run.look) || run.focused || { role: "", name: run.aimed?.word } : control;
   if (step.do === "set" || step.do === "type" ? !run.look?.typing && !searching(into!) : clipboard && !run.look?.typing && !(run.focused && searching(run.focused)) || step.do === "click" && /check|radio|combo|option|switch/.test(control?.role ?? "")) task.filled = true;
   if (step.do === "set" ? true : !/^(?:click|focus|type)$/.test(step.do) || step.do === "type" && step.text.includes("\t")) run.sure = step.do === "set";
-  if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d|f6)$/.test(chord(step.keys))) { run.bar = true; run.typed = undefined; run.edited = false; }
+  if (step.do === "click" && step.button === "right") {
+    const left = risk({ ...step, button: undefined }, { look: run.look!, typed: run.typed, filled: task.filled }, control, "at" in step.target ? step.target.label : undefined);
+    run.menuOf = left?.hand && (control?.name || "at" in step.target && step.target.label || "this");
+  } else if (step.do === "click" || step.do === "window" || step.do === "open" || step.do === "key" && /enter|return|escape|space/i.test(step.keys)) run.menuOf = undefined;
+  if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d|f6)$/.test(chord(step.keys)) && run.look && addressBar(run.look)) { run.bar = true; run.typed = undefined; run.edited = false; }
   else if (!/^(?:type|wait|hover)$/.test(step.do)) run.bar = false;
   if (step.do === "set") { run.focused = control; run.typed = step.text; run.edited = false; }
   const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");
@@ -617,8 +630,11 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || run.look?.typing && adds.includes("\t") || clipboard && first.clip === undefined)) run.edited = true;
   if (adds) run.typed = `${run.typed ?? ""}${adds}`;
   if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
-  if ("text" in step) run.digits = /^[\d\s-]+$/.test(step.text) ? [...run.digits ?? [], ...step.text.trim().split("\t")].slice(-4) : undefined;
-  if (step.do === "key" && !/tab/i.test(step.keys)) run.digits = undefined;
+  // one piece for every field: typed digits go on where the last ones stopped, a tab or a click starts anew
+  const digits = run.digits ?? [];
+  if ("text" in step) run.digits = !/^[\d\s-]+$/.test(step.text) ? undefined : step.do === "set" ? [...digits, step.text.trim(), ""].slice(-5) : `${digits.join("\t")}${step.text}`.split("\t").slice(-5);
+  else if (step.do === "click" || step.do === "focus" || step.do === "key" && /tab/i.test(step.keys)) { if (digits.at(-1)) run.digits = [...digits, ""].slice(-5); }
+  else if (step.do === "key") run.digits = undefined;
   // what was typed is all there is only while nothing else touched the line
   if (step.do === "key" ? !/enter|return/i.test(step.keys) && !pastes(step.keys) && !(/^escape$/i.test(step.keys) && !run.typed) : run.typed && !/^(type|set|scroll|wait|hover)$/.test(step.do)) run.edited = true;
   // what is known of a picture's field, and a yes to type in it, end where it may be another one
@@ -635,15 +651,25 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
 
 // Their answer is often a click, which leaves the owner's hand on the mouse and Ryoni in
 // front. Wait for the one and go back to the window it was about, if that is still there.
-async function ownerDone(run: Run, window: string | undefined, signal?: AbortSignal) {
+async function ownerDone(run: Run, window: string | undefined, hold: number, signal?: AbortSignal) {
   let look = await takeLook(run, {}, signal);
   while (look.ownerBusy && run.task.state === "working" && !signal?.aborted) {
     await sleep(200, signal);
     look = await takeLook(run, {}, signal);
   }
   if (run.task.state !== "working") throw new Error("The task is paused.");
-  if (window && look.window !== window && look.windows.some(w => w.id === window)) await run.hands.act({ do: "window", id: window }, signal);
+  if (window && look.window !== window && look.windows.some(w => w.id === window)) await toFront(run, window, hold, signal);
   run.moved = true;
+}
+
+// Bring a window forward as soon as the owner's hands are off.
+async function toFront(run: Run, id: string, hold: number, signal?: AbortSignal) {
+  for (;;) try { await run.hands.act({ do: "window", id }, signal); return; }
+  catch (error) {
+    if (!(error instanceof HandsHeld)) throw error;
+    await heldBack(run, error, hold, signal);
+    if (run.task.state !== "working" || signal?.aborted) throw new Error("The task is paused.");
+  }
 }
 
 // The owner's hands come first: wait until they stop. Their stop pauses the task.

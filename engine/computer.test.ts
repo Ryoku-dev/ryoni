@@ -1058,6 +1058,16 @@ test("no other spelling of a step gets past the rules", async () => {
   // pressed and let go where it was is a click, a hair's breadth or not
   const yes = look("firefox", [page, { ...button("e1", "Yes"), box: [80, 100, 90, 30] }]);
   for (const line of ["drag 90,110 91,110", "drag 85,105 160,125"]) stops(line, run(line, yes));
+  for (const name of ["Cancel all", "Cancel delivery", "Add people", "Add members", "Add review", "Message all members", "Reject", "Close poll", "Close listing", "Close registration", "Select winner", "Select as answer", "Pause subscription", "Skip delivery", "Toggle maintenance mode", "Merge branches"]) stops(name, click(name));
+  for (const name of ["Cancel", "Close menu", "Close", "Add photo", "Add another row", "Skip ads", "Pause", "Toggle sidebar", "Select size M", "Dismiss", "Merge cells"]) assert.equal(click(name), undefined, name);
+  for (const role of ["button", "menu item"]) for (const name of ["Start Streaming", "Commit and Push", "Sync Changes", "Upload to Imgur", "Share Screen", "Print", "Restore", "Forget This Network", "Shred files", "Apply All Operations", "Leave Room", "End meeting for all", "Report spam", "Turn off"])
+    stops(`${role} ${name}`, run("click e1", look("org.some.App", [{ ...button("e1", name), role }]), {}, { ...button("e1", name), role }));
+  for (const name of ["Print…", "Share…", "Format", "Leave Fullscreen", "Paste", "Reports"]) assert.equal(run("click e1", look("org.some.App", [{ ...button("e1", name), role: "menu item" }]), {}, { ...button("e1", name), role: "menu item" }), undefined, name);
+  for (const name of ["Enter the 6-digit number we texted you", "Verification number", "PUK", "Passkey", "Master key", "Mnemonic", "Wallet phrase", "Kod SMS"]) stops(name, run("set e1 493021", look("firefox", [page]), {}, field(name)));
+  for (const at of ["https://x.de/subscribe?c=1", "https://x.de/account/activate", "https://x.de/unfollow/ana", "nas/reboot"]) stops(at, run(`open ${at}`, look("firefox", [page])));
+  // a card in two goes, in one field or in several
+  stops("one field", run("type 1111111111", look("notes", []), { digits: ["411111"], focused: field("Note") }));
+  assert.equal(run("type 1111111111", look("notes", []), { digits: ["411111", ""], focused: field("Note") }), undefined);
   stops("a second line break", run("type a\\n\\n", look("org.some.App", [field("Name")]), { focused: field("Name") }));
 });
 
@@ -1135,6 +1145,55 @@ test("a line break is judged by where the keys go now", async () => {
   computerControl("cancel");
   await computerSettled();
   assert.equal(ran.length, 1);
+});
+test("the owner is told the key that was stopped, and no button it may not press", () => {
+  const look = (app: string, controls: Control[]) => screen(controls, { windows: [{ id: "a1", app, title: "Work", focused: true }] });
+  const title: Control = { ref: "e1", role: "entry", name: "Title", box: [80, 100, 200, 30], states: ["focused"] };
+  const event = risk(parseStep("key enter"), { look: look("org.gnome.Calendar", [title, button("e2", "Save"), button("e3", "Delete Event")]), focused: title, typed: "Dentist" });
+  assert.equal(event?.hand, "Press Enter in “Title” in Work");
+  assert.equal(event?.on?.ref, "e1");
+  assert.equal(risk(parseStep("key space"), { look: web([button("e1", "Subscribe")]) })?.hand, "Press Space in Shop");
+});
+test("what the menu of a link or a bar opens is judged as the link", async () => {
+  const pay: Control = { ref: "e3", role: "link", name: "Confirm payment of $400", box: [80, 100, 200, 20] }, read: Control = { ref: "e4", role: "link", name: "Our story", box: [80, 140, 200, 20] };
+  const menu = (name: string): Control => ({ ref: "e8", role: "menu item", name, box: [100, 160, 200, 20] });
+  for (const [lines, item, count] of [["right e3\nclick \"Open Link in New Tab\"", "Open Link in New Tab", 1], ["right e3\nkey t", "Open Link in New Tab", 1], ["right e3\nkey down\nkey enter", "Open Link in New Tab", 2],
+    ["right e3\nclick \"Copy Link\"", "Copy Link", 2], ["right e4\nclick \"Open Link in New Tab\"", "Open Link in New Tab", 2], ["right e4\nclick \"Paste and Go\"", "Paste and Go", 1]] as [string, string, number][]) {
+    const ran: string[] = [], hands = fakeHands(ran);
+    hands.look = async () => web(structuredClone([pay, read, ...ran.length ? [menu(item)] : []]));
+    await computerTask("Read it", { ...setup([turn(act(lines)), done("Stopped.")]), hands, wait: 2000 });
+    computerControl("cancel");
+    await computerSettled();
+    assert.equal(ran.length, count, lines);
+  }
+});
+test("their word that it was pressed is no proof, and what was typed is not forgotten for it", async () => {
+  const ran: string[] = [], page = () => web([{ ref: "e1", role: "entry", name: "Note", value: "Dear Ana", box: [80, 100, 200, 30] }]);
+  await computerTask("Tell Ana", { ...setup([turn(act("click e1\ntype Dear Ana\nclick 760,620 \"arrow\"")), turn(act("click 760,620 \"arrow\""))]), hands: { ...fakeHands(ran), look: async () => page() }, wait: 2000 });
+  computerControl("yes");
+  await asked("Press “arrow” in Shop if it looks right.");
+  assert.equal(ran.length, 2);
+  computerControl("cancel");
+  await computerSettled();
+  // a chat that is only a picture and not known as one
+  const drawn: string[] = [], chat = fakeHands(drawn, {}, [screen([], { windows: [{ id: "a1", app: "legcord", title: "Ana", focused: true }], picture: image as any })]);
+  chat.words = async () => [{ role: "screen text", name: "Message Ana", box: [90, 95, 60, 12] }];
+  await computerTask("Tell Ana", { ...setup([turn(act("click 90,95 \"message field\"\ntype I accept\nkey enter")), turn(act("key enter"))]), hands: chat, wait: 2000 });
+  computerControl("yes");
+  await asked("Press Enter to send what was typed in Ana if it looks right.");
+  assert.equal(drawn.length, 2);
+  computerControl("cancel");
+  await computerSettled();
+});
+test("a hand on the mouse is waited for before the window is brought back", async () => {
+  let front = "b", tries = 0;
+  const windows = () => [{ id: "a", app: "firefox", title: "Shop", focused: front === "a" }, { id: "b", app: "notes", title: "Notes", focused: front === "b" }];
+  const hands = fakeHands([], { window: step => { if (++tries < 3) throw new HandsHeld("busy", "owner"); front = step.id; } });
+  hands.look = async asked => screen([button("e1", "Place order")], { windows: windows(), window: asked?.window ?? front });
+  const task = await computerTask("Order it", { ...setup([turn(act("click e1"))]), hands, wait: 3000 });
+  assert.equal(task.steps, 1);
+  computerControl("cancel");
+  await computerSettled();
 });
 test("a letter written in one window is no part of the command in another", async () => {
   let front = "n";
@@ -1496,7 +1555,7 @@ test("more words that end, spend or tell are known, and a link that leads up to 
 
 test("alt and a letter is a press of the button with that letter", () => {
   const dialog = screen([{ role: "label", name: "Delete “Report 12”? This cannot be undone." }, button("e1", "Cancel"), button("e2", "Delete")]);
-  assert.equal(risk(parseStep("key alt+d"), { look: dialog })?.hand, "Press “Delete” in Test");
+  assert.equal(risk(parseStep("key alt+d"), { look: dialog })?.hand, "Press alt+d in Test");
   assert.ok(risk(parseStep("key alt+x"), { look: dialog })?.hand, "a letter it may have in another language");
   assert.equal(risk(parseStep("key alt+f"), { look: screen([button("e1", "File"), button("e2", "Send")]) }), undefined);
 });

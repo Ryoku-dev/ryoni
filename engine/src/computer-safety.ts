@@ -29,9 +29,11 @@ const riskyWhole = /^(order|merge|sign|schedule|share now|join (?:the )?(?:call|
 const tells = /^(?:like|follow|join|connect|rsvp|attend|going|interested|count me in|i['’]?m in|upvote|downvote|endorse|claim|redeem)$/iu;
 // in any app these end what was there, or reach someone
 const destroys = /^(?:overwrite|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn|format|flash|partition|write|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
+// the same as a line of a menu; three dots mean that a question follows
+const reaches = /^(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|upload(?: [^….]+)?|share(?: [^….]+)?|print|restore|forget(?: [^….]+)?|clean(?: up| all)?|shred(?: [^….]+)?|sweep(?: [^….]+)?|prune(?: [^….]+)?|apply all operations|leave(?! full)(?: [^….]+)?|end (?:meeting|call|session)(?: [^….]+)?|answer|run as (?:a )?program|report [^….]+|turn off|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
 // A cookie banner's own button. Stopping at each teaches people to press without reading. A bare Accept or Allow can be a contract or an app's access.
-const consent = /^(?:accept|allow)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$|^(?:alle(?: cookies)? akzeptieren|tout accepter|accepter tout|aceptar tod[oa]s?(?: las cookies)?|accetta tutt[io]|aceitar tud[oa]s?|alles accepteren|принять вс[её])$/iu;
+const consent = /^(?:accept|allow|reject|decline)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$|^(?:alle(?: cookies)? akzeptieren|tout accepter|accepter tout|aceptar tod[oa]s?(?: las cookies)?|accetta tutt[io]|aceitar tud[oa]s?|alles accepteren|принять вс[её])$/iu;
 const onlyConsent = (look: Look, name = "") => consent.test(name.trim()) && look.controls.some(c => /cookie/i.test(c.name ?? ""));
 // what stands before the verb in a link such as "I want to delete my account"
 const leadsIn = /^(?:(?:yes|no|please|just),? )*(?:(?:i (?:want|wish|would like)|i['’]d like|click(?: here)?|press|tap|proceed|continue|go ahead) (?:to|and|with) )?/i;
@@ -44,16 +46,16 @@ const undoes = /libreoffice|soffice|onlyoffice|gnumeric|inkscape|krita|gimp/i;
 const goesOn = /^(ok|okay|yes|continue|proceed|apply|weiter|ja|sí|si|oui|sim|да|确定|是|はい|확인|예)$/iu;
 // What a button of a page may say for the agent to press it. No list of dangerous words has them all, in every
 // language, so any name that is not surely harmless is the owner's.
-const harmless = new Set(("search find filter filters sort next previous prev back close cancel dismiss exit menu more less show hide open view preview save draft changes edit copy cut paste undo redo bold italic underline strikethrough heading font size " +
-  "color colour text highlight align left right center centre justify list bulleted numbered bullet indent outdent link image picture photo photos file files folder attach attachment attachments browse choose select selection all none deselect add insert " +
-  "table chart row column cell zoom in out fit full screen fullscreen play pause mute unmute volume settings options preferences help info about details learn read expand collapse toggle new tab page first last home top bottom up down refresh reload compose inbox message messages results rename reject painter export download " +
-  "calendar date time today day month year pick emoji sticker gif format formatting password to cart basket bag wishlist favourite favourites favorite favorites increase decrease quantity plus minus map language sidebar navigation panel window item items the a an my your this it not now later skip got " +
+const harmless = new Set(("search find filter filters sort next previous prev back exit menu more less show hide open view preview save draft changes edit copy cut paste undo redo bold italic underline strikethrough heading font size " +
+  "color colour text highlight align left right center centre justify list bulleted numbered bullet indent outdent link image picture photo photos file files folder attach attachment attachments browse choose select selection all none deselect insert " +
+  "table chart row column cell zoom in out fit full screen fullscreen play mute unmute volume settings options preferences help info about details learn read expand collapse new tab page first last home top bottom up down refresh reload compose inbox messages results rename painter export download " +
+  "calendar date time today day month year pick emoji sticker gif format formatting password to cart basket bag wishlist favourite favourites favorite favorites increase decrease quantity plus minus map language sidebar navigation panel window item items the a an my your this it not now later got " +
   "red blue green black white grey gray yellow orange purple pink brown beige navy gold silver light dark mode theme size sizes small medium large xs s m l xl xxl xxxl one regular tall short slim width length inch cm mm kg eu uk us " +
-  "review reviews rating ratings specification specifications specs description overview summary details shipping returns delivery stock price prices newest oldest popular relevance relevant trending latest recent featured related similar recommended rated best lowest highest high low " +
+  "reviews rating ratings specification specifications specs description overview summary details shipping returns delivery stock price prices newest oldest popular relevance relevant trending latest recent featured related similar recommended rated best lowest highest high low " +
   "video videos music song songs audio track tracks album playlist queue shuffle repeat rewind forward backward speed quality captions subtitles transcript theater theatre miniplayer picture-in-picture seconds loop lyrics gallery slideshow slide slides thumbnail carousel " +
-  "comments replies thread threads channel channels people members profile user avatar notifications activity feed home explore discover library history bookmarks bookmark collection collections categories category topics topic tags tag label labels list grid board timeline chart graph " +
+  "comments replies thread threads channel channels profile user avatar notifications activity feed home explore discover library history bookmarks bookmark collection collections categories category topics topic tags tag label labels list grid board timeline chart graph " +
   "grid layout compact comfortable tree code raw blame diff files commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage customize customise configure advanced basic general appearance " +
-  "header footer drawer popup dialog modal tooltip overlay banner widget sheet sheets formula function functions freeze wrap merge unmerge borders border fill underline superscript subscript clear-formatting insert page break spacing line paragraph style styles normal title subtitle quote bullets checklist " +
+  "header footer drawer popup dialog modal tooltip overlay banner widget sheet sheets formula function functions freeze wrap unmerge borders border fill underline superscript subscript clear-formatting insert page break spacing line paragraph style styles normal title subtitle quote bullets checklist " +
   "from until between and or of for with by on off at as up all any other others some every both " +
   "suchen zurück schließen abbrechen speichern anzeigen mehr öffnen rechercher suivant précédent retour fermer annuler enregistrer afficher plus ouvrir buscar siguiente anterior atrás volver cerrar cancelar guardar ver mostrar más abrir cerca indietro chiudi annulla salva mostra altro apri " +
   "próximo voltar fechar salvar mais далее назад закрыть отмена сохранить показать ещё открыть поиск 搜索 下一步 返回 关闭 取消 保存 更多 打开 検索 次へ 戻る 閉じる キャンセル もっと見る 開く 검색 다음 이전 닫기 취소 저장 더보기 열기").split(" "));
@@ -61,23 +63,28 @@ for (const language of ["en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "n
   for (const words of [{ weekday: style }, { month: style }, { month: style, day: "numeric" }] as const) for (const word of new Intl.DateTimeFormat(language, words).format(new Date(2024, i, i + 1)).toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []) harmless.add(word);
 for (const word of ["am", "pm", "st", "nd", "rd", "th", "de", "of", "um", "uhr"]) harmless.add(word);
 // "Play track 47", "Show 12 results": the first word says it, whatever follows. To open or close a position is to trade.
-const looksOnly = /^(?:(?:play|pause|show|view|search|select|choose|pick|expand|collapse|see|hide|sort|filter|next|previous|skip|jump to|learn|read|listen|watch|preview|zoom|scroll|go (?:to|back)|back to|more|size|colou?r|copy|switch to (?:the )?(?:dark|light|list|grid|desktop|mobile)|edit|toggle|open|close)(?![\p{L}\p{N}])|(?:apply|clear|reset) (?:all )?filters?$|(?:continue|keep) (?:shopping|reading|browsing|editing)$)/u;
+const looksOnly = /^(?:(?:play|show|view|search|select|choose|pick|expand|collapse|see|hide|sort|filter|next|previous|jump to|learn|read|listen|watch|preview|zoom|scroll|go (?:to|back)|back to|more|size|colou?r|copy|switch to (?:the )?(?:dark|light|list|grid|desktop|mobile)|edit|open)(?![\p{L}\p{N}])|(?:apply|clear|reset) (?:all )?filters?$|(?:continue|keep) (?:shopping|reading|browsing|editing)$)/u;
+// These end or change something as soon as more is said than what is on the screen: "Cancel delivery", "Add members", "Pause subscription"
+const onScreen = "(?: (?:the|this|your|my|an?|another|new))?";
+const small = new RegExp(`^(?:(?:cancel|close|dismiss|toggle)(?:${onScreen} (?:tab|menu|dialog|window|panel|popup|pop-up|modal|sidebar|side panel|drawer|banner|preview|editor|search|filters?|details|sheet|player|gallery|image|navigation|toolbar|dropdown|notification|cookie banner|dark mode|light mode|theme|full ?screen|mute|captions|subtitles|grid|visibility|password visibility))?`
+  + `|pause(?: (?:video|music|song|track|playback|audio|animation|slideshow|episode))?|skip(?: (?:intro|ads?|song|track|video|forward|back|backward|navigation|for now|tour|tutorial|to .{1,40}|\\d+ seconds))?|merge cells|review`
+  + `|add${onScreen} (?:link|image|picture|photo|file|attachment|rows?|columns?|table|chart|text|section|page|slide|item|line|label|tag|filter|emoji|bookmark|note|cell|sheet|tab|field|option|question|step|heading|list|shape|address|one)|add to (?:the |your |my )?(?:favou?rites|library|queue|playlist|bookmarks))$`, "u");
 const toCart = /^add (?:.{1,120} )?to (?:the |your |my )?(?:cart|basket|bag|wish ?list)(?:[\s·|–-]*[$€£¥₹]?[\d.,]+\s?[$€£¥₹]?)?$/u;
 // unless more is said: "Close with comment", "Select the yearly plan"
-const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trades?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?)(?![\p{L}\p{N}])|[$€£¥₹]/u;
+const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trades?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|applications?)(?![\p{L}\p{N}])|[$€£¥₹]/u;
 function sendsNothing(name: string) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\([^()]*\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
-  if (toCart.test(text) || looksOnly.test(text) && !doesMore.test(text)) return true;
+  if (toCart.test(text) || small.test(text) || looksOnly.test(text) && !doesMore.test(text)) return true;
   if (/[$€£¥₹]/.test(text)) return false;
   return words ? words.every(word => harmless.has(word)) : /^[\d\s:.,/-]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
 }
 // An address that does something when it is opened, as the link in a mail does. A long run of words is a title.
-const acts = /^(?:unsub|unsubscribe|optout|optin|vote|upvote|downvote|delete|remove|destroy|erase|wipe|trash|revoke|deactivate|confirm|approve|accept|authori[sz]e|logout|logoff|signout|cancel|pay|buy|purchase|donate|send|submit|publish|transfer|reboot|restart|shutdown|poweroff|reset|uninstall|verify|refund|rsvp|closeaccount)$/i;
+const acts = /^(?:unsub|unsubscribe|subscribe|activate|follow|unfollow|block|deploy|optout|optin|vote|upvote|downvote|delete|remove|destroy|erase|wipe|trash|revoke|deactivate|confirm|approve|accept|authori[sz]e|logout|logoff|signout|cancel|pay|buy|purchase|donate|send|submit|publish|transfer|reboot|restart|shutdown|poweroff|reset|uninstall|verify|refund|rsvp|closeaccount)$/i;
 const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
 export function actingAddress(text = "") {
   if (/^\s*(?:javascript|data|vbscript):/i.test(text)) return true;
   return text.split(/\s+/).some(word => {
-    const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|localhost)([/?#].*)$/iu.exec(word)?.[1];
+    const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|[a-z][\w-]*)([/?#].*)$/iu.exec(word)?.[1];
     if (!rest) return false;
     const plain = rest.replace(/(?:%[0-9a-f]{2})+/gi, coded => { try { return decodeURIComponent(coded); } catch { return coded; } });
     const says = (part: string) => { const words = part.split(/[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean); return words.length < 5 && (words.some(word => acts.test(word)) || words.some((word, i) => acts.test(word + (words[i + 1] ?? "")))); };
@@ -147,7 +154,9 @@ export interface Moment {
   edited?: boolean;
   /** text this agent put on the clipboard, while that is still what is there */
   clip?: string;
-  /** the numbers put in one after the other, as in the four boxes of a card */
+  /** the menu now open belongs to this, which is the owner's to press */
+  menuOf?: string;
+  /** the numbers put in one after the other, a piece for every field, as in the four boxes of a card */
   digits?: string[];
 }
 
@@ -163,10 +172,10 @@ const enters = /^(?:(?:ctrl|shift|alt)\+)*(?:enter|return|kp_enter|iso_enter|327
 const terminalOnly = /\+[mjo]$/;
 const secretWord = "password|passphrase|passcode|contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|lösenord|hasło|heslo|jelszó|parola|şifre|пароль|密码|密碼|パスワード|비밀번호|كلمة المرور|סיסמה";
 // what the model or the app calls a field
-const secretField = new RegExp(`${secretWord}|\\b(?:pin|cvv2?|cvc2?|csc|t?otp|2fa|mfa|secret|token)\\b|(?:api|private|secret|access|security|recovery|licen[sc]e|encryption|signing|ssh)[ -]?key|(?:seed|recovery|secret|backup|verification|security|pass) ?(?:phrase|words)|`
+const secretField = new RegExp(`${secretWord}|\\b(?:pin|puk|passkey|mnemonic|cvv2?|cvc2?|csc|t?otp|2fa|mfa|secret|token)\\b|(?:api|master|private|secret|access|security|recovery|licen[sc]e|encryption|signing|ssh)[ -]?key|(?:seed|recovery|secret|backup|verification|security|wallet|pass) ?(?:phrase|words)|(?:verification|confirmation|security) (?:number|digits)|(?:\\d|four|five|six|eight)[ -]digits?\\b|`
   + "card ?(?:number|no\\b|verification|security)|prüf(?:nummer|ziffer)|\\bm?tan\\b|\\bdigit \\d|kartennummer|número d[eo] (?:la )?(?:tarjeta|cartão)|numéro de (?:la )?carte|numero (?:della )?carta|номер карты|卡号|カード番号|카드 ?번호|验证码|驗證碼|認証コード|確認コード|인증 ?(?:번호|코드)", "iu");
 // A code signs in or pays, unless it is one of these
-const codeField = /(?:^|[^\p{L}]|\p{L}{4,})(?:code|kode|codice|código|koodi|код)s?(?!\p{L})/iu;
+const codeField = /(?:^|[^\p{L}]|\p{L}{4,})(?:code|kod|kód|kodu|cod|kode|codice|código|koodi|код)s?(?!\p{L})/iu;
 const plainCode = /(?:post(?:al)?|zip|promo(?:tion(?:al)?)?|coupon|discount|voucher|gift|referral|country|area|product|item|source|qr|language|colou?r|error|status|currency|airport|booking|class|course|tax|dress|bar|dial(?:ling)?|branch|sort|rabatt|gutschein|länder)[ -]?code|code (?:editor|cell|block|review|search|snippet|view|postal|promo|barre)|c[óo]dig?[oc]e? (?:postale?|promo\p{L}*|fiscale|de (?:descuento|país|barras))|почтов|промокод/iu;
 const secretName = (name = "") => secretField.test(name) || codeField.test(name) && !plainCode.test(name);
 // the last line of a terminal that asks for one: "cat password" does not
@@ -259,7 +268,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const secret = { refuse: "Passwords and codes are the owner's to type. Call ask so they do it themselves." };
   const named = (into?: Control) => into?.role === "password text" || !!into && !into.name?.trim() && now.look.controls.some(c => /^(?:label|static|heading)$/.test(c.role) && (c.name ?? "").length < 60 && secretName(c.name)) || !!into && !searches.test(into.name?.trim() ?? "") && secretName(into.name);
   // Buttons of a question and lines of a menu take their letter alone.
-  const letters = () => now.look.controls.some(c => c.role === "menu item" && c.box && !c.off && riskWord(c.name)) || (listed || !now.aimed) && !!riskyDialog(now.look);
+  const letters = () => !!now.menuOf || now.look.controls.some(c => c.role === "menu item" && c.box && !c.off && riskWord(c.name)) || (listed || !now.aimed) && !!riskyDialog(now.look);
   const hidden = (into?: Control, text = ""): Risk | undefined => {
     if (named(into) || now.look.typing === "secret") return secret;
     if (!inTerminal && !(into && takesText(into)) && letters()) return { refuse: "A question or a menu is open, and a letter can press something in it. Press the button itself, or close it with escape first." };
@@ -273,7 +282,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (inTerminal && now.look.typing === "open") return secretPrompt.test(now.line ?? "") ? secret : now.line || now.mayType ? undefined : unsure(text);
     if (pageTerminal && !now.look.typing) return nearPassword() ? secret : now.mayType ? undefined : unsure(text);
     if (inTerminal || now.look.typing === "unknown") return nearPassword() ? secret : { refuse: "What runs in this terminal cannot be seen from here (ssh, tmux, a program that hides its keys), so it could be a password prompt. Open a terminal of another app for your own commands, or call ask so the owner types it." };
-    if (listed) return nearPassword() ? secret : page ? { refuse: "Nothing here is known to be a field, and a page can take a single letter as a shortcut that sends or deletes. Click the field first, use set, or press the button itself." } : undefined;
+    if (listed) return nearPassword() ? secret : page ? { refuse: "Nothing here is known to be a field, and a page can take a single letter as a shortcut that sends or deletes. Click the field first, use set, or press the button itself." + (text.includes("\t") ? " After a tab it is not known where the keys go: write key tab as a line of its own, then look." : "") } : undefined;
     if (secretName(now.aimed?.label) || secretName(now.aimed?.word)) return secret;
     if (talks(now.aimed?.word)) return undefined;
     if (nearPassword()) return secret;
@@ -292,10 +301,11 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const barred = step.do === "set" ? named(into) && secret : hidden(into, step.text) ?? (step.text.includes("\t") && hidden(undefined, step.text));
     if (barred && barred.refuse) return barred;
     // a card has its own box for every four digits; a table of numbers is not one
-    const pieces = [...now.digits ?? [], ...step.text.trim().split("\t")].map(piece => piece.replace(/[ -]/g, ""));
+    const before = now.digits ?? [], [first, ...others] = step.text.trim().split("\t");
+    const pieces = (step.do === "set" ? [...before, step.text] : [...before.slice(0, -1), (before.at(-1) ?? "") + first, ...others]).map(piece => piece.replace(/[ -]/g, "")).filter(Boolean);
     const boxes = pieces.some((_, i) => [2, 3, 4].map(n => pieces.slice(i, i + n))
       .some(run => /^(4,4,4,4|4,6,5|8,8|4,12|12,4|4,4,8|8,4,4)$/.test(String(run.map(p => p.length))) && cardNumber(run.join(""))));
-    if (boxes || cardNumber(step.text)) return { refuse: "Card numbers are the owner's to type. Call ask so they fill it in." };
+    if (boxes || cardNumber(step.text) || pieces.some(cardNumber)) return { refuse: "Card numbers are the owner's to type. Call ask so they fill it in." };
     if (step.do === "set") return undefined;
     const typed = `${now.typed ?? ""}${step.text}`;
     if ((page || inTerminal) && /[\n\r]\s*[\n\r]\s*$/.test(step.text)) return { refuse: "End with one line break at most: each one can press something." };
@@ -326,7 +336,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const letter = !inTerminal && mnemonic.exec(keys)?.[1];
     if (letter) {
       const dialog = riskyDialog(now.look), button = now.look.controls.find(c => pressable(c) && c.name!.toLowerCase().includes(letter) && riskWord(c.name));
-      return button ? hand(`Press “${short(button.name)}”`, button) : dialog || page && (!/[def]/.test(letter) || keys !== `alt+${letter}`) ? hand(`Press ${keys}`) : undefined;
+      return button || dialog || page && (!/[def]/.test(letter) || keys !== `alt+${letter}`) ? hand(`Press ${keys}`) : undefined;
     }
     if (!enters.test(keys) || terminalOnly.test(keys) && !inTerminal) return undefined;
     if (inTerminal) {
@@ -348,7 +358,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
       return hand(says ? `Press ${step.keys} to send ${whole(says, 200)}` : `Press ${step.keys} to send the message`);
     }
     if (!talking && endsInSearch.test(name.trim()) && !riskWord(name)) return undefined;
-    if (now.typed && maySend) return hand(now.edited ? "Press Enter to send what was typed" : `Press Enter to send ${whole(now.typed, 200)}`);
+    if (now.menuOf) return hand(`Press Enter in the menu of “${short(now.menuOf)}”`);
+    if (maySend) return hand(!now.typed ? "Press Enter" : now.edited ? "Press Enter to send what was typed" : `Press Enter to send ${whole(now.typed, 200)}`);
     // the button it presses can be below the fold or called anything, and a box of several lines can be a chat
     if (page && (listed ? inField || !now.focused || !/button|link|menu item|tab$|(?:tree|list) item/.test(now.focused.role) : !searches.test(now.aimed?.word?.trim() ?? "")))
       return hand(says ? `Press Enter to submit ${whole(says, 200)}` : `Press Enter${name && inField ? ` in “${short(name)}”` : ""}`);
@@ -361,9 +372,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // Enter and Space press what has the focus. In a field Enter presses the form's own button.
   function pressed(key: string): Risk | undefined {
     if (now.focused && !inField && now.focused.role !== "document web") return risk({ do: "click", target: { name: now.focused.name ?? "" } }, now, now.focused);
-    // a formula bar has an Accept of its own
-    const button = now.look.controls.find(c => pressable(c) && !/link/.test(c.role) && !c.off && (riskWord(c.name) || /button/.test(c.role) && destroys.test(c.name!.trim())) && !onlyConsent(now.look, c.name) && !(undoes.test(front?.app ?? "") && /^accept$/i.test(c.name!.trim())));
-    return button ? hand(`Press “${short(button.name)}”`, button) : page ? hand(`Press ${key}`) : undefined;
+    // Which button of the window it presses is not known, so the owner is told the key. A formula bar has an Accept of its own.
+    const button = now.look.controls.some(c => pressable(c) && !/link/.test(c.role) && !c.off && (riskWord(c.name) || /button/.test(c.role) && destroys.test(c.name!.trim())) && !onlyConsent(now.look, c.name) && !(undoes.test(front?.app ?? "") && /^accept$/i.test(c.name!.trim())));
+    return button || page || now.menuOf ? hand(`Press ${key}${inField && now.focused!.name ? ` in “${short(now.focused!.name)}”` : ""}`, inField ? now.focused : undefined) : undefined;
   }
   if (step.do === "drag") {
     // pressed and let go on the same button is a click
@@ -400,7 +411,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     return (presses || words.length <= 4 && !/^(trash|spam|bin)$/i.test(text.trim()) || !/^(?:how|why|what|when|where|who|can|is|does|do)$/i.test(words[0]) && riskWord(words.slice(0, words.length <= 8 ? 2 : 3).join(" ")) || /^(click|tap|press)\b/i.test(text.trim())) && riskWord(text);
   }) || around.some(c => riskWord(c.name) && !onlyConsent(now.look, c.name));
   const press = (what: string) => hand(what, which);
-  if (/button/.test(control?.role ?? "") && destroys.test(name.trim())) return press(`Press ${says}`);
+  if (/button/.test(control?.role ?? "") && destroys.test(name.trim()) || (presses || control?.role === "screen text") && reaches.test(name.trim())) return press(`Press ${says}`);
+  // "Open link in new tab" opens what the menu belongs to
+  if (now.menuOf && !/^(?:copy|inspect|cancel|save|bookmark)/i.test(name.trim())) return press(`Press ${says} for “${short(now.menuOf)}”`);
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
   if (risky) return press(`Press ${says}`);
   if (!control && now.unread) return press(`Press ${says}`);
