@@ -1015,10 +1015,13 @@ async function check(capture) {
     const active = ".omp-live-response";
     await find(active + " .live-steps");
     assert.equal(await read(s => document.querySelector(s + " .live-steps > summary").innerText, active), "Read 1 file");
-    assert.match(await read(s => document.querySelector(s).innerText, active), /Edit(?:ing|ed) a file/);
+    assert.match(await read(s => document.querySelector(s).innerText, active), /Waiting to edit/);
     assert.doesNotMatch(await read(s => document.querySelector(s).innerText, active), /First step|Second step/);
     await click(active + " .live-steps > summary");
-    assert.match(await read(s => document.querySelector(s).innerText, active), /First step[\s\S]+Second step/);
+    // The thoughts sit under Reasoning rows, closed until asked for.
+    assert.doesNotMatch(await read(s => document.querySelector(s).innerText, active), /First step|Second step/);
+    await read(s => document.querySelectorAll(s + " .live-steps .omp-live-reasoning").forEach(row => { row.open = true; }), active);
+    await until(() => /First step[\s\S]+Second step/.test(document.querySelector(".omp-live-response").innerText));
     await click(active + " .live-steps > summary");
     win.setContentSize(590, 740);
     await click('[aria-label="Chat browser"]');
