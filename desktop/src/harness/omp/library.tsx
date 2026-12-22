@@ -21,22 +21,25 @@ function useLibrary(kind: OmpLibrarySnapshot["kind"], call: EngineCall, cwd?: st
   const [snapshot, setSnapshot] = useState<{ cwd?: string; library: OmpLibrarySnapshot }>();
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
+  const [missing, setMissing] = useState(false);
   const latestRequest = useRef(0);
 
-  const request = useCallback(async (action: OmpLibraryRequest = { op: "omp-library", kind }) => {
+  const request = useCallback(async (action: OmpLibraryRequest = { op: "omp-library", kind }, opening = false) => {
     const id = ++latestRequest.current;
     setBusy(true);
     setNotice("");
     const result = await call({ ...action, cwd });
     if (latestRequest.current !== id) return undefined;
-    if (result?.ompLibrary) setSnapshot({ cwd, library: result.ompLibrary });
+    if (result?.ompLibrary) { setSnapshot({ cwd, library: result.ompLibrary }); setMissing(false); }
+    // Opening the page with no OMP is a state to show, not an error to announce.
+    else if (opening) setMissing(true);
     else setNotice("Could not update the OMP library. Refresh it and try again.");
     setBusy(false);
     return result;
   }, [call, cwd, kind]);
 
-  useEffect(() => { void request(); }, [request]);
-  return { library: snapshot?.cwd === cwd ? snapshot?.library : undefined, busy, notice, request };
+  useEffect(() => { void request(undefined, true); }, [request]);
+  return { library: snapshot?.cwd === cwd ? snapshot?.library : undefined, busy, notice, missing, request };
 }
 
 function LibraryScope({ cwd, library, profile, disabled, change }: {
@@ -156,7 +159,7 @@ function SkillRegistry({ call, cwd, close }: Props & { close: () => void }) {
 
 export function OmpSkillsPanel({ call, cwd }: Props) {
   const [profile, setProfile] = useState(false);
-  const { library, busy, notice, request } = useLibrary("skills", call, profile ? undefined : cwd);
+  const { library, busy, notice, missing, request } = useLibrary("skills", call, profile ? undefined : cwd);
   const [query, setQuery] = useState("");
   const [origin, setOrigin] = useState<OmpSkill["origin"] | "agent" | "all">("all");
   const [expanded, setExpanded] = useState("");
@@ -189,6 +192,8 @@ export function OmpSkillsPanel({ call, cwd }: Props) {
     command={!selected.kind && selected.available !== false && !!catalog?.enabled && !!catalog?.skillCommands}
     close={() => { setExpanded(""); void request(); }}
     exclude={busy || selected.kind || selected.available === false || catalog?.overrides.exclusions ? undefined : () => void changeSkill(selected.name, false)} />;
+
+  if (missing && !catalog) return <p className="omp-library-empty" role="status">OMP is not installed. Install it under Other agents to manage its skills.</p>;
 
   return <div className="omp-library">
     <LibraryScope cwd={cwd} library={catalog} profile={profile} disabled={busy} change={value => {
@@ -278,7 +283,7 @@ function MemoryDocument({ note, draft, update, save, close, busy }: { note: OmpN
 export function OmpMemoryPanel({ call, cwd }: Props) {
   const [profile, setProfile] = useState(false);
   const context = profile ? undefined : cwd;
-  const { library, busy, notice, request } = useLibrary("memory", call, context);
+  const { library, busy, notice, missing, request } = useLibrary("memory", call, context);
   const [note, setNote] = useState<OmpNote>();
   const [draft, setDraft] = useState("");
   const [noteBusy, setNoteBusy] = useState(false);
@@ -327,6 +332,8 @@ export function OmpMemoryPanel({ call, cwd }: Props) {
       <ChevronRight size={14} />
     </button>;
   }
+
+  if (missing && !details) return <p className="omp-library-empty" role="status">OMP is not installed. Install it under Other agents to manage its memory.</p>;
 
   return <div className="omp-library">
     <LibraryScope cwd={cwd} library={details} profile={profile} disabled={busy || noteBusy || dirty} change={value => {
