@@ -1072,6 +1072,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     sendLock.current = true;
     setSending(true);
     setError("");
+    // "Stopped." describes the last turn; once the next one starts it is stale.
+    setNotice("");
     setCommandsOpen(false);
     follow.current = true;
     try {

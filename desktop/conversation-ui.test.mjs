@@ -231,6 +231,7 @@ const fixture = String.raw`
       requests.shift();
     }
     if (request.op === "omp-dialog-answer" && dialogs[0]?.id === request.dialogId) dialogs.shift();
+    if (request.op === "omp-cancel") dialogs.splice(0);
     window.actions.push(request);
     if (request.op === "paste-file") return new Promise(resolve => {
       window.resolvePaste = () => resolve({ workspace: window.state, active: [], revision: window.actions.length, pastedFile: "/tmp/draft.txt" });
@@ -1577,6 +1578,24 @@ async function check(capture) {
   }
 
   // The send control keeps one name, a new chat hands over at once, and a keystroke is not a draft.
+  // The "Stopped." note belongs to the stop, not to the chat: the next send clears it.
+  async function stoppedNote() {
+    win.setContentSize(1440, 900);
+    await load("approval");
+    await find(".omp-dialog");
+    await click('[aria-label^="Stop "]');
+    await until(() => /^Stopped\./.test(document.querySelector(".omp-status-note")?.innerText ?? ""));
+    await until(() => !!document.querySelector('.composer-tools [aria-label="Send"]') || !!document.querySelector(".ProseMirror"));
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Try again");
+    });
+    await until(() => [...document.querySelectorAll(".composer-tools button")].some(b => b.getAttribute("aria-label") === "Send" && !b.disabled));
+    await read(() => [...document.querySelectorAll(".composer-tools button")].find(b => b.getAttribute("aria-label") === "Send").click());
+    await until(() => window.actions.some(a => a.op === "omp-send"));
+    assert.equal(await read(() => document.querySelector(".omp-status-note")?.innerText ?? "none"), "none", "the stopped note goes when the next send starts");
+  }
+
   async function composerIdentity() {
     win.setContentSize(1440, 900);
     await load("first-send,ryoku-dark");
@@ -2553,6 +2572,7 @@ async function check(capture) {
   await toastAboveWelcome();
   await customBot();
   await firstGoal();
+  await stoppedNote();
   await composerIdentity();
   await draftLabel();
   await pausedRun();
