@@ -274,3 +274,8 @@ test("a step that never ran, never started or was refused does not read as done 
   assert.equal(waitingPhrase("bash"), "Waiting to run");
   assert.equal(waitingPhrase("ryoni_show"), "Waiting to use ryoni show");
 });
+
+test("the load tool reads as a sentence, not a raw name", () => {
+  assert.equal(toolPhrase("load", undefined, false), "Loaded context");
+  assert.equal(toolPhrase("load"), "Loading context");
+});

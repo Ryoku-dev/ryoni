@@ -4,6 +4,7 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { OmpAnswerBody } from "./src/components/chat/transcript";
+import { ShownContext } from "./src/components/shown-media";
 
 const html = (text: string) => renderToStaticMarkup(createElement(OmpAnswerBody, { text }));
 
@@ -17,4 +18,12 @@ test("single tildes in an answer do not strike text through", () => {
 
 test("double tildes still strike text through", () => {
   assert.match(html("This is ~~gone~~ now."), /<del>gone<\/del>/u);
+});
+
+test("a file name in inline code opens in the project, other code stays plain", () => {
+  const shown = (text: string) => renderToStaticMarkup(createElement(ShownContext.Provider,
+    { value: { call: async () => undefined, project: { cwd: "/work/app", open() {} } } }, createElement(OmpAnswerBody, { text })));
+  assert.match(shown("Edit `src/lib/notes.md` first."), /<button[^>]*omp-inline-source[^>]*><code>src\/lib\/notes\.md<\/code>/u);
+  assert.match(shown("See `/work/app/README.md`."), /<button[^>]*title="Open README\.md"/u);
+  for (const text of ["`npm run test`", "`v1.2`", "`/etc/hosts.conf`", "`e.g`"]) assert.doesNotMatch(shown(text), /<button/u, text);
 });

@@ -51,8 +51,9 @@ export function OmpProjectSetup({ call, complete, close, mode }: {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (busy || !folder || !directory) return;
+    if (busy || !directory) return;
     setError("");
+    if (!folder) { setError("Choose a parent folder first."); return; }
     const source = github ? gitHubUrl(remote) ?? "" : remote.trim();
     if (!checkout && cloning && !source) {
       setError(github ? "Enter the GitHub repository as owner/repo." : "Enter a Git repository URL.");
@@ -106,7 +107,7 @@ export function OmpProjectSetup({ call, complete, close, mode }: {
           onClick={() => { if (job) void call({ op: "omp-project-clone-cancel", id: job.id }); }}>Cancel clone</Button>
           : <>
             <Button type="button" size="sm" variant="ghost-muted" disabled={busy} onClick={close}>Cancel</Button>
-            <Button type="submit" size="sm" disabled={busy || !folder || !directory || (cloning && !remote.trim())}>{action}</Button>
+            <Button type="submit" size="sm" disabled={busy || !directory || (cloning && !remote.trim())}>{action}</Button>
           </>}
       </div>
     </form>

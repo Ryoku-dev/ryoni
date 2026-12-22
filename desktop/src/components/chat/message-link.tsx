@@ -6,6 +6,7 @@ import { ShownContext } from "../shown-media";
 import { CopyControl } from "./message-code";
 import { ryokuPages, ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
 import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
+import { foundPath } from "../../lib/found-path";
 import { announce } from "../../lib/notice";
 import { Button } from "../../ui/button";
 import { useState } from "react";
@@ -47,6 +48,15 @@ export function SourceLink({ url, title, children, describedBy }: { url: string;
     </button>
     <CopyControl value={url} label={label} className={title ? "message-copy" : "inline-link-copy"} />
   </>;
+}
+
+/** A file name in inline code opens in the project viewer; other code stays plain. */
+export function InlineCode({ className, children }: { className?: string; children?: ReactNode }) {
+  const project = useContext(ShownContext)?.project;
+  const named = !className && typeof children === "string" && /\.[A-Za-z][A-Za-z0-9]{1,11}$/.test(children) ? foundPath(children) : undefined;
+  const file = named && project ? projectCitation(named, project.cwd) : undefined;
+  return file ? <button type="button" className="omp-inline-source" title={`Open ${file.path}`} onClick={() => project!.open(file.path)}><code>{children}</code></button>
+    : <code className={className}>{children}</code>;
 }
 
 export function MessageLink({ href, children }: { href?: string; children?: ReactNode }) {

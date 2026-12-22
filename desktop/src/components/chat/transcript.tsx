@@ -12,7 +12,7 @@ import gfm from "remark-gfm";
 import { parseRyoniChatLink } from "../../chat-links-api";
 import { ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
 import { CopyControl, MessageCode } from "./message-code";
-import { MessageLink, SourceLink } from "./message-link";
+import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
@@ -476,6 +476,7 @@ const markdownComponents: Components = {
   input: ({ type, checked }) => type === "checkbox" ? <input type="checkbox" checked={checked === true} disabled aria-label="Task status" /> : null,
   table: ({ children }) => <div className="omp-markdown-table"><table>{children}</table></div>,
   a: MessageLink,
+  code: InlineCode,
   pre: ({ children }) => {
     const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : undefined;
     const text = typeof code?.children === "string" ? code.children : "";
