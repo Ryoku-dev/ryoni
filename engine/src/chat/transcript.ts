@@ -199,10 +199,13 @@ function prowlOutput(result: Record<string, unknown>) {
 }
 
 /** Why a tool failed, as one line. `summary` drops control codes, long blobs and secrets. */
+// Tool messages written for the model, put in words the owner would use.
+const plainFailures: [RegExp, string][] = [[/^No system check is saved yet\. Use check\.?$/i, "No system check has been run yet."]];
+
 function failureReason(result: Record<string, unknown>) {
   const nested = summary(record(result.error).message ?? result.error, 220);
-  if (nested) return nested;
-  return summary(textOutput(result)?.split("\n").map(line => line.trim()).find(Boolean), 220);
+  const text = nested || summary(textOutput(result)?.split("\n").map(line => line.trim()).find(Boolean), 220);
+  return plainFailures.find(([pattern]) => text && pattern.test(text))?.[1] ?? text;
 }
 
 function visualActivity(name: string, args: Record<string, unknown>): OmpActivity["visual"] {
@@ -530,6 +533,10 @@ export function composeTranscript(rows: TranscriptEntry[], limit = 120): OmpTran
       result.push(message);
     }
   }
+  for (const message of result) message.activity &&= message.activity.map((row, at, all) =>
+    // A failure the same tool call later got past was part of the work, so it stops reading as red.
+    row.state === "error" && row.summary && all.slice(at + 1).some(next => next.name === row.name && next.summary === row.summary && next.state === "complete")
+      ? { ...row, state: "complete", error: undefined } : row);
   return result.slice(-limit);
 }
 

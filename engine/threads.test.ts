@@ -258,3 +258,16 @@ test("a new project folder starts on main with a basic .gitignore and no commit"
     assert.equal(git("status", "--porcelain"), "?? .gitignore");
   } finally { await rm(parent, { recursive: true, force: true }); }
 });
+
+test("a failure the same step later got past stops reading red, and raw tool text is put in plain words", () => {
+  const call = (id: string, name: string, args: object) => ({ type: "toolCall", id, name, arguments: args });
+  const result = (id: string, name: string, text: string, isError: boolean) => ({ role: "toolResult", toolName: name, toolCallId: id, isError, content: [{ type: "text", text }] });
+  const [reply] = nativeTranscript([
+    { role: "assistant", content: [call("a", "bash", { command: "ls build" }), call("b", "bash", { command: "ls build" }), call("c", "ryoni_doctor", { action: "findings" })] },
+    result("a", "bash", "ls: cannot access", true), result("b", "bash", "app.js", false),
+    result("c", "ryoni_doctor", "No system check is saved yet. Use check.", true),
+  ], "fixture");
+  const [first, retry, doctor] = reply.activity ?? [];
+  assert.deepEqual([first.state, first.error, retry.state], ["complete", undefined, "complete"]);
+  assert.deepEqual([doctor.state, doctor.error], ["error", "No system check has been run yet."]);
+});
