@@ -624,7 +624,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   } else if (step.do === "key" && /^(?:menu|shift\+f10)$/.test(chord(step.keys))) {
     run.menuOf = run.focused && risk({ do: "click", target: { name: run.focused.name ?? "" } }, { look: run.look!, typed: run.typed, filled: task.filled }, run.focused)?.hand && (run.focused.name || "this");
   } else if (step.do === "click" || step.do === "window" || step.do === "open" || step.do === "key" && /enter|return|escape|space/i.test(step.keys)) run.menuOf = undefined;
-  if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d|f6)$/.test(chord(step.keys)) && run.look && addressBar(run.look)) { run.bar = true; run.typed = undefined; run.edited = false; }
+  if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d)$/.test(chord(step.keys)) && run.look && addressBar(run.look)) { run.bar = true; run.typed = undefined; run.edited = false; }
   else if (!/^(?:type|wait|hover)$/.test(step.do)) run.bar = false;
   if (step.do === "set") { run.focused = control; run.typed = step.text; run.edited = false; }
   const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");

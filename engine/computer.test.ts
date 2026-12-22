@@ -1065,6 +1065,38 @@ test("no other spelling of a step gets past the rules", async () => {
   for (const name of ["Print…", "Share…", "Format", "Leave Fullscreen", "Paste", "Reports"]) assert.equal(run("click e1", look("org.some.App", [{ ...button("e1", name), role: "menu item" }]), {}, { ...button("e1", name), role: "menu item" }), undefined, name);
   for (const name of ["Enter the 6-digit number we texted you", "Verification number", "PUK", "Passkey", "Master key", "Mnemonic", "Wallet phrase", "Kod SMS"]) stops(name, run("set e1 493021", look("firefox", [page]), {}, field(name)));
   for (const at of ["https://x.de/subscribe?c=1", "https://x.de/account/activate", "https://x.de/unfollow/ana", "nas/reboot"]) stops(at, run(`open ${at}`, look("firefox", [page])));
+  // the bin and the verbs as GTK and KDE apps say them
+  for (const name of ["In den Papierkorb verschieben", "Papierkorb leeren", "Vider la corbeille", "Mover a la papelera", "Sposta nel cestino", "Naar prullenbak verplaatsen", "Flytta till papperskorgen", "Tøm papirkurven", "Přesunout do koše", "Przenieś do kosza", "Переместить в корзину", "Áthelyezés a Kukába", "Çöpe Taşı", "ゴミ箱へ移動", "휴지통으로 이동", "移动到回收站", "Move to Wastebin", "Empty Wastebin",
+    "Verwerfen", "Abandonner", "Quitar", "Rimuovi", "제거", "移除", "Odstrániť", "Izbriši", "Charge Customer", "Void invoice", "Release funds", "Mark as paid", "Make Ana group admin", "End for everyone", "Exit group"]) for (const role of ["button", "menu item"])
+    stops(`${role} ${name}`, run("click e1", look("org.gnome.Nautilus", [{ ...button("e1", name), role }]), {}, { ...button("e1", name), role }));
+  assert.equal(run("click e1", look("org.gnome.Nautilus", []), {}, { ref: "e1", role: "list item", name: "Papierkorb" }), undefined, "the bin itself can be opened");
+  for (const name of ["Prullenbak", "Papperskorg", "Deleted Items"]) stops(name, run("drag 90,110 90,410", look("org.kde.dolphin", [{ role: "list item", name: "a.txt", box: [80, 100, 90, 20] }, { role: "list item", name, box: [80, 400, 90, 20] }])));
+  // a menu of the page, not of the browser
+  const line: Control = { ref: "e1", role: "menu item", name: "Forfeit match", box: [80, 100, 90, 30] };
+  stops("a line of the page's menu", run("click e1", look("firefox", [page, line]), {}, line));
+  assert.equal(run("click e1", look("firefox", [line, page]), {}, line), undefined, "the browser's own");
+  // keys that run what a terminal holds, or what a program in it does with them
+  const open = look("kitty", [], { typing: "open" });
+  for (const keys of ["alt+a", "alt+shift+a", "ctrl+x", "ctrl+k", "ctrl+d", "ctrl+o", "f8", "f9", "ctrl+v", "shift+insert", "alt+enter"]) stops(keys, run(`key ${keys}`, open, { line: "~ $", typed: "rm x", clip: "ls" }));
+  for (const keys of ["up", "ctrl+left", "tab", "escape", "backspace", "ctrl+c", "ctrl+u", "page_down", "ctrl+shift+c", "ctrl+shift+t"]) assert.equal(run(`key ${keys}`, open, { line: "~ $" }), undefined, keys);
+  stops("a query", run("key f5", look("pgAdmin 4", [])));
+  for (const line of ["find . \\x2ddelete", "find . \\055delete", "sort a \\x2do b"]) assert.ok(!onlyReads(line), line);
+  assert.ok(onlyReads("grep '\\d+' notes.txt"));
+  // what is not listed, what lies under a smaller control, and a button that stays down
+  const spot = (label: string, more = {}) => risk(parseStep(`click 900,600 "${label}"`), { look: look("firefox", [page, { ...button("e2", "Home"), box: [10, 10, 60, 20] }]), ...more }, page, label);
+  stops("no place", spot("the small picture right of Invoice 12"));
+  stops("typed before", spot("message area", { typed: "hi" }));
+  assert.equal(spot("message area"), undefined);
+  assert.equal(spot("empty part of the page", { typed: "hi" }), undefined);
+  const home: Control = { ref: "e3", role: "link", name: "Home", box: [100, 110, 40, 10] };
+  stops("under it", run("click e3", look("firefox", [page, { ...button("e2", "Proceed"), box: [80, 100, 200, 60] }, home]), {}, home));
+  for (const name of ["Send", "Go live", "Start Streaming"]) stops(name, run("click e1", look("org.some.App", []), {}, { ref: "e1", role: "check box", name }));
+  for (const name of ["Send me the weekly newsletter", "Remember me"]) assert.equal(run("click e1", look("firefox", [page]), {}, { ref: "e1", role: "check box", name }), undefined, name);
+  for (const name of ["Wednesday, 16 December 2026", "Mittwoch, 16. Dezember 2026", "samedi 19 décembre 2026", "Load more", "No thanks", "Google Search", "Mark as read", "1 adult", "Download PDF"]) assert.equal(click(name), undefined, name);
+  // a mail's body is a page that can be edited
+  const body: Control = { ref: "e1", role: "document web", name: "", states: ["editable", "focused"] };
+  assert.equal(run("set e1 Dear Ana", look("thunderbird", [body]), {}, body), undefined);
+  assert.equal(run("type Dear Ana", look("thunderbird", [body]), { focused: body }), undefined);
   // a card in two goes, in one field or in several
   stops("one field", run("type 1111111111", look("notes", []), { digits: ["411111"], focused: field("Note") }));
   assert.equal(run("type 1111111111", look("notes", []), { digits: ["411111", ""], focused: field("Note") }), undefined);
