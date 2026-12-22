@@ -123,3 +123,14 @@ test("the Usage page shows plan left and spend", async () => {
   assert.match(html, /Last 30 days/u);
   assert.match(html, /Included/u);
 });
+
+test("access and free-pool hints name things the owner can find", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { ChatAccessMenu } = await import("./src/components/chat-access-menu");
+  const { poolMissing } = await import("./src/components/model-pool");
+  const menu = renderToStaticMarkup(createElement(ChatAccessMenu, { change: () => {} }));
+  assert.match(menu, /Access: Default access, follows your Ryoni settings/);
+  assert.doesNotMatch(menu, /harness/);
+  assert.equal(poolMissing.free, "Turn on a free provider below. Some need no key.", "a keyless free provider needs no key");
+});

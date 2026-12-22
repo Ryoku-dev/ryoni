@@ -28,7 +28,7 @@ export function ChatAccessMenu({ value, inherited, disabled, change, manager, co
 }) {
   const access = value ?? inherited;
   const label = access ? permissionLabels[access] : "Default access";
-  const hint = access ? accessHints[access] : "follows the approvals you set in the harness";
+  const hint = access ? accessHints[access] : "follows your Ryoni settings";
   const trigger = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
   // The chat disables the trigger while it saves, so the menu cannot hand focus back; do it once it is enabled.
@@ -47,7 +47,7 @@ export function ChatAccessMenu({ value, inherited, disabled, change, manager, co
       onCloseAutoFocus={() => { refocus.current = !!trigger.current?.disabled; }}>
       <Menu.RadioGroup value={value ?? "default"} onValueChange={next => change(next as ChatAccessChoice)}>
         <Menu.RadioItem value="default">
-          <span><strong>{inherited ? "Use bot settings" : "Default access"}</strong><small>{inherited ? permissionLabels[inherited] : "Follow the approvals you set in the harness."}</small></span>
+          <span><strong>{inherited ? "Use bot settings" : "Default access"}</strong><small>{inherited ? permissionLabels[inherited] : "Follow your Ryoni settings."}</small></span>
           <Menu.ItemIndicator><CheckIcon /></Menu.ItemIndicator>
         </Menu.RadioItem>
         {(manager ? managerOptions : accessOptions.filter(option => inherited || option.value !== "read-only")).map(option => <Menu.RadioItem key={option.value} value={option.value}>

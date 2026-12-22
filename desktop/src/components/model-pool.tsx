@@ -34,6 +34,10 @@ const short = (label: string) => label.replace("% of the 5-hour window", "% of 5
   .replace(" today", "/day").replace(" this month", "/mo").replace("free req/day", "free/day");
 const paidWords: Partial<Record<PoolMemberStatus["state"], string>> = { "no-key": "Not connected" };
 
+/** What a pool row says until it has a provider to use. Some free providers need no key. */
+export const poolMissing = { free: "Turn on a free provider below. Some need no key.", paid: "Turn on a paid provider below",
+  auto: "Turn on a free provider and a paid provider" } as const;
+
 export function ModelPool({ call }: { call: EngineCall }) {
   const { harnesses, request } = useHarnesses(call);
   const ryoni = harnesses.find(row => row.id === "ryoni");
@@ -130,7 +134,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
           const ready = item.tiers.every(tier => live.some(member => member.tier === tier));
           const result = tests[`pool:${id}`];
           return <div key={id} className="field settings-row" data-setting={id === "auto" ? "ryoni-auto" : undefined}>
-            <span>{item.name}<small>{ready ? item.blurb : id === "free" ? "Add a free key below" : id === "paid" ? "Turn on a paid provider below" : "Turn on a free provider and a paid provider"}</small></span>
+            <span>{item.name}<small>{ready ? item.blurb : poolMissing[id]}</small></span>
             <Button size="sm" variant="outline" aria-label={`Test ${item.name}`} disabled={!ready || result === "running"}
               onClick={() => void test(undefined, id)}>{result === "running" ? "Testing…" : "Test"}</Button>
           </div>;
