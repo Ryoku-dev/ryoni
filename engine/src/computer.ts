@@ -484,10 +484,11 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   // model reads the screen again and the owner is asked again.
   const agreed = async () => {
     await afterYes(run, first.window, proof, signal);
-    // a cursor that blinks or a button that was pointed at is back in a moment
+    // Typing is judged afresh, so what else moved does not matter to it.
+    // A cursor that blinks or a button that was pointed at is back in a moment
     for (let tries = 0; ; tries++) {
       const now = await judge(), moved = [0, 1].some(i => Math.abs((now.about?.box?.[i] ?? 0) - (first.about?.box?.[i] ?? 0)) > 12);
-      if (now.danger?.act === danger!.act && now.window === first.window && now.scene === first.scene && sameColors(now.colors, first.colors)
+      if (now.danger?.act === danger!.act && now.window === first.window && (danger!.typing || now.scene === first.scene && sameColors(now.colors, first.colors))
         && now.about?.name === first.about?.name && now.about?.role === first.about?.role && !(first.count > 1 && moved)) break;
       if (tries < 2) { await sleep(350, signal); await takeLook(run, { colors: true, picture: proof }, signal); continue; }
       const unused = (run.unused?.get(danger!.act!) ?? 0) + 1;

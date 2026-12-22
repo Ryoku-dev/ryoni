@@ -102,7 +102,7 @@ const enters = /^(?:(?:ctrl|shift|alt)\+)*(?:enter|return|kp_enter|iso_enter|327
 const terminalOnly = /^ctrl\+[mjo]$/;
 const secretWord = "password|passphrase|passcode|contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|lösenord|hasło|heslo|jelszó|parola|şifre|пароль|密码|密碼|パスワード|비밀번호|كلمة المرور|סיסמה";
 // what the model or the app calls a field
-const secretField = new RegExp(`${secretWord}|\\b(?:pin|cvv|cvc|otp|2fa)\\b|(?:security|verification|one-time|recovery) (?:code|key|phrase)`, "iu");
+const secretField = new RegExp(`${secretWord}|\\b(?:pin|cvv|cvc|otp|2fa|secret)\\b|(?:security|verification|one-time|recovery) (?:code|key|phrase)`, "iu");
 // the last line of a terminal that asks for one: "cat password" does not
 const secretPrompt = new RegExp(`(?:${secretWord}|\\b(?:pin|otp|code)\\b)[^:：]{0,80}[:：>?][\\s*•●·]*$`, "iu");
 /** What typed text presses along the way. */

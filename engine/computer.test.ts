@@ -747,7 +747,7 @@ test("typing into a picture needs a reason to think it is no password field", as
   assert.equal(type(picture("discord", "Log in"))?.ask, "Type “hello” in x?", "its own sign-in, with the label not read");
   assert.ok(type(picture("odd", "Send me a link", "Type it here"))?.ask);
   // a field that says it itself, however it is filled in
-  for (const step of [{ do: "type", text: "x" }, { do: "set", target: { ref: "e1" }, text: "x" }] as Step[]) for (const [name, no] of [["Password", true], ["Verification code", true], ["Search passwords", false], ["Name", false]] as const) {
+  for (const step of [{ do: "type", text: "x" }, { do: "set", target: { ref: "e1" }, text: "x" }] as Step[]) for (const [name, no] of [["Password", true], ["Client secret", true], ["Verification code", true], ["Search passwords", false], ["Name", false]] as const) {
     const field: Control = { ref: "e1", role: "entry", name };
     assert.equal(!!risk(step, { look: screen([field]), focused: field }, field)?.refuse, no, `${step.do} ${name}`);
   }
