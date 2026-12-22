@@ -217,8 +217,16 @@ export function ChatComposerInput({ ref, ...props }: {
           button.append(icon, name, size);
           button.addEventListener("mousedown", event => event.preventDefault());
           button.addEventListener("click", () => { if (active.current) setPreview({ image, draft: active.current }); });
-          dom.append(button);
-          return { dom, stopEvent: event => event.target === button || button.contains(event.target as Node & HTMLElement) };
+          const drop = document.createElement("button");
+          drop.type = "button";
+          drop.className = "composer-inline-image-remove";
+          drop.setAttribute("aria-label", `Remove ${image.name}`);
+          drop.title = "Remove";
+          drop.textContent = "×";
+          drop.addEventListener("mousedown", event => event.preventDefault());
+          drop.addEventListener("click", () => { if (active.current && !latest.current.readOnly) remove(active.current, [image.id], true); });
+          dom.append(button, drop);
+          return { dom, stopEvent: event => event.target === drop || event.target === button || button.contains(event.target as Node & HTMLElement) };
         },
       },
     });

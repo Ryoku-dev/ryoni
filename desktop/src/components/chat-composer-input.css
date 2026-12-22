@@ -11,4 +11,7 @@
 .composer-inline-image-name { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
 .composer-inline-image-open small { font-size: 10px; font-variant-numeric: tabular-nums; }
 .composer-inline-image-open:is(:hover, :focus-visible) .composer-inline-image-name { text-decoration: underline; }
+.composer-inline-image-remove { display: inline-grid; place-items: center; inline-size: 16px; block-size: 16px; margin-inline-start: 2px; vertical-align: -2px;
+  color: var(--muted); border-radius: var(--radius-sm); font-size: 14px; line-height: 1; cursor: pointer; }
+.composer-inline-image-remove:is(:hover, :focus-visible) { color: var(--ink); background: var(--hover); }
 .composer-inline-image.ProseMirror-selectednode { outline-color: var(--focus); outline-width: 1px; }

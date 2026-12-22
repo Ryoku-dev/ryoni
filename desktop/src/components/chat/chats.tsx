@@ -265,6 +265,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const queueReady = !tooLong && busy && !intent && detail?.connected && !attachments.length && !imageDraft.busy &&
     !mentions.selected.length && !draft.trimStart().startsWith("/");
   const hasMessage = !!draft.trim() || !!attachments.length;
+  // A lone "/" only opens the command menu, so the send button stays off until there is more.
+  const canSend = hasMessage && (draft.trim() !== "/" || !!attachments.length);
   const canQueue = queueReady && !!draft.trim();
   const commands = commandsOpen ? matchCommands(detail?.commands ?? [], draft.startsWith("/") ? draft : "/", harness === "omp", composing) : [];
 
@@ -1514,9 +1516,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                   <VoiceComposerControl key={`${selected}:${intent?.kind ?? "chat"}`} ref={voice} composer={input}
                     project={current ? current.local ? undefined : current.cwd : activeProject} disabled={starting || !!waiting || stopping || sending}
                     onActiveChange={setDictating} openSettings={() => onSettings("voice")} />
-                  {composing ? <Button type={hasMessage || dictating ? "submit" : "button"} size="sm" aria-label={hasMessage || dictating ? "Send" : undefined}
-                    disabled={tooLong || creating || imageDraft.busy || !ready || !nextChat.ready} onClick={() => { if (!hasMessage && !dictating) void startChat(); }}>
-                    {creating ? "Starting…" : hasMessage || dictating ? <>Send <ArrowUp /></> : <>Start chat <ArrowRightIcon /></>}
+                  {composing ? <Button type={canSend || dictating ? "submit" : "button"} size="sm" aria-label={canSend || dictating ? "Send" : undefined}
+                    disabled={tooLong || creating || imageDraft.busy || !ready || !nextChat.ready} onClick={() => { if (!canSend && !dictating) void startChat(); }}>
+                    {creating ? "Starting…" : canSend || dictating ? <>Send <ArrowUp /></> : <>Start chat <ArrowRightIcon /></>}
                   </Button> : intent || inlineCommand ? <Button type="submit" size="icon-sm" aria-label={intent ? "Set goal" : "Send"} title={intent ? undefined : `Send to ${harnessName}`}
                     disabled={tooLong || !detail?.connected || (!draft.trim() && !dictating) || commandPending}><ArrowUp /></Button>
                     : busy || stopping ? <>{detail?.connected && <OmpQueueSend mode={queueMode} change={setQueueMode} pending={queuePending || stopping}
@@ -1524,7 +1526,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                     <Button size="icon-sm" type="button" variant="outline" aria-label={`Stop ${harnessName}`} title="Stop and restore queued messages"
                       disabled={stopping || queuePending || !detail?.connected}
                       onClick={() => void stopCurrentTurn()}><Square /></Button></>
-                    : <Button type="submit" size="icon-sm" aria-label="Send" title={`Send to ${harnessName}`} disabled={tooLong || imageDraft.busy || changingAccess || (!draft.trim() && !attachments.length && !dictating)}><ArrowUp /></Button>}
+                    : <Button type="submit" size="icon-sm" aria-label="Send" title={`Send to ${harnessName}`} disabled={tooLong || imageDraft.busy || changingAccess || (!canSend && !dictating)}><ArrowUp /></Button>}
                 </div>
               </InputGroupAddon>
             </InputGroup>

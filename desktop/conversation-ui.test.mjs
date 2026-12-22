@@ -34,6 +34,12 @@ const fixture = String.raw`
       "\n~~~\n\n| " + columns.join(" | ") + " |\n" + "| --- ".repeat(columns.length) + "|\n| " + columns.join(" | ") + " |\n\n- Keep focus\n  - " + "Tab".repeat(123);
     messages.pop();
   }
+  if (view === "table") {
+    // Short first column, long prose after it: the squeezed header is what used to split mid-word.
+    const prose = "Spread the money across many companies and hold it for years so one bad year cannot undo the rest. ".repeat(3);
+    messages[1].text = "| Strategy | Expected return | Risk notes |\n| --- | --- | --- |\n| Index funds | " + prose + " | " + prose + " |\n| Bonds | " + prose + " | " + prose + " |";
+    messages.pop();
+  }
   if (view === "empty-goal" || view === "first-send") {
     chat.title = "New conversation";
     messages.length = 0;
@@ -1593,6 +1599,38 @@ async function check(capture) {
 
   // The send control keeps one name, a new chat hands over at once, and a keystroke is not a draft.
   // The "Stopped." note belongs to the stop, not to the chat: the next send clears it.
+  const want = name => !process.env.RYONI_ONLY || process.env.RYONI_ONLY.split(",").includes(name);
+
+  async function tableHeaders() {
+    win.setContentSize(760, 900);
+    await load("table,ryoku-dark");
+    await find(".omp-markdown-table th");
+    const split = await read(() => [...document.querySelectorAll(".omp-markdown-table th")].filter(th => {
+      const range = document.createRange();
+      range.selectNodeContents(th);
+      return range.getClientRects().length > 1;
+    }).map(th => th.textContent));
+    assert.deepEqual(split, [], "no table header breaks across lines");
+  }
+
+  async function attachmentRemove() {
+    win.setContentSize(1380, 930);
+    await load("omp,ryoku-dark");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "/");
+    });
+    await wait(150);
+    assert.ok(await read(() => document.querySelector('.composer-tools [aria-label="Send"]')?.disabled), "a lone slash does not arm Send");
+    await read(() => document.execCommand("insertText", false, "help"));
+    await until(() => document.querySelector('.composer-tools [aria-label="Send"]')?.disabled === false);
+    await click('[aria-label="Open keyboard guide in browser at example.org"]');
+    await click('[aria-label="Attach browser screenshot to draft"]');
+    await until(() => !!document.querySelector(".ProseMirror .composer-inline-image-open"));
+    await click('.ProseMirror .composer-inline-image-remove');
+    await until(() => !document.querySelector(".ProseMirror .composer-inline-image"));
+  }
+
   async function stoppedNote() {
     win.setContentSize(1440, 900);
     await load("approval");
@@ -2600,6 +2638,9 @@ async function check(capture) {
   assert.equal(await read(() => window.actions.find(a => a.op === "init")?.workspace.preferences.sharedModel.model), "saved");
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
+  if (want("table")) await tableHeaders();
+  if (want("attach")) await attachmentRemove();
+  if (process.env.RYONI_ONLY) { app.exit(); return; }
   await firstDraft();
   await deleteChats();
   await deleteChats("wallpaper-light");
@@ -2678,6 +2719,6 @@ test("project and bot conversations preserve drafts, notes, source navigation an
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script>window.looks=' + JSON.stringify(looks) + ';</script><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), "(" + check + ")(" + JSON.stringify(capture) + ").catch(e => { console.error(e); require('electron').app.exit(1); });");
   execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--disable-dev-shm-usage", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 400_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 400_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, RYONI_ONLY: process.env.RYONI_ONLY ?? "" }, encoding: "utf8", stdio: "pipe",
   });
 });
