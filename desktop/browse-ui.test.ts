@@ -372,6 +372,13 @@ test("an outlet is read when its page was prefetched, and one with no page at al
   assert.deepEqual(unreadOutlets("USA Today, AP, CBS, Axios, The Hill and Barron's agree.", sources), ["AP", "USA Today", "CBS News", "Axios", "The Hill", "Barron's"]);
 });
 
+test("each chip in the closing row names its site, so no number stands bare", () => {
+  const html = shownWith("Reuters reports the vote.", [{ url: "https://www.bbc.com/news/a", title: "A", opened: true }, { url: "https://www.cnbc.com/b", title: "B", opened: true }]);
+  const row = /<p class="omp-sources">.*?<\/p>/u.exec(html)?.[0] ?? "";
+  assert.match(row, />1 bbc\.com</u);
+  assert.match(row, />2 cnbc\.com</u);
+});
+
 test("a product word is not read as an outlet unless named as one", () => {
   assert.deepEqual(unreadOutlets("Wired headphones, a Guardian game, Forbes and Bloomberg", []), []);
   assert.deepEqual(unreadOutlets("The Guardian and Bloomberg News report it.", []), ["The Guardian", "Bloomberg"]);

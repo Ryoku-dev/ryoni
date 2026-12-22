@@ -482,14 +482,16 @@ const markdownComponents: Components = {
 };
 
 /** A small numbered chip that opens the page a paragraph came from. */
-function AnswerCite({ source, n }: { source: OmpSource; n: number }) {
+function AnswerCite({ source, n, named = false }: { source: OmpSource; n: number; named?: boolean }) {
   const browse = useContext(ShownContext)?.browse;
   const url = ompSourceUrl(source.url);
   if (!url) return null;
   const site = hostOf(url);
   const label = `${source.title?.trim() || site} · ${site}`;
-  if (!browse) return <a className="omp-citation" href={url} title={label} aria-label={`Open source ${n}: ${label}`}>{n}</a>;
-  return <button type="button" className="omp-citation" title={label} aria-label={`Open source ${n}: ${label}`} onClick={() => browse(url)}>{n}</button>;
+  // The closing row has no sentence beside a chip, so it carries the site name a bare number lacks.
+  const shown = named ? `${n} ${site.replace(/^www\./u, "")}` : n;
+  if (!browse) return <a className="omp-citation" href={url} title={label} aria-label={`Open source ${n}: ${label}`}>{shown}</a>;
+  return <button type="button" className="omp-citation" title={label} aria-label={`Open source ${n}: ${label}`} onClick={() => browse(url)}>{shown}</button>;
 }
 
 /** The plain words of a rendered paragraph, which is what a source is named by. */
@@ -554,7 +556,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
         return media && url.startsWith("/") || ompSourceUrl(url) || documentLink?.resolve(url) ? url : "";
       }}>{text}</Markdown>
     {(footer.length > 0 || unread.length > 0) && <p className="omp-sources">
-      {footer.length > 0 && <><span>Sources</span>{footer.map(source => <AnswerCite key={source.url} source={source} n={sources!.indexOf(source) + 1} />)}</>}
+      {footer.length > 0 && <><span>Sources</span>{footer.map(source => <AnswerCite key={source.url} source={source} n={sources!.indexOf(source) + 1} named />)}</>}
       {unread.length > 0 && <span className="omp-unopened">{footer.length > 0 ? " · " : ""}Not read: {unread.join(", ")}</span>}
     </p>}
   </div>;
