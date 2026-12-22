@@ -49,16 +49,16 @@ const guide = {
   chat: "Start a chat with Ctrl+N. Choose a project, model and access in the composer. Ctrl+K finds conversations and actions. Quote an excerpt to discuss it or share a conversation explicitly. Use Settings → Chat for text size, code wrapping and activity display.",
   models: "Settings › Models connects providers for Ryoni. Ryoni Auto tries your free providers first, then the paid ones you turn on. While a Ryoku Ember plan is active, new chats and bots on the default use Ryoku Ember; otherwise Ryoni Auto. Ember is also in the model menu and works in Ryoni and Ryoku only. Settings › Other agents selects the new-chat agent and default bot model. A bot can have its own model. Manage OMP accounts in Settings › OMP › Accounts.",
   access: "The chat access menu controls local tool approvals. New chats and bots start with Full access. Ask for approval and bot read-only modes are available. Separate connector, desktop, secret and memory controls still apply. A bot normally works in its own folder or in the chosen project.",
-  desktop: "Settings › Browser and computer controls agent browsing and computer use. Settings › Oni Helper connects the selection assistant. Super + Alt + Space opens it by default. The Ryoku browser extension follows the desktop palette and optionally helps with text and images.",
+  desktop: "The Agent desktop control switch is in Settings › Desktop. Settings › Browser and computer controls agent browsing and has an Open Ryoku page button that goes there. Settings › Oni Helper connects the selection assistant. Super + Alt + Space opens it by default. The Ryoku browser extension follows the desktop palette and optionally helps with text and images.",
   memory: "Settings → Memory is shared context. Bot memory belongs to the individual assistant. Review proposed notes before saving. Secrets belong in a private credential request, never in memory.",
   ryoku: "On a Ryoku desktop, desktop control adds local actions. Use the live desktop summary if this chat has one. Do not assume desktop control is on. For a slow or broken desktop, suggest the Doctor button next to Settings in Ryoni's left rail if present, or System check in Ryoku Settings.",
-  settings: "Open Settings and use the search field. Ryoni has General, Chat, Voice and Models. The desktop group (Ryoku on Ryoku) has Ryoku, Oni Helper and Browser and computer. Agents has Other agents, Memory, Skills, Connectors and Secrets. Advanced has Code search (Prowl), Remote machines, OMP and About.",
+  settings: "Open Settings and use the search field. Ryoni has General, Chat, Voice and Models. The desktop group (Ryoku on Ryoku) has Desktop, Oni Helper and Browser and computer. Agents has Other agents, Memory, Skills, Connectors and Secrets. Advanced has Code search (Prowl), Remote machines, OMP and About.",
 };
 /** The topics that read differently on a computer without Ryoku. */
 const guideElsewhere: Partial<typeof guide> = {
   desktop: "Settings › Browser and computer controls agent browsing. Computer use and Oni Helper are not available on this computer.",
   ryoku: "This computer is not running Ryoku, so there are no desktop actions, Ryoku Settings or Doctor here.",
-  settings: guide.settings.replace("The desktop group (Ryoku on Ryoku) has Ryoku, Oni Helper and Browser and computer.", "Desktop has Oni Helper and Browser and computer."),
+  settings: guide.settings.replace("The desktop group (Ryoku on Ryoku) has Desktop, Oni Helper and Browser and computer.", "Desktop has Oni Helper and Browser and computer."),
 };
 const guideFor = (topic: keyof typeof guide, ryoku?: boolean) => !ryoku && guideElsewhere[topic] || guide[topic];
 const helpTopics: Record<Exclude<keyof typeof guide, "ryoku">, RegExp> = {

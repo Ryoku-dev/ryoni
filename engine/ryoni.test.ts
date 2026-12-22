@@ -1190,6 +1190,13 @@ test("Ryoni lists the live desktop groups in plain words", async t => {
   }
 });
 
+test("the desktop guide names the page that holds the control switch", async () => {
+  const { productContext } = await import("./src/conversation-tools");
+  const text = productContext("How do I turn on desktop control in Ryoni?", { ryoku: true })!;
+  assert.match(text, /Agent desktop control switch is in Settings › Desktop/);
+  assert.doesNotMatch(text, /Browser and computer controls agent browsing and computer use/, "that page only has a link to the Desktop page");
+});
+
 test("a reachable desktop that was never connected reads as off", async t => {
   const { ryokuDesktopState, ryokuDesktopOff, ryokuDesktopNote, ryokuDesktopDown, ryokuDesktopOffUnattended, forgetRyokuManifest } = await import("./src/integrations/ryoku/ryoku-agent");
   const manifest = { version: 1, live: true, operations: [{ id: "window.focus", label: "Focus a window", access: "read" as const, arguments: [] }] };
