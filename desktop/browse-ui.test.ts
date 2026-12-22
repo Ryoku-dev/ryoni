@@ -404,3 +404,9 @@ test("the button that opens the rest of the sources says what it does", () => {
   const html = renderToStaticMarkup(createElement(SourceList, { sources, cards: [], label: "Web" }));
   assert.match(html, /aria-label="Show 2 more sources"/u);
 });
+
+test("a table wraps inside its bubble, so a narrow chat beside the side browser never cuts the Source column", () => {
+  const css = readFileSync("src/components/chat/transcript.css", "utf8");
+  assert.match(css, /\.omp-markdown-table\s*\{[^}]*min-width:\s*0/u, "the wrapper may shrink below its table and scroll");
+  assert.match(css, /\.omp-markdown-table :is\(th, td\)\s*\{[^}]*overflow-wrap:\s*anywhere/u, "a long link in a cell breaks instead of widening the table");
+});
