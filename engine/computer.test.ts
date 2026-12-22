@@ -1427,6 +1427,7 @@ test("a page's text that reads like a button is one, and a number field is not",
 });
 test("lines after an editor or a pager are not read as commands", () => {
   for (const first of ["nvim vt.txt", "vim a", "nano a", "less a", "man ls", "git log", "cat", "grep x", "bat a", "ls; less a"]) assert.ok(!onlyReads(`${first}\nls`), first);
+  assert.ok(!onlyReads("git diff *") && !onlyReads("git show *.c"));
   assert.ok(onlyReads("ls\npwd\ncat a.txt\ngit status") && onlyReads("ls\nnvim a.txt"));
 });
 test("addresses that run a script are seen however they are written", () => {
@@ -1501,6 +1502,37 @@ test("a link that ends something is the owner's", () => {
   const press = (name: string) => { const link: Control = { ref: "e1", role: "link", name, box: [10, 10, 90, 20] }; return risk(parseStep("click e1"), { look: web([link]) }, link)?.hand; };
   for (const name of ["Leave this group", "Overwrite", "Replace", "Unlink", "Forget this device", "Disconnect", "Report spam", "Disable account", "Turn off 2FA", "End session"]) assert.ok(press(name), name);
   for (const name of ["Share", "Print", "Install", "Reports", "Turn", "How to restore a chair", "Leave no trace: a guide to hiking"]) assert.equal(press(name), undefined, name);
+});
+test("code is written and saved, and the owner runs it", () => {
+  const look = (app: string, controls: Control[] = []) => screen(controls, { windows: [{ id: "a1", app, title: "main.py", focused: true }] });
+  const text: Control = { ref: "e3", role: "text", name: "", states: ["multi-line", "editable", "focused"], box: [10, 60, 900, 600] };
+  for (const app of ["code", "codium", "geany", "org.kde.kate", "jetbrains-pycharm-ce", "org.thonny.Thonny", "rstudio", "org.gnome.Builder", "dev.zed.Zed", "emacs"]) {
+    const key = (keys: string) => risk(parseStep(`key ${keys}`), { look: look(app, [text]), focused: text, typed: "x" })?.hand;
+    for (const keys of ["f5", "ctrl+f5", "shift+f10", "f9", "ctrl+shift+b", "ctrl+r", "shift+enter", "ctrl+t", "ctrl+shift+s"]) assert.ok(key(keys), `${app} ${keys}`);
+    for (const keys of ["ctrl+s", "ctrl+z", "ctrl+f", "enter", "ctrl+shift+left", "tab", "f3"]) assert.equal(key(keys), undefined, `${app} ${keys}`);
+  }
+  for (const name of ["Run", "Run Python File", "Run and Debug", "Build & Run", "Start Debugging", "Run in Konsole", "Print directly", "Overwrite photo.png", "Burn disc"]) assert.ok(risk(parseStep("click e1"), { look: look("geany", [button("e1", name)]) }, button("e1", name))?.hand, name);
+  assert.equal(risk(parseStep("click e1"), { look: look("org.gnome.TextEditor", [button("e1", "Print Preview")]) }, button("e1", "Print Preview")), undefined);
+  assert.equal(risk(parseStep("key f5"), { look: look("org.gnome.Nautilus") }), undefined);
+});
+test("a program among the files is the owner's to open", () => {
+  const item = (name: string): Control => ({ ref: "e1", role: "list item", name, box: [10, 10, 90, 90], states: ["selected", "focused"] });
+  const look = (name: string) => screen([item(name)], { windows: [{ id: "a1", app: "org.gnome.Nautilus", title: "Downloads", focused: true }] });
+  for (const name of ["setup.sh", "Game.AppImage", "x.run", "cleanup.py", "wipe.desktop"]) {
+    assert.ok(risk(parseStep("double e1"), { look: look(name) }, item(name))?.hand, name);
+    assert.ok(risk(parseStep("key enter"), { look: look(name), focused: item(name) })?.hand, name);
+    if (name !== "wipe.desktop") assert.equal(risk(parseStep("click e1"), { look: look(name) }, item(name)), undefined, name);
+  }
+  assert.equal(risk(parseStep("double e1"), { look: look("report.odt") }, item("report.odt")), undefined);
+});
+test("saving a page by its shortcut is the owner's, and a web editor's is not", () => {
+  const key = (title: string, app = "firefox") => risk(parseStep("key ctrl+s"), { look: screen([{ ref: "e1", role: "document web", name: title }], { windows: [{ id: "a1", app, title, focused: true }] }) })?.hand;
+  assert.ok(key("Edit Post - WordPress"));
+  assert.equal(key("Notes - Google Docs"), undefined);
+  assert.equal(key("main.py", "code"), undefined);
+});
+test("a password's label in a picture is known in more languages, and as it is misread", () => {
+  for (const name of ["Contrasefia", "Wachtwoord", "Hasto", "Sifre", "PIN", "Lösenord"]) assert.ok(risk(parseStep("type hunter2"), { look: screen([{ role: "screen text", name: "Welkom" }, { role: "screen text", name }], { windows: [{ id: "a1", app: "chromium", title: "Sign in", focused: true }] }) })?.refuse, name);
 });
 test("a button of an app can have opened a menu that is not listed", () => {
   const rows = screen([button("e1", "More"), { ref: "e2", role: "list item", name: "one", box: [10, 200, 90, 20] }]);

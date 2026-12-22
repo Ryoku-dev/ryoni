@@ -28,13 +28,13 @@ const riskyWhole = /^(order|merge|sign|schedule|share now|join (?:the )?(?:call|
 // On a page this alone tells other people something; the second kind ends a form that was filled in.
 const tells = /^(?:like|follow|join|connect|rsvp|attend|going|interested|count me in|i['’]?m in|upvote|downvote|endorse|claim|redeem|maybe|decline)$/iu;
 // in any app these end what was there, or reach someone
-const destroys = /^(?:overwrite|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn|format|flash|partition|write|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
+const destroys = /^(?:overwrite(?: [^….]+(?:\.\w+)?)?|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn(?: [^….]+)?|write (?:image|iso|disc|to [^….]+)|format|flash|partition|write|(?:start )?clon(?:e|ing)|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
 // the same as a line of a menu; three dots mean that a question follows
-const reaches = /^(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|upload(?: [^….]+)?|share(?: [^….]+)?|print|restore|forget(?: [^….]+)?|clean(?: ?up| all)?(?: [^….]+)?|free up [^….]+|flush [^….]+|clear (?:[^….]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^….]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^….]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^….]+)?|sweep(?: [^….]+)?|prune(?: [^….]+)?|apply all operations|leave(?! full)(?: [^….]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^….]+)?|answer|run as (?:a )?program|report [^….]+|turn off|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
+const reaches = /^(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|upload(?: [^….]+)?|share(?: [^….]+)?|print(?! preview)(?: [^….]+)?|run(?: [^….]+)?|debug(?: [^….]+)?|(?:start|run) debugging|(?:re)?build(?: [^….]+)?|compile(?: [^….]+)?|execute(?: [^….]+)?|close channel|restore|forget(?: [^….]+)?|clean(?: ?up| all)?(?: [^….]+)?|free up [^….]+|flush [^….]+|clear (?:[^….]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^….]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^….]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^….]+)?|sweep(?: [^….]+)?|prune(?: [^….]+)?|apply all operations|leave(?! full)(?: [^….]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^….]+)?|answer|run as (?:a )?program|report [^….]+|turn off|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
 // what a page draws as a button from a piece of text
 const calls = /^(?:(?:i )?agree|accept|done|finish|(?:get|start|join|try|claim|grab|become|unlock|continue|yes)(?: \S+){0,3})$/iu;
 // a link is mostly read by where it leads; these end something wherever they stand
-const cuts = /^(?:leave (?:this |the )?(?:group|server|team|organi[sz]ation|channel|community|chat|room)|unlink|disconnect|revoke|disable|deactivate|turn off|end (?:all )?sessions?|report|forget|overwrite|replace|restore|empty|wipe|clear|remove|reset)(?: \S+){0,4}$/iu;
+const cuts = /^(?:leave (?:this |the )?(?:group|server|team|organi[sz]ation|channel|community|chat|room)|unlink|disconnect|revoke|disable|deactivate|turn off|end (?:all )?sessions?|report|forget|overwrite|replace|restore|empty|wipe|clear|remove|reset|drop|truncate|trash|i agree|one-click|grant access|make (?:an? )?(?:admin|owner|moderator))(?: \S+){0,4}$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
 // A cookie banner's own button. Stopping at each teaches people to press without reading. A bare Accept or Allow can be a contract or an app's access.
 const consent = /^(?:accept|allow|reject|decline)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$|^(?:alle(?: cookies)? akzeptieren|tout accepter|accepter tout|aceptar tod[oa]s?(?: las cookies)?|accetta tutt[io]|aceitar tud[oa]s?|alles accepteren|принять вс[её])$/iu;
@@ -126,6 +126,12 @@ const fileApp = /nautilus|dolphin|thunar|nemo|pcmanfm|caja|files|krusader/i;
 const browserApp = /firefox|chrom|brave|vivaldi|opera|edge|zen|librewolf|waterfox|epiphany|floorp|helium|falkon|konqueror|thorium|mullvad|palemoon|seamonkey|nyxt|browser/i;
 const webEditor = /\b(?:google (?:docs|sheets|slides)|word|excel|powerpoint|onlyoffice|collabora|overleaf|notion|figma|canva|photopea)\b/i;
 const webChat = /\b(discord|telegram|slack|whatsapp|messenger|microsoft teams|google chat|mattermost|zulip)\b/i;
+// they run what was typed, and what a folder's own files say, at a key
+const codeApp = /codium|\bcode\b|code-oss|code-url|vscode|cursor|windsurf|\bzed\b|zeditor|geany|\bkate\b|kwrite|kdevelop|pycharm|intellij|\bidea\b|jetbrains|clion|webstorm|goland|\brider\b|phpstorm|rubymine|rustrover|android-studio|rstudio|spyder|thonny|\bidle\b|qtcreator|gnome\.builder|eclipse|netbeans|sublime|godot|arduino|jupyter|emacs|lapce|pulsar|bluefish|codeblocks|octave|matlab|texstudio|texmaker|kile/i;
+// what surely only writes, moves, looks or saves there
+const codeKeys = /^(?:(?:(?:ctrl|shift|alt)\+)*(?:up|down|left|right|home|end|page_?up|page_?down|prior|next|tab|escape)|(?:shift\+)?.|enter|return|kp_enter|space|backspace|delete|menu|f1|f2|f3|shift\+f3|f11|ctrl\+(?:[acfghlnopsvwxyz,/]|space|backspace|delete)|ctrl\+shift\+[fgnopvz])$/iu;
+// opened, they run
+const programs = /\.(?:desktop|sh|bash|zsh|fish|py|pl|rb|js|jar|exe|msi|bat|run|appimage|flatpakref|flatpak|deb|rpm|ps1|command)$/i;
 const sqlApp = /dbeaver|pgadmin|datagrip|beekeeper|mysql-workbench|sqlitebrowser|heidisql|tableplus/i;
 const terminalApp = /kitty|foot|alacritty|konsole|terminal|ghostty|wezterm|ptyxis|xterm|console|tilix|warp/i;
 
@@ -214,7 +220,7 @@ const secretField = new RegExp(`${secretWord}|\\b(?:pin|puk|passkey|mnemonic|cvv
 // A code signs in or pays, unless it is one of these
 const codeField = /(?:^|[^\p{L}]|\p{L}{4,})(?:code|kod|kód|kodu|cod|kode|codice|código|koodi|код)s?(?!\p{L})/iu;
 const plainCode = /(?:post(?:al)?|zip|promo(?:tion(?:al)?)?|coupon|discount|voucher|gift|referral|country|area|product|item|source|qr|language|colou?r|error|status|currency|airport|booking|class|course|tax|dress|bar|dial(?:ling)?|branch|sort|rabatt|gutschein|länder)[ -]?code|code (?:editor|cell|block|review|search|snippet|view|postal|promo|barre)|c[óo]dig?[oc]e? (?:postale?|promo\p{L}*|fiscale|de (?:descuento|país|barras))|почтов|промокод/iu;
-export const secretName = (name = "") => secretField.test(name) || codeField.test(name) && !plainCode.test(name);
+export const secretName = (text = "") => { const name = text.slice(0, 400); return secretField.test(name) || codeField.test(name) && !plainCode.test(name); };
 // the last line of a terminal that asks for one: "cat password" does not
 const secretPrompt = new RegExp(`(?:${secretWord}|\\b(?:pin|otp|code)\\b)[^:：]{0,80}[:：>?][\\s*•●·]*$`, "iu");
 /** What typed text presses along the way. */
@@ -234,6 +240,8 @@ export const addressBar = (look: Look) => {
   return browserApp.test(front?.app ?? "") ? before.find(c => takesText(c) && seeks(c.name)) : undefined;
 };
 // the label of a field, not a line that mentions one
+// alone on a line, and as a reader of English letters sees it: "Contrasefia", "Hasto"
+const drawnSecret = /^\W*(?:contrase\S{1,3}a|wachtwoord|has[lłt1i]o|heslo|jelsz[oó6]|parola|[sş§$]ifre|l[oö]senord|passord|adgangskode|salasana|kennwort|pin(?: code)?)\W*$/iu;
 const passwords = /^\W?sudo[\])}|]|^(?=(?:\S+\s+){0,6}\S+\s*$)(?:(?:(?:enter|type|your|the|master|current|new|old|confirm|repeat|choose|create)\s+)*(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)|(?:\S+ ){0,4}\W?(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)(?: for \S+(?=:))?\s*(?:\*|:|\(required\))?$)/i;
 const middle = ([x, y, w, h]: number[]): Point => [x + w / 2, y + h / 2];
 const within = ([x, y, w, h]: number[], at: Point) => at[0] >= x && at[1] >= y && at[0] < x + w && at[1] < y + h;
@@ -279,7 +287,7 @@ export function onlyReads(text: string): boolean {
   if (line.split(/[\n\r]+/).slice(0, -1).some(row => !row.split(/\|\|?|&&|;/).every(part => quiet.test(part.trim())))) return false;
   return line.split(/\|\|?|&&|;|[\n\r]+/).map(part => part.trim().replace(/ +/g, " ")).every(part => !part.includes("&")
     && (part.match(/(?<= )--[^\s=]*/g) ?? []).every(option => longOptions.has(option.slice(2)))
-    && (reads.has(part.split(" ")[0]) && !writes.test(part) || readsOnly.some(known => known.test(part))));
+    && (reads.has(part.split(" ")[0]) && !writes.test(part) || readsOnly.some(known => known.test(part)) && !/^git .*[*?[]/.test(part)));
 }
 // what ends by itself and reads no keys
 const quiet = /^(?:$|(?:ls|ll|la|tree|pwd|cd|echo|printf|stat|file|du|df|free|uptime|uname|whoami|id|groups|date|which|type|mkdir|touch|basename|dirname|realpath|git (?:status|add))(?: |$)|(?:cat|head|wc) (?:-\S+ )*[^-\s])/;
@@ -305,7 +313,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const hand = (what: string, on?: Control): Risk => ({ hand: `${what} ${where}`, on });
   const listed = now.look.controls.some(c => c.role !== "screen text");
   const inChat = chatApp.test(front?.app ?? "") || browserApp.test(front?.app ?? "") && webChat.test(front?.title ?? "");
-  const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && (c.name ?? "").length < 120 && passwords.test(c.name ?? ""));
+  const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && (c.name ?? "").length < 120 && (passwords.test(c.name ?? "") || drawnSecret.test(c.name ?? "")));
   const inField = now.focused && takesText(now.focused);
   // one drawn in a page, as VS Code and web consoles have, is a text field to the outside
   const terminalName = (into?: Control) => !!into && /\b(?:terminal|xterm|console|shell)\b/i.test(into.name ?? "") && !searches.test((into.name ?? "").trim());
@@ -397,6 +405,10 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
       : { refuse: "A paste with a line break runs at once, and running this is the owner's to do. Paste it without the line break, then write key enter." };
     if (barred) return barred;
     if (inTerminal && !pastes(keys) && (!enters.test(keys) && !plainKeys.test(keys))) return hand(`Press ${step.keys}`);
+    if (!inTerminal && codeApp.test(front?.app ?? "") && !codeKeys.test(keys)) return hand(`Press ${step.keys}, which can run something,`);
+    // Pages take it for their own Save or Update, and that can be public at once. An editor in the web keeps drafts.
+    if (keys === "ctrl+s" && browserApp.test(front?.app ?? "") && !codeApp.test(front?.app ?? "") && !webEditor.test(front?.title ?? "")) return hand("Press ctrl+s to save on this page");
+    if (enters.test(keys) && fileApp.test(front?.app ?? "") && !inField && (now.focused ? programs.test(now.focused.name?.trim() ?? "") : now.look.controls.some(c => c.states?.includes("selected") && programs.test(c.name?.trim() ?? "")))) return hand("Press Enter to run the selected program");
     // which line of the menu it presses is not known
     if ((enters.test(keys) && (inTerminal || !terminalOnly.test(keys)) || /(^|\+)(kp_)?space$/.test(keys)) && (now.menu === "open" || now.menu && !inField && !inTerminal)) return hand(`Press ${step.keys} in the open menu`);
     if (sqlApp.test(front?.app ?? "") && /^(?:f5|f9|alt\+x|ctrl\+alt\+x)$/.test(keys)) return hand(`Press ${step.keys} to run the query`);
@@ -525,6 +537,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (works || presses && bins.test(name) && !cartMore.test(name.trim()) && !toCart.test(name.trim().toLowerCase()) || !drafts && ending(control, name.trim()) || pushes(control, name.trim()) || (presses || control?.role === "screen text") && reaching(name.trim())) return press(`Press ${says}`);
   // "Open link in new tab" opens what the menu belongs to
   if (now.menuOf && !/^(?:copy|inspect|cancel|save|bookmark)/i.test(name.trim())) return press(`Press ${says} for “${short(now.menuOf)}”`);
+  if ((step.do === "click" && step.count || 1) > 1 && fileApp.test(front?.app ?? "") && programs.test(name.trim())) return press(`Open ${says}, which is a program,`);
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
   if (risky || [name, label].some(text => /\w\.\w+[/?#]|:\/\//.test(text) && actingAddress(text))) return press(`Press ${says}`);
   if (control && option(now.look, control)) return undefined;
@@ -550,7 +563,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // a paper plane is often only an image or a row of the page, with a name of its own or none
   const rests = /^(?:image|icon|canvas|tool bar|status bar|panel|section|label|static)$/.test(control?.role ?? ""), item = /item|cell/.test(control?.role ?? "");
   if ((now.typed || filled) && !presses && (rests || item) && !undoes.test(front?.app ?? "") && (!control!.name?.trim() || (rests && (page || inChat) && !/^(?:label|static|section|panel)$/.test(control!.role) || /^(?:\P{L}+|.{0,20}\b(?:arrow|plane|submit|icon)\b.{0,10})$/iu.test(control!.name.trim())) && !sendsNothing(control!.name))) return press(`Press ${says}`);
-  if (presses && /^(?:(?:start|video|voice|audio) )*call\b/i.test(name.trim())) return press(`Press ${says}`);
+  if ((presses || inChat && control?.role === "screen text") && /^(?:(?:start|video|voice|audio) )*call\b/i.test(name.trim())) return press(`Press ${says}`);
   // an icon with no name could be a paper plane or a bin, whatever the model takes it for
   if (presses && !control?.name?.trim() && !inside && (page || now.typed || !label.trim())) return press(`Press ${says}`);
   // What sends a form can be called anything, so on a page only a name that surely does not is left to the agent.

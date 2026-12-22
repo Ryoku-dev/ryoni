@@ -663,8 +663,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (step.do === "set" || step.do === "type" ? !run.look?.typing && !searching(into!) : clipboard && !run.look?.typing && !(run.focused && searching(run.focused)) || step.do === "click" && /check|radio|combo|option|switch/.test(control?.role ?? "")) task.filled = true;
   if (step.do === "set" ? true : !/^(?:click|focus|type)$/.test(step.do) || step.do === "type" && step.text.includes("\t")) run.sure = false;
   if (step.do === "click" && step.button === "right") {
-    const left = risk({ ...step, button: undefined }, { look: run.look!, typed: run.typed, filled: task.filled }, control, "at" in step.target ? step.target.label : undefined);
-    run.menuOf = left?.hand && (control?.name || "at" in step.target && step.target.label || "this");
+    const target = step.target, left = [1, 2].map(count => risk({ do: "click", target, count }, { look: run.look!, typed: run.typed, filled: task.filled }, control, "at" in target ? target.label : undefined));
+    run.menuOf = left.some(danger => danger?.hand) ? control?.name || "at" in target && target.label || "this" : undefined;
   } else if (step.do === "key" && /^(?:menu|shift\+f10)$/.test(chord(step.keys))) {
     run.menuOf = run.focused && risk({ do: "click", target: { name: run.focused.name ?? "" } }, { look: run.look!, typed: run.typed, filled: task.filled }, run.focused)?.hand && (run.focused.name || "this");
   } else if (step.do === "click" || step.do === "window" || step.do === "open" || step.do === "key" && /enter|return|escape|space/i.test(step.keys)) run.menuOf = undefined;
