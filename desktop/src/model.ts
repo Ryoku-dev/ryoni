@@ -250,14 +250,14 @@ export function newBot(): Bot {
   };
 }
 
+/** A chat's list title from its first prompt: the first sentence, at most 40 characters, cut at a word. */
 export function titleFromPrompt(text: string) {
-  const line = text.trim().split("\n", 1)[0].replace(/\s+/g, " ");
-  if (line.length <= 56) return line;
-  const sentence = /^.{12,55}?[.?!](?=\s)/u.exec(line);
-  if (sentence) return sentence[0];
-  const start = Array.from(line.slice(0, 112)).slice(0, 55).join("");
-  const word = start.lastIndexOf(" ");
-  return (word >= 32 ? start.slice(0, word) : start) + "…";
+  const line = text.split("\n")[0].trim();
+  const sentence = line.match(/^.*?[.!?](?=\s|$)/)?.[0].replace(/[.!?]+$/, "") || line;
+  if (sentence.length <= 40) return sentence;
+  const cut = sentence.slice(0, 40);
+  const space = cut.lastIndexOf(" ");
+  return (sentence[40] === " " || space < 1 ? cut : cut.slice(0, space)).trim();
 }
 
 export function newThread(botId: string): Thread {

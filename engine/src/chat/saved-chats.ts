@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
+import { titleFromPrompt } from "../../../desktop/src/model";
 import type { OmpChat, OmpSubagent } from "../../../desktop/src/chat/chat-api";
 import type { OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { ChatImageRef } from "../../../desktop/src/chat-images-api";
@@ -88,15 +89,7 @@ function forkOrigin(id: string, parent: string | undefined, createdAt: number | 
   return { id: sourceId, title: source?.title ?? missingParent, createdAt };
 }
 
-/** A chat's list title from its first prompt: the first sentence, at most 40 characters, cut at a word. */
-export function shortTitle(text: string) {
-  const line = text.split("\n")[0].trim();
-  const sentence = line.match(/^.*?[.!?](?=\s|$)/)?.[0].replace(/[.!?]+$/, "") || line;
-  if (sentence.length <= 40) return sentence;
-  const cut = sentence.slice(0, 40);
-  const space = cut.lastIndexOf(" ");
-  return (sentence[40] === " " || space < 1 ? cut : cut.slice(0, space)).trim();
-}
+export const shortTitle = titleFromPrompt;
 
 async function item(path: string, updated: number): Promise<ScannedChat | undefined> {
   const records = await sessionMetadata(path);

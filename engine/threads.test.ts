@@ -93,11 +93,16 @@ test("a command the owner denied is a denied step with no instruction text", () 
   assert.equal(saved("command not found").state, "error");
 });
 
-test("conversation titles keep the first question intact and truncate gracefully", () => {
-  assert.equal(titleFromPrompt("Which heading do I prefer for my weekly report? Give just the heading."), "Which heading do I prefer for my weekly report?");
-  assert.equal(titleFromPrompt("Review Menu.tsx and preserve focus on Escape.\nThen check the shortcut."), "Review Menu.tsx and preserve focus on Escape.");
-  assert.equal(titleFromPrompt("Would you review the highlighted change to the navigation menu?"), "Would you review the highlighted change to the…");
-  assert.equal(titleFromPrompt("🎨".repeat(70)).replace(/🎨/gu, ""), "…");
+test("the engine and the desktop make the same chat title", () => {
+  for (const prompt of [
+    "Which heading do I prefer for my weekly report? Give just the heading.",
+    "Review Menu.tsx and preserve focus on Escape.\nThen check the shortcut.",
+    "Would you review the highlighted change to the navigation menu?",
+    "Fix the login bug. Then also check the sign-up form.", "x".repeat(90), "🎨".repeat(70),
+  ]) assert.equal(titleFromPrompt(prompt), shortTitle(prompt));
+  assert.equal(titleFromPrompt("Would you review the highlighted change to the navigation menu?"), "Would you review the highlighted change");
+  assert.equal(titleFromPrompt("Fix the login bug."), "Fix the login bug");
+  assert.ok(!titleFromPrompt("Would you review the highlighted change to the navigation menu?").includes("…"));
 });
 
 test("subagent lifecycle and nested tools retain the assignment and provider under a single task", () => {
