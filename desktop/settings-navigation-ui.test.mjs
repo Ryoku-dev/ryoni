@@ -50,7 +50,7 @@ const fixture = `
 
 test("Settings keeps navigation light and opens search results and legacy links", async t => {
   const home = await mkdtemp(join(tmpdir(), "settings-nav-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const entry = join(import.meta.dirname, "settings-nav-test-entry.tsx");
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
@@ -289,7 +289,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
     }).catch(error => { console.error(error); app.exit(1); });
   `);
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x1024x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 45_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 45_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };

@@ -19,7 +19,7 @@ const fixture = `
 
 test("the cost chip opens its detail on Enter and on click", async t => {
   const home = await mkdtemp(join(tmpdir(), "chat-usage-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const entry = join(import.meta.dirname, "chat-usage-test-entry.tsx");
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
@@ -60,7 +60,7 @@ test("the cost chip opens its detail on Enter and on click", async t => {
     }).catch(error => { console.error(error); app.exit(1); });
   `);
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x1024x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 90_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 90_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
   assert.deepEqual(JSON.parse(output.trim().split("\n").at(-1)), { enter: true, closed: true, click: true });
 });

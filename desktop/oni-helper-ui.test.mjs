@@ -56,7 +56,7 @@ const fixture = `
 
 test("the model picker stays inside Settings and returns focus after a keyboard choice", async t => {
   const home = await mkdtemp(join(tmpdir(), "oni-picker-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const entry = join(import.meta.dirname, "oni-test-entry.tsx");
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
@@ -250,7 +250,7 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
     }).catch(error => { console.error(error); app.exit(1); });
   `);
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1780x1080x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
   const { sizes, rail, providers, choice, visible } = JSON.parse(output.trim());
   for (const { width, maxShift, scroll, inside, clear, overflow, focused } of sizes) {
@@ -331,7 +331,7 @@ const installFixture = `
 
 test("install shows progress, runs once, and reports failures and skipped shortcuts", async t => {
   const home = await mkdtemp(join(tmpdir(), "oni-install-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const entry = join(import.meta.dirname, "oni-install-test-entry.tsx");
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
@@ -424,7 +424,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
     }).catch(error => { console.error(error); app.exit(1); });
   `);
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
   const { busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps,
     emptyText, emptyRole, emptyInk, emptyWeight, leftRows, again, stray } = JSON.parse(output.trim());
@@ -493,7 +493,7 @@ const pollFixture = `
 
 test("the page finds a started helper and a browser that connects, and says a start that failed", async t => {
   const home = await mkdtemp(join(tmpdir(), "oni-poll-"));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const entry = join(import.meta.dirname, "oni-poll-test-entry.tsx");
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
@@ -528,7 +528,7 @@ test("the page finds a started helper and a browser that connects, and says a st
     }).catch(error => { console.error(error); app.exit(1); });
   `);
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 60_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 60_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
   const { failure, waiting, ready, idle } = JSON.parse(output.trim());
   assert.equal(failure, "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.");
