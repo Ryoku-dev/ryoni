@@ -1384,10 +1384,10 @@ async function check(capture) {
     await click('.activity-rail [aria-label="Settings"]');
     await wait(250);
     await picture("settings");
-    await until(() => document.querySelector('.settings-navigation [aria-selected="true"]')?.ariaLabel === 'Desktop');
+    await until(() => document.querySelector('.settings-navigation [aria-selected="true"]')?.ariaLabel === 'General');
     await key("/");
     await key("ArrowDown");
-    assert.equal(await read(() => document.querySelector(".settings-navigation [data-found]")?.ariaLabel), "Oni Helper");
+    assert.equal(await read(() => document.querySelector(".settings-navigation [data-found]")?.ariaLabel), "Chat");
     await fill('[aria-label="Search settings"][type=search]', "code wrap");
     await read(() => document.querySelector(".settings-search-field input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })));
     await wait(150);

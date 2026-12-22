@@ -61,7 +61,7 @@ const fixture = palettes => `
       {card && <RyokuCompanionCard workspace={workspace} change={save} call={call} />}
       {(!card || stored === "settings") && <AppSettings workspace={workspace}
         close={() => {}} change={card ? save : edit => { window.saved = edit({ preferences: { ryoku: preferences }, theme: "dark" }); }}
-        call={call} welcome={() => {}} credentialsChanged={() => {}} />}
+        call={call} welcome={() => {}} credentialsChanged={() => {}} initialSection={stored === "default" ? undefined : "ryoku"} />}
     </TooltipProvider></RyokuHost.Provider>;
   }
   createRoot(document.getElementById("root")).render(<Harness />);
@@ -135,6 +135,10 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
         });
         if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
       }
+      // Settings opens on General even on a Ryoku desktop, and the dialog holds the keyboard.
+      await win.loadFile(__dirname + "/index.html", { search: "light,default" });
+      await wait(500);
+      results.opening = await read(() => ({ page: document.querySelector('h1')?.textContent, focus: !!document.activeElement?.closest('.settings-modal-popup') }));
       // No Ryoport here: the reason a page did not open used to be drawn inside its card, so the press looked dead.
       await win.loadFile(__dirname + "/index.html", { search: "light,refuses" });
       await wait(500);
@@ -247,6 +251,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   const { section, connected, hub, chatButtons } = results.dark;
   // With no desktop session the Open Style and Open Displays buttons are off and say why, so the press is never a dead end.
   assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open Keyboard", "Open Displays"] });
+  assert.deepEqual(results.opening, { page: "General", focus: true });
   assert.deepEqual(results.dark.linksOff, [true, true]);
   assert.match(results.dark.linksReason, /Ryoku desktop session/);
   assert.deepEqual(results.light.linksOff, [false, false]);

@@ -56,7 +56,6 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   change: (update: (value: AppPreferences) => AppPreferences) => void;
 }) {
   const [wanted, wantedRow] = (initialSection ?? "").split("#");
-  // Keep it undefined with no page asked for: the caller's default section depends on it.
   const [picked, selectSection] = useState(initialSection && (renamed[wanted] ?? wanted));
   const [ompTab, setOmpTab] = useState((wanted && ompTabs[wanted]) || "accounts");
   const [browserView, setBrowserView] = useState<BrowserView>("visual");
@@ -74,7 +73,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   }
   const notify = workspace.preferences.chatAlerts ?? alertMode();
   const host = useRyokuHost();
-  const section = picked === "ryoku" && !host.status?.shell ? "general" : picked ?? (host.status?.shell ? "ryoku" : "general");
+  const section = picked === "ryoku" && !host.status?.shell ? "general" : picked ?? "general";
   const ryoku = workspace.preferences.ryoku;
   const follow = followsDesktop(ryoku);
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => patchRyokuPreferences(value, patch));

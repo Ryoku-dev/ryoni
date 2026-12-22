@@ -44,6 +44,14 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
     return () => media.removeEventListener("change", update);
   }, []);
 
+  // A slow mount can leave the keyboard on the button behind the dialog; put it on the page.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      if (!document.activeElement?.closest("[data-app-modal]")) scroll.current?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   const active = sections.find(section => section.id === selected) ?? sections[0];
   // The index lives in lib/settings-pages, so a result can only name a row this machine shows.
   const { groups: searchGroups, matches: hits, terms } = searchPages(sections, query);
