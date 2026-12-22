@@ -31,6 +31,8 @@ const tells = /^(?:like|follow|join|connect|rsvp|attend|going|interested|count m
 const destroys = /^(?:overwrite|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn|format|flash|partition|write|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
 // the same as a line of a menu; three dots mean that a question follows
 const reaches = /^(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|upload(?: [^….]+)?|share(?: [^….]+)?|print|restore|forget(?: [^….]+)?|clean(?: ?up| all)?(?: [^….]+)?|free up [^….]+|flush [^….]+|clear (?:[^….]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^….]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^….]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^….]+)?|sweep(?: [^….]+)?|prune(?: [^….]+)?|apply all operations|leave(?! full)(?: [^….]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^….]+)?|answer|run as (?:a )?program|report [^….]+|turn off|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
+// what a page draws as a button from a piece of text
+const calls = /^(?:(?:i )?agree|accept|done|finish|(?:get|start|join|try|claim|grab|become|unlock|continue|yes)(?: \S+){0,3})$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
 // A cookie banner's own button. Stopping at each teaches people to press without reading. A bare Accept or Allow can be a contract or an app's access.
 const consent = /^(?:accept|allow|reject|decline)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$|^(?:alle(?: cookies)? akzeptieren|tout accepter|accepter tout|aceptar tod[oa]s?(?: las cookies)?|accetta tutt[io]|aceitar tud[oa]s?|alles accepteren|принять вс[её])$/iu;
@@ -88,7 +90,7 @@ const labels = /^(?:(?:your|full|first|last|middle|user|company|street|e-?mail|p
 const cartMore = /^(?:in den (?:waren|einkaufs)korb(?: legen)?|ajouter au panier|añadir (?:al carrito|a la cesta)|agregar al carrito|aggiungi al carrello|adicionar ao carrinho|in den einkaufswagen|in winkelwagen|dodaj do koszyka|(?:добавить )?в корзину|加入购物车|加入購物車|カートに入れる|장바구니(?:에)? 담기)$/iu;
 const toCart = /^add (?:.{1,120} )?to (?:the |your |my )?(?:cart|basket|bag|wish ?list)(?:[\s·|–-]*[$€£¥₹]?[\d.,]+\s?[$€£¥₹]?)?$/u;
 // unless more is said: "Close with comment", "Select the yearly plan"
-const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trades?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?)(?![\p{L}\p{N}])|[$€£¥₹]/u;
+const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?)(?![\p{L}\p{N}])|[$€£¥₹]/u;
 function sendsNothing(name: string) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\([^()]*\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
   if (cartMore.test(text) || toCart.test(text) || small.test(text) || looksOnly.test(text) && !doesMore.test(text)) return true;
@@ -100,10 +102,10 @@ const acts = /^(?:unsub|unsubscribe|subscribe|activate|follow|unfollow|block|dep
 const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
 const joined = /^(?:(?:delete|remove|send|make|place|confirm|cancel|buy|pay|submit|approve|transfer|close|erase|withdraw|redeem)(?:my|the|this)?(?:account|post|user|order|money|payment|funds|now|all|item|comment|message|subscription)s?(?:\.\w+)?|del)$/i;
 export function actingAddress(text = "") {
-  if (/^\s*(?:javascript|data|vbscript):|^\s*[a-z]+:\/\/(?:quit|restart|kill|crash|hang|shorthang|inducebrowser\w+)\b/i.test(text)) return true;
+  if (/^(?:view-source:)*(?:javascript|data|vbscript):/i.test(text.replace(/\s+/g, "")) || /^\s*[a-z]+:\/\/(?:quit|restart|kill|crash|hang|shorthang|inducebrowser\w+)\b/i.test(text)) return true;
   return text.split(/\s+/).some(word => {
     // these only open a file or an empty mail
-    if (/^(?:file|mailto):/i.test(word)) return false;
+    if (/^(?:file|mailto):|^(?:https?:\/\/)?[\w.-]+\.(?:wikipedia|wiktionary)\.org\/wiki\//i.test(word)) return false;
     if (/\/(?:pull|merge_requests)\/\d+\/merge\b/i.test(word)) return true;
     const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|[a-z][\w-]*)([/?#].*)$/iu.exec(word)?.[1];
     if (!rest) return false;
@@ -267,10 +269,14 @@ export function onlyReads(text: string): boolean {
   if (/\\\w/.test(written.replace(/'[^']*'|"[^"]*"/g, ""))) return false;
   const line = written.replace(/'[^']*'|"[^"]*"/g, quoted => quoted.slice(1, -1).replace(/[\s;|&*?[]/g, "_")).replaceAll("\\", "");
   if (/["']/.test(line)) return false;
+  // the lines after an editor or a pager are typed into it
+  if (line.split(/[\n\r]+/).slice(0, -1).some(row => !row.split(/\|\|?|&&|;/).every(part => quiet.test(part.trim())))) return false;
   return line.split(/\|\|?|&&|;|[\n\r]+/).map(part => part.trim().replace(/ +/g, " ")).every(part => !part.includes("&")
     && (part.match(/(?<= )--[^\s=]*/g) ?? []).every(option => longOptions.has(option.slice(2)))
     && (reads.has(part.split(" ")[0]) && !writes.test(part) || readsOnly.some(known => known.test(part))));
 }
+// what ends by itself and reads no keys
+const quiet = /^(?:$|(?:ls|ll|la|tree|pwd|cd|echo|printf|stat|file|du|df|free|uptime|uname|whoami|id|groups|date|which|type|mkdir|touch|basename|dirname|realpath|git (?:status|add))(?: |$)|(?:cat|head|wc) (?:-\S+ )*[^-\s])/;
 // A long option that is not here may write a file or run a program.
 const longOptions = new Set(("all color colour oneline stat shortstat numstat name-only name-status help version user system graph decorate since until after before author grep pretty format date no-pager cached staged " +
   "recursive ignore-case line-number files-with-matches include exclude exclude-dir context hidden no-ignore glob type iglob max-count word-regexp fixed-strings count only-matching human-readable almost-all long tree reverse sort group-directories-first time " +
@@ -387,6 +393,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (inTerminal && !pastes(keys) && (!enters.test(keys) && !plainKeys.test(keys))) return hand(`Press ${step.keys}`);
     if (sqlApp.test(front?.app ?? "") && /^(?:f5|f9|alt\+x|ctrl\+alt\+x)$/.test(keys)) return hand(`Press ${step.keys} to run the query`);
     if (/(^|\+)(delete|del|kp_delete)$/.test(keys) && !inTerminal && (keys.includes("shift") || !inField && !undoes.test(front?.app ?? ""))) return hand("Press Delete");
+    if (/github|gitkraken|gittyup|git-?cola|sourcetree/i.test(front?.app ?? "") && /^ctrl\+(?:shift\+)?p$/.test(keys) || /evolution/i.test(front?.app ?? "") && keys === "ctrl+e") return hand(`Press ${step.keys}`);
     // some mail apps bin a mail with these
     if (/^(ctrl\+(shift\+)?)?backspace$/.test(keys) && !inField && !inTerminal && !undoes.test(front?.app ?? "") || /^ctrl\+(shift\+)?d$/.test(keys) && !inTerminal && !(keys === "ctrl+d" && browserApp.test(front?.app ?? "") && !/mail|outlook|inbox/i.test(front?.title ?? ""))) return hand(`Press ${step.keys}`);
     if (/(^|\+)(kp_)?space$/.test(keys)) return inTerminal && now.look.typing !== "open" ? hand("Press Space") : inField || inTerminal || now.focused?.role === "document web" ? undefined : pressed("Space");
@@ -421,6 +428,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     }
     if (!talking && endsInSearch.test(name.trim()) && !riskWord(name)) return undefined;
     if (now.menuOf) return hand(`Press Enter in the menu of “${short(now.menuOf)}”`);
+    if (!listed && !now.focused && !inTerminal && seeks(now.aimed?.word)) return undefined;
     if (maySend && !searches.test(now.aimed?.word?.trim() ?? "")) return hand(!now.typed || own ? "Press Enter" : `Press Enter to ${inChat ? "send" : "submit"} ${now.edited ? "what was typed" : whole(now.typed, 200)}`);
     // the button it presses can be below the fold or called anything, and a box of several lines can be a chat
     if (page && (listed ? inField || !now.focused || !/button|link|menu item|tab$|(?:tree|list) item/.test(now.focused.role) : !searches.test(now.aimed?.word?.trim() ?? "")))
@@ -487,7 +495,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // Which one is shown, not said: what stands near a button can be the name of something else.
   const says = `${name ? `${control || inside ? "" : "what looks like "}“${short(name)}”` : "a button without a name"}${holder}${count < 2 ? "" : which!.role === "screen text" ? " (one of several, see the pointer)" : ` (one of ${count}, see the pointer)`}`;
   if (inTerminal && /^(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej|粘贴|貼上|貼り付け|붙여넣기)\b/iu.test(name.trim())) return pasted;
-  const presses = /button|menu item|switch|toggle/.test(control?.role ?? "") || around.length > 0;
+  const presses = /(?<!spin )button|menu item|switch|toggle/.test(control?.role ?? "") || around.length > 0;
   // a long line with a risk word in it is something to read, such as a mail's subject; one that starts with it is not
   if ((presses || control?.role === "screen text") && /^\d$/.test(name.trim()) && now.look.controls.some(c => (c.name ?? "").length < 60 && c !== control && secretName(c.name))) return secret;
   const risky = (onlyConsent(now.look, name) ? [] : [name, label]).some(text => {
@@ -509,7 +517,10 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const ground = (undoes.test(front?.app ?? "") || webEditor.test(front?.title ?? "")) && /\b(?:canvas|sheet|page|background|map|cell|drawing|scene|timeline|document|paragraph|margin|empty|blank)\b/i.test(label);
   // after typing, what the model calls a field can be the icon that sends, so a label has to stand over it or before it
   const marked = !now.typed || listed || !at || now.look.controls.some(c => c.box && labels.test(c.name?.trim() ?? "") && at[0] > c.box[0] - 30 && at[0] < c.box[0] + c.box[2] + 200 && at[1] > c.box[1] - 12 && at[1] < c.box[1] + c.box[3] + 60);
-  const place = ground || marked && /\b(?:field|input|cell|entry|area|canvas|sheet|page|background|map|empty|blank|margin|(?:text|input|search|check|message|edit) ?box)\b/i.test(label);
+  // Words on the screen say what a spot is, before the label the model wrote: "Continue button at the bottom of the page" is no page.
+  const word = control?.role === "screen text" ? control.name?.trim() ?? "" : undefined, picture = !listed && browserApp.test(front?.app ?? "");
+  const invites = (text: string) => !riskWord(text) && (talks(text) || labels.test(text) || /^(?:enter (?:your|an?|the)|type (?:your|an?|here|something|to)|write|your|e\.?g\.?)\s/i.test(text));
+  const place = ground || marked && !/\b(?:button|icon|link)\b/i.test(label) && (word === undefined ? !picture || /\b(?:field|input|entry|box)\b/i.test(label) : invites(word)) && /\b(?:field|input|cell|entry|area|canvas|sheet|page|background|map|empty|blank|margin|(?:text|input|search|check|message|edit) ?box)\b/i.test(label);
   // a picture's icon has no words: after typing it can be the one that sends
   if (!control && maySend && (now.typed ? inChat || !place : (inChat || page) && !place)) return press(`Press ${says}`);
   // what the window does not list at that point can be anything
@@ -530,7 +541,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const start = now.look.controls.findIndex(c => c.role === "document web"), inPage = browserApp.test(front?.app ?? "") && !!control && start >= 0 && placeOf(now.look, control) > start;
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
-  if (page && (presses || follows || words || drawn && filled) && (goesOn.test(said) || tells.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
+  if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
     || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said) && !onlyConsent(now.look, said)
     || page && (presses && !follows || filled && drawn && !/image|list item/.test(control!.role)) && !(/menu item/.test(control?.role ?? "") && (!inPage || webEditor.test(front?.title ?? "") || /…$|\.\.\.$/.test(said))) && !drafts && !sendsNothing(said) && !onlyConsent(now.look, said) || page && around.some(c => /button|switch|toggle/.test(c.role) && c.name?.trim() && !sendsNothing(c.name) && !onlyConsent(now.look, c.name))) return press(`Press ${says}`);
   // A dialog of an app: only a button that surely changes nothing, in whatever language it asks.
@@ -555,9 +566,9 @@ export function lastLine(words: Control[]): string {
 // a page counts as textual, but a click on it can land on anything
 const field = (control: Control) => textual(control.role) && !/^(document web|terminal)$/.test(control.role);
 // a box that suggests, and a part of a page that can be edited, take typing too
-const takesText = (control: Control) => !/button|link|menu/.test(control.role) && (field(control) || control.role === "combo box" || control.role !== "terminal" && !!control.states?.includes("editable"));
+const takesText = (control: Control) => !/(?<!spin )button|link|menu/.test(control.role) && (field(control) || control.role === "combo box" || control.role !== "terminal" && !!control.states?.includes("editable"));
 // what a press does something with: in a picture, a word or three alone
-const pressable = (control: Control) => /button|link|menu item/.test(control.role) || control.role === "screen text" && (control.name ?? "").trim().split(/\s+/).length < 4;
+const pressable = (control: Control) => /(?<!spin )button|link|menu item/.test(control.role) || control.role === "screen text" && (control.name ?? "").trim().split(/\s+/).length < 4;
 const asksYes = /[([]\s*y(?:es)?\s*[/|]\s*n(?:o)?|\by(?:es)?\/n(?:o)?\b|are you sure|press (?:any key|y\b)|\(y(?:es)? or no?\b/i;
 
 const placeOf = (look: Look, control: Control) => look.controls.findIndex(c => c === control || !!c.ref && c.ref === control.ref && c.name === control.name);

@@ -9,7 +9,7 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
-import { cardNumber, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
+import { actingAddress, cardNumber, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
 import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
@@ -1401,6 +1401,54 @@ test("controls without a name or a place, as LibreOffice has, never break a rule
   // the window behind a dialog says nothing about its buttons
   const behind = button("e1", "Row 1"), ok = button("e3", "Reset"), look = screen([behind, { ref: "e2", role: "alert", name: "Reset all?" }, ok]);
   assert.equal(risk(parseStep("click e3"), { look }, ok)?.hand, "Press “Reset” in Test");
+});
+test("in a browser that lists nothing the words on the screen count, not the label the model wrote", () => {
+  const word = (name: string): Control => ({ role: "screen text", name, box: [600, 640, 60, 14] });
+  const look = (...names: string[]) => screen(names.map(word), { windows: [{ id: "a1", app: "firefox", title: "Shop" }], picture: { data: "", mimeType: "" } });
+  const click = (label: string, name?: string, app = look(...(name ? [name] : []))) => risk(parseStep(`click 610,645 "${label}"`), { look: app }, name ? word(name) : undefined, label)?.hand;
+  for (const [label, name] of [["Continue button at the bottom of the page", "Continue"], ["page background", "Continue"], ["empty area", "Get Premium"], ["field", "Pay now"], ["map", "Join"]]) assert.ok(click(label, name), label);
+  for (const label of ["empty area", "page background", "the map", "Continue button on the page", "icon in the search field"]) assert.ok(click(label), label);
+  assert.equal(click("Email field", "Email"), undefined);
+  assert.equal(click("Search box", "Type to search"), undefined);
+  // Enter in a search there, and not where a risk is on offer
+  const enter = (aimed: string, ...names: string[]) => risk(parseStep("key enter"), { look: look(...names), typed: "kettle", aimed: { word: aimed } } as any)?.hand;
+  assert.equal(enter("Search", "Search", "News"), undefined);
+  assert.ok(enter("Message Ana", "Message Ana"));
+});
+test("a page's text that reads like a button is one, and a number field is not", () => {
+  const press = (control: Control, app = web([control])) => risk(parseStep("click e9"), { look: app }, control)?.hand;
+  for (const role of ["section", "static", "label", "panel", "image", "heading", "paragraph", "table cell", "tree item"]) for (const name of ["Yes", "Continue", "Agree", "Get Premium", "Done"]) assert.ok(press({ ref: "e9", role, name, box: [10, 10, 90, 20] }), `${role} ${name}`);
+  assert.equal(press({ ref: "e9", role: "table cell", name: "Kettle 12", box: [10, 10, 90, 20] }), undefined);
+  const count: Control = { ref: "e9", role: "spin button", name: "Quantity", value: "1", box: [10, 10, 90, 20] };
+  assert.equal(press(count), undefined);
+  assert.equal(risk(parseStep("set e9 3"), { look: web([count]) }, count), undefined);
+  assert.equal(risk(parseStep("type 3"), { look: web([count]), focused: count }), undefined);
+  for (const name of ["Open garage door", "Copy trader"]) assert.ok(press({ ref: "e9", role: "button", name, box: [10, 10, 90, 20] }), name);
+});
+test("lines after an editor or a pager are not read as commands", () => {
+  for (const first of ["nvim vt.txt", "vim a", "nano a", "less a", "man ls", "git log", "cat", "grep x", "bat a", "ls; less a"]) assert.ok(!onlyReads(`${first}\nls`), first);
+  assert.ok(onlyReads("ls\npwd\ncat a.txt\ngit status") && onlyReads("ls\nnvim a.txt"));
+});
+test("addresses that run a script are seen however they are written", () => {
+  for (const text of ["view-source:javascript:x()", "java\tscript:x()", " JavaScript:x()"]) assert.ok(actingAddress(text), text);
+  assert.ok(!actingAddress("https://en.wikipedia.org/wiki/Donate"));
+});
+test("a push and an expunge by shortcut are the owner's", () => {
+  const key = (app: string, keys: string) => risk(parseStep(`key ${keys}`), { look: screen([], { windows: [{ id: "a1", app, title: "x", focused: true }] }) })?.hand;
+  assert.ok(key("github-desktop", "ctrl+p") && key("org.gnome.Evolution", "ctrl+e"));
+});
+test("what ran with an earlier line is no longer unsent", async () => {
+  let typed = "";
+  const terminal = screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: { data: image.data, mimeType: image.mimeType }, typing: "open" });
+  const hands = fakeHands([], { type: step => { typed += step.text; } });
+  hands.look = async () => ({ ...terminal, picture: { ...image, data: `x${typed}` } as any });
+  hands.words = async () => [{ role: "screen text", name: `nero@pc ~ $ ${typed.split("\n").at(-1)}`.trim(), box: [5, 700, 60, 12] }];
+  await computerTask("Look around", { ...setup([turn(act("type ls\\npwd\\n")), turn(act("type git status\nkey enter"))]), hands, wait: 2000 });
+  await asked("Run “ls ⏎ pwd” in ~?");
+  computerControl("yes");
+  await asked("Run “git status” in ~?");
+  computerControl("cancel");
+  await computerSettled();
 });
 test("a clock in the button's name is not a press, and neither is a desktop without a window", async () => {
   let left = 60;

@@ -661,6 +661,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || run.look?.typing && adds.includes("\t") || clipboard && first.clip === undefined)) run.edited = true;
   if (adds && !run.typed) run.prompt = run.look?.typing ? first.line : undefined;
   if (adds) run.typed = `${run.typed ?? ""}${adds}`;
+  // each line break ran what stood before it
+  if (step.do === "type" && run.look?.typing && breaks.test(step.text)) { run.typed = step.text.split(breaks).at(-1) || undefined; run.edited = false; }
   if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
   // one piece for every field: typed digits go on where the last ones stopped, a tab or a click starts anew
   const digits = run.digits ?? [];
