@@ -311,3 +311,4 @@ button.omp-agent-line .omp-agent-state { margin-inline-start: auto; }
 :root[data-ryoku-reduced-motion] :is(.turn-fold, .omp-activity-group, .omp-live-reasoning, .omp-activity-item > details)::details-content {
   transition: none;
 }
+.omp-stopped-turn { display: flex; align-items: center; gap: 10px; margin-block: 4px; color: var(--muted); font-size: 12px; }

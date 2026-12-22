@@ -22,6 +22,7 @@ import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpActivityState, type OmpOutputPart, type OmpSource, type OmpTranscriptMessage } from "../../chat/transcript-api";
 import { elapsed } from "../live-turn-status";
+import { Button } from "../../ui/button";
 import { PromptActions, PromptText } from "../prompt-actions";
 import { ProviderMark } from "../../ui/provider-mark";
 import { SentChatImages } from "../chat-images";
@@ -393,6 +394,14 @@ export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number,
   flush();
   if (hasFork && forkIndex < 0) rows.push({ key: "fork-origin" });
   return rows;
+}
+
+/** The mark a stopped turn leaves in the transcript, so a cut-off reply does not read as finished. */
+export function StoppedTurn({ onContinue }: { onContinue: () => void }) {
+  return <div className="omp-stopped-turn" role="status">
+    <span>Stopped</span>
+    <Button type="button" size="xs" onClick={onContinue}>Continue</Button>
+  </div>;
 }
 
 /** Set inside an opened Worked for fold, whose own summary already says what the steps were. */

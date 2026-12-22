@@ -1635,8 +1635,12 @@ async function check(capture) {
     win.setContentSize(1440, 900);
     await load("approval");
     await find(".omp-dialog");
+    const height = await read(() => document.querySelector(".omp-composer").getBoundingClientRect().height);
     await click('[aria-label^="Stop "]');
-    await until(() => /^Stopped\./.test(document.querySelector(".omp-status-note")?.innerText ?? ""));
+    await until(() => document.querySelector(".omp-stopped-turn")?.innerText.startsWith("Stopped"));
+    assert.equal(await read(() => document.querySelector(".omp-stopped-turn button")?.innerText), "Continue");
+    assert.equal(await read(() => document.querySelector(".omp-status-note")?.innerText ?? "none"), "none", "a plain stop adds nothing to the composer");
+    assert.equal(await read(() => document.querySelector(".omp-composer").getBoundingClientRect().height), height, "the composer does not change height");
     await until(() => !!document.querySelector('.composer-tools [aria-label="Send"]') || !!document.querySelector(".ProseMirror"));
     await read(() => {
       document.querySelector(".ProseMirror").focus();
@@ -1646,6 +1650,7 @@ async function check(capture) {
     await read(() => [...document.querySelectorAll(".composer-tools button")].find(b => b.getAttribute("aria-label") === "Send").click());
     await until(() => window.actions.some(a => a.op === "omp-send"));
     assert.equal(await read(() => document.querySelector(".omp-status-note")?.innerText ?? "none"), "none", "the stopped note goes when the next send starts");
+    assert.equal(await read(() => !!document.querySelector(".omp-stopped-turn")), false, "the Stopped row goes when the next send starts");
   }
 
   async function composerIdentity() {
@@ -2640,6 +2645,7 @@ async function check(capture) {
 
   if (want("table")) await tableHeaders();
   if (want("attach")) await attachmentRemove();
+  if (process.env.RYONI_ONLY && want("stopped")) await stoppedNote();
   if (process.env.RYONI_ONLY) { app.exit(); return; }
   await firstDraft();
   await deleteChats();

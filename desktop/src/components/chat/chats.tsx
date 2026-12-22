@@ -37,7 +37,7 @@ import { chatMatchesProject, OmpProjectSidebar, visibleProjects } from "../proje
 import { OmpProjectMenu, type ProjectScope } from "../projects/project-menu";
 import { defaultAutoSettleDays, threadSection, type OmpThreadAction, type OmpThreadActivity, type OmpThreadState } from "../../chat/thread-state";
 import { Tooltip } from "../../ui/tooltip";
-import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor, OutsideFold } from "./transcript";
+import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor, OutsideFold, StoppedTurn } from "./transcript";
 import { folderReplies, foldTurns } from "../../lib/turn-fold";
 import { cardChanges, changesBy } from "../../lib/turn-changes";
 import { AnswerSelection, FindInChat, withQuote } from "../chat-reading";
@@ -153,6 +153,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const [detailsChoice, setDetailsChoice] = useState<boolean>();
   const [name, setName] = useState("");
   const [notice, setNotice] = useState("");
+  // The chat whose last turn the owner stopped; the transcript marks it until something else is sent.
+  const [stopped, setStopped] = useState<string>();
   const [deleting, setDeleting] = useState<OmpChat[]>();
   const [removing, setRemoving] = useState(false);
   const [toast, setToast] = useState<ChatNotice>();
@@ -423,6 +425,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     setError(failedFirstSend.current === selected ? "The first message didn’t send. Your draft is ready to retry." : "");
     failedFirstSend.current = undefined;
     setNotice("");
+    setStopped(undefined);
     setCommandPending(false);
     setCommandsOpen(false);
     setModelOpen(false);
@@ -1074,8 +1077,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     sendLock.current = true;
     setSending(true);
     setError("");
-    // "Stopped." describes the last turn; once the next one starts it is stale.
+    // "Stopped" describes the last turn; once the next one starts it is stale.
     setNotice("");
+    setStopped(undefined);
     setCommandsOpen(false);
     follow.current = true;
     try {
@@ -1134,6 +1138,23 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     }
   }
 
+  async function continueTurn() {
+    if (busy || sendLock.current || composing) return;
+    sendLock.current = true;
+    setSending(true);
+    setError("");
+    setStopped(undefined);
+    follow.current = true;
+    try {
+      const response = await call({ op: "omp-send", chatId: selected, text: "Continue" });
+      if (response?.ompChat && selectedId.current === selected) setDetail(response.ompChat);
+      else if (selectedId.current === selected) setError(`${harnessName} did not start this turn. Try again.`);
+    } finally {
+      sendLock.current = false;
+      setSending(false);
+    }
+  }
+
   async function stopCurrentTurn() {
     if (stopLock.current || queueLock.current) return;
     stopLock.current = true;
@@ -1147,8 +1168,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
         if (response.ompStoppedDraft) {
           const text = readRecovery(`draft.omp-${selected}`) ?? chatDraft.value;
           chatDraft.edit([text, response.ompStoppedDraft].filter(Boolean).join("\n\n"));
-          setNotice("Stopped. Pending messages returned to the composer.");
-        } else setNotice("Stopped.");
+          setNotice("Pending messages returned to the composer.");
+        }
+        setStopped(selected);
         // The engine only names the media of a turn that never reached the harness. The composer still
         // holds the original files, so it is the one that can put them back.
         const held = heldSend.current;
@@ -1398,6 +1420,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               {queuedUser && <div className="user-message" aria-live="polite"><div className="user-bubble">
                 <SentChatImages images={detail?.queuedImages} chatId={selected} />{detail?.queued && <PromptText text={detail.queued} />}
               </div></div>}
+              {!historyRows && !busy && !waiting && stopped === selected && <StoppedTurn onContinue={() => void continueTurn()} />}
               {!historyRows && showLive && <OmpLiveResponse output={liveOutput} name={harnessName} chatId={selected} />}
               {!historyRows && (busy || waiting) && <div className="omp-live-footer">{(busy || waiting) && <LiveTurnStatus key={selected} waiting={waiting}
               output={stopping ? { busy: true, status: `Stopping ${harnessName}` } : liveOutput ?? { busy: true, status: sending ? "Sending message" : "Waiting for model output" }} />}</div>}
