@@ -1195,6 +1195,9 @@ test("the desktop guide names the page that holds the control switch", async () 
   const text = productContext("How do I turn on desktop control in Ryoni?", { ryoku: true })!;
   assert.match(text, /Agent desktop control switch is in Settings › Desktop/);
   assert.doesNotMatch(text, /Browser and computer controls agent browsing and computer use/, "that page only has a link to the Desktop page");
+  const guide = productContext("Why is my Ryoku desktop slow?", { ryoku: true })!;
+  assert.match(guide, /Agent desktop control adds local actions/);
+  assert.doesNotMatch(guide, /(?<!Agent )desktop control/, "one name for the switch in the ryoku topic too");
 });
 
 test("a reachable desktop that was never connected reads as off", async t => {
@@ -1218,11 +1221,12 @@ test("a reachable desktop that was never connected reads as off", async t => {
     assert.match(note, /only screen and pointer control/, "the switch is not a blanket stop");
     assert.match(note, /read-only ryoku commands and the terminal[^.]*first/i, "the cheap ways come before saying no");
   }
-  for (const note of [ryokuDesktopOff, ryokuDesktopOffUnattended]) {
-    assert.match(note, /no shortcut or restart tip you have not verified/);
-    assert.match(note, /Doctor/, "what is wrong has a named place to look");
-    assert.doesNotMatch(note, /^Ryoku desktop control/, "the owner's word is Agent desktop control, not jargon");
+  for (const note of [ryokuDesktopOff, ryokuDesktopOffUnattended, ryokuDesktopDown]) {
+    assert.doesNotMatch(note, /Ryoku desktop control/, "the owner's word is Agent desktop control, not jargon");
   }
+  for (const note of [ryokuDesktopOff, ryokuDesktopOffUnattended]) assert.match(note, /no shortcut or restart tip you have not verified/);
+  assert.match(ryokuDesktopOff, /Doctor/, "an owner who is watching is told where to look");
+  assert.doesNotMatch(ryokuDesktopOffUnattended, /Doctor|approval/, "nobody can read or approve in a run nobody watches");
   assert.match(ryokuDesktopOff, /Never describe a desktop action/);
   assert.match(ryokuDesktopOff, /only when the request needs the desktop/, "a shopping answer gets no desktop aside");
   assert.match(ryokuDesktopOff, /Otherwise do not mention it/);
@@ -1231,7 +1235,7 @@ test("a reachable desktop that was never connected reads as off", async t => {
   assert.equal(ryokuDesktopNote(undefined, true), undefined);
   assert.equal(ryokuDesktopNote("off", true), ryokuDesktopOff);
   assert.equal(ryokuDesktopNote("unreachable", true), ryokuDesktopDown);
-  assert.match(ryokuDesktopDown, /^Ryoku desktop control is on, but the Ryoku desktop did not answer, so Ryoni cannot see it right now\./);
+  assert.match(ryokuDesktopDown, /^Agent desktop control is on, but the Ryoku desktop did not answer, so Ryoni cannot see it right now\./);
   assert.doesNotMatch(ryokuDesktopDown, /offer to turn it on|turn it on\./i, "it never offers a switch that is already on");
   assert.equal(ryokuDesktopNote("unreachable", false), ryokuDesktopDown);
   assert.equal(ryokuDesktopNote("off", false), ryokuDesktopOffUnattended);
