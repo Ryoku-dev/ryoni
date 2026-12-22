@@ -123,6 +123,12 @@ const fixture = String.raw`
     // An answer that offers a desktop action has to say when that action cannot run.
     messages[1].text = "Open the Style page and pick the mountain picture.\n\n[Open Style](ryoku-settings:style)";
   }
+  if (view === "worked-prowl") {
+    // A turn whose last step is a Prowl lookup with enough references to grow the transcript.
+    const references = Array.from({ length: 8 }, (_, i) => ({ path: "src/components/menu-" + i + ".tsx", start: 10 + i, end: 20 + i }));
+    messages[1].activity.push({ id: "prowl", name: "ryoni_prowl", kind: "tool", state: "complete", summary: "menu focus order", prowl: { operation: "Search", references } });
+    messages.pop();
+  }
   if (view === "failed-goal") {
     bot.purpose = "Check the acme/widgets GitHub repo for issues and PRs every 10 mins.";
     const title = "Check the open issues", error = "Tool call validation failed: attempted to call tool 'web<|channel|>commentary' which was not in request.tools";
@@ -1757,6 +1763,27 @@ async function check(capture) {
     await picture("schedule-marker");
   }
 
+  // Opening the last Prowl card in Worked for shows all of it in the real scroller.
+  // No scrollIntoView first: following the bottom alone has to bring the card's end into view.
+  async function workedProwl() {
+    win.setContentSize(900, 520);
+    await load("worked-prowl,ryoku-dark");
+    await click(".reading-thread .turn-fold > summary");
+    await click(".omp-prowl-line");
+    await wait(400);
+    const seen = await read(() => {
+      const card = document.querySelector(".omp-prowl-row"), view = document.querySelector(".conversation-scroll").getBoundingClientRect();
+      const box = card.getBoundingClientRect();
+      return { open: card.querySelector("details").open, references: card.querySelectorAll(".omp-prowl-result li").length,
+        height: Math.round(box.height), top: Math.round(box.top - view.top), below: Math.round(box.bottom - view.bottom) };
+    });
+    assert.equal(seen.open, true, "the Prowl card opens");
+    assert.equal(seen.references, 8);
+    assert.ok(seen.height > 8 * 20, "the opened card holds its references: " + JSON.stringify(seen));
+    assert.ok(seen.below <= 1, "the scroller shows the card's bottom edge: " + JSON.stringify(seen));
+    await picture("worked-prowl");
+  }
+
   // An action in an answer either works or says why not, in the answer itself.
   async function actionChip() {
     await load("action-chip,ryoku-dark");
@@ -1766,7 +1793,7 @@ async function check(capture) {
     assert.match(await read(() => document.querySelector(".answer-action").textContent), /Opening Style/, "the chip answers the click at once");
     assert.equal(await read(() => document.querySelector(".answer-action").disabled), true, "and will not take the click twice");
     await until(() => [...document.querySelectorAll("[role=status]")].some(el => el.textContent.includes("did not open")));
-    assert.equal(await read(() => document.querySelector(".answer-action").textContent), "Open Style", "the link text stays, and the button can be tried again");
+    assert.equal(await read(() => document.querySelector(".answer-action").textContent), "Open Style", "the label stays, and the button can be tried again");
     assert.equal(await read(() => !!document.querySelector(".answer-action-note")), false, "no sentence is pushed into the paragraph");
     const note = await read(() => [...document.querySelectorAll("[role=status]")].map(el => el.textContent).join(" "));
     assert.match(note, /Ryoku did not open Style\./, "the failure is said in plain words");
@@ -2581,6 +2608,7 @@ async function check(capture) {
   await openPlaysOnce();
   await scheduleMarker();
   await actionChip();
+  await workedProwl();
   await agentFailure();
   await interruptedGoal();
   await savedReports();
