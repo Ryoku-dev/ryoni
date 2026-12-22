@@ -43,3 +43,25 @@ test("section headings start at one x on every page, and a search jump scrolls t
   assert.deepEqual(Object.values(result.left).filter(value => value !== result.left.general), [], `every heading sits where General's does (${JSON.stringify(result.left)})`);
   assert.deepEqual(result.jump, { pulsed: true, visible: true, wrongRow: false });
 });
+
+test("only the page title is 23px: a section heading on Models or About uses the 14px subtitle", async t => {
+  const result = await runFixture(t, { name: "settings-heading-scale", fixture, script: `
+    const sizes = {};
+    for (const id of ["about", "models"]) {
+      await win.loadFile(__dirname + "/index.html", { search: id });
+      await wait(500);
+      sizes[id] = await read(() => {
+        // The pool page loads from the engine, so a probe stands in for its "Paid" heading.
+        const probe = document.createElement("div"); probe.className = "settings-section-heading"; probe.innerHTML = "<h2>Probe</h2>";
+        document.querySelector(".settings-page-content").append(probe);
+        const px = el => el && getComputedStyle(el).fontSize;
+        return { title: px(document.querySelector(".settings-page-content > .settings-section-heading h1")),
+          section: [...document.querySelectorAll(".settings-section-heading h2")].map(px) };
+      });
+    }
+    done(sizes);` });
+  for (const [id, { title, section }] of Object.entries(result)) {
+    assert.equal(title, "23px", id + " page title");
+    assert.ok(section.length && section.every(size => size === "14px"), id + " section headings: " + section);
+  }
+});

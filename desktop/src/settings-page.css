@@ -86,7 +86,8 @@
 .settings-page-scroll { min-height: 0; flex: 1; overflow: auto; scrollbar-gutter: stable; outline: none; }
 .settings-page-content { gap: 13px; }
 .settings-section-heading { padding-inline: 2px; margin-bottom: 6px; }
-.settings-section-heading :is(h1, h2) { font-size: 23px; line-height: 1.28; letter-spacing: -.025em; font-weight: 620; overflow-wrap: anywhere; }
+.settings-section-heading h2 { font-size: 14px; line-height: 1.4; font-weight: 610; overflow-wrap: anywhere; }
+.settings-section-heading h1 { font-size: 23px; line-height: 1.28; letter-spacing: -.025em; font-weight: 620; overflow-wrap: anywhere; }
 .settings-section-heading p { max-width: 74ch; margin-top: 6px; line-height: 1.55; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .settings-subtitle { margin: 5px 2px -5px; font-size: 14px; font-weight: 610; }
 .settings-subsection { display: grid; gap: 13px; margin-top: 10px; }
