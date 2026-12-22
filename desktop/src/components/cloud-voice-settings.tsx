@@ -4,6 +4,7 @@ import type { CloudVoiceModel, CloudVoiceProvider } from "../../electron/cloud-v
 import type { CloudVoiceCredential } from "../../electron/voice-credentials.mjs";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
+import { SettingsDialog } from "../ui/settings-dialog";
 
 export const cloudVoiceLabels: Record<CloudVoiceProvider, string> = { openai: "OpenAI", grok: "Grok Voice", openrouter: "OpenRouter", elevenlabs: "ElevenLabs" };
 
@@ -16,6 +17,7 @@ export function CloudVoiceSettings({ provider, model, selectModel, onReady }: {
   const [modelError, setModelError] = useState(false);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
   const [error, setError] = useState("");
   const password = useRef<HTMLInputElement>(null);
@@ -78,10 +80,15 @@ export function CloudVoiceSettings({ provider, model, selectModel, onReady }: {
     <div className="field settings-row">
       <span>{name} API key<small>{credential?.storage === "encrypted" ? "Stored with system encryption." : credential?.storage === "session" ? "Available until Ryoni quits." : "Add a dedicated speech API key."}</small></span>
       <div className="row-actions">
-        {credential?.available && <Button size="sm" variant="ghost-muted" disabled={busy || editing || signingIn} onClick={() => void save(null, false)}>Delete</Button>}
+        {credential?.available && <Button size="sm" variant="ghost-muted" disabled={busy || editing || signingIn} onClick={() => setDeleting(true)}>Delete</Button>}
         <Button size="sm" variant="outline" aria-expanded={editing} disabled={!credential || busy || signingIn} onClick={() => setEditing(value => !value)}><KeyIcon /> {credential?.available ? "Replace key" : "Add key"}</Button>
       </div>
     </div>
+    {deleting && <SettingsDialog open title={`Delete the ${name} API key?`} description="This deletes the saved speech key for good. It cannot be undone."
+      close={() => setDeleting(false)} footer={<>
+        <Button size="sm" variant="ghost-muted" onClick={() => setDeleting(false)}>Cancel</Button>
+        <Button size="sm" variant="destructive" disabled={busy} onClick={() => { setDeleting(false); void save(null, false); }}>Delete key</Button>
+      </>}>{null}</SettingsDialog>}
     {editing && <div className="field settings-row voice-cloud-key">
       <label><span>Speech API key<small>{credential?.canPersist ? "Save with system encryption or use it for this session." : "System encryption is unavailable. This key will expire when Ryoni quits."}</small></span>
         <input ref={password} autoFocus type="password" aria-label={`${name} speech API key`} autoComplete="off" spellCheck={false} maxLength={4096} onKeyDown={event => {

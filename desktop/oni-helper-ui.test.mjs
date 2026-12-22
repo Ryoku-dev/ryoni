@@ -131,17 +131,21 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         // A notice between the groups lines up with the other pages' notes.
         const note = await getElement(".settings-fields > .oni-setup-note");
         if (getComputedStyle(note).paddingInlineStart !== "14px") throw Error("Setup note ignores the settings notice spacing");
-        // The Remove confirm carries the promise once, in the destructive tone, at
+        // The Uninstall confirm carries the promise once, in the destructive tone, at
         // the width every settings dialog uses.
-        [...document.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === "Remove Oni Helper").click();
+        // It takes software off the computer, so every label says Uninstall.
+        const uninstallRow = [...document.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === "Uninstall Oni Helper");
+        if (uninstallRow.textContent !== "Uninstall") throw Error("The row button does not say Uninstall");
+        uninstallRow.click();
         const dialog = await getElement("[data-app-modal].settings-confirm-popup");
+        if (!dialog.textContent.includes("Uninstall Oni Helper?")) throw Error("The confirm title does not say Uninstall");
         const repeated = [...document.querySelectorAll(".settings-row")]
-          .find(el => el.textContent.includes("Remove Oni Helper")).querySelector("small").textContent.trim();
-        if (dialog.querySelector(".overlay-body")?.textContent.trim()) throw Error("The Remove confirm repeats itself");
+          .find(el => el.textContent.includes("Uninstall Oni Helper")).querySelector("small").textContent.trim();
+        if (dialog.querySelector(".overlay-body")?.textContent.trim()) throw Error("The Uninstall confirm repeats itself");
         if (dialog.textContent.includes(repeated)) throw Error("The confirm repeats the row's promise");
-        if ([...dialog.querySelectorAll("button")].find(el => el.textContent === "Remove Oni Helper").dataset.variant !== "destructive")
-          throw Error("Remove confirm is not destructive");
-        if (dialog.getBoundingClientRect().width < 400) throw Error("Remove confirm is narrower than a settings dialog");
+        if ([...dialog.querySelectorAll("button")].find(el => el.textContent === "Uninstall Oni Helper").dataset.variant !== "destructive")
+          throw Error("Uninstall confirm is not destructive");
+        if (dialog.getBoundingClientRect().width < 400) throw Error("Uninstall confirm is narrower than a settings dialog");
         dialog.querySelector('[aria-label="Close"]').click();
         await wait(80);
         const repair = [...document.querySelectorAll("button")].find(el => el.textContent === "Repair");
@@ -393,10 +397,10 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         const emptyRow = { emptyText: empty.textContent, emptyRole: empty.getAttribute("role"),
           emptyInk: emptyStyle.color, emptyWeight: emptyStyle.fontWeight };
         // Every browser the uninstaller left behind is named, each with its verb.
-        const removeButton = [...document.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === "Remove Oni Helper");
+        const removeButton = [...document.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === "Uninstall Oni Helper");
         removeButton.click();
         const confirm = await el("[data-app-modal].settings-confirm-popup");
-        [...confirm.querySelectorAll("button")].find(b => b.textContent === "Remove Oni Helper").click();
+        [...confirm.querySelectorAll("button")].find(b => b.textContent === "Uninstall Oni Helper").click();
         await el('[aria-label="Take the Ryoku extension out of Firefox"]');
         const leftRows = [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent);
         // Re-opening the page is a fresh component: the rows have to come from the read.
@@ -430,7 +434,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   assert.match(errorText, /^Oni Helper did not finish installing\. Restart Ryoni and try again\.$/);
   assert.match(notice, /did not add these shortcuts: SUPER \+ ALT \+ Space/);
   assert.match(staleRow ?? "", /Newer Oni Helper is ready/, "the row says what it offers");
-  assert.equal(removalHeading, "Remove Oni Helper", "removal has no group of its own");
+  assert.equal(removalHeading, "Uninstall Oni Helper", "removal has no group of its own");
   assert.notEqual(removalInk, otherInk, "the removal heading reads like every other heading");
   assert.ok(!exclusionsLine.includes("Answers stay in memory"), "the exclusions line still carries the retention copy");
   assert.equal(keeps.length, 1, "the retention pair is said more than once");

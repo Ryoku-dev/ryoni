@@ -2,6 +2,7 @@ import { ArrowsClockwiseIcon } from "@phosphor-icons/react";
 import { useState, type FormEvent } from "react";
 import type { EngineCall } from "../engine-api";
 import { Button } from "../ui/button";
+import { SettingsDialog } from "../ui/settings-dialog";
 import type { CatalogEntry, HarnessRequest, HarnessStatus } from "./harness-api";
 import "./harness-settings.css";
 
@@ -24,6 +25,7 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
   const [editing, setEditing] = useState<string>();
   const [notice, setNotice] = useState("");
   const [fetching, setFetching] = useState(false);
+  const [deleting, setDeleting] = useState<CatalogEntry>();
   const [host] = useState(() => window.ryoni?.currentEnvironment() ? "the SSH host" : "this computer");
   const set = (key: keyof typeof empty) => (event: { target: { value: string } }) => setForm(value => ({ ...value, [key]: event.target.value }));
 
@@ -66,6 +68,7 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
 
   async function remove(entry: CatalogEntry) {
     setNotice("");
+    setDeleting(undefined);
     if (await change({ op: "harness-disconnect", id: "ryoni", provider: entry.id })) {
       if (editing === entry.id) { setEditing(undefined); setForm(empty); }
       setNotice(`${entry.name} deleted.`);
@@ -80,9 +83,14 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
         <span className="custom-list-text"><strong>{entry.name}</strong>
           <small>{entry.baseUrl} · {entry.models} model{entry.models === 1 ? "" : "s"}</small></span>
         <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => edit(entry)}>Edit</Button>
-        <Button size="xs" variant="ghost-destructive" disabled={busy} onClick={() => void remove(entry)}>Delete</Button>
+        <Button size="xs" variant="ghost-destructive" disabled={busy} onClick={() => setDeleting(entry)}>Delete</Button>
       </li>)}
     </ul>}
+    {deleting && <SettingsDialog open title={`Delete ${deleting.name}?`} description="This deletes the provider, its saved key and its models for good. It cannot be undone."
+      close={() => setDeleting(undefined)} footer={<>
+        <Button size="sm" variant="ghost-muted" onClick={() => setDeleting(undefined)}>Cancel</Button>
+        <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove(deleting)}>Delete provider</Button>
+      </>}>{null}</SettingsDialog>}
     <form className="ryoni-connections" aria-label={editing ? "Edit custom provider" : "Add a custom server"} onSubmit={save}>
       <label className="field"><span>Name</span>
         <input value={form.name} onChange={set("name")} maxLength={80} placeholder="My server" disabled={busy} spellCheck={false} /></label>

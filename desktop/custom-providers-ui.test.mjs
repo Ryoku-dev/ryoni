@@ -78,7 +78,8 @@ test("custom server form fetches models live, saves by URL and keeps the saved k
         const context = document.querySelector('input[type="number"]').value;
         button("Save changes").click();
         const edited = await until(() => window.actions.find(a => a.op === "harness-connect" && a.provider === "custom.old"));
-        button("Remove").click();
+        button("Delete").click();
+        (await until(() => button("Delete provider"))).click();
         const removed = await until(() => window.actions.find(a => a.op === "harness-disconnect"));
         return {
           fetch: fetched.baseUrl === "https://api.example.com/v1" && fetched.apiKey === "fixture-only",

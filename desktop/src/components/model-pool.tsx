@@ -4,6 +4,7 @@ import type { EngineCall } from "../engine-api";
 import { learnedNames, poolCatalog, poolModels, type PoolCatalogModel, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus, type PoolModelId, type PoolReply, type PoolStatus, type PoolTier } from "../harness/pool-api";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
+import { SettingsDialog } from "../ui/settings-dialog";
 import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { emberPlanPage, ryoniProviders, type HarnessRequest } from "../harness/harness-api";
@@ -237,6 +238,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
 }) {
   const [over, setOver] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const paid = provider.tier === "paid";
   const usable = member.keyed;
   const offeredHere = member.available.length ? member.available : provider.models;
@@ -319,9 +321,14 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
         <Button size="sm" variant="outline" disabled={!usable || result === "running"} onClick={test}><LightningIcon />{result === "running" ? "Testing…" : "Test"}</Button>
         <Button size="sm" variant="ghost-muted" disabled={first} onClick={up} aria-label="Move up"><ArrowUpIcon /></Button>
         <Button size="sm" variant="ghost-muted" disabled={last} onClick={down} aria-label="Move down"><ArrowDownIcon /></Button>
-        {!paid && member.keyed && <Button size="sm" variant="ghost-destructive" onClick={() => void change({ forget: true })}>Delete key</Button>}
+        {!paid && member.keyed && <Button size="sm" variant="ghost-destructive" onClick={() => setDeleting(true)}>Delete key</Button>}
         {remove && <Button size="sm" variant="ghost-destructive" onClick={remove}>{member.subscription ? "Sign out" : "Remove"}</Button>}
       </div>
+      {deleting && <SettingsDialog open title={`Delete the ${provider.name} key?`} description="This deletes the saved API key for good. It cannot be undone."
+        close={() => setDeleting(false)} footer={<>
+          <Button size="sm" variant="ghost-muted" onClick={() => setDeleting(false)}>Cancel</Button>
+          <Button size="sm" variant="destructive" onClick={() => { setDeleting(false); void change({ forget: true }); }}>Delete key</Button>
+        </>}>{null}</SettingsDialog>}
       {result && result !== "running" && <TestResult result={result} />}
     </div>}
   </li>;

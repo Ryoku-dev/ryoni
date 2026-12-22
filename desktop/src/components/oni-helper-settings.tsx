@@ -195,7 +195,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       setSetup("missing");
       setNotice(result);
       keepLeft(result);
-    } else setError(result?.error || "Oni Helper was not removed. Try again.");
+    } else setError(result?.error || "Oni Helper was not uninstalled. Try again.");
   }
 
   // Ryoni's own verb takes a leftover policy back and answers with what is left,
@@ -224,17 +224,17 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
 
   const removeControls = <>
     <div className="field settings-row">
-      <span>Remove Oni Helper<small>Removes its service, shortcut and browser connections for this account.</small></span>
-      <Button size="sm" variant="outline" aria-label="Remove Oni Helper"
-        disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Remove</Button>
+      <span>Uninstall Oni Helper<small>Removes its service, shortcut and browser connections for this account.</small></span>
+      <Button size="sm" variant="outline" aria-label="Uninstall Oni Helper"
+        disabled={installing || removing || !!pending} onClick={() => setConfirmRemove(true)}>Uninstall</Button>
     </div>
     {leftoverRows}{foreignRows}
     <Overlay aboveSettings open={confirmRemove} close={() => { if (!removing) setConfirmRemove(false); }}
-      title="Remove Oni Helper?"
+      title="Uninstall Oni Helper?"
       description="This removes its service, shortcuts and browser connections. Settings and saved excerpts stay on this computer."
       footer={<>
         <Button data-initial-focus size="sm" variant="outline" disabled={removing} onClick={() => setConfirmRemove(false)}>Cancel</Button>
-        <Button size="sm" variant="destructive" disabled={removing} onClick={() => void remove()}>{removing ? "Removing…" : "Remove Oni Helper"}</Button>
+        <Button size="sm" variant="destructive" disabled={removing} onClick={() => void remove()}>{removing ? "Uninstalling…" : "Uninstall Oni Helper"}</Button>
       </>}>
       <></>
     </Overlay>
@@ -380,9 +380,9 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       <p className="oni-keeps">{KEEPS}</p>
     </section>}
     {/* Removal is its own group with a heading: under the exclusions it read as one
-        more row of the list, with the same Remove button. */}
+        more row of the list. */}
     <section className="settings-subsection oni-removal" aria-labelledby="oni-removal">
-      <div className="settings-section-heading"><h2 id="oni-removal">Remove Oni Helper</h2>
+      <div className="settings-section-heading"><h2 id="oni-removal">Uninstall Oni Helper</h2>
         <p>Stops Oni in every app on this computer, and takes back its shortcut and browser connections.</p></div>
       <SettingsGroup>{removeControls}</SettingsGroup>
     </section>

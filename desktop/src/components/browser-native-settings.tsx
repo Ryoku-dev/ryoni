@@ -5,6 +5,7 @@ import type { OmpSetting, OmpSettingsCatalog, OmpSettingsRequest, OmpSettingValu
 import type { OmpAuthAccount } from "../harness/omp/auth-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
+import { SettingsDialog } from "../ui/settings-dialog";
 import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
 import "../ui/transfer-progress.css";
@@ -98,6 +99,7 @@ function ProviderCredentials({ call, providers, label, onChanged }: { call: Engi
   const [pending, setPending] = useState(false);
   const [status, setStatus] = useState("");
   const [failed, setFailed] = useState(false);
+  const [deleting, setDeleting] = useState<OmpAuthAccount>();
   useEffect(() => {
     let alive = true;
     void call({ op: "omp-auth-accounts", providerId: selected }).then(reply => {
@@ -125,6 +127,7 @@ function ProviderCredentials({ call, providers, label, onChanged }: { call: Engi
 
   async function remove(credentialId: number) {
     setPending(true);
+    setDeleting(undefined);
     try {
       const reply = await call({ op: "omp-auth-remove", providerId: selected, credentialId });
       if (!reply?.ompAuthAccounts) throw new Error();
@@ -150,8 +153,13 @@ function ProviderCredentials({ call, providers, label, onChanged }: { call: Engi
     </form>
     {accounts?.filter(account => account.type === "api_key").map(account => <div className="field settings-row" key={account.credentialId}>
       <span><CheckIcon size={14} aria-hidden="true" /> {account.label}<small>{account.active ? "Active credential" : "Stored credential"}</small></span>
-      <Button size="xs" variant="ghost-muted" disabled={pending} onClick={() => void remove(account.credentialId)}>Delete</Button>
+      <Button size="xs" variant="ghost-muted" disabled={pending} onClick={() => setDeleting(account)}>Delete</Button>
     </div>)}
+    {deleting && <SettingsDialog open title={`Delete ${deleting.label}?`} description="This deletes the saved key for good. It cannot be undone."
+      close={() => setDeleting(undefined)} footer={<>
+        <Button size="sm" variant="ghost-muted" onClick={() => setDeleting(undefined)}>Cancel</Button>
+        <Button size="sm" variant="destructive" disabled={pending} onClick={() => void remove(deleting.credentialId)}>Delete key</Button>
+      </>}>{null}</SettingsDialog>}
     {status && <div className="field settings-row"><small role={failed ? "alert" : "status"}>{status}</small></div>}
   </div>;
 }
