@@ -27,7 +27,7 @@ const settledPageSize = 20;
 const briefDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 const fullDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 const timeOnly = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
-const sections = { active: "Active", working: "Working", snoozed: "Snoozed", settled: "Settled" } as const;
+const sections = { active: "Active", snoozed: "Snoozed", settled: "Settled" } as const;
 export function chatMatchesProject(chat: OmpChat, scope: ProjectScope) {
   return scope === undefined || (scope === null ? !!chat.local : !chat.local && chat.cwd === scope);
 }
@@ -207,7 +207,7 @@ export function OmpProjectSidebar({ chats, drafts, registered, hidden, states, a
   const sorted = projectChats.filter(matchesTerm)
     .sort((left, right) => threadActivityTime(right.updated, states?.[right.id], activity[right.id], now) -
       threadActivityTime(left.updated, states?.[left.id], activity[left.id], now));
-  const groups: Record<OmpThreadSection, OmpChat[]> = { active: [], working: [], snoozed: [], settled: [] };
+  const groups: Record<OmpThreadSection, OmpChat[]> = { active: [], snoozed: [], settled: [] };
   for (const chat of sorted) groups[threadSection(chat.updated, states?.[chat.id], activity[chat.id], autoSettleDays, now)].push(chat);
   groups.snoozed.sort((a, b) => (states?.[a.id]?.snoozedUntil ?? 0) - (states?.[b.id]?.snoozedUntil ?? 0));
   const list = (section: OmpThreadSection, rows: OmpChat[]) => <ul className="omp-thread-list" aria-label={`${sections[section]} chats`}>
@@ -244,7 +244,6 @@ export function OmpProjectSidebar({ chats, drafts, registered, hidden, states, a
           {!!groups.active.length && <section aria-label="Active" className="omp-thread-shelf">
             {list("active", groups.active)}
           </section>}
-          <ThreadShelf key={`${scope}-working`} name="Working" total={groups.working.length} defaultOpen forceOpen={!!term}>{list("working", groups.working)}</ThreadShelf>
           <ThreadShelf key={`${scope}-snoozed`} name="Snoozed" total={groups.snoozed.length} forceOpen={!!term}>{list("snoozed", groups.snoozed)}</ThreadShelf>
           {!sorted.length && <p className="sidebar-empty">{loading ? "Finding chats…" : term ? "No matching chats." : "No chats yet."}</p>}
           {!!elsewhere && <Button size="xs" variant="ghost-muted" className="omp-thread-more" onClick={() => chooseScope(undefined)}>

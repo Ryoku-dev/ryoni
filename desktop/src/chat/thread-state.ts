@@ -21,7 +21,7 @@ export interface OmpThreadActivity {
 }
 
 export type OmpThreadAction = "settle" | "reopen" | "snooze" | "wake" | "keep-active" | "auto-settle";
-export type OmpThreadSection = "active" | "working" | "snoozed" | "settled";
+export type OmpThreadSection = "active" | "snoozed" | "settled";
 
 export function threadActivityTime(updated: number, state?: OmpThreadState, activity?: OmpThreadActivity, now = Date.now()) {
   const timedWake = state?.snoozedUntil && state.snoozedUntil <= now ? state.snoozedUntil : 0;
@@ -32,7 +32,8 @@ export function threadSection(updated: number, state: OmpThreadState | undefined
   autoSettleDays: number | null, now: number): OmpThreadSection {
   if (activity?.attention) return "active";
   if (state?.snoozedUntil && state.snoozedUntil > now) return "snoozed";
-  if (activity?.working) return "working";
+  // A running chat stays in its place: its row shows a dot, and no new shelf pushes the list around.
+  if (activity?.working) return "active";
   if (state?.settledAt) return "settled";
   if (!state?.keepActive && autoSettleDays !== null && threadActivityTime(updated, state, activity, now) < now - autoSettleDays * day) return "settled";
   return "active";

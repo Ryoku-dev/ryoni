@@ -17,8 +17,8 @@ const chats = [
   chat("Rewrite the FAQ", "/p/beacon", 8 * hour), chat("Weekend errands", home, 3 * hour, true),
   chat("Trip budget for February", "/p/garden", 31 * day),
 ];
-const render = (scope: string | null | undefined, states = {}) => renderToStaticMarkup(createElement(OmpProjectSidebar, {
-  chats, drafts: {}, registered: ["/p/atlas", "/p/beacon", "/p/garden"], hidden: [], states, activity: {}, autoSettleDays: 1,
+const render = (scope: string | null | undefined, states = {}, activity = {}) => renderToStaticMarkup(createElement(OmpProjectSidebar, {
+  chats, drafts: {}, registered: ["/p/atlas", "/p/beacon", "/p/garden"], hidden: [], states, activity, autoSettleDays: 1,
   query: "", setQuery() {}, search: { current: null }, selected: "", scope, chooseScope() {}, chooseChat() {}, copyThread() {},
   organize: async () => true, removeChats() {}, refresh() {}, loading: false, creating: false, create() {}, addFolder() {},
   clone() {}, createProject() {}, hide() {}, open: false, close() {}, projectInfo: async () => undefined,
@@ -36,4 +36,13 @@ test("with every project shown nothing is hidden and the Settled shelf names its
   assert.equal(titles(html).length, 4, "four chats are active; the settled one sits on its shelf");
   assert.match(html, /<span>Settled<\/span><small>1<\/small>/);
   assert.doesNotMatch(html, /in other projects/);
+});
+
+test("a running chat keeps its place and shows a dot instead of opening a Working shelf", () => {
+  const before = render("/p/atlas");
+  const running = render("/p/atlas", {}, { "chat-fix-the-sidebar-focus-trap": { working: true } });
+  assert.doesNotMatch(running, /<span>Working<\/span>/);
+  assert.deepEqual(titles(running), titles(before), "no row moves when a run starts");
+  assert.equal(running.match(/aria-label="Working"/g)?.length, 1, "the running chat shows a progress dot");
+  assert.equal(before.match(/aria-label="Working"/g)?.length ?? 0, 0);
 });

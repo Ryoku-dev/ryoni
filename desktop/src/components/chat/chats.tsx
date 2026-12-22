@@ -98,7 +98,7 @@ function savedProjectScope(): ProjectScope | false {
 
 function isOpenThread(chat: OmpChat, states: Record<string, OmpThreadState> | undefined, activity: Record<string, OmpThreadActivity>, days: number | null) {
   const section = threadSection(chat.updated, states?.[chat.id], activity[chat.id], days, Date.now());
-  return section === "active" || section === "working";
+  return section === "active";
 }
 
 /** Chats opened before show at once and refresh in place. Anything that can be answered or sent waits for the live reply. */
