@@ -1655,6 +1655,10 @@ test("a Ryoni project chat is told the desktop with its message, not its instruc
     const before = requests.length;
     await ompChatRequest({ op: "omp-send", chatId, text });
     for (let attempt = 0; attempt < 200 && requests.length === before; attempt++) await new Promise(resolve => setTimeout(resolve, 50));
+    // The model call lands before the turn settles; the desktop holds the next message until busy clears, so wait for that too.
+    for (let attempt = 0; attempt < 200 && (await ompChatRequest({ op: "omp-chat", chatId })).ompChat?.busy; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
     return requests[requests.length - 1];
   };
   // Only the newest user message is this turn; the harness replays the earlier ones.
