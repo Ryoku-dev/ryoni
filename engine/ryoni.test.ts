@@ -1212,7 +1212,8 @@ test("a reachable desktop that was never connected reads as off", async t => {
   forgetRyokuManifest();
   assert.equal(await ryokuDesktopState(true), "unreachable", "a switch that is on over a silent service is not off: there is nothing to turn on");
   assert.match(ryokuDesktopOff, /desktop control is off, so you cannot see or change the desktop/);
-  assert.match(ryokuDesktopOff, /offer to turn it on/);
+  assert.doesNotMatch(ryokuDesktopOff, /offer to turn/i, "the model has no tool to turn it on, so it never offers");
+  assert.match(ryokuDesktopOff, /Settings › Desktop/, "it says where the owner turns it on");
   assert.match(ryokuDesktopOff, /Never describe a desktop action/);
   assert.match(ryokuDesktopOff, /only when the request needs the desktop/, "a shopping answer gets no desktop aside");
   assert.match(ryokuDesktopOff, /Otherwise do not mention it/);
