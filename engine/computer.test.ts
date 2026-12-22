@@ -1155,9 +1155,9 @@ test("the owner is told the key that was stopped, and no button it may not press
   assert.equal(risk(parseStep("key space"), { look: web([button("e1", "Subscribe")]) })?.hand, "Press Space in Shop");
 });
 test("what the menu of a link or a bar opens is judged as the link", async () => {
-  const pay: Control = { ref: "e3", role: "link", name: "Confirm payment of $400", box: [80, 100, 200, 20] }, read: Control = { ref: "e4", role: "link", name: "Our story", box: [80, 140, 200, 20] };
+  const pay: Control = { ref: "e3", role: "link", name: "Confirm payment of $400", box: [80, 100, 200, 20], states: ["focused"] }, read: Control = { ref: "e4", role: "link", name: "Our story", box: [80, 140, 200, 20] };
   const menu = (name: string): Control => ({ ref: "e8", role: "menu item", name, box: [100, 160, 200, 20] });
-  for (const [lines, item, count] of [["right e3\nclick \"Open Link in New Tab\"", "Open Link in New Tab", 1], ["right e3\nkey t", "Open Link in New Tab", 1], ["right e3\nkey down\nkey enter", "Open Link in New Tab", 2],
+  for (const [lines, item, count] of [["right e3\nclick \"Open Link in New Tab\"", "Open Link in New Tab", 1], ["right e3\nkey t", "Open Link in New Tab", 1], ["key shift+f10\nclick \"Open Link in New Tab\"", "Open Link in New Tab", 1], ["right e3\nkey down\nkey enter", "Open Link in New Tab", 2],
     ["right e3\nclick \"Copy Link\"", "Copy Link", 2], ["right e4\nclick \"Open Link in New Tab\"", "Open Link in New Tab", 2], ["right e4\nclick \"Paste and Go\"", "Paste and Go", 1]] as [string, string, number][]) {
     const ran: string[] = [], hands = fakeHands(ran);
     hands.look = async () => web(structuredClone([pay, read, ...ran.length ? [menu(item)] : []]));
