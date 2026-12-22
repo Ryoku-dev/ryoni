@@ -35,11 +35,20 @@ const quoted = /(?:[$€£]\s?(\d+(?:[.,]\d+)*)|(\d+(?:[.,]\d+)*)\s?(?:[€£$]|
 
 /** The prices an answer quotes that none of the text this turn read contains. */
 export function unbackedPrices(answer: string, read: string) {
-  const known = new Set((read.match(/\d[\d.,]*/gu) ?? []).map(digits));
+  const numbers = read.match(/\d[\d.,]*/gu) ?? [];
+  const known = new Set(numbers.map(digits));
+  // A whole price ("$80", as in "$80-90") is backed by a page price it rounds or cuts from (80.74).
+  const wholes = new Set(numbers.flatMap(value => {
+    const cents = /^(.*?)[.,](\d{1,2})[.,]?$/u.exec(value);
+    if (!cents) return [];
+    const whole = Number(cents[1].replace(/\D/gu, ""));
+    return [String(whole), String(whole + (Number(cents[2].padEnd(2, "0")) >= 50 ? 1 : 0))];
+  }));
   const missing = new Map<string, string>();
   for (const hit of answer.matchAll(quoted)) {
-    const shown = hit[0].trim(), key = digits((hit[1] ?? hit[2]));
-    if (key && !known.has(key) && !missing.has(key)) missing.set(key, shown);
+    const raw = hit[1] ?? hit[2], shown = hit[0].trim(), key = digits(raw);
+    const rounded = !/[.,]\d{1,2}$/u.test(raw) && wholes.has(key);
+    if (key && !known.has(key) && !rounded && !missing.has(key)) missing.set(key, shown);
   }
   return [...missing.values()];
 }

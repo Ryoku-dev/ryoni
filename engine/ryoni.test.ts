@@ -2345,4 +2345,9 @@ test("the unverified price note needs a web tool, ignores the owner's own figure
   await run(watch, "Kettle 79.90 EUR today.");
   assert.deepEqual(watch.unbacked("The kettle is $79.9, and $50 as you said.", "Is $50 fair?"), [], "a trailing zero and the owner's own figure are backed");
   assert.deepEqual(watch.unbacked("It is $1,000 and $50.", "Is $5 fair?"), ["$1,000", "$50"], "thousands are not decimals");
+  const range = pickWatch();
+  await run(range, "Keyboard 80.74 USD, another at 89.60 USD.");
+  assert.deepEqual(range.unbacked("Expect about $80-90."), [], "a whole price cut or rounded from a page price is backed");
+  assert.deepEqual(range.unbacked("Or $81 or $95."), ["$95"], "81 rounds from 80.74; 95 is nowhere");
+  assert.deepEqual(range.unbacked("It costs $8."), ["$8"], "a whole price must match the whole part, not a digit run");
 });
