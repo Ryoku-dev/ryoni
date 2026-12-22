@@ -259,3 +259,8 @@ test("only a write or a command that lands in the chat folder opens it", () => {
   assert.deepEqual([...folderReplies(turn([ran("b5", "sleep 0.5 && echo done")]), folder)], [], "a number is not a file name");
   assert.deepEqual([...folderReplies(turn([wrote("w5", "notes.md")]), "")], [], "a chat with no folder of its own offers nothing");
 });
+
+test("a listing tool reads like the command it is", () => {
+  assert.equal(toolPhrase("ls", undefined, false), "Ran ls");
+  assert.equal(toolPhrase("ls", undefined, true), "Running ls");
+});
