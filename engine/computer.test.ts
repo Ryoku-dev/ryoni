@@ -1081,7 +1081,7 @@ test("no other spelling of a step gets past the rules", async () => {
   // keys that run what a terminal holds, or what a program in it does with them
   const open = look("kitty", [], { typing: "open" });
   for (const keys of ["alt+a", "alt+shift+a", "ctrl+x", "ctrl+k", "ctrl+d", "ctrl+o", "f8", "f9", "ctrl+v", "shift+insert", "alt+enter"]) stops(keys, run(`key ${keys}`, open, { line: "~ $", typed: "rm x", clip: "ls" }));
-  for (const keys of ["up", "ctrl+left", "tab", "escape", "backspace", "ctrl+c", "ctrl+u", "page_down", "ctrl+shift+c", "ctrl+shift+t"]) assert.equal(run(`key ${keys}`, open, { line: "~ $" }), undefined, keys);
+  for (const keys of ["up", "ctrl+left", "tab", "escape", "backspace", "ctrl+u", "page_down", "ctrl+shift+c", "ctrl+shift+t"]) assert.equal(run(`key ${keys}`, open, { line: "~ $" }), undefined, keys);
   stops("a query", run("key f5", look("pgAdmin 4", [])));
   for (const line of ["find . \\x2ddelete", "find . \\055delete", "sort a \\x2do b"]) assert.ok(!onlyReads(line), line);
   assert.ok(onlyReads("grep '\\d+' notes.txt"));
@@ -1369,6 +1369,38 @@ test("what moved since the last reading is looked up again before it is clicked"
   await computerSettled();
   assert.equal(ran.length, 3);
   assert.ok(looks >= 3, String(looks));
+});
+test("a popup over a button is shown itself, a paragraph takes a new line, and a running command is not stopped", () => {
+  const day = { ...button("e2", "14 January"), box: [100, 110, 40, 20] as [number, number, number, number] }, form = web([{ ...button("e1", "Book now"), box: [80, 100, 200, 60] }, day]);
+  const danger = risk(parseStep("click e2"), { look: form }, day);
+  assert.equal(danger?.hand, "Press “14 January” over “Book now” in Shop");
+  assert.equal(danger?.on, day);
+  const at = (app: string, control: Control, more: Partial<Look> = {}) => ({ look: screen([control, button("e5", "Print")], { windows: [{ id: "a1", app, title: "x", focused: true }], ...more }), focused: control });
+  const line: Control = { ref: "e1", role: "paragraph", name: "", value: "Dear Ana,", states: ["editable", "focused"], box: [80, 100, 500, 20] };
+  for (const step of ["key enter", "type a\\nb"]) assert.equal(risk(parseStep(step), at("libreoffice-writer", line)), undefined, step);
+  assert.ok(risk(parseStep("key ctrl+c"), at("kitty", line, { controls: [], typing: "open" }))?.hand);
+  assert.match(risk(parseStep("key enter"), at("libreoffice-calc", line, { held: true }))?.refuse ?? "", /panel of the desktop/);
+  assert.ok(risk(parseStep("click e3"), { look: web([]), filled: true }, { ref: "e3", role: "image", name: "", box: [300, 100, 20, 20] })?.hand, "typed before a trip to another tab");
+  for (const path of ["place-order", "make-payment", "withdraw", "redeem"]) assert.ok(risk(parseStep(`open https://x.org/${path}`), { look: screen([]) })?.refuse, path);
+});
+test("Enter for the address bar stays there only while the owner does not click into the page", async () => {
+  const ran: string[] = [];
+  let clicked = false;
+  const look = async () => screen([{ ref: "e1", role: "entry", name: "Search or enter address", value: "weather vienna", box: [200, 10, 500, 24] }, { role: "document web", name: "Chat" }, { ref: "e2", role: "entry", name: "Message Ana", value: "I quit", box: [80, 500, 500, 30], states: clicked ? ["focused"] : [] }], { windows: [{ id: "a1", app: "chromium", title: "Chat", focused: true }] });
+  await computerTask("Look it up", { ...setup([turn(act("key ctrl+l\ntype weather vienna")), () => { clicked = true; return turn(act("key enter")); }]), hands: { ...fakeHands(ran), look }, wait: 3000 });
+  await asked("Press enter to send “I quit” in Chat if it looks right.");
+  assert.equal(ran.length, 2);
+  computerControl("cancel");
+  await computerSettled();
+});
+test("controls without a name or a place, as LibreOffice has, never break a rule", () => {
+  const roles = ["button", "toggle button", "menu item", "link", "menu", "tool bar", "entry", "paragraph", "dialog", "alert", "image", "list item", "screen text", "document web", "terminal", "password text", "combo box", "heading", "label", "check box", "switch"];
+  const bare = roles.map((role, i): Control => ({ ref: `e${i}`, role })), steps = ["click e1", "double e1", "right e1", "focus e1", "set e1 hi", "type hi there", "type a\\nb", "key enter", "key space", "key delete", "key alt+f", "key ctrl+v", "key x", "drag 1,1 9,9", "drag 1,1 90,9", "click 5,5 \"icon\""];
+  for (const app of ["libreoffice-writer", "firefox", "telegram-desktop", "org.gnome.Nautilus", "kitty", "thunderbird", "odd"]) for (const controls of [bare, bare.slice(0, 3), bare.map(c => ({ ...c, role: "screen text" }))]) for (const control of [undefined, ...controls]) for (const step of steps) for (const more of [{}, { typed: "hi", filled: true }])
+    assert.doesNotThrow(() => risk(parseStep(step), { look: screen(controls, { windows: [{ id: "a1", app, title: "x", focused: true }] }), focused: control, ...more }, control), `${app} ${step} ${control?.role}`);
+  // the window behind a dialog says nothing about its buttons
+  const behind = button("e1", "Row 1"), ok = button("e3", "Reset"), look = screen([behind, { ref: "e2", role: "alert", name: "Reset all?" }, ok]);
+  assert.equal(risk(parseStep("click e3"), { look }, ok)?.hand, "Press “Reset” in Test");
 });
 test("a clock in the button's name is not a press, and neither is a desktop without a window", async () => {
   let left = 60;

@@ -204,6 +204,8 @@ interface Run {
   sure?: boolean;
   // ctrl+l or a new tab put the keys in the browser's address bar
   bar?: boolean;
+  /** the field that had the keys before that */
+  barFrom?: string;
   typed?: string;
   edited?: boolean;
   // the same for the windows that are not in front
@@ -382,6 +384,8 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
 
 // a card or a code the owner filled in is not for the model
 const masked = (look: Look): Look => ({ ...look, controls: look.controls.map(c => c.value && (holdsSecret(look, c) || cardNumber(c.value)) ? { ...c, value: "(hidden)" } : c) });
+
+const fieldKey = (control: Control) => `${control.role} ${control.name} ${control.box}`;
 
 // a reading as a message to the model, and the one its next refs mean
 async function shown(run: Run, look: Look) {
@@ -580,7 +584,9 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     // a page's Copy button or the owner may have put something else there since
     const clip = run.clip !== undefined && look.clip === createHash("sha256").update(run.clip).digest("hex") ? run.clip : undefined;
     // No browser says that its address bar has the keys. After ctrl+l it does, and what was typed stands in it.
-    const bar = run.bar ? addressBar(look) : undefined;
+    // The owner may have clicked into the page since.
+    const left = run.focused && textual(run.focused.role) && run.focused.role !== "document web" && fieldKey(run.focused) !== run.barFrom && !searching(run.focused);
+    const bar = run.bar && !left ? addressBar(look) : undefined;
     const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed?.trim() && bar.value?.includes(run.typed.trim()) && !run.focused?.value?.includes(run.typed.trim())) ? bar : run.focused;
     const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, bar: !!bar, prompt: run.prompt }, control, label);
     return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
@@ -622,6 +628,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   for (let tries = 0; ; tries++) try { await run.hands.act(step, signal); break; }
   catch (error) {
     if (!(error instanceof HandsHeld)) throw error;
+    // some of it may stand there
+    if (step.do === "type" || clipboard) { run.typed ??= " "; run.edited = true; }
     await heldBack(run, error, hold, signal);
     // a nudge of the mouse must not waste their yes
     if (danger && tries < 3 && step.do === "key" && !/cut short/.test(error.message)) { await agreed(); continue; }
@@ -643,7 +651,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   } else if (step.do === "key" && /^(?:menu|shift\+f10)$/.test(chord(step.keys))) {
     run.menuOf = run.focused && risk({ do: "click", target: { name: run.focused.name ?? "" } }, { look: run.look!, typed: run.typed, filled: task.filled }, run.focused)?.hand && (run.focused.name || "this");
   } else if (step.do === "click" || step.do === "window" || step.do === "open" || step.do === "key" && /enter|return|escape|space/i.test(step.keys)) run.menuOf = undefined;
-  if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d)$/.test(chord(step.keys)) && run.look && addressBar(run.look)) { run.bar = true; run.typed = undefined; run.edited = false; }
+  if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d)$/.test(chord(step.keys)) && run.look && addressBar(run.look)) { run.bar = true; run.barFrom = run.focused && fieldKey(run.focused); run.typed = undefined; run.edited = false; }
   else if (!/^(?:type|wait|hover)$/.test(step.do)) run.bar = false;
   // it fills the field and leaves the keys where they were
   if (step.do === "set") { run.typed = step.text; run.edited = false; run.setIn = control; }

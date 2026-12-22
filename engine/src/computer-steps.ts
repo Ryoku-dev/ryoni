@@ -22,6 +22,8 @@ export interface Look {
   ownerBusy?: boolean;
   /** What typed text reaches in this window's terminal, as the terminal itself says: `secret` waits for a password, `unknown` cannot be seen into. */
   typing?: "open" | "secret" | "unknown";
+  /** the desktop itself asks for a password or has a panel open, and takes no input but the owner's */
+  held?: boolean;
   /** the window has more controls than are listed */
   cut?: boolean;
   /** the SHA-256 of the clipboard's text; only when asked for */
