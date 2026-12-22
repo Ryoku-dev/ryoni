@@ -46,8 +46,8 @@ export function RyokuSettings({ call, ryoku, change, openModels }: {
         <Button size="sm" variant="secondary" onClick={openModels}>{emberRow.action}</Button></div>
       {window.ryoni && <div className="field settings-row"><span>Ryoku Settings{live === false && <small>Open a Ryoku desktop session to use these.</small>}</span>
         <div className="row-actions">
-          <Button type="button" size="sm" variant="secondary" disabled={live === false} onClick={() => openSettings("style")}>Style</Button>
-          <Button type="button" size="sm" variant="secondary" disabled={live === false} onClick={() => openSettings("displays")}>Displays</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={live === false} onClick={() => openSettings("style")}>Open Style</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={live === false} onClick={() => openSettings("displays")}>Open Displays</Button>
         </div></div>}
       {launchError === "ryoku" && launchFailed}
     </SettingsGroup>

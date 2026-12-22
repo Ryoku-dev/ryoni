@@ -20,13 +20,18 @@ const deleted = {
   "components/model-pool.tsx": ["Delete key"],
   "components/browser-native-settings.tsx": [">Delete</Button>"],
   "components/agent-vault.tsx": ['"Delete " + source.name', "Delete credential"],
-  "integrations/ryoku/machine-management.tsx": ["Delete machine", "Delete ${machine.name}?"],
 };
 
 for (const [file, labels] of Object.entries(deleted)) test(`${file} says Delete for the owner's own things`, () => {
   const source = read(file);
   for (const label of labels) assert.ok(source.includes(label), label);
-  assert.ok(!/>Remove<\/Button>|Remove skill|Remove key|Remove credential|Remove machine/.test(source), "no Remove button left");
+  assert.ok(!/>Remove<\/Button>|Remove skill|Remove key|Remove credential/.test(source), "no Remove button left");
+});
+
+test("a virtual machine is taken out of Ryoni, so its button says Remove machine", () => {
+  const source = read("integrations/ryoku/machine-management.tsx");
+  for (const label of ["Remove machine", "Remove ${machine.name}?"]) assert.ok(source.includes(label), label);
+  assert.ok(!source.includes("Delete machine"));
 });
 
 test("a pool member is a list entry, so it says Remove, not Delete", () => {

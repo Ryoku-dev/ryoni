@@ -96,7 +96,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
           const button = document.querySelector('.settings-modal-popup [data-slot="button"]');
           if (!button) return { error: window.__error ?? "nothing rendered" };
           const status = document.querySelector('[aria-label="Ryoku status"]');
-          const links = [...status.querySelectorAll('button')].filter(item => ['Style', 'Displays'].includes(item.textContent));
+          const links = [...status.querySelectorAll('button')].filter(item => ['Open Style', 'Open Displays'].includes(item.textContent));
           const linksOff = links.map(item => item.disabled);
           const hub = links[0];
           links.slice(1).forEach(button => button.click());
@@ -138,7 +138,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
       // No Ryoport here: the reason a page did not open used to be drawn inside its card, so the press looked dead.
       await win.loadFile(__dirname + "/index.html", { search: "light,refuses" });
       await wait(500);
-      await read(() => [...document.querySelectorAll('[aria-label="Ryoku status"] button')].find(b => b.textContent === "Style")?.click());
+      await read(() => [...document.querySelectorAll('[aria-label="Ryoku status"] button')].find(b => b.textContent === "Open Style")?.click());
       await wait(150);
       results.refused = await read(() => document.querySelector('[aria-label="Ryoku status"] [role="alert"]')?.textContent);
       // With the desktop's colours on, light or dark is the desktop's too: the search finds the one row there is.
@@ -245,7 +245,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   const { section, connected, hub, chatButtons } = results.dark;
-  // With no desktop session the Style and Displays buttons are off and say why, so the press is never a dead end.
+  // With no desktop session the Open Style and Open Displays buttons are off and say why, so the press is never a dead end.
   assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open Keyboard", "Open Displays"] });
   assert.deepEqual(results.dark.linksOff, [true, true]);
   assert.match(results.dark.linksReason, /Ryoku desktop session/);
