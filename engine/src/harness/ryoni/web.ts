@@ -325,7 +325,10 @@ function* nodes(value: unknown, depth = 0): Generator<Record<string, unknown>> {
 const typed = (node: Record<string, unknown>, pattern: RegExp) =>
   [node["@type"]].flat(3).some(value => typeof value === "string" && pattern.test(value));
 
+// "ab 500" or "from 500" is a teaser for the cheapest option, not what this page sells for.
+const teaser = /^\s*(?:ab|from|starting|ca\.?|à partir|desde|da)\b/iu;
 export const amount = (value: unknown) => {
+  if (typeof value === "string" && teaser.test(value)) return undefined;
   const parsed = typeof value === "number" ? value : typeof value === "string" ? Number.parseFloat(value.replace(/[^\d.+-]/gu, "")) : NaN;
   return Number.isFinite(parsed) && parsed > 0 && parsed < 1e9 ? Math.round(parsed * 100) / 100 : undefined;
 };
@@ -341,7 +344,7 @@ export const currencyCode = (value: unknown) => {
  * how a pick card tells a product page from an article that happens to mention one.
  */
 export function productFacts(html: string) {
-  const facts: { price?: number; currency?: string; rating?: number; products?: number; product?: string } = {};
+  const facts: { price?: number; currency?: string; rating?: number; products?: number; product?: string; unavailable?: boolean } = {};
   let walked = 0, priced = 0;
   for (const json of jsonLd(html)) {
     let value: unknown;
@@ -358,6 +361,7 @@ export function productFacts(html: string) {
         const currency = currencyCode(node.priceCurrency ?? offer.priceCurrency ?? offer.currency);
         if (price !== undefined) { facts.price = price; if (currency) facts.currency = currency; }
       }
+      if (typeof node.availability === "string" && gone.test(node.availability)) facts.unavailable = true;
       if (facts.rating === undefined && typed(node, /Rating/iu)) {
         const rating = amount(node.ratingValue), best = amount(node.bestRating) ?? 5;
         if (rating !== undefined && rating <= best) facts.rating = Math.round(rating / best * 50) / 10;
@@ -369,6 +373,10 @@ export function productFacts(html: string) {
   if (priced) facts.products = Math.min(priced, 9);
   return facts;
 }
+
+// A page that says the thing is rented out, sold out or discontinued has nothing to offer a card.
+const gone = /sold\s?out|out\s?of\s?stock|discontinued/iu;
+const rentedText = /\b(?:schon|bereits) vermietet\b|\balready (?:rented|sold)\b|\bnot available anymore\b/iu;
 
 const genericImage = /(?:^|[/_.-])(?:stock|placeholder|default|dummy|logo|mascot|brand|avatar|favicon|banner|sprite|blank)(?:[/_.-]|$)/iu;
 
@@ -414,7 +422,9 @@ export function pageDate(html: string) {
 
 /** Everything one page read can add to a result: the listing facts and where its pictures are. */
 export function pageFacts(html: string) {
-  const facts: { pageDate?: string; price?: number; currency?: string; rating?: number; products?: number; product?: string; site?: string; image?: string; icon?: string } = { ...productFacts(html) };
+  const facts: { pageDate?: string; price?: number; currency?: string; rating?: number; products?: number; product?: string; site?: string; image?: string; icon?: string; unavailable?: boolean } = { ...productFacts(html) };
+  const stock = metaContent(html, ["product:availability", "og:availability"]);
+  if ((stock && gone.test(stock)) || rentedText.test(html.slice(0, 300_000))) facts.unavailable = true;
   const price = amount(metaContent(html, ["product:price:amount", "og:price:amount"]));
   if (price !== undefined) {
     facts.price = price;
@@ -476,6 +486,8 @@ export interface PageFact {
   /** How many products the page prices, and what the first one is called. */
   products?: number;
   product?: string;
+  /** The page says the offer is rented out, sold out or discontinued. */
+  unavailable?: boolean;
 }
 
 /** Everything this chat's page reads found, by listing key. One cache for searches, picks and reads. */
@@ -576,7 +588,7 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
       if (facts.currency) source.currency = facts.currency;
       if (facts.rating !== undefined) source.rating = facts.rating;
       // Whatever the search learned is what a pick card may use without reading the page a second time.
-      const known: PageFact = { readAt: source.readAt, host, ...(facts.pageDate && { pageDate: facts.pageDate }), ...(facts.products !== undefined && { products: facts.products }),
+      const known: PageFact = { readAt: source.readAt, host, ...(facts.unavailable && { unavailable: true }), ...(facts.pageDate && { pageDate: facts.pageDate }), ...(facts.products !== undefined && { products: facts.products }),
         ...(facts.product && { product: facts.product }) };
       if (source.price !== undefined) { known.price = source.price; if (source.currency) known.currency = source.currency; }
       await Promise.all([

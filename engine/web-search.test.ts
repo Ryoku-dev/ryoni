@@ -494,3 +494,13 @@ test("a date is taken from the first source that gives a real one, and the Produ
   assert.equal(pageFacts(page(ld({ "@graph": [{ "@type": "Review", dateModified: "2020-01-01" }, { "@type": "Product", dateModified: "2025-06-02" }] }))).pageDate, "2025-06-02");
   assert.equal(pageFacts(page(ld({ dateModified: "soon" }))).pageDate, undefined);
 });
+
+test("a marketing 'from' price is not the page's price, and a rented or sold out page says so", () => {
+  const ld = (offer: string) => `<script type="application/ld+json">{"@type":"Product","name":"Studio","offers":{"@type":"Offer",${offer}}}</script>`;
+  assert.equal(pageFacts(ld('"price":"ab 500"')).price, undefined, "ab 500 is a teaser, not a price");
+  assert.equal(pageFacts(ld('"price":"from 500"')).price, undefined);
+  assert.equal(pageFacts(ld('"price":"500"')).price, 500);
+  assert.equal(pageFacts(ld('"price":"500","availability":"https://schema.org/SoldOut"')).unavailable, true);
+  assert.equal(pageFacts(`${ld('"price":"500"')}<body><p>Schon vermietet</p></body>`).unavailable, true);
+  assert.equal(pageFacts(ld('"price":"500","availability":"https://schema.org/InStock"')).unavailable, undefined);
+});

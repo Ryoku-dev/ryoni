@@ -507,3 +507,11 @@ test("a pick with no readable page borrows the picture of the search card for th
   assert.equal(same.image?.id, image.id, "the same product takes the picture the search already cached");
   assert.equal(other.image, undefined, "another product does not");
 });
+
+test("a pick whose page is rented out or sold out gets no card while two others remain", async () => {
+  const rented = `<html><script type="application/ld+json">{"@type":"Product","name":"Keychron C2 Pro","offers":{"@type":"Offer","price":"74.50","priceCurrency":"USD"}}</script><body>Schon vermietet</body></html>`;
+  const route = async (url: URL) => url.pathname === "/gone" ? html(rented) : shop(url);
+  const result = await run({ title: "Boards", items: [pick(), pick({ url: "https://93.184.216.35/board" }), pick({ url: "https://93.184.216.36/gone" })] },
+    showPicksTool(route, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board", "https://93.184.216.36/gone")));
+  assert.deepEqual(shown(result).picks.map(card => card.url), ["https://93.184.216.34/board", "https://93.184.216.35/board"]);
+});

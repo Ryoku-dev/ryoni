@@ -125,7 +125,7 @@ async function cardFacts(request: PageRequest, href: string, stop: AbortSignal, 
         : siteIcon(request, facts.icon, found.url, `Site icon for ${host}`, budget).catch(() => undefined),
     ]);
     // Whatever this read found is what a pick card in this chat may use without fetching again.
-    rememberRead(seen, href, { host, readAt: new Date().toISOString(), ...(facts.pageDate && { pageDate: facts.pageDate }), ...(image && { image }), ...(favicon && { favicon }),
+    rememberRead(seen, href, { host, readAt: new Date().toISOString(), ...(facts.unavailable && { unavailable: true }), ...(facts.pageDate && { pageDate: facts.pageDate }), ...(image && { image }), ...(favicon && { favicon }),
       ...(facts.price !== undefined && { price: facts.price, ...(facts.currency && { currency: facts.currency }) }),
       ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) });
     return { url: found.url.href, html: found.html, title: titleOf(found.html), description: describe(found.html),

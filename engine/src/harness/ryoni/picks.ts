@@ -122,10 +122,12 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
       const rows = found.map(pick => ({ pick, at: listingKey(pick.url) }));
       const cited = new Map<string, number>();
       for (const { at } of rows) cited.set(at, (cited.get(at) ?? 0) + 1);
+      const gone = new Set<ListedPick>();
       const budget = AbortSignal.any([stop, AbortSignal.timeout(pictureBudget)]);
       const used = { ids: new Set<string>(), originals: new Set<string>() };
       await Promise.all(rows.map(async ({ pick, at }) => {
         const known = factsFor(seen, at);
+        if (known.unavailable) gone.add(pick);
         if (known.favicon) pick.favicon = known.favicon;
         if ((cited.get(at) ?? 0) > 1) return;
         if (usePage(pick, known)) {
@@ -148,7 +150,8 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           if (!page || !("html" in page)) return;
           const facts = pageFacts(page.html);
           // A price read off the page is the one to show. The model's is a memory of one.
-          const cost = amount(facts.price), known: PageFact = { host: page.url.hostname, readAt: new Date().toISOString(), ...(facts.pageDate && { pageDate: facts.pageDate }),
+          if (facts.unavailable) gone.add(pick);
+          const cost = amount(facts.price), known: PageFact = { host: page.url.hostname, readAt: new Date().toISOString(), ...(facts.unavailable && { unavailable: true }), ...(facts.pageDate && { pageDate: facts.pageDate }),
             ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) };
           if (cost !== undefined) { known.price = cost; const currency = currencyCode(facts.currency); if (currency) known.currency = currency; }
           if (usePage(pick, known)) {
@@ -168,6 +171,8 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
         } catch { /* A page that will not answer leaves this card without a picture. */ }
       }));
       stop.throwIfAborted();
+      // A rented or sold out page gets no card, unless that would leave too few to compare.
+      if (found.length - gone.size >= fewestPicks) for (let at = found.length; at--;) if (gone.has(found[at])) found.splice(at, 1);
       // A search card for the same product already cached a picture, even when this pick's own page was not read.
       for (const pick of found) {
         if (pick.image) continue;
