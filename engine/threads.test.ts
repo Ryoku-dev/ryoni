@@ -271,3 +271,21 @@ test("a failure the same step later got past stops reading red, and raw tool tex
   assert.deepEqual([first.state, first.error, retry.state], ["complete", undefined, "complete"]);
   assert.deepEqual([doctor.state, doctor.error], ["error", "No system check has been run yet."]);
 });
+
+test("a Prowl lookup the model fixed on the next try stops reading red, and its raw error is put in plain words", () => {
+  const call = (id: string, args: object) => ({ type: "toolCall", id, name: "ryoni_prowl", arguments: args });
+  const result = (id: string, text: string, isError: boolean) => ({ role: "toolResult", toolName: "ryoni_prowl", toolCallId: id, isError, content: [{ type: "text", text }] });
+  const raw = 'error: peek target must be file:line or file:start-end (got "pomodoro.py")';
+  const [alone] = nativeTranscript([
+    { role: "assistant", content: [call("a", { action: "peek", query: "pomodoro.py" })] }, result("a", raw, true),
+  ], "fixture");
+  assert.equal(alone.activity?.[0].state, "error");
+  assert.doesNotMatch(alone.activity?.[0].prowl?.error ?? "", /peek target/, "the owner reads the tool's own wording");
+  assert.match(alone.activity?.[0].prowl?.error ?? "", /file and a line/);
+  const [fixed] = nativeTranscript([
+    { role: "assistant", content: [call("a", { action: "peek", query: "pomodoro.py" }), call("b", { action: "peek", query: "pomodoro.py:18-18" })] },
+    result("a", raw, true), result("b", "18: def start():", false),
+  ], "fixture");
+  assert.deepEqual(fixed.activity?.map(row => row.state), ["complete", "complete"]);
+  assert.equal(fixed.activity?.[0].prowl?.error, undefined);
+});

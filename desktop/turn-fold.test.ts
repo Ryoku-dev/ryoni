@@ -268,6 +268,7 @@ test("a listing tool reads like the command it is", () => {
 test("a step that never ran, never started or was refused does not read as done or running", () => {
   assert.equal(commandPhrase(false, "rm -rf x", "cancelled"), "Stopped, did not run");
   assert.equal(stopped, "Stopped, did not run");
+  assert.equal(commandPhrase(false, "sleep 90", "cancelled", true), "Stopped", "a command that had started did run");
   assert.equal(commandPhrase(false, "ls", "complete"), "Ran");
   assert.equal(deniedPhrase("write"), "Did not write a file");
   assert.equal(deniedPhrase("bash"), "Did not run a command");
@@ -278,4 +279,9 @@ test("a step that never ran, never started or was refused does not read as done 
 test("the load tool reads as a sentence, not a raw name", () => {
   assert.equal(toolPhrase("load", undefined, false), "Loaded context");
   assert.equal(toolPhrase("load"), "Loading context");
+});
+
+test("a failed Prowl card kept outside the fold has room above the answer", () => {
+  const css = readFileSync("src/components/chat/transcript.css", "utf8");
+  assert.match(css, /\.omp-prowl-row\[data-state=error\]\s*\{[^}]*margin-block/);
 });

@@ -200,12 +200,13 @@ function prowlOutput(result: Record<string, unknown>) {
 
 /** Why a tool failed, as one line. `summary` drops control codes, long blobs and secrets. */
 // Tool messages written for the model, put in words the owner would use.
-const plainFailures: [RegExp, string][] = [[/^No system check is saved yet\. Use check\.?$/i, "No system check has been run yet."]];
+const plainFailures: [RegExp, string][] = [[/^No system check is saved yet\. Use check\.?$/i, "No system check has been run yet."],
+  [/peek target must be file:line/i, "Prowl needs a file and a line, like src/app.ts:12."]];
+const plainFailure = (text?: string) => plainFailures.find(([pattern]) => text && pattern.test(text))?.[1] ?? text;
 
 function failureReason(result: Record<string, unknown>) {
   const nested = summary(record(result.error).message ?? result.error, 220);
-  const text = nested || summary(textOutput(result)?.split("\n").map(line => line.trim()).find(Boolean), 220);
-  return plainFailures.find(([pattern]) => text && pattern.test(text))?.[1] ?? text;
+  return plainFailure(nested || summary(textOutput(result)?.split("\n").map(line => line.trim()).find(Boolean), 220));
 }
 
 function visualActivity(name: string, args: Record<string, unknown>): OmpActivity["visual"] {
@@ -280,7 +281,7 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     activity.summary = summary(input.query, 240);
     activity.prowl = operation ? { operation } : {};
     if (output && status === "complete") Object.assign(activity.prowl, prowlReferences(output, path => summary(path, 360) === path));
-    if (output && status === "error") activity.prowl.error = summary(output.split("\n")[0]);
+    if (output && status === "error") activity.prowl.error = plainFailure(summary(output.split("\n")[0]));
   }
   if (name === "web_search") {
     const response = record(meta.response);
@@ -535,8 +536,10 @@ export function composeTranscript(rows: TranscriptEntry[], limit = 120): OmpTran
   }
   for (const message of result) message.activity &&= message.activity.map((row, at, all) =>
     // A failure the same tool call later got past was part of the work, so it stops reading as red.
-    row.state === "error" && row.summary && all.slice(at + 1).some(next => next.name === row.name && next.summary === row.summary && next.state === "complete")
-      ? { ...row, state: "complete", error: undefined } : row);
+    // A code lookup counts as the same step when the next one of its kind worked, as a corrected citation does.
+    row.state === "error" && row.summary && all.slice(at + 1).some(next => next.name === row.name && next.state === "complete"
+      && (next.summary === row.summary || row.name === "ryoni_prowl" && next.prowl?.operation === row.prowl?.operation))
+      ? { ...row, state: "complete", error: undefined, ...(row.prowl && { prowl: { ...row.prowl, error: undefined } }) } : row);
   return result.slice(-limit);
 }
 

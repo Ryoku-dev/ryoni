@@ -32,6 +32,7 @@ summary.omp-activity-line:is(:hover, :focus-visible) { background: var(--hover);
 .omp-activity-count { font-size: 12px; white-space: nowrap; }
 .omp-activity-status { margin-inline-start: auto; }
 .omp-activity-status-text { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; }
+.omp-prowl-row[data-state=error] { margin-block: 4px 8px; }
 .omp-prowl-row { border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised); }
 .omp-prowl-mark { display: block; flex: none; inline-size: 49px; block-size: 9px; background: var(--signal); mask: url("../../assets/prowl-wordmark.svg") center / contain no-repeat; }
 .omp-prowl-line { display: flex; align-items: center; gap: 9px; min-width: 0; min-height: 34px; padding: 5px 9px; list-style: none; }

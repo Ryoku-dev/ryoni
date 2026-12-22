@@ -70,8 +70,8 @@ export const stopped = "Stopped, did not run";
  * The verb of a command row. The command itself sits next to it, so "a command" only gets in the
  * way of the part that matters when the row runs out of room.
  */
-export function commandPhrase(live: boolean, command?: string, state?: OmpActivityState) {
-  if (state === "cancelled") return stopped;
+export function commandPhrase(live: boolean, command?: string, state?: OmpActivityState, started = false) {
+  if (state === "cancelled") return started ? "Stopped" : stopped;
   return command ? (live ? "Running" : "Ran") : toolPhrase("bash", undefined, live);
 }
 
