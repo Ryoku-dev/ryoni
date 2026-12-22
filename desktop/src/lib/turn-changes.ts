@@ -24,3 +24,7 @@ export function changesBy(changes: Changes, messages: readonly Turn[], cwd: stri
   return { count: files.length, added: files.reduce((sum, file) => sum + file.added, 0),
     removed: files.reduce((sum, file) => sum + file.removed, 0), files };
 }
+
+/** The card under a turn names the same files as the header, and shows only after a turn that wrote one. */
+export const cardChanges = (changes: Changes, messages: readonly Turn[], cwd: string) =>
+  changesBy(changes, messages, cwd, "last") && changesBy(changes, messages, cwd, "all");

@@ -39,7 +39,7 @@ import { defaultAutoSettleDays, threadSection, type OmpThreadAction, type OmpThr
 import { Tooltip } from "../../ui/tooltip";
 import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor, OutsideFold } from "./transcript";
 import { folderReplies, foldTurns } from "../../lib/turn-fold";
-import { changesBy } from "../../lib/turn-changes";
+import { cardChanges, changesBy } from "../../lib/turn-changes";
 import { AnswerSelection, FindInChat, withQuote } from "../chat-reading";
 import { DraftWarning, useComposerComfort } from "../composer-comfort";
 import { useRecentChat } from "../recent-chats";
@@ -1232,7 +1232,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const changes = tracked?.count ? tracked : undefined;
   // The card after a turn counts that turn's files, the header every file this chat wrote.
   // The rest of the project's diff is the owner's and stays out of both.
-  const turnChanges = changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "last") : undefined;
+  const turnChanges = changes && workspaceStatus ? cardChanges(changes, messages, workspaceStatus.cwd) : undefined;
   const chatChanges = changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "all") : undefined;
   // An opened but empty chat offers a way in instead of a blank page.
   const emptyStarters = [

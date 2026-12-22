@@ -28,3 +28,4 @@
   .inbox-open { flex-basis: 100%; padding-inline-end: 14px; }
   .inbox-actions { margin-inline-start: auto; }
 }
+.inbox-copy .inbox-why { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -3,7 +3,7 @@ import { ChatCircleIcon, FlagIcon, ShieldCheckIcon, SquareIcon, TrayIcon, Warnin
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
-import { answerWithFocus, inboxItems, type InboxItem } from "../lib/inbox";
+import { answerWithFocus, askedLine, inboxItems, ownerAsked, type InboxItem } from "../lib/inbox";
 import type { WaitingChat } from "../lib/use-waiting-chats";
 import { ago, clock } from "../lib/relative-time";
 import { plain } from "../lib/task-view";
@@ -34,11 +34,11 @@ function Breakable({ text }: { text: string }) {
   return text.split("/").map((part, index, all) => <span key={index}>{part}{index < all.length - 1 && <>/<wbr /></>}</span>);
 }
 
-function Row({ icon, title, meta, detail, open, children }: { icon: ReactNode; title: string; meta: string; detail?: ReactNode; open?: () => void; children: ReactNode }) {
+function Row({ icon, title, meta, why, detail, open, children }: { icon: ReactNode; title: string; meta: string; why?: string; detail?: ReactNode; open?: () => void; children: ReactNode }) {
   return <li className="inbox-row">
     <button type="button" className="inbox-open" disabled={!open} onClick={open}>
       <span className="inbox-icon">{icon}</span>
-      <span className="inbox-copy"><strong>{title}</strong><small>{meta}</small>{detail && <span>{detail}</span>}</span>
+      <span className="inbox-copy"><strong>{title}</strong><small>{meta}</small>{why && <small className="inbox-why">{why}</small>}{detail && <span>{detail}</span>}</span>
     </button>
     <div className="inbox-actions">{children}</div>
   </li>;
@@ -103,6 +103,8 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
     ? workspace.threads.find(thread => thread.id === approval.origin.id)?.title ?? approval.origin.title
     : titles[approval.origin.id] ?? approval.origin.title;
 
+  const why = (approval: ConversationApproval) => ownerAsked(workspace.threads.find(thread => thread.id === approval.origin.id)?.messages ?? []);
+
   function row(item: InboxItem) {
     if (item.kind === "approval") {
       const { approval } = item;
@@ -110,7 +112,8 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
         <ConversationApprovalNotice approval={approval} inline count={1} call={call} onApproved={approved} />
       </li>;
       if (approval.secret) return <li key={item.id} className="inbox-row inbox-secret"><SecretCard approval={approval} count={1} placement="inbox" call={call} /></li>;
-      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={`${approval.target} · asked by ${askedBy(approval)}`}
+      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={askedLine(approval.target, askedBy(approval))}
+        why={approval.origin.kind === "bot" ? why(approval) : undefined}
         detail={<span className="inbox-ask"><Breakable text={toolAsk(approval)?.fields.map(([, value]) => value).join("\n") || approval.detail || approval.projectTool?.command || ""} /></span>}
         open={approval.origin.kind === "bot" ? () => openThread(approval.origin.id) : () => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: approval.origin.id } }))}>
         <Button size="compact" variant="ghost-muted" disabled={!!answering} onClick={event => void answer(approval, false, event)}>Deny</Button>

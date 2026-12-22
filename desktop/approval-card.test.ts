@@ -3,7 +3,8 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { toolRequest } from "./src/components/tool-request";
 import { initialWorkspace } from "./src/fixtures";
-import { answerWithFocus, inboxItems } from "./src/lib/inbox";
+import { answerWithFocus, askedLine, inboxItems, ownerAsked } from "./src/lib/inbox";
+import { cardChanges } from "./src/lib/turn-changes";
 import { readWaiting } from "./src/lib/use-waiting-chats";
 import type { ConversationApproval } from "./src/conversation-tools-api";
 
@@ -44,4 +45,22 @@ test("a failed answer clears the remembered focus row", async () => {
   assert.equal(slot.current, undefined);
   assert.equal(await answerWithFocus(slot, { id: "a1", index: 0 }, async () => true), true);
   assert.deepEqual(slot.current, { id: "a1", index: 0 });
+});
+
+test("the Inbox sub-line does not say the bot's name twice, and a bot ask says what the owner asked", () => {
+  assert.equal(askedLine("Iris", "Iris \u203a Weekly digest"), "Iris \u00b7 asked by Weekly digest");
+  assert.equal(askedLine("Iris", "Weekly digest"), "Iris \u00b7 asked by Weekly digest");
+  assert.equal(askedLine("Lena", "Keyboard navigation"), "Lena \u00b7 asked by Keyboard navigation");
+  assert.equal(ownerAsked([{ role: "user", text: "Clean up the\nbuild folder please" }, { role: "bot", text: "On it." }]), "You asked: Clean up the build folder please");
+  assert.equal(ownerAsked([{ role: "bot", text: "Hi" }]), undefined);
+  assert.equal(ownerAsked([{ role: "user", text: "x".repeat(200) }])?.length, 100);
+});
+
+test("the card and the header count the same files", () => {
+  const project = { count: 3, added: 47, removed: 0, files: [
+    { path: "a.ts", added: 9, removed: 0 }, { path: "b.ts", added: 29, removed: 0 }, { path: "c.ts", added: 9, removed: 0 }] };
+  const wrote = (path: string) => ({ role: "bot", activity: [{ name: "write", resultFile: path }] });
+  const messages = [{ role: "user" }, wrote("/w/a.ts"), wrote("/w/b.ts"), { role: "user" }, wrote("/w/c.ts")];
+  assert.equal(cardChanges(project, messages, "/w")?.count, 3, "the card names every file the header does");
+  assert.equal(cardChanges(project, [...messages, { role: "user" }, { role: "bot", activity: [] }], "/w"), undefined, "a turn that wrote nothing shows no card");
 });

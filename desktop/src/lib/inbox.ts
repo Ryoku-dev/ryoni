@@ -49,3 +49,12 @@ export async function answerWithFocus(slot: { current?: FocusAfter }, next: Focu
   if (!ok) slot.current = undefined;
   return ok;
 }
+
+/** "Iris · asked in Weekly digest". A bot's own request carries "Iris › " in its title, which would say the name twice. */
+export const askedLine = (target: string, title: string) => `${target} · asked by ${title.replace(/^[^›]*›\s*/, "")}`;
+
+/** One line of what the owner last typed to the bot, since the approval itself shows only the command it ran. */
+export function ownerAsked(messages: readonly { role: string; text?: string }[]) {
+  const text = [...messages].reverse().find(message => message.role === "user")?.text?.replace(/\s+/g, " ").trim();
+  return text ? `You asked: ${text}`.slice(0, 100) : undefined;
+}
