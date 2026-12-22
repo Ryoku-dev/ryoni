@@ -65,3 +65,4 @@
 .omp-conversation[data-welcome] .omp-composer-end button[data-variant=default] {
   font-size: 13px; font-weight: 530;
 }
+.new-chat-about { max-width: 46ch; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.5; text-wrap: balance; }

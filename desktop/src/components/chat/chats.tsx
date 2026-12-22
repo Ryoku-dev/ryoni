@@ -110,8 +110,8 @@ function remember(id: string, { messages, usage, model, thinking, levels, todoPh
   if (recentChats.size > 12) recentChats.delete(recentChats.keys().next().value!);
 }
 
-export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, asked, onApproved, approvedGuestView, companionCard, desktopWelcome }: {
-  call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; desktopWelcome?: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
+export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, asked, onApproved, approvedGuestView, companionCard }: {
+  call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
   schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; waitingForApproval: boolean; asked: ConversationApproval[]; onApproved: (approval: ConversationApproval) => void;
   approvedGuestView?: ConversationApproval;
   companionCard?: ReactNode;
@@ -1484,7 +1484,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
             setPromptHistory(undefined); setLinkedPrompt(undefined); jumpToLatest();
           }}><ArrowDown /><span>{historyRows ? "Back to live chat" : "Jump to latest"}</span></Button>}
           </div>
-          {welcome && <NewChatArt draft={desktopWelcome && composing ? text => { void openDraft(text); } : undefined} />}
+          {welcome && <NewChatArt draft={composing ? text => { void openDraft(text); } : undefined} />}
           {composing && !!nextChat.harnesses.length && !nextChat.ready && <div className="omp-status" role="alert">
             <CircleAlert size={14} />{nextChat.missingModel
               ? "Choose an available model or add a provider under Ryoni."

@@ -89,6 +89,8 @@ export function NewChatArt({ draft }: { draft?: (text: string) => void }) {
   return <div className="new-chat-intro">
     <div className="new-chat-crew">{crew.map(character => <BotPortrait key={character} character={character} animate />)}</div>
     <h2>{draft ? "Welcome to Ryoni" : "What are we working on?"}</h2>
+    {draft && <p className="new-chat-about">Ryoni is an assistant that works on your computer. Free models are on, so you need no key.
+      Full access means it can use your files and run commands without asking each time. You can change that below.</p>}
     {draft && <ol className="new-chat-welcome" aria-label="Try a question">
       {["What look is my desktop using?", "Where can I change my keyboard shortcuts?", "How can you help me with a project?"].map(text =>
         <li key={text}><Button type="button" variant="ghost-muted" size="sm" onClick={() => draft(text)}>{text}</Button></li>)}

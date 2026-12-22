@@ -81,10 +81,8 @@ export function App() {
   const [ompChat, setOmpChat] = useState(() => readLastView().chat);
   useLayoutEffect(() => { saveLastView(activity, ompChat); }, [activity, ompChat]);
   const [chatWanted, setChatWanted] = useState(false);
-  const [desktopWelcome, setDesktopWelcome] = useState(false);
   const selectOmpChat = useCallback((id: string) => {
     setOmpChat(id);
-    if (id) setDesktopWelcome(false);
   }, []);
   const chatCreated = useCallback(() => setChatWanted(false), []);
   const [linkedChat, setLinkedChat] = useState<Extract<RyoniLaunchTarget, { kind: "omp" }>>();
@@ -185,7 +183,6 @@ export function App() {
       if (!active || !link) return;
       const request = ++generation;
       showIntro(null);
-      setDesktopWelcome(false);
       setChatWanted(false);
       if (link.kind === "view") {
         setEditor(undefined);
@@ -235,7 +232,6 @@ export function App() {
     showIntro(null);
     setActivity("omp");
     setChatWanted(true);
-    setDesktopWelcome(true);
   }, [skipDesktopSetup]);
 
   useEffect(() => {
@@ -682,7 +678,7 @@ export function App() {
       {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => toggleSidebar(open => setNavOpen(!!open), false)} onNewThread={chooseChat} />}
       {activity === "dashboard" ? <Suspense fallback={<main className="empty-workspace">Opening dashboard…</main>}><UsageDashboard call={call} workspace={workspace}
         openTask={openTask} openRoutine={editRoutine} navigate={selectActivity} openProwl={() => setEditor({ type: "settings", section: "prowl" })} /></Suspense>
-        : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} selected={ompChat} select={selectOmpChat} desktopWelcome={desktopWelcome} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
+        : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} selected={ompChat} select={selectOmpChat} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
         newChat={chatWanted} newChatStarted={chatCreated} linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
         asked={askedHere} onApproved={onApproved} companionCard={<RyokuCompanionCard workspace={workspace} change={setWorkspace} call={call} />}
         waitingForApproval={conversationApprovals.some(item => item.origin.kind === "project" && item.origin.id === ompChat)}
