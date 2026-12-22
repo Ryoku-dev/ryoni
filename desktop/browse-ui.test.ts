@@ -256,6 +256,16 @@ test("a page the agent opened after searching it still counts as read, and a pre
     "search first, read second keeps the read, and the engine's own prefetch is not the agent opening a page");
 });
 
+test("a news turn that only searched still closes with the pages the engine read", () => {
+  const rows: OmpActivity[] = [{ id: "s", name: "web_search", kind: "tool", state: "complete", sources: [
+    { url: "https://93.184.216.34/a", title: "Vote result", readAt: new Date().toISOString(), pageDate: "2026-12-17" },
+    { url: "https://93.184.216.35/b", title: "Not read" }] }];
+  assert.deepEqual(readSources(citedSources(rows)).map(s => s.url), ["https://93.184.216.34/a"],
+    "with no page opened, the pages the search read stand in, and an unread result stays out");
+  const card = renderToStaticMarkup(createElement(SourceSeen, { source: { url: "https://93.184.216.34/a", title: "Vote", pageDate: "2026-12-17", readAt: new Date().toISOString() } }));
+  assert.match(card, /Dec 17, 2026/u, "a card shows the date the article states");
+});
+
 test("a list item or table cell that names a page carries the chip too", () => {
   const sources = citedSources(found);
   const answer = "Picks:\n\n- Firefox 145 release notes are on mozilla.org.\n- Nothing else to say.\n\n| Shop | Note |\n| --- | --- |\n| billiger.de | 169,90 EUR |";

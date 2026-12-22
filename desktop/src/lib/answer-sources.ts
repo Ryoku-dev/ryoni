@@ -44,8 +44,12 @@ export const isTurnPage = (url: string, sources: readonly OmpSource[]) =>
   !/^https?:\/\//iu.test(url) || /^https?:\/\/(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:[/?#]|$)/iu.test(url)
   || sources.some(source => pageKey(source.url) === pageKey(url));
 
-/** The pages the agent opened, which are the ones a fact with no named site can still be traced to. */
-export const readSources = (sources: readonly OmpSource[], most = 4) => sources.filter(source => source.opened).slice(0, most);
+/** The pages the agent opened, else the ones the search read, so a fact with no named site can still be traced. */
+export function readSources(sources: readonly OmpSource[], most = 4) {
+  const opened = sources.filter(source => source.opened);
+  // A news turn often only searches: the pages the engine read for the cards still back the answer.
+  return (opened.length ? opened : sources.filter(source => source.readAt)).slice(0, most);
+}
 
 /** True when the answer already carries a link the model wrote, so no chip is owed. */
 export function linksOwnAnswer(text: string) {

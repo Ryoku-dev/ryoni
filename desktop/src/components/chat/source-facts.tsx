@@ -24,7 +24,7 @@ export function SourceSeen({ source }: { source: OmpSource }) {
   }
   // Only a page that sells something owes the owner a missing price. A release note gets its date.
   if (source.listing) return <small className="omp-source-seen">No price listed</small>;
-  const seen = source.readAt ? readWhen(source.readAt) : "";
+  const seen = [pageDated(source.pageDate), source.readAt ? readWhen(source.readAt) : ""].filter(Boolean).join(" · ");
   return seen ? <small className="omp-source-seen">{seen}</small> : null;
 }
 
