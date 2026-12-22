@@ -3,7 +3,7 @@
 // notes outside the model, so the owner can talk over it, pause it, take the
 // mouse, and pick it up again later. This file, the steps and the safety rules
 // are the same on every desktop; integrations/ holds what one desktop needs.
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFile, chmod, rename, writeFile } from "node:fs/promises";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { breaks, cardNumber, pastes, pressesFocus, lastLine, risk, sameColors, scene, twins, yesOrNo, type Risk } from "./computer-safety";
+import { breaks, cardNumber, emptyPrompt, pastes, pressesFocus, lastLine, risk, sameColors, scene, twins, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -345,7 +345,7 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
   nameWindows(run, look);
   run.look = look;
   run.moved = false;
-  run.words = look.picture && (!look.controls.length || look.typing) ? run.hands.words?.(signal).catch(() => undefined) : undefined;
+  run.words = look.picture && (!look.controls.length || look.typing || look.colors) ? run.hands.words?.(signal).catch(() => undefined) : undefined;
   run.focused = focusOf(look);
 }
 
@@ -448,10 +448,10 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   // Keys go to the window in front and to what has the focus there, and a point
   // is whatever lies under it by now. None of these is judged on an old reading.
   const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
-  const front = run.look?.windows.find(w => w.focused)?.id;
-  if (!run.look || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
-    || run.moved && (places || step.do === "key" && pastes(step.keys) || step.do === "type" && (!run.focused || breaks.test(step.text))) || step.do === "type" && run.look.typing)
-    await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined }, signal);
+  const front = run.look?.windows.find(w => w.focused)?.id, clipboard = step.do === "key" && pastes(step.keys) || undefined;
+  if (!run.look || clipboard || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
+    || run.moved && (places || step.do === "type" && (!run.focused || breaks.test(step.text))) || step.do === "type" && run.look.typing)
+    await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
   const asked = step;
   const judge = async () => {
     step = asked;
@@ -467,30 +467,33 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const look = words?.length && !run.look!.controls.length ? { ...run.look!, controls: words } : run.look!;
     const here = !run.aimed?.window || run.aimed.window === look.window;
     const line = reads && words ? lastLine(words) : undefined;
-    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: run.focused, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, edited: run.edited, clip: run.clip, digits: run.digits }, control, label);
+    // a page's Copy button or the owner may have put something else there since
+    const clip = run.clip !== undefined && look.clip === createHash("sha256").update(run.clip).digest("hex") ? run.clip : undefined;
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: run.focused, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, edited: run.edited, clip, digits: run.digits }, control, label);
     const about = keys ? run.focused : control;
-    return { danger, about, count: about ? twins(look.controls, about) : 0, window: look.window, scene: `${scene(look, about)}${line ?? ""}`, colors: look.colors };
+    const seen = look.colors ? await pictureWords(run) : undefined;
+    return { danger, about, line, clip, count: about ? twins(look.controls, about) : 0, window: look.window, scene: `${scene(look, about, seen)}${line ?? ""}`, colors: look.colors };
   };
-  // a terminal that lists its buttons does not list its text
-  const proof = keys && !!run.look?.typing || undefined;
   let first = await judge();
   if (first.danger?.ask) {
     // the owner is asked about the screen as it is now, not as it was before the last steps
-    await takeLook(run, { window: keys || places ? undefined : run.look?.window, settle: true, colors: true, picture: proof }, signal);
+    await takeLook(run, { window: keys || places ? undefined : run.look?.window, settle: true, colors: true, picture: true, clipboard }, signal);
     first = await judge();
   }
   const { danger } = first;
+  if (danger?.ask && (step.do === "key" && (step.repeat ?? 1) > 1 || step.do === "click" && (step.count ?? 1) > 1 && /button|link|menu item/.test(control?.role ?? "")))
+    throw new Error("This needs the owner's yes, and one yes is for one press. Do it once.");
   // The yes is for this step on this screen. If anything it was about changed, the
   // model reads the screen again and the owner is asked again.
   const agreed = async () => {
-    await afterYes(run, first.window, proof, signal);
+    await afterYes(run, first.window, clipboard, signal);
     // Typing is judged afresh, so what else moved does not matter to it.
     // A cursor that blinks or a button that was pointed at is back in a moment
     for (let tries = 0; ; tries++) {
       const now = await judge(), moved = [0, 1].some(i => Math.abs((now.about?.box?.[i] ?? 0) - (first.about?.box?.[i] ?? 0)) > 12);
       if (now.danger?.act === danger!.act && now.window === first.window && (danger!.typing || now.scene === first.scene && sameColors(now.colors, first.colors))
         && now.about?.name === first.about?.name && now.about?.role === first.about?.role && !(first.count > 1 && moved)) break;
-      if (tries < 2) { await sleep(350, signal); await takeLook(run, { colors: true, picture: proof }, signal); continue; }
+      if (tries < 2) { await sleep(350, signal); await takeLook(run, { colors: true, picture: true, clipboard }, signal); continue; }
       const unused = (run.unused?.get(danger!.act!) ?? 0) + 1;
       (run.unused ??= new Map()).set(danger!.act!, unused);
       throw new Error(unused > 1 ? pressThemselves : "The screen changed while the owner was deciding, so this was not run. Read it again; if it is still right, do it again and they are asked once more.");
@@ -521,8 +524,10 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     run.aimed = { word: control?.role === "screen text" ? control.name : undefined, label: "at" in step.target ? step.target.label : undefined, window: run.look?.window };
   }
   if (step.do === "set") { run.focused = control; run.typed = step.text; run.edited = false; }
-  if (step.do === "type") run.typed = `${run.typed ?? ""}${step.text}`;
-  if (step.do === "key" && pastes(step.keys)) run.typed = `${run.typed ?? ""}${run.clip ?? "what was on the clipboard"}`;
+  const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");
+  // a command line may hold something already, and a pasted text that is not known is only called that
+  if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || clipboard && first.clip === undefined)) run.edited = true;
+  if (adds) run.typed = `${run.typed ?? ""}${adds}`;
   if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
   if ("text" in step) run.digits = /^[\d\s-]+$/.test(step.text) ? [...run.digits ?? [], ...step.text.trim().split("\t")].slice(-4) : undefined;
   if (step.do === "key" && !/tab/i.test(step.keys)) run.digits = undefined;
@@ -542,7 +547,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
 
 // Yes is often a click, which leaves the owner's hand on the mouse and Ryoni in
 // front. Wait for the one and go back to the window the question was about.
-async function afterYes(run: Run, window: string | undefined, picture?: boolean, signal?: AbortSignal) {
+async function afterYes(run: Run, window: string | undefined, clipboard?: boolean, signal?: AbortSignal) {
   let look = await takeLook(run, {}, signal);
   while (look.ownerBusy && run.task.state === "working" && !signal?.aborted) {
     await sleep(200, signal);
@@ -550,7 +555,7 @@ async function afterYes(run: Run, window: string | undefined, picture?: boolean,
   }
   if (run.task.state !== "working") throw new Error("The task is paused.");
   if (window && look.window !== window) await run.hands.act({ do: "window", id: window }, signal);
-  await takeLook(run, { settle: true, colors: true, picture }, signal);
+  await takeLook(run, { settle: true, colors: true, picture: true, clipboard }, signal);
 }
 
 // The owner's hands come first: wait until they stop. Their stop pauses the task.

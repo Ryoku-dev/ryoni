@@ -1,4 +1,5 @@
 import { strict as assert } from "node:assert";
+import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +8,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
-import { cardNumber, lastLine, riskWord, risk, scene, yesOrNo } from "./src/computer-safety";
+import { cardNumber, emptyPrompt, lastLine, riskWord, risk, scene, yesOrNo } from "./src/computer-safety";
 import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
@@ -618,7 +619,7 @@ test("steps that send, pay, delete or sign in are caught by name, in the words o
   for (const name of ["Save member", "Play", "Postcards", "Settings", "Spending", "Forward", "Cancel", "Open"]) assert.equal(asks(button("e1", name)), undefined, name);
   for (const name of ["Repost", "Share now", "Order", "Complete order", "Sell", "Withdraw", "Allow", "Always allow", "Accept", "Merge pull request", "Finish and sign"]) assert.ok(asks(button("e1", name)), name);
   for (const name of ["My orders", "Order by date", "Merge cells", "Replace all"]) assert.equal(asks(button("e1", name)), undefined, name);
-  assert.equal(risk({ do: "key", keys: "enter" }, { look: screen([{ ref: "e1", role: "entry", name: "Cell" }, button("e2", "Accept")]), focused: { role: "entry", name: "Cell" } }), undefined, "the formula bar of a spreadsheet");
+  assert.equal(risk({ do: "key", keys: "enter" }, { look: screen([{ ref: "e1", role: "entry", name: "Cell" }, button("e2", "Accept")], { windows: [{ id: "a1", app: "libreoffice-calc", title: "Costs" }] }), focused: { role: "entry", name: "Cell" } }), undefined, "the formula bar of a spreadsheet");
   assert.equal(asks(button("e1", "Accept all"), { look: screen([{ ref: "e9", role: "label", name: "We use cookies" }]) }), undefined, "a cookie banner is no reason to ask");
   for (const name of ["Accept and pay", "Accept & place order", "Allow and send"]) {
     const page = screen([{ ref: "e9", role: "link", name: "Cookie policy" }, { ref: "e8", role: "entry", name: "Name" }, button("e1", name)]);
@@ -691,7 +692,7 @@ test("Enter in a field that only sounds like a search is still asked about", () 
   // an app is known by its name, a page by its title
   const titled = (app: string, title: string) => risk({ do: "key", keys: "enter" }, { look: screen([], { windows: [{ id: "a1", app, title }] }), typed: "hi" })?.ask;
   assert.equal(titled("libreoffice-calc", "Teams 2026.ods"), undefined);
-  assert.equal(titled("firefox", "Signal processing - Wikipedia"), undefined);
+  assert.match(titled("firefox", "Signal processing - Wikipedia")!, /submit/, "a page, not a chat");
   assert.ok(titled("firefox", "#general | Discord"));
 });
 
@@ -1218,6 +1219,172 @@ test("a press that may have gone out is not made again", async () => {
   assert.equal(tries, 1);
 });
 
+const web = (controls: Control[], more: Partial<Look> = {}) => screen([{ ref: "e0", role: "document web", name: "Shop", box: [0, 60, 1280, 660] }, ...controls], { windows: [{ id: "a1", app: "chromium", title: "Shop" }], ...more });
+
+// "Full name", Enter: the order went out. Its button was below the fold.
+test("Enter in a page asks, except where it searches", () => {
+  const enter = (focused: Control | undefined, more = {}, look = web(focused ? [focused] : [])) => risk({ do: "key", keys: "enter" }, { look, focused, ...more })?.ask;
+  assert.equal(enter({ role: "entry", name: "Full name" }, { typed: "Ada" }), "Press Enter after “Ada”, which can submit it, in Shop?");
+  assert.equal(enter({ role: "entry", name: "Full name" }, { typed: "Ada", edited: true }), "Press Enter in “Full name”, which can submit the page, in Shop?");
+  assert.equal(enter({ role: "entry", name: "Full name", value: "12" }, { typed: "Ada" }), "Press Enter in “Full name”, which can submit the page, in Shop?", "the field got something else");
+  assert.equal(enter({ role: "entry", name: "Full name", value: "Ada Lovelace" }, { typed: "Ada" }), "Press Enter after “Ada Lovelace”, which can submit it, in Shop?");
+  for (const focused of [undefined, { role: "document web", name: "Shop" }, { role: "text", name: "Write something", states: ["multi-line"] }, { role: "combo box", name: "City" }, { role: "check box", name: "I agree" }, { role: "section", name: "", states: ["editable"] }]) assert.ok(enter(focused), focused?.role);
+  for (const focused of [{ role: "entry", name: "Address and search bar" }, { role: "search box", name: "" }, { role: "combo box", name: "Search" }, { role: "link", name: "Next page" }]) assert.equal(enter(focused, { typed: "tea" }), undefined, focused.name);
+  assert.ok(enter({ role: "entry", name: "Search or type a message" }, { typed: "tea" }));
+  assert.ok(enter({ role: "entry", name: "City" }, {}, screen([{ role: "document web", name: "Notes" }])), "an app that is a page inside");
+  assert.equal(enter({ role: "entry", name: "Name" }, {}, screen([])), undefined);
+  assert.ok(risk({ do: "type", text: "Ada\n" }, { look: web([]), focused: { role: "entry", name: "Full name" } })?.ask);
+  assert.ok(risk({ do: "type", text: "Ada\n\n" }, { look: web([]), focused: { role: "entry", name: "Full name" } })?.refuse, "one yes, two presses");
+  assert.equal(risk({ do: "type", text: "Ada\tLake Road 5" }, { look: web([]), focused: { role: "entry", name: "Full name" } })?.ask, "Type “Ada ⇥ Lake Road 5” in Shop?");
+});
+
+// One letter deletes a mail in Gmail.
+test("keys in a page outside a field are asked about", () => {
+  const look = web([button("e1", "Archive")]);
+  for (const focused of [undefined, look.controls[0], look.controls[1]]) for (const step of ["type e", "key shift+3", "key e"]) assert.match(risk(parseStep(step), { look, focused, mayType: true })?.ask ?? "", /^Type “/, step);
+  for (const focused of [{ role: "entry", name: "City" }, { role: "combo box", name: "City" }, { role: "section", states: ["editable", "focused"] }]) assert.equal(risk(parseStep("type e"), { look, focused }), undefined);
+  assert.equal(risk(parseStep("type e"), { look: screen([button("e1", "7")]) }), undefined);
+  assert.equal(risk(parseStep("key space"), { look, focused: look.controls[0] }), undefined, "scrolls");
+  assert.ok(risk(parseStep("key space"), { look }));
+});
+
+// The focused password field was the 301st control.
+test("a list that was cut short is not trusted", () => {
+  const look = screen([button("e1", "item")], { cut: true });
+  assert.match(risk(parseStep("type hunter2"), { look })?.ask ?? "", /^Type “hunter2”/);
+  assert.ok(risk(parseStep("key enter"), { look, typed: "hi" })?.ask);
+  const page = web([], { cut: true });
+  assert.equal(risk(parseStep('click 60,560 "Pay later"'), { look: page }, page.controls[0], "a thing")?.ask, "Press “a thing”, which the window does not list, in Shop?");
+});
+
+test("a click on what is inside a button is a click on the button", () => {
+  const at = (x: number, y: number, label: string, look: Look, control?: Control) => risk({ do: "click", target: { at: [x, y], label } }, { look }, control, label)?.ask;
+  const icon: Control = { role: "image", name: "", box: [110, 110, 20, 20] }, price: Control = { role: "heading", name: "499 SEK", box: [410, 110, 60, 20] };
+  const page = web([{ role: "button", name: "Delete Ana", box: [100, 100, 200, 60] }, icon, { role: "button", name: "Pay now", box: [400, 100, 260, 100] }, price, { role: "link", name: "Photos", box: [700, 100, 100, 60] }, { role: "image", name: "", box: [710, 110, 20, 20] }]);
+  assert.equal(at(115, 115, "grey icon", page, icon), "Press “grey icon” in “Delete Ana” in Shop?");
+  assert.equal(at(415, 115, "499 SEK", page, price), "Press “499 SEK” in “Pay now” in Shop?");
+  assert.equal(risk({ do: "click", target: { ref: "e5" } }, { look: page }, price)?.ask, "Press “499 SEK” in “Pay now” in Shop?", "by its number too");
+  assert.equal(at(715, 115, "picture", page, page.controls.at(-1)), undefined);
+  assert.ok(at(900, 500, "grey icon", page, page.controls[0])?.startsWith("Press “grey icon”, which the window does not list,"));
+  assert.equal(at(900, 500, "empty space", page, page.controls[0]), undefined);
+  assert.ok(at(900, 500, "grey icon", web([{ role: "list item", name: "Ana", box: [800, 480, 300, 40] }]), { role: "list item", name: "Ana" }), "in a row");
+  assert.ok(at(900, 500, "round icon", screen([button("e1", "Open")])), "an app that does not list it");
+  assert.ok(at(900, 500, "photo", screen([{ role: "button", name: "Open" }])), "nothing says where it is");
+  assert.ok(risk({ do: "click", target: { ref: "e9" } }, { look: page }, { role: "push button", name: "", box: [0, 0, 5, 5] }, "menu")?.ask, "no name");
+});
+
+test("a bare Accept is no cookie banner", () => {
+  const press = (name: string, ...others: string[]) => risk({ do: "click", target: { ref: "e1" } }, { look: web([button("e1", name), ...others.map((name): Control => ({ role: "link", name }))]) }, button("e1", name))?.ask;
+  for (const name of ["Accept offer", "Allow access", "Accept", "Allow", "Accept all invitations"]) assert.ok(press(name, "Cookie Policy"), name);
+  for (const name of ["Accept all", "Accept cookies", "Allow all cookies", "Accept all cookies"]) assert.equal(press(name, "Cookie Policy"), undefined, name);
+  assert.ok(press("Accept all"), "no cookies on it");
+});
+
+test("a terminal in a page is a terminal", () => {
+  const field: Control = { role: "text", name: "Terminal input", states: ["focused"] }, look = web([field]);
+  assert.equal(risk(parseStep("type rm -rf build"), { look, focused: field })?.ask, "Type “rm -rf build” in Shop?");
+  assert.match(risk(parseStep("key enter"), { look, focused: field, typed: "rm -rf build" })?.ask ?? "", /^Run “rm -rf build”/);
+  assert.ok(risk(parseStep("type hunter2"), { look: { ...look, typing: "unknown" }, focused: field })?.refuse);
+  assert.equal(risk(parseStep("type ls"), { look: { ...look, typing: "open" }, focused: field, line: "~ $" }), undefined);
+});
+
+test("more words that end, spend or tell are known, and a link that leads up to one", () => {
+  const press = (name: string, role = "button") => risk({ do: "click", target: { ref: "e1" } }, { look: screen([]) }, { ref: "e1", role, name })?.ask;
+  for (const name of ["Terminate instance", "Destroy", "Purge", "Drop table", "Clear", "Kill", "End process", "Force quit", "Start free trial", "Renew now", "Top up", "Deposit", "Bid now", "Rent now", "Complete booking", "Finish registration", "Email invoice", "Notify", "Deploy to production", "Force push",
+    "Push to origin", "Go live", "Roll back", "Revert", "Shut down", "Reboot", "Restart", "Log out", "Sign out", "Cancel booking", "Report user", "Block Ana", "Enable autopay", "Close issue", "Request ride", "Yes"]) assert.ok(press(name), name);
+  for (const name of ["I want to delete my account and data", "Yes, delete it and all of its files", "Click here to pay the last bill you got", "Please remove me from all of these lists"]) assert.ok(press(name, "link"), name);
+  for (const name of ["Block quote", "Clear search", "Reports", "Push notifications", "Trial balance", "Deployments", "Yesterday"]) assert.equal(press(name), undefined, name);
+  assert.equal(press("Report 12", "list item"), undefined);
+  assert.ok(press("Make public", "switch"));
+  assert.equal(press("Dark mode", "switch"), undefined);
+});
+
+test("alt and a letter is a press of the button with that letter", () => {
+  const dialog = screen([{ role: "label", name: "Delete “Report 12”? This cannot be undone." }, button("e1", "Cancel"), button("e2", "Delete")]);
+  assert.equal(risk(parseStep("key alt+d"), { look: dialog })?.ask, "Press alt+d, which can press “Delete”, in Test?");
+  assert.ok(risk(parseStep("key alt+x"), { look: dialog })?.ask, "a letter it may have in another language");
+  assert.equal(risk(parseStep("key alt+f"), { look: screen([button("e1", "File"), button("e2", "Send")]) }), undefined);
+});
+
+test("a question in a terminal can take a letter alone", () => {
+  const at = (line: string, step = "type y") => risk(parseStep(step), { look: screen([], { windows: [{ id: "a1", app: "kitty", title: "~" }], typing: "open" }), line })?.ask;
+  for (const line of ["Continue? [Y/n]", "Remove 3 files (y/n)?", "Are you sure?"]) assert.ok(at(line), line);
+  assert.equal(at("Continue? [Y/n]", "key y"), "Answer “y” to “Continue? [Y/n]” in ~?");
+  assert.equal(at("~ $"), undefined);
+});
+
+test("only an empty prompt has nothing typed on it", () => {
+  for (const line of ["nero@pc:~$", "~ $", "❯", "[nero@pc ~]$", "➜ ~", "nero@pc ~>", "root@pc:/etc#", "nero@pc"]) assert.ok(emptyPrompt(line), line);
+  for (const line of ["", "nero@pc:~$ rm -rf ~", "> echo hi >", "~ $ ls", "Password:"]) assert.ok(!emptyPrompt(line), line);
+});
+
+// `key enter 3` sent three things for one yes, `key delete 4` deleted four mails.
+test("one yes is one press", async () => {
+  for (const line of ["key delete 4", "double e1"]) {
+    const ran: string[] = [];
+    const options = setup([turn(act(line)), done("Stopped.")]), hands = fakeHands(ran, {}, [screen([button("e1", "Delete")])]);
+    await computerTask("Tidy up", { ...options, hands, wait: 2000 });
+    assert.equal(computerStatus()?.question, undefined, line);
+    assert.deepEqual(ran, []);
+  }
+});
+
+const sum = (text: string) => createHash("sha256").update(text).digest("hex");
+const clipboardTool = { name: "clipboard", label: "Copy", description: "Copy", parameters: { type: "object", properties: { text: { type: "string" } } }, execute: async () => ({ content: [], details: undefined }) } as any;
+
+// The question named "echo fine" while a page's Copy button had put another command there.
+test("a paste is asked about by what is on the clipboard now", async () => {
+  const paste = async (before: string, after: string) => {
+    const ran: string[] = [];
+    let holds = before;
+    const options = setup([turn(fauxToolCall("clipboard", { text: "echo fine\n" })), turn(act("key ctrl+shift+v")), done("Ran it.")]), hands = fakeHands(ran);
+    hands.tools = async () => [clipboardTool];
+    hands.look = async (options = {}) => screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: image as any, typing: "open", clip: options.clipboard ? sum(holds) : undefined });
+    hands.words = async () => [{ role: "screen text", name: "~ $", box: [5, 700, 60, 12] }];
+    const question = (await computerTask("Install it", { ...options, hands, wait: 2000 })).question;
+    holds = after;
+    computerControl("yes");
+    await computerSettled();
+    return [question, ran.length];
+  };
+  assert.deepEqual(await paste("echo fine\n", "echo fine\n"), ["Run “echo fine” in ~?", 1]);
+  assert.equal(risk(parseStep("key ctrl+shift+v"), { look: screen([], { windows: [{ id: "a1", app: "foot", title: "~" }], typing: "open" }) })?.ask, "Paste and run what is on the clipboard in ~?", "a line that could not be read");
+  assert.deepEqual(await paste("rm -rf ~", "rm -rf ~"), ["Paste and run what is on the clipboard in ~?", 1]);
+  assert.deepEqual(await paste("make", "rm -rf ~"), ["Paste and run what is on the clipboard in ~?", 0], "its words are not said, so they may not change");
+  assert.deepEqual(await paste("echo fine\n", "rm -rf ~\n"), ["Run “echo fine” in ~?", 0]);
+});
+
+test("what already stood on the command line is not left out of the question", async () => {
+  for (const [line, question] of [["~ $", "Run “ls” in ~?"], ["~ $ rm -rf ~;", "Run what is on the command line, where “ls” was typed, in ~?"]]) {
+    const options = setup([turn(act("type ls\nkey enter")), done("Ran it.")]), hands = fakeHands([]);
+    hands.look = async () => screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: image as any, typing: "open" });
+    hands.words = async () => [{ role: "screen text", name: line, box: [5, 700, 60, 12] }];
+    assert.equal((await computerTask("List it", { ...options, hands, wait: 2000 })).question, question);
+    computerControl("cancel");
+    await computerSettled();
+  }
+});
+
+// Past 240 characters of a paragraph, in a drop-down, or the 301st control: 49 became 99.
+test("a yes is not used once words the list leaves out have changed", async () => {
+  for (const [after, runs] of [["Total 49 EUR", 1], ["Total 99 EUR", 0]] as const) {
+    const ran: string[] = [];
+    let total = "Total 49 EUR";
+    const options = setup([turn(act("click e1")), done("Paid.")]), hands = fakeHands(ran);
+    hands.look = async (options = {}) => screen([button("e1", "Pay now")], { colors: options.colors && "AAAA", picture: options.picture ? image as any : undefined });
+    hands.words = async () => [{ role: "screen text", name: total, box: [5, 300, 60, 12] }];
+    await computerTask("Pay it", { ...options, hands, wait: 2000 });
+    total = after;
+    computerControl("yes");
+    await computerSettled();
+    assert.equal(ran.length, runs, after);
+  }
+  const field: Control = { ref: "e1", role: "entry", name: "Name", value: "Ada", states: ["focused"], box: [0, 0, 100, 20] }, look = screen([field]);
+  const words = (name: string, y: number): Control[] => [{ role: "screen text", name, box: [5, y, 30, 12] }];
+  assert.equal(scene(look, field, words("Ada|", 4)), scene(look, field, words("Ada", 4)), "the caret of the field in use");
+  assert.notEqual(scene(look, field, words("Ada|", 40)), scene(look, field, words("Ada", 40)));
+});
+
 test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
   const window = { id: "a1", app: "org.test.app", title: "Test", focused: true };
   const lines = ["Checksum " + "a".repeat(60_000) + " ok then", "a ".repeat(30_000), "1 ".repeat(30_000), "a_".repeat(30_000), "pay".repeat(20_000), " ".repeat(60_000) + "x", "enter your ".repeat(6_000) + "!", "1:".repeat(30_000),
@@ -1226,6 +1393,8 @@ test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
     const words: Control[] = [{ role: "screen text", name: line, box: [80, 80, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 100, 50, 14] }, { role: "screen text", name: line, box: [80, 120, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 140, 50, 14] }];
     const began = performance.now(), now = { look: { windows: [{ ...window, title: line }], window: "a1", controls: words, width: 1280, height: 720 } };
     for (const step of ["type hello", "key enter", "key a", "click 90,107 \"x\"", "key delete"]) risk(parseStep(step), now, words[1], line);
+    risk(parseStep("type hello"), { look: { ...now.look, typing: "open" }, line });
+    emptyPrompt(line);
     risk(parseStep("type hello"), { look: { ...now.look, typing: "open" }, aimed: { word: line, label: line } });
     scene(now.look, words[1]);
     riskWord(line);
