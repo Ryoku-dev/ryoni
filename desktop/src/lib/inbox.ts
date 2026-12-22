@@ -50,11 +50,16 @@ export async function answerWithFocus(slot: { current?: FocusAfter }, next: Focu
   return ok;
 }
 
-/** "Iris · asked in Weekly digest". A bot's own request carries "Iris › " in its title, which would say the name twice. */
-export const askedLine = (target: string, title: string) => `${target} · asked by ${title.replace(/^[^›]*›\s*/, "")}`;
+/** "Iris · asked by Weekly digest". A bot's own request carries "Iris › " in its title, which would say the name twice. */
+export const askedLine = (target: string, title: string) =>
+  `${target} · asked by ${title.startsWith(`${target} ›`) ? title.slice(target.length + 2).trimStart() : title}`;
 
-/** One line of what the owner last typed to the bot, since the approval itself shows only the command it ran. */
-export function ownerAsked(messages: readonly { role: string; text?: string }[]) {
-  const text = [...messages].reverse().find(message => message.role === "user")?.text?.replace(/\s+/g, " ").trim();
+/**
+ * One line of what the owner last typed to the bot, since the approval itself shows only the command it ran.
+ * A handed task's prompt and a connector's message are user turns the owner never typed, so they are skipped;
+ * a handed task passes what the owner did type as `ownerText`.
+ */
+export function ownerAsked(messages: readonly { role: string; text?: string; source?: string }[], ownerText?: string) {
+  const text = (ownerText || [...messages].reverse().find(message => message.role === "user" && !message.source)?.text)?.replace(/\s+/g, " ").trim();
   return text ? `You asked: ${text}`.slice(0, 100) : undefined;
 }

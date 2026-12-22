@@ -51,9 +51,14 @@ test("the Inbox sub-line does not say the bot's name twice, and a bot ask says w
   assert.equal(askedLine("Iris", "Iris \u203a Weekly digest"), "Iris \u00b7 asked by Weekly digest");
   assert.equal(askedLine("Iris", "Weekly digest"), "Iris \u00b7 asked by Weekly digest");
   assert.equal(askedLine("Lena", "Keyboard navigation"), "Lena \u00b7 asked by Keyboard navigation");
+  assert.equal(askedLine("Lena", "Docs \u203a Setup"), "Lena \u00b7 asked by Docs \u203a Setup", "only the bot's own name is cut");
   assert.equal(ownerAsked([{ role: "user", text: "Clean up the\nbuild folder please" }, { role: "bot", text: "On it." }]), "You asked: Clean up the build folder please");
   assert.equal(ownerAsked([{ role: "bot", text: "Hi" }]), undefined);
   assert.equal(ownerAsked([{ role: "user", text: "x".repeat(200) }])?.length, 100);
+  const handed = [{ role: "user", text: "Fix the login page" }, { role: "user", text: "Controller prompt for the worker", source: "agent" }];
+  assert.equal(ownerAsked(handed), "You asked: Fix the login page", "a handed task's prompt is not what the owner typed");
+  assert.equal(ownerAsked([{ role: "user", text: "Ship it", source: "agent" }], "Ship the release notes"), "You asked: Ship the release notes");
+  assert.equal(ownerAsked([{ role: "user", text: "Message from Lena on Discord", source: "connector" }]), undefined, "someone else's message is never 'You asked'");
 });
 
 test("the card and the header count the same files", () => {

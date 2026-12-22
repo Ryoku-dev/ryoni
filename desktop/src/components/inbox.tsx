@@ -103,7 +103,8 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
     ? workspace.threads.find(thread => thread.id === approval.origin.id)?.title ?? approval.origin.title
     : titles[approval.origin.id] ?? approval.origin.title;
 
-  const why = (approval: ConversationApproval) => ownerAsked(workspace.threads.find(thread => thread.id === approval.origin.id)?.messages ?? []);
+  const why = (approval: ConversationApproval) => ownerAsked(workspace.threads.find(thread => thread.id === approval.origin.id)?.messages ?? [],
+    [...workspace.tasks].reverse().find(task => task.threadId === approval.origin.id && task.flow)?.flow?.ownerText);
 
   function row(item: InboxItem) {
     if (item.kind === "approval") {
