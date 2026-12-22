@@ -9,7 +9,7 @@ import { build } from "vite";
 
 export async function runFixture(t, { fixture, script, width = 1200, height = 820, name = "fixture" }) {
   const home = await mkdtemp(join(tmpdir(), `${name}-`));
-  t.after(() => rm(home, { recursive: true, force: true }));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const entry = join(import.meta.dirname, `${name}-entry.tsx`);
   await build({
     root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
@@ -31,7 +31,7 @@ export async function runFixture(t, { fixture, script, width = 1200, height = 82
     }).catch(error => { console.error(error); app.exit(1); });
   `);
   const output = execFileSync("xvfb-run", ["-a", "-s", `-screen 0 ${width}x${height}x24 -nolisten tcp`, electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
-    timeout: 60_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, encoding: "utf8", stdio: "pipe",
+    timeout: 60_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
   return JSON.parse(output.trim().split("\n").at(-1));
 }
