@@ -111,10 +111,10 @@ function SignIn({ call, method, onClose, onConnected }: { call: EngineCall; meth
       {(notice || flow?.message) && <p className="credential-state" role="status">{notice || flow?.message}</p>}
       {!flow?.browserUrl && prompt}
       <div className="credential-setup-actions">
-        {!pending(flow) && flow?.status !== "connected" && <Button size="sm" disabled={busy} onClick={() => void start()}>{flow ? "Try again" : "Start sign-in"}</Button>}
+        {!pending(flow) && flow?.status !== "connected" && <Button size="sm" variant={flow?.browserUrl ? "ghost-muted" : "default"} disabled={busy} onClick={() => void start()}>{flow ? "Try again" : "Start sign-in"}</Button>}
         {flow?.browserUrl && <><Button size="sm" onClick={() => void browser()}>Open browser <ArrowUpRight /></Button><Button size="sm" variant="ghost-muted" onClick={() => void copyLink()}>Copy link</Button></>}
-        {pending(flow) && <Button size="sm" variant="outline" onClick={onClose}>Cancel sign-in</Button>}
-        {flow?.status === "connected" && <Button size="sm" variant="outline" onClick={onClose}>Done</Button>}
+        {pending(flow) && <Button size="sm" variant="ghost-muted" onClick={onClose}>Cancel sign-in</Button>}
+        {flow?.status === "connected" && <Button size="sm" onClick={onClose}>Done</Button>}
       </div>
       {flow?.browserUrl && prompt && <details className="credential-manual-code"><summary>Enter a code manually</summary>{prompt}</details>}
     </div>

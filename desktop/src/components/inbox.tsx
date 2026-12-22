@@ -119,19 +119,19 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
     }
     if (item.kind === "chat") return <Row key={item.id} icon={<ChatCircleIcon size={18} />} title={item.title} meta="Waiting for your answer in this chat"
       open={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: item.id } }))}>
-      <Button size="compact" variant="outline" onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: item.id } }))}>Open chat</Button>
+      <Button size="compact" onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: item.id } }))}>Open chat</Button>
     </Row>;
     if (item.kind === "goal") return <Row key={item.id} icon={<FlagIcon size={18} />} title={item.goal.title} meta="Goal paused" detail={item.goal.reason} open={() => openGoal(item.goal.id)}>
-      <Button size="compact" variant="outline" onClick={() => openGoal(item.goal.id)}>Open goal</Button>
+      <Button size="compact" onClick={() => openGoal(item.goal.id)}>Open goal</Button>
     </Row>;
     if (item.kind === "question") return <Row key={item.id} icon={face(bot(item.task.botId))} title={item.task.title} detail={plain(item.task.flow.question)} open={() => openTask(item.task)}
-      meta={[bot(item.task.botId)?.name, ago(item.at, now)].filter(Boolean).join(" · ")}><Button size="compact" variant="outline" onClick={() => openTask(item.task)}>Answer</Button></Row>;
+      meta={[bot(item.task.botId)?.name, ago(item.at, now)].filter(Boolean).join(" · ")}><Button size="compact" onClick={() => openTask(item.task)}>Answer</Button></Row>;
     if (item.kind === "interrupted") {
       const { task } = item;
       return <Row key={item.id} icon={face(bot(task.botId))} title={task.title} open={() => openTask(task)}
         meta={[bot(task.botId)?.name, flowStatus(task.flow), ago(item.at, now)].filter(Boolean).join(" · ")} detail={failureSummary(task.flow.question)}>
         <Button size="compact" variant="ghost-muted" onClick={() => openTask(task)}>Open</Button>
-        <Button size="compact" variant="outline" disabled={!!answering} onClick={async () => {
+        <Button size="compact" disabled={!!answering} onClick={async () => {
           setAnswering(task.id);
           try { await call({ op: "task-resume", taskId: task.id }); }
           finally { setAnswering(""); }
@@ -143,10 +143,10 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
       detail={task.flow ? plain(task.flow.report).slice(0, 260) : lastReply(workspace, run)} open={() => openTask(task)}>
       {failed ? <>
         <Button size="compact" variant="ghost-muted" onClick={() => dismiss(item.run)}>Dismiss</Button>
-        <Button size="compact" variant="outline" onClick={() => start(task)}>Retry</Button>
+        <Button size="compact" onClick={() => start(task)}>Retry</Button>
       </> : <>
         <Button size="compact" variant="ghost-muted" onClick={() => openTask(task)}>Open</Button>
-        <Button size="compact" variant="outline" onClick={() => finish(task)}>Done</Button>
+        <Button size="compact" onClick={() => finish(task)}>Done</Button>
       </>}
       {failed && <WarningCircleIcon className="inbox-failed" size={14} aria-hidden="true" />}
     </Row>;

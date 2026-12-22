@@ -24,8 +24,19 @@ const fixture = `
 test("an inbox row asks for one decision: only the answer is accent, and no action wears an icon", async t => {
   const buttons = await runFixture(t, { name: "inbox", fixture, script: `
     await wait(400);
-    done(await read(() => [...document.querySelectorAll(".inbox-actions button")].map(b => ({ variant: b.dataset.variant, text: b.textContent.trim(), icon: !!b.querySelector("svg") }))));` });
-  assert.deepEqual(buttons.filter(button => button.variant === "default").map(button => button.text), ["Allow once"]);
+    done(await read(() => [...document.querySelectorAll(".inbox-actions")].flatMap(row => [...row.querySelectorAll("button")].map(b => ({ variant: b.dataset.variant, text: b.textContent.trim(), icon: !!b.querySelector("svg"), row: [...document.querySelectorAll(".inbox-actions")].indexOf(row) })))));` });
+  const solid = {};
+  for (const button of buttons) if (button.variant === "default") solid[button.row] = (solid[button.row] ?? 0) + 1;
+  assert.ok(Object.keys(solid).length >= 4, "every row has a solid main action");
+  assert.ok(Object.values(solid).every(count => count === 1), "one solid button per row");
+  assert.ok(buttons.every(button => button.variant !== "outline"), "no outline weight left in the inbox");
+  assert.ok(buttons.filter(button => button.variant === "default").some(button => button.text === "Allow once"));
   assert.deepEqual(buttons.filter(button => button.icon).map(button => button.text), [], "Retry and Done carry no icon");
   assert.ok(buttons.some(button => button.text === "Done") && buttons.some(button => button.text === "Retry"));
+});
+
+test("the sign-in card keeps one solid button", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("./src/components/provider-connections.tsx", import.meta.url), "utf8");
+  assert.match(source, /variant=\{flow\?\.browserUrl \? "ghost-muted" : "default"\}.*>\{flow \? "Try again"/);
 });
