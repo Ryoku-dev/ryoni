@@ -1412,7 +1412,7 @@ async function check(capture) {
     assert.ok(await read(() => !window.actions.some(a => a.op === "send")));
     await picture("needs-provider");
     await click('.bot-model-start [aria-label="Add Ryoni provider"]');
-    await until(() => document.querySelector(".settings-page-content")?.textContent.includes("Models and providers"));
+    await until(() => document.querySelector(".settings-page-content")?.textContent.includes("Models"));
     await read(() => { window.disconnected = false; });
     await click('[aria-label="Close settings"]');
     await until(() => !document.querySelector(".settings-modal-popup"));

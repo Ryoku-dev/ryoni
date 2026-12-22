@@ -12,6 +12,7 @@ export interface SettingsDestination {
   label: string;
   icon: Icon;
   group?: string;
+  /** Search matches it. The page title is the label, so nav and title read alike. */
   heading?: string;
   description?: string;
   keywords?: string;

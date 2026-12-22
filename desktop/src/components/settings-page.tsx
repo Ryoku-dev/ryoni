@@ -155,7 +155,7 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
           <div className="settings-page-scroll" tabIndex={-1} ref={node => { scroll.current = node; setPane(node); }}>
             <WorkspacePageContainer className="settings-page-content">
               <div className="settings-section-heading">
-                <h1>{active.heading ?? active.label}</h1>
+                <h1>{active.label}</h1>
                 {scope && <p className="settings-scope">{scope}</p>}
                 {active.description && <p>{active.description}</p>}
               </div>

@@ -118,7 +118,7 @@ export function RecentlyDeleted({ call, hiddenProjects }: { call: EngineCall; hi
               onClick={() => { setError(""); afterPurge.current = () => purgeButtons.current.get(row.id)?.focus(); setConfirm(row); }}>
               {row.own ? "Delete now" : "Remove"}
             </Button>}
-            <Button size="compact" variant="ghost-muted" disabled={busy} onClick={() => void restore([row.id])}
+            <Button size="compact" disabled={busy} onClick={() => void restore([row.id])}
               ref={button => { if (button) restoreButtons.current.set(row.id, button); else restoreButtons.current.delete(row.id); }}>Restore</Button>
           </span>
           {row.attention && <small className="omp-trash-reason">{row.attentionReason ?? "An earlier change did not finish. Check this chat’s files."}</small>}

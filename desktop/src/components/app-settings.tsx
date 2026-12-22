@@ -138,7 +138,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         <ChatSettings reading={workspace.preferences.reading} change={patch => change(value => ({
           ...value, preferences: { ...value.preferences, reading: { ...value.preferences.reading, ...patch } },
         }))} />
-        <h2 className="settings-subtitle">Project history</h2>
+        <h2 className="settings-subtitle">Chat history</h2>
         <SettingsGroup title="Chats">
           <label className="field settings-row" data-setting="settle-chats">
             <span>Settle inactive chats<small>Moves idle chats to Settled.</small></span>

@@ -83,3 +83,15 @@ test("a 760px window lists the pages in one labelled select, not as unnamed icon
   assert.deepEqual(result.before, { select: "General", selectShown: true, tabsShown: false });
   assert.deepEqual(result.after, { page: "About", select: "About" });
 });
+
+test("each page title is the name its navigation entry carries", async t => {
+  const result = await runFixture(t, { name: "settings-titles", fixture, script: `
+    const pages = {};
+    for (const id of ["chat", "models", "usage", "memory", "secrets", "code-search"]) {
+      await win.loadFile(__dirname + "/index.html", { search: id });
+      await wait(400);
+      pages[id] = await read(() => [document.querySelector('.settings-page-content h1')?.textContent, document.querySelector('[role=tab][data-state=active]')?.getAttribute('aria-label')]);
+    }
+    done(pages);` });
+  for (const [id, [title, nav]] of Object.entries(result)) assert.equal(title, nav, id);
+});

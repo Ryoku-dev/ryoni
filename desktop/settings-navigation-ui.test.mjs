@@ -249,6 +249,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
       const cancelledFocus = await read(() => [document.activeElement?.innerText, document.activeElement?.closest('li')?.innerText]);
       await read(() => [...document.querySelectorAll('.omp-trash button')].find(b => b.textContent === 'Show files')?.click());
       const shown = await read(() => window.trashActions.find(request => request.op === 'omp-chat-show-trash')?.chatId);
+      const restoreVariants = await read(() => [...document.querySelectorAll('.omp-trash .row-actions button')].filter(b => b.textContent === 'Restore').map(b => b.dataset.variant));
       const multi = await read(() => {
         const boxes = [...document.querySelectorAll('.omp-trash input[type=checkbox]')];
         boxes.slice(0, 2).forEach(box => box.click());
@@ -290,7 +291,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
           writeFileSync(capture + '/purge-confirm-' + name + '.png', (await web.capturePage()).toPNG());
         }
       }
-      console.log(JSON.stringify({ jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged }));
+      console.log(JSON.stringify({ jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged, restoreVariants }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
@@ -300,10 +301,11 @@ test("Settings keeps navigation light and opens search results and legacy links"
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
   const { jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter,
-    cancelledFocus, shown, purged } = JSON.parse(output.trim());
+    cancelledFocus, shown, purged, restoreVariants } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { tabsHidden: true, select: true }, wide]);
+  assert.ok(restoreVariants.length && restoreVariants.every(variant => variant === "default"), "Restore is the row's one solid action: " + restoreVariants);
   assert.equal(result, "Settle inactive chats");
-  assert.deepEqual(row, { visible: true, title: "Chat appearance", grid: "grid", rightAligned: true, contentWidth: true });
+  assert.deepEqual(row, { visible: true, title: "Chat", grid: "grid", rightAligned: true, contentWidth: true });
   assert.deepEqual(loading, { label: "Loading settings", bars: 6, animations: 0 });
   assert.deepEqual(links, { pool: "Models", providers: "Models", harnesses: "Other agents", browser: "Browser and computer",
     vault: "Secrets", prowl: "Code search", environments: "Remote machines", credentials: "OMP / Accounts",

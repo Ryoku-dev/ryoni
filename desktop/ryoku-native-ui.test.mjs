@@ -260,7 +260,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   const results = JSON.parse(output.trim().split("\n").at(-1));
   const { section, connected, hub, chatButtons } = results.dark;
   // With no desktop session the Open Style and Open Displays buttons are off and say why, so the press is never a dead end.
-  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open Keyboard", "Open Displays"] });
+  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open Keyboard", "Open Displays"] });
   assert.deepEqual(results.opening, { page: "General", focus: true });
   assert.deepEqual(results.narrow, { clipped: [], inside: true });
   assert.deepEqual(results.dark.linksOff, [true, true]);
