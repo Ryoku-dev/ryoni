@@ -523,7 +523,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
   // re-render of the same answer cannot leave a paragraph that lost its chip.
   const owed = sources?.length && !linksOwnAnswer(text) ? sources : undefined;
   const seen = new Set<string>();
-  // Every answer closes with the pages it read and says which named outlets it never opened, so none passes as checked.
+  // Every answer closes with the pages it read and says which named outlets it never read, so none passes as checked.
   const footer = sources?.length ? readSources(sources) : [], unread = sources?.length ? unreadOutlets(text, sources) : [];
   // A tight list item or table cell has no paragraph, so these carry the chips for the answers that
   // are lists. A nested list is left to its own items.
@@ -555,7 +555,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
       }}>{text}</Markdown>
     {(footer.length > 0 || unread.length > 0) && <p className="omp-sources">
       {footer.length > 0 && <><span>Sources</span>{footer.map(source => <AnswerCite key={source.url} source={source} n={sources!.indexOf(source) + 1} />)}</>}
-      {unread.length > 0 && <span className="omp-unopened">{footer.length > 0 ? " · " : ""}Named, not opened: {unread.join(", ")}</span>}
+      {unread.length > 0 && <span className="omp-unopened">{footer.length > 0 ? " · " : ""}Not read: {unread.join(", ")}</span>}
     </p>}
   </div>;
 });

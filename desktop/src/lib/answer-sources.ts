@@ -73,19 +73,22 @@ export function citesIn(paragraph: string, sources: readonly OmpSource[], used: 
 }
 
 // News answers name outlets they never opened, which reads as if each had been checked. Only outlets
-// the model names in the text are looked for, and only against pages this turn actually opened.
+// the model names in the text are looked for, and only against pages this turn read. A page the engine
+// prefetched during search counts as read: its card says "Just read", so the footer must agree.
 const outlets: [string, string, RegExp][] = [
-  ["Reuters", "reuters.com", /\breuters\b/iu], ["BBC", "bbc.", /\bBBC\b/u], ["AP", "apnews.com", /\b(?:AP News|Associated Press)\b/u],
+  ["Reuters", "reuters.com", /\breuters\b/iu], ["BBC", "bbc.", /\bBBC\b/u], ["AP", "apnews.com", /\b(?:AP News|Associated Press|AP)\b(?![-\w])/u],
   ["CNN", "cnn.com", /\bCNN\b/u], ["The New York Times", "nytimes.com", /\b(?:New York Times|NYT)\b/u],
   ["WSJ", "wsj.com", /\b(?:WSJ|Wall Street Journal)\b/u], ["The Guardian", "theguardian.com", /\bthe Guardian\b/iu],
   ["Bloomberg", "bloomberg.com", /\bBloomberg News\b/u], ["Al Jazeera", "aljazeera.com", /\bAl Jazeera\b/u],
   ["The Washington Post", "washingtonpost.com", /\bWashington Post\b/u], ["CNBC", "cnbc.com", /\bCNBC\b/u],
   ["Fox News", "foxnews.com", /\bFox News\b/u], ["NBC News", "nbcnews.com", /\bNBC News\b/u], ["Forbes", "forbes.com", /\bForbes magazine\b/iu],
   ["The Verge", "theverge.com", /\bThe Verge\b/u], ["TechCrunch", "techcrunch.com", /\bTechCrunch\b/iu], ["Wired", "wired.com", /\bWired magazine\b/iu],
+  ["USA Today", "usatoday.com", /\bUSA Today\b/iu], ["CBS News", "cbsnews.com", /\bCBS(?: News)?\b/u], ["Axios", "axios.com", /\bAxios\b/u],
+  ["The Hill", "thehill.com", /\bThe Hill\b/u], ["Barron's", "barrons.com", /\bBarron['\u2019]?s\b/u],
 ];
 
 /** Outlets the answer names that no page this turn opened belongs to. */
 export function unreadOutlets(text: string, sources: readonly OmpSource[]) {
-  const opened = sources.filter(source => source.opened).map(source => host(source.url));
+  const opened = sources.filter(source => source.opened || source.readAt).map(source => host(source.url));
   return outlets.filter(([, domain, name]) => name.test(text) && !opened.some(site => site.includes(domain.replace(/\.$/u, "")))).map(([label]) => label);
 }

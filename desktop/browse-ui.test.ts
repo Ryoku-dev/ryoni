@@ -345,7 +345,7 @@ test("an answer naming outlets it never opened closes with the page it read and 
   const html = shownWith("Reuters, BBC and CNN all report the vote.", citedSources(rows));
   const row = /<p class="omp-sources">.*?<\/p>/u.exec(html)?.[0] ?? "";
   assert.match(row, /omp-citation[^>]*title="Daily digest/u, "the page it read is in the row");
-  assert.match(row, /Named, not opened: Reuters, BBC, CNN/u);
+  assert.match(row, /Not read: Reuters, BBC, CNN/u);
   assert.doesNotMatch(row, /<a |<button[^>]*>(?:Reuters|BBC|CNN)/u, "the unread outlets carry no link");
 });
 
@@ -363,6 +363,13 @@ test("a long address breaks after slashes and may wrap anywhere, only as a link"
   assert.match(html, /data-url="true"[^>]*>https:\/\/93\.184\.216\.34\/<wbr\/>section\/<wbr\/>section/u, "break points follow each slash");
   assert.match(readFileSync("src/components/chat/transcript.css", "utf8"), /\.omp-inline-source\[data-url\]\s*\{[^}]*overflow-wrap: anywhere/u);
   assert.doesNotMatch(shownWith("See [the notes](https://93.184.216.34/notes).", [{ url: "https://93.184.216.34/notes", title: "Notes" }]), /data-url/u, "named links wrap as before");
+});
+
+test("an outlet is read when its page was prefetched, and one with no page at all is listed", () => {
+  const stamp = new Date().toISOString();
+  const sources: OmpSource[] = [{ url: "https://www.bbc.com/news/a", title: "A", readAt: stamp }, { url: "https://www.cnbc.com/b", title: "B", readAt: stamp, opened: false }];
+  assert.deepEqual(unreadOutlets("BBC and CNBC both report it.", sources), [], "a source with readAt and no opened flag is not listed");
+  assert.deepEqual(unreadOutlets("USA Today, AP, CBS, Axios, The Hill and Barron's agree.", sources), ["AP", "USA Today", "CBS News", "Axios", "The Hill", "Barron's"]);
 });
 
 test("a product word is not read as an outlet unless named as one", () => {
