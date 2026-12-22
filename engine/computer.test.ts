@@ -933,7 +933,8 @@ test("a window that is only a picture is asked about when it cannot be read", ()
   assert.equal(click("the blue square", { look: words() })?.hand, undefined);
   assert.ok(click("the blue square", { look: words(), unread: true })?.hand);
   assert.ok(click("paper plane", { look: words("Type a message"), typed: "hi" })?.hand);
-  assert.equal(click("Name field", { look: words("Write a review"), typed: "hi" }), undefined);
+  assert.equal(click("Name field", { look: screen([{ role: "screen text", name: "Name", box: [2, -14, 30, 12] }], { picture: { data: "", mimeType: "" } }), typed: "hi" }), undefined);
+  assert.ok(click("Name field", { look: words("Write a review"), typed: "hi" })?.hand, "nothing on the screen says so");
   assert.ok(click("OK", { look: words("Delete Report 12?", "OK") }, { role: "screen text", name: "OK" })?.hand);
   assert.ok(risk({ do: "key", keys: "enter" }, { look: words("Write to Bob"), typed: "hi" })?.hand);
   assert.ok(risk({ do: "key", keys: "enter" }, { look: words("New folder", "Name"), typed: "Invoices" })?.hand);
@@ -1207,7 +1208,7 @@ test("their word that it was pressed is no proof, and what was typed is not forg
   const ran: string[] = [], page = () => web([{ ref: "e1", role: "entry", name: "Note", value: "Dear Ana", box: [80, 100, 200, 30] }]);
   await computerTask("Tell Ana", { ...setup([turn(act("click e1\ntype Dear Ana\nclick 760,620 \"arrow\"")), turn(act("click 760,620 \"arrow\""))]), hands: { ...fakeHands(ran), look: async () => page() }, wait: 2000 });
   computerControl("yes");
-  await asked("Press “arrow” in Shop if it looks right.");
+  await asked("Press what looks like “arrow” in Shop if it looks right.");
   assert.equal(ran.length, 2);
   computerControl("cancel");
   await computerSettled();
@@ -1239,6 +1240,60 @@ test("a window beside the one in front is not clicked, and a picture of several 
   // a menu can hang over the edge of its window
   assert.equal(risk(parseStep("click 700,50"), { look: screen([{ ref: "e2", role: "menu item", name: "Copy", box: [650, 40, 90, 20] }], { windows: two, box: [0, 0, 640, 720] }) }, { ref: "e2", role: "menu item", name: "Copy", box: [650, 40, 90, 20] }), undefined);
   assert.ok(risk(parseStep("click 850,305"), { look: screen([word], { windows: two }) }, { ...word, name: "Continue" }, "Continue")?.hand, "not known where it ends");
+});
+test("a word in a picture, a short drag and alt with a letter press a button as much as a click does", () => {
+  const look = (app: string, controls: Control[], more: Partial<Look> = {}) => screen(controls, { windows: [{ id: "a1", app, title: "x", focused: true }], ...more });
+  const word = (name: string, x = 700, y = 634): Control => ({ role: "screen text", name, box: [x, y, 40, 14] });
+  for (const [app, name] of [["jetbrains-pycharm", "Push"], ["balena-etcher", "Flash!"], ["obs", "Overwrite"], ["legcord", "Join"]]) {
+    const at = look(app, [word(name), word("Cancel", 600)]);
+    assert.ok(risk(parseStep(`click "${name}"`), { look: at }, at.controls[0])?.hand, name);
+    for (const line of ["drag 690,641 760,641", "drag 722,640 730,655", "drag 680,630 700,640"]) assert.ok(risk(parseStep(line), { look: at })?.hand, `${name} ${line}`);
+    assert.ok(risk(parseStep(`key alt+${name[0].toLowerCase()}`), { look: at })?.hand, `alt ${name}`);
+  }
+  const format = look("jetbrains-pycharm", [word("Format")]);
+  assert.equal(risk(parseStep('click "Format"'), { look: format }, format.controls[0]), undefined);
+  assert.equal(risk(parseStep("drag 100,100 200,110"), { look: format }), undefined);
+  for (const app of ["firefox", "org.telegram.desktop"]) {
+    assert.ok(risk(parseStep("drag 600,400 660,404"), { look: look(app, []) })?.hand, app);
+    assert.ok(risk(parseStep("drag 600,400 616,400"), { look: look(app, [button("e1", "Open")]) })?.hand, app);
+  }
+  for (const [keys, name] of [["alt+p", "Print"], ["alt+b", "Burn"], ["alt+u", "Upload"], ["alt+o", "Overwrite"], ["alt+r", "Replace"], ["alt+s", "Shred"], ["alt+w", "Write"]])
+    assert.ok(risk(parseStep(`key ${keys}`), { look: look("org.kde.k3b", [button("e1", name), button("e2", "Cancel")]) })?.hand, `${keys} ${name}`);
+  // the menu bar of an office app that has Print in its toolbar
+  assert.equal(risk(parseStep("key alt+i"), { look: look("libreoffice-calc", [{ ref: "e1", role: "menu item", name: "Insert" }, { ...button("e2", "Print"), box: [1, 1, 20, 20] }]) }), undefined);
+  const mail = look("firefox", [{ role: "document web", name: "Mail" }]);
+  assert.ok(risk(parseStep("click e3"), { look: mail }, { ref: "e3", role: "link", name: "Don't want these emails? Unsubscribe here", box: [10, 10, 300, 20] })?.hand);
+  assert.equal(risk(parseStep("click e3"), { look: mail }, { ref: "e3", role: "link", name: "Ten things to know about the new phone", box: [10, 10, 300, 20] }), undefined);
+  // the owner put something before the command that was typed
+  const line = (text: string) => risk(parseStep("key enter"), { look: look("kitty", [], { typing: "open" }), typed: "ls -la", prompt: "nero@box ~ $", line: text });
+  assert.ok(line("nero@box ~ $ ls -la")?.ask);
+  assert.ok(line("nero@box ~ $ rm -rf docs; ls -la")?.hand);
+});
+test("a clock in the button's name is not a press, and neither is a desktop without a window", async () => {
+  let left = 60;
+  const look = async () => { left = left > 10 ? left - 1 : 60; return screen([button("e1", `Complete purchase (0:${String(left).padStart(2, "0")})`)], { windows: [{ id: "a1", app: "firefox", title: "Shop", focused: true }] }); };
+  const task = await computerTask("Buy it", { ...setup([turn(act("click e1")), turn(act("click e1"))]), hands: { ...fakeHands([]), look }, wait: 1500 });
+  await new Promise(resolve => setTimeout(resolve, 700));
+  assert.equal(task.steps, 1);
+  assert.match(computerStatus()?.question ?? "", /Complete purchase/);
+  computerControl("cancel");
+  await computerSettled();
+  const empty = await computerTask("Go on", { ...setup([turn(act("key enter")), turn(act("key enter"))]), hands: { ...fakeHands([]), look: async () => screen([], { windows: [], window: undefined }) }, wait: 1500 });
+  await new Promise(resolve => setTimeout(resolve, 700));
+  assert.equal(empty.steps, 1);
+  computerControl("cancel");
+  await computerSettled();
+});
+test("what was typed after a click is judged again once the reading is old", async () => {
+  const ran: string[] = [];
+  let open = false;
+  const field: Control = { ref: "e1", role: "entry", name: "Note", box: [10, 10, 200, 30] };
+  const look = async () => screen(open ? [{ role: "dialog", name: "Delete 3 items?" }, { ...button("e2", "Delete"), states: ["focused"] }] : [field], { windows: [{ id: "a1", app: "notes", title: "Notes", focused: true }] });
+  const hands = fakeHands(ran, { click: async () => { await new Promise(resolve => setTimeout(resolve, 650)); open = true; } });
+  await computerTask("Write", { ...setup([turn(act("click e1\ntype hello there")), turn(act("wait 1"))]), hands: { ...hands, look }, wait: 3000 });
+  assert.equal(ran.filter(line => /type/.test(line)).length, 0);
+  computerControl("cancel");
+  await computerSettled();
 });
 test("Enter in an app that is only a picture is the owner's, and so are more ways to end something", () => {
   const look = (app: string, controls: Control[], more: Partial<Look> = {}) => screen(controls, { windows: [{ id: "a1", app, title: "x", focused: true }], ...more });
@@ -1624,7 +1679,7 @@ test("a list that was cut short is not trusted", () => {
   assert.ok(risk(parseStep("type hunter2"), { look })?.refuse);
   assert.ok(risk(parseStep("key enter"), { look, typed: "hi" })?.hand);
   const page = web([], { cut: true });
-  assert.equal(risk(parseStep('click 60,560 "Pay later"'), { look: page }, page.controls[0], "a thing")?.hand, "Press “a thing” in Shop");
+  assert.equal(risk(parseStep('click 60,560 "Pay later"'), { look: page }, page.controls[0], "a thing")?.hand, "Press what looks like “a thing” in Shop");
 });
 
 test("a click on what is inside a button is a click on the button", () => {
@@ -1635,7 +1690,7 @@ test("a click on what is inside a button is a click on the button", () => {
   assert.equal(at(415, 115, "499 SEK", page, price), "Press “499 SEK” in “Pay now” in Shop");
   assert.equal(risk({ do: "click", target: { ref: "e5" } }, { look: page }, price)?.hand, "Press “499 SEK” in “Pay now” in Shop", "by its number too");
   assert.equal(at(715, 115, "picture", page, page.controls.at(-1)), undefined);
-  assert.ok(at(900, 500, "grey icon", page, page.controls[0]) === "Press “grey icon” in Shop");
+  assert.ok(at(900, 500, "grey icon", page, page.controls[0]) === "Press what looks like “grey icon” in Shop");
   assert.equal(at(900, 500, "empty space", page, page.controls[0]), undefined);
   assert.ok(at(900, 500, "grey icon", web([{ role: "list item", name: "Ana", box: [800, 480, 300, 40] }]), { role: "list item", name: "Ana" }), "in a row");
   assert.ok(at(900, 500, "round icon", screen([button("e1", "Open")])), "an app that does not list it");

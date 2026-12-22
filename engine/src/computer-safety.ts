@@ -35,6 +35,8 @@ const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?
 // A cookie banner's own button. Stopping at each teaches people to press without reading. A bare Accept or Allow can be a contract or an app's access.
 const consent = /^(?:accept|allow|reject|decline)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$|^(?:alle(?: cookies)? akzeptieren|tout accepter|accepter tout|aceptar tod[oa]s?(?: las cookies)?|accetta tutt[io]|aceitar tud[oa]s?|alles accepteren|принять вс[её])$/iu;
 const destroying = (name: string) => destroys.test(name) || acting.test(name), reaching = (name: string) => reaches.test(name) || acting.test(name);
+// The words of a picture are its buttons too. "Format" alone is the title of a menu.
+const ending = (control: Pick<Control, "role"> | undefined, name: string) => /button/.test(control?.role ?? "") && destroying(name) || control?.role === "screen text" && !/^format$/i.test(name) && destroying(name);
 const onlyConsent = (look: Look, name = "") => consent.test(name.trim()) && look.controls.some(c => /cookie/i.test(c.name ?? ""));
 // what stands before the verb in a link such as "I want to delete my account"
 const leadsIn = /^(?:(?:yes|no|please|just),? )*(?:(?:i (?:want|wish|would like)|i['’]d like|click(?: here)?|press|tap|proceed|continue|go ahead) (?:to|and|with) )?/i;
@@ -165,6 +167,8 @@ export interface Moment {
   typed?: string;
   /** a form was filled in or ticked during this task */
   filled?: boolean;
+  /** the command line before anything was typed on it */
+  prompt?: string;
   /** more than that may stand there: keys were pressed that edit or recall a line, or it went to several fields */
   edited?: boolean;
   /** text this agent put on the clipboard, while that is still what is there */
@@ -227,9 +231,9 @@ export function emptyPrompt(line = "") {
 }
 
 /** Whether the line that was read is what was typed and no more: the owner may have changed it, or gone on with it. */
-function standsAlone(line = "", typed: string) {
+function standsAlone(line = "", typed: string, prompt?: string) {
   const plain = (text: string) => text.replace(/[^\p{L}\p{N}]+/gu, ""), read = plain(line), at = read.lastIndexOf(plain(typed));
-  return at >= 0 && read.length - at - plain(typed).length < 2;
+  return at >= 0 && read.length - at - plain(typed).length < 2 && (prompt === undefined || at < plain(prompt).length + 2);
 }
 
 /** How many of the same role and name there are: the owner is told, and shown which. */
@@ -378,13 +382,15 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (/(^|\+)(kp_)?space$/.test(keys)) return inTerminal && now.look.typing !== "open" ? hand("Press Space") : inField || inTerminal || now.focused?.role === "document web" ? undefined : pressed("Space");
     const letter = !inTerminal && mnemonic.exec(keys)?.[1];
     if (letter) {
-      const dialog = riskyDialog(now.look), button = now.look.controls.find(c => pressable(c) && c.name!.toLowerCase().includes(letter) && riskWord(c.name));
+      // a menu of the bar comes before a button that is only in the toolbar
+      const menu = listed && now.look.controls.some(c => /^menu/.test(c.role) && c.name?.trim().toLowerCase().startsWith(letter));
+      const dialog = riskyDialog(now.look), button = now.look.controls.find(c => pressable(c) && c.name!.toLowerCase().includes(letter) && (riskWord(c.name) || !menu && !/menu item/.test(c.role) && (ending(c, c.name!.trim()) || reaching(c.name!.trim()))));
       return button || dialog || page && (!/[def]/.test(letter) || keys !== `alt+${letter}`) ? hand(`Press ${keys}`) : undefined;
     }
     if (!enters.test(keys) || terminalOnly.test(keys) && !inTerminal) return undefined;
     if (inTerminal) {
       const known = !!now.typed && !(now.edited || pageTerminal && !now.look.typing);
-      const alone = known && standsAlone(now.line, now.typed!);
+      const alone = known && standsAlone(now.line, now.typed!, now.prompt);
       return alone && onlyReads(now.typed!) ? ask(`Run ${whole(now.typed!, 400)}`)
         : hand(`Press Enter to run ${alone || known && now.line === undefined ? whole(now.typed!, 400) : `what is on the command line${now.typed ? `, where ${whole(now.typed, 400)} was typed,` : ""}`}`);
     }
@@ -421,13 +427,20 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (itself || now.focused && !inField && now.focused.role !== "document web" && (key !== "Enter" || !/item|cell|check|radio|list|row/.test(now.focused.role))) return itself;
     const asks = now.look.controls.some(c => /dialog|alert/.test(c.role)) || !undoes.test(front?.app ?? "");
     // Which button of the window it presses is not known, so the owner is told the key. A formula bar has an Accept of its own.
-    const button = now.look.controls.some(c => pressable(c) && !/link/.test(c.role) && !c.off && (riskWord(c.name) || /button/.test(c.role) && (destroying(c.name!.trim()) || asks && reaching(c.name!.trim()))) && !onlyConsent(now.look, c.name) && !(undoes.test(front?.app ?? "") && /^accept$/i.test(c.name!.trim())));
+    const button = now.look.controls.some(c => pressable(c) && !/link/.test(c.role) && !c.off && (riskWord(c.name) || (ending(c, c.name!.trim()) || /button/.test(c.role) && asks && reaching(c.name!.trim()))) && !onlyConsent(now.look, c.name) && !(undoes.test(front?.app ?? "") && /^accept$/i.test(c.name!.trim())));
     return button || page || now.menuOf ? hand(`Press ${key}${inField && now.focused!.name ? ` in “${short(now.focused!.name)}”` : ""}`, inField ? now.focused : undefined) : undefined;
   }
   if (step.do === "drag") {
     // pressed and let go on the same button is a click
-    const [from, to] = [step.path[0], step.path.at(-1)!].map(at => controlAt(now.look.controls, at)), [x, y] = step.path[0];
-    if (from && from === to && pressable(from) || now.look.controls.some(c => pressable(c) && c.role !== "screen text" && c.box && !c.off && within(c.box, step.path[0]) && within(c.box, step.path.at(-1)!)) || step.path.every(at => Math.hypot(at[0] - x, at[1] - y) < 12)) return risk({ do: "click", target: { at: step.path[0] } }, now, from, from?.name || "what is under it");
+    const [start, end] = [step.path[0], step.path.at(-1)!], [from, to] = [start, end].map(at => controlAt(now.look.controls, at));
+    const wide = Math.abs(end[0] - start[0]), high = Math.abs(end[1] - start[1]), click = (on?: Control) => risk({ do: "click", target: { at: start } }, now, on, on?.name || "what is under it");
+    if (from && from === to && pressable(from) || now.look.controls.some(c => pressable(c) && c.role !== "screen text" && c.box && !c.off && within(c.box, start) && within(c.box, end)) || Math.hypot(wide, high) < 12) return click(from);
+    // where buttons are not listed, both ends of a short one can lie in the same button, and its word is smaller than it
+    if (wide < 160 && high < 48 && (!listed || (page || inChat) && !(from && (takesText(from) || /slider|scroll|cell|item|image|canvas/.test(from.role))))) {
+      const near = now.look.controls.filter(c => c.role === "screen text" && pressable(c) && c.box && Math.min(start[0], end[0]) < c.box[0] + c.box[2] + 40 && Math.max(start[0], end[0]) > c.box[0] - 40 && Math.min(start[1], end[1]) < c.box[1] + c.box[3] + 16 && Math.max(start[1], end[1]) > c.box[1] - 16);
+      for (const on of [...near, from]) { const found = click(on); if (found) return found; }
+      if (inChat && !from) return hand("Press what is under the pointer");
+    }
     const things = now.look.controls.filter(c => c.role !== "document web"), ends = [step.path[0], step.path.at(-1)!].map(at => controlAt(things, at)?.name ?? "");
     if (beside(step.path.at(-1)!)) return hand(`Drag “${short(ends[0] || "this")}” to the other window`);
     // a bin with no name could be under the end of it
@@ -452,19 +465,19 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const inside = around.find(c => riskWord(c.name)) ?? around.find(c => c.name?.trim()), holder = inside && inside.name!.trim().toLowerCase() !== own ? ` in “${short(inside.name)}”` : "";
   const which = holder ? inside : control, count = which ? twins(now.look.controls, which) : 1;
   // Which one is shown, not said: what stands near a button can be the name of something else.
-  const says = `${name ? `“${short(name)}”` : "a button without a name"}${holder}${count < 2 ? "" : which!.role === "screen text" ? " (one of several, see the pointer)" : ` (one of ${count}, see the pointer)`}`;
+  const says = `${name ? `${control || inside ? "" : "what looks like "}“${short(name)}”` : "a button without a name"}${holder}${count < 2 ? "" : which!.role === "screen text" ? " (one of several, see the pointer)" : ` (one of ${count}, see the pointer)`}`;
   if (inTerminal && /^(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej|粘贴|貼上|貼り付け|붙여넣기)\b/iu.test(name.trim())) return pasted;
   const presses = /button|menu item|switch|toggle/.test(control?.role ?? "") || around.length > 0;
   // a long line with a risk word in it is something to read, such as a mail's subject; one that starts with it is not
   const risky = (onlyConsent(now.look, name) ? [] : [name, label]).some(text => {
     const words = text.trim().replace(leadsIn, "").split(/\s+/);
-    return (presses || words.length <= 4 && !/^(trash|spam|bin)$/i.test(text.trim()) || !/^(?:how|why|what|when|where|who|can|is|does|do)$/i.test(words[0]) && riskWord(words.slice(0, 3).join(" ")) || /^(click|tap|press)\b/i.test(text.trim())) && riskWord(text);
+    return (presses || words.length <= 4 && !/^(trash|spam|bin)$/i.test(text.trim()) || !/^(?:how|why|what|when|where|who|can|is|does|do)$/i.test(words[0]) && (riskWord(words.slice(0, 3).join(" ")) || /unsubscrib|opt[ -]?out|\b(?:here|now)\W*$/i.test(words.slice(-3).join(" ")) && riskWord(words.slice(-3).join(" "))) || /^(click|tap|press)\b/i.test(text.trim())) && riskWord(text);
   }) || around.some(c => riskWord(c.name) && !onlyConsent(now.look, c.name));
   const press = (what: string) => hand(what, which);
   // these only open an empty mail, or put one away
   const drafts = mailApp.test(front?.app ?? "") && !now.typed && /^(?:write|new message|reply(?: (?:all|to all|list))?|forward|archive|get messages)$/i.test(name.trim());
   if (signsIn && (presses || control?.role === "screen text") && !backsOut.test(name.trim()) && !/^(?:show|hide|reveal|toggle|minimi[sz]e|maximi[sz]e|help)\b/i.test(name.trim()) && (!page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|open|weiter|suivant|siguiente|avanti|próximo|dalej|volgende|nästa|далее|下一步|次へ|다음)$/iu.test(name.trim()))) return press(`Press ${says} to sign in`);
-  if (works || !drafts && /button/.test(control?.role ?? "") && destroying(name.trim()) || (presses || control?.role === "screen text") && reaching(name.trim())) return press(`Press ${says}`);
+  if (works || !drafts && ending(control, name.trim()) || (presses || control?.role === "screen text") && reaching(name.trim())) return press(`Press ${says}`);
   // "Open link in new tab" opens what the menu belongs to
   if (now.menuOf && !/^(?:copy|inspect|cancel|save|bookmark)/i.test(name.trim())) return press(`Press ${says} for “${short(now.menuOf)}”`);
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
@@ -472,7 +485,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (!control && now.unread) return press(`Press ${says}`);
   // where a click only puts the caret, whatever was typed before
   const ground = /\b(?:canvas|sheet|page|background|map|cell|drawing|scene|timeline|document|paragraph|margin|empty|blank)\b/i.test(label);
-  const place = ground || /\b(?:field|input|cell|entry|area|canvas|sheet|page|background|map|(?:text|input|search|check|message|edit) ?box)\b/i.test(label);
+  // after typing, what the model calls a field can be the icon that sends, so a label has to stand over it or before it
+  const marked = !now.typed || listed || !at || now.look.controls.some(c => c.box && labels.test(c.name?.trim() ?? "") && at[0] > c.box[0] - 30 && at[0] < c.box[0] + c.box[2] + 200 && at[1] > c.box[1] - 12 && at[1] < c.box[1] + c.box[3] + 60);
+  const place = ground || marked && /\b(?:field|input|cell|entry|area|canvas|sheet|page|background|map|(?:text|input|search|check|message|edit) ?box)\b/i.test(label);
   // a picture's icon has no words: after typing it can be the one that sends
   if (!control && maySend && (now.typed ? inChat || !place : (inChat || page) && !place)) return press(`Press ${says}`);
   // what the window does not list at that point can be anything

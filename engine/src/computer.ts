@@ -189,6 +189,10 @@ interface Run {
   // the newest reading, and the newest the model was shown
   look?: Look;
   moved?: boolean;
+  /** when the screen was last read */
+  readAt?: number;
+  /** the command line before anything was typed on it */
+  prompt?: string;
   windows?: string[];
   seen?: Look;
   words?: Promise<Control[] | undefined>;
@@ -201,7 +205,7 @@ interface Run {
   typed?: string;
   edited?: boolean;
   // the same for the windows that are not in front
-  drafts?: Map<string, Pick<Run, "typed" | "edited">>;
+  drafts?: Map<string, Pick<Run, "typed" | "edited" | "prompt">>;
   draft?: string;
   clip?: string;
   digits?: string[];
@@ -358,11 +362,12 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
   nameWindows(run, look);
   const same = !!look.picture && look.picture.data === run.look?.picture?.data && look.window === run.look.window;
   run.look = look;
+  run.readAt = Date.now();
   run.moved = false;
   if (look.window && look.window !== run.draft) {
     const drafts = run.drafts ??= new Map();
-    if (run.draft) drafts.set(run.draft, { typed: run.typed, edited: run.edited });
-    if (run.draft) ({ typed: run.typed, edited: run.edited } = drafts.get(look.window) ?? {});
+    if (run.draft) drafts.set(run.draft, { typed: run.typed, edited: run.edited, prompt: run.prompt });
+    if (run.draft) ({ typed: run.typed, edited: run.edited, prompt: run.prompt } = drafts.get(look.window) ?? {});
     run.draft = look.window;
   }
   // the words of the same picture are the same words
@@ -387,6 +392,9 @@ async function shown(run: Run, look: Look) {
   return [{ type: "text" as const, text }, ...(look.picture ? [{ type: "image" as const, ...look.picture }] : [])];
 }
 
+// a name with a price or a clock in it can change from one reading to the next
+const still = (name = "") => name.replace(/\d+/g, "0");
+
 // Turn what a step points at into something the hands can reach. Refs mean the
 // reading the model saw; when the screen was read again since, the same
 // control is looked up in the newer one.
@@ -396,7 +404,8 @@ async function aim(run: Run, target: Target, signal?: AbortSignal): Promise<[Tar
     if (!seen) throw new Error(`${target.ref} is not on the screen you were shown.`);
     if (run.look === run.seen) return [target, seen];
     const twins = (look: Look) => look.controls.filter(c => c.role === seen.role && c.name === seen.name);
-    const now = run.look!.window === run.seen!.window ? twins(run.look!)[twins(run.seen!).indexOf(seen)] : undefined;
+    const now = run.look!.window === run.seen!.window ? twins(run.look!)[twins(run.seen!).indexOf(seen)]
+      ?? run.look!.controls.find(c => c.role === seen.role && still(c.name) === still(seen.name) && !!c.box && String(c.box) === String(seen.box)) : undefined;
     if (!now?.ref) throw new Error(`${target.ref} is not on the screen any more. After a window change, use names, or end the act and read the new screen.`);
     return [{ ref: now.ref }, now];
   }
@@ -466,7 +475,7 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   const answered = askOwner(run, `${ready ? `${ready} ` : ""}${hand} if it looks right.`, "hand"), mine = run.answer;
   // It was pressed once what there was to press is gone, or what was typed left its field.
   const typed = run.typed?.trim().split(/[\n\r\t]/)[0].slice(0, 40), tab = (controls: Control[]) => controls.find(c => /tab$/.test(c.role) && c.states?.includes("selected"))?.name;
-  const count = (controls: Control[]) => on ? controls.filter(c => c.role === on.role && c.name === on.name).length : 0;
+  const count = (controls: Control[]) => on ? controls.filter(c => c.role === on.role && still(c.name) === still(on.name)).length : 0;
   // They may still change it, so all of it has to be gone; a picture is read badly, so there a word of it counts.
   const parts = typed?.split(/\s+/).filter((word, _i, all) => word.length > 2 || all.length < 2) ?? [];
   const field = typed ? before.find(c => c.role !== "screen text" && c.value?.includes(typed)) : undefined;
@@ -486,7 +495,7 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
       await sleep(pace);
       const look = run.answer === mine ? await run.hands.look({ picture: !!typing || undefined }).catch(() => undefined) : undefined;
       if (!look || look.ownerBusy) continue;
-      if (look.windows.some(w => w.id === window)) {
+      if (!window || look.windows.some(w => w.id === window)) {
         if (look.window !== window) { times = 0; continue; }
         let { controls } = look;
         if (typing || !controls.length) {
@@ -544,7 +553,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
   const front = run.look?.windows.find(w => w.focused)?.id, clipboard = step.do === "key" && pastes(step.keys) || undefined;
   if (!run.look || clipboard || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
-    || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || step.do === "type" && run.look.typing)
+    || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure && Date.now() - run.readAt! < 600) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || step.do === "type" && run.look.typing)
     await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
   const asked = step;
   const judge = async () => {
@@ -566,7 +575,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     // No browser says that its address bar has the keys. After ctrl+l it does, and what was typed stands in it.
     const bar = run.bar ? addressBar(look) : undefined;
     const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed?.trim() && bar.value?.includes(run.typed.trim()) && !run.focused?.value?.includes(run.typed.trim())) ? bar : run.focused;
-    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, bar: !!bar }, control, label);
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, bar: !!bar, prompt: run.prompt }, control, label);
     return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };
   let first = await judge();
@@ -631,6 +640,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");
   // a command line may hold something already, and a pasted text that is not known is only called that
   if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || run.look?.typing && adds.includes("\t") || clipboard && first.clip === undefined)) run.edited = true;
+  if (adds && !run.typed) run.prompt = run.look?.typing ? first.line : undefined;
   if (adds) run.typed = `${run.typed ?? ""}${adds}`;
   if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
   // one piece for every field: typed digits go on where the last ones stopped, a tab or a click starts anew
