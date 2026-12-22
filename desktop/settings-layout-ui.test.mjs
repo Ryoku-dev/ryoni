@@ -65,3 +65,21 @@ test("only the page title is 23px: a section heading on Models or About uses the
     assert.ok(section.length && section.every(size => size === "14px"), id + " section headings: " + section);
   }
 });
+
+test("a 760px window lists the pages in one labelled select, not as unnamed icons", async t => {
+  const result = await runFixture(t, { name: "settings-narrow", width: 760, fixture, script: `
+    await wait(500);
+    const before = await read(() => {
+      const select = document.querySelector('[aria-label="Settings page"]');
+      const tabs = [...document.querySelectorAll('.settings-navigation [role=tab]')];
+      return { select: select?.textContent, selectShown: !!select?.getClientRects().length, tabsShown: tabs.some(tab => tab.getClientRects().length) };
+    });
+    await read(() => document.querySelector('[aria-label="Settings page"]').click());
+    await wait(300);
+    await read(() => [...document.querySelectorAll('[role=option]')].find(option => option.textContent.includes("About")).click());
+    await wait(400);
+    const after = await read(() => ({ page: document.querySelector('.settings-page-content h1')?.textContent, select: document.querySelector('[aria-label="Settings page"]').textContent }));
+    done({ before, after });` });
+  assert.deepEqual(result.before, { select: "General", selectShown: true, tabsShown: false });
+  assert.deepEqual(result.after, { page: "About", select: "About" });
+});

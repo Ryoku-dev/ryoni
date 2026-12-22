@@ -75,6 +75,12 @@ test("Settings keeps navigation light and opens search results and legacy links"
         web.sendInputEvent({ type: "mouseMove", x: 1, y: 1 });
         win.setContentSize(width, 820);
         await wait(300);
+        if (width < 900) {
+          // The icon rail is gone: the pages sit in one labelled select.
+          samples.push(await read(() => ({ tabsHidden: !document.querySelector('[role="tab"][aria-label="Voice"]').getClientRects().length,
+            select: document.querySelector('[aria-label="Settings page"]').getClientRects().length > 0 })));
+          continue;
+        }
         const point = await read(() => {
           const tab = document.querySelector('[role="tab"][aria-label="Voice"]');
           const rect = tab.getBoundingClientRect();
@@ -295,7 +301,7 @@ test("Settings keeps navigation light and opens search results and legacy links"
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
   const { jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter,
     cancelledFocus, shown, purged } = JSON.parse(output.trim());
-  assert.deepEqual(samples, [wide, { ...wide, label: false, tooltip: "Voice" }, wide]);
+  assert.deepEqual(samples, [wide, { tabsHidden: true, select: true }, wide]);
   assert.equal(result, "Settle inactive chats");
   assert.deepEqual(row, { visible: true, title: "Chat appearance", grid: "grid", rightAligned: true, contentWidth: true });
   assert.deepEqual(loading, { label: "Loading settings", bars: 6, animations: 0 });

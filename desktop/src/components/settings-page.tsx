@@ -1,14 +1,11 @@
-import { MagnifyingGlassIcon as Search, XIcon as X } from "@phosphor-icons/react";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { searchPages, type SettingsDestination, type SearchResult } from "../lib/settings-pages";
-import { Tooltip } from "../ui/tooltip";
 import { SelectionMotion } from "../ui/selection-motion";
-import { Button } from "../ui/button";
 import { Tabs, TabsList, TabsTrigger } from "../ui/tabs";
+import { ChoiceSelect } from "../ui/choice-select";
 import { WorkspaceModal, WorkspaceModalClose } from "../ui/workspace-modal";
 import { WorkspacePageContainer } from "../ui/workspace-page-container";
-
-const compactNavigation = "(max-width: 767px)";
 
 export function SettingsPage({ title, scope, sections, selected, change, close, beforeClose, formId, submit, actions, children, bot, initialRow }: {
   title: string;
@@ -35,14 +32,6 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
   const [cursor, setCursor] = useState(-1);
   const [target, setTarget] = useState<SearchResult | undefined>(initialRow);
   const results = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [compact, setCompact] = useState(() => matchMedia(compactNavigation).matches);
-  useEffect(() => {
-    const media = matchMedia(compactNavigation);
-    const update = () => setCompact(media.matches);
-    media.addEventListener("change", update);
-    return () => media.removeEventListener("change", update);
-  }, []);
 
   // A slow mount can leave the keyboard on the button behind the dialog; put it on the page.
   useEffect(() => {
@@ -94,29 +83,22 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
     setCursor(-1);
     const fromSearch = row || terms.length > 0;
     setQuery("");
-    setExpanded(false);
     scroll.current?.scrollTo({ top: 0 });
     // Clearing the query unmounts the result button, so the dialog takes focus back
     // to its own root. Put it on the page on the next frame, so Tab goes on inside.
     if (fromSearch) requestAnimationFrame(() => scroll.current?.focus({ preventScroll: true }));
   }
 
-  function focusSearch() {
-    setExpanded(true);
-    requestAnimationFrame(() => search.current?.focus());
-  }
-
   return (
     <WorkspaceModal label={title} close={close} beforeClose={beforeClose} onKeyDown={event => {
       if (event.key === "/" && !(event.target instanceof HTMLElement && event.target.closest("input, textarea, [role=combobox], [role=listbox], [contenteditable]"))) {
         event.preventDefault();
-        focusSearch();
+        search.current?.focus();
       }
     }}>
       <Tabs className={bot ? "settings-screen bot-settings-screen" : "settings-screen"} value={active.id} onValueChange={changeSection} orientation="vertical">
-        <nav className="settings-navigation" aria-label="Settings sections" data-search-expanded={expanded || undefined}>
+        <nav className="settings-navigation" aria-label="Settings sections">
           <div className="settings-search-bar">
-            <Button className="settings-search-open" variant="ghost-muted" size="icon-sm" aria-label="Search settings" onClick={focusSearch}><Search /></Button>
             <label className="settings-search-field">
               <Search size={14} aria-hidden="true" />
               <input type="search" ref={search} value={query} placeholder="Search settings" aria-label="Search settings"
@@ -130,18 +112,15 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
                   } else if (event.key === "Enter" && found) {
                     event.preventDefault();
                     changeSection(found.id, found);
-                  } else if (event.key === "Escape" && (query || expanded)) {
+                  } else if (event.key === "Escape" && query) {
                     event.preventDefault();
                     event.stopPropagation();
                     setQuery("");
                     setCursor(-1);
-                    setExpanded(false);
                   }
                 }} />
               <kbd aria-hidden="true">/</kbd>
             </label>
-            <Button className="settings-search-close" variant="ghost-muted" size="icon-sm" aria-label="Close search"
-              onClick={() => { setExpanded(false); setQuery(""); setCursor(-1); }}><X /></Button>
           </div>
           <span className="sr-only" role="status">{navigating && found ? `${found.label}, ${index + 1} of ${matches.length} results. Press Enter to open.` : ""}</span>
           {terms.length ? <div ref={results} className="settings-navigation-list settings-search-results" aria-label="Search results">
@@ -153,18 +132,18 @@ export function SettingsPage({ title, scope, sections, selected, change, close, 
                 onClick={() => changeSection(row.id, row)}>{row.label}</button>)}
             </div>)}
             {!matches.length && <p className="settings-search-empty" role="status">No matching settings. Try a shorter search.</p>}
-          </div> : <TabsList ref={results} className="settings-navigation-list selection-track" aria-label={title}>
-            {sections.map(({ id, label, icon: Icon, group }, index) => {
-              const tab = <TabsTrigger value={id} data-found={navigating && id === found?.id || undefined} aria-label={label} onClick={() => {
-                if (id === active.id && (query || expanded)) changeSection(id);
-              }}><Icon /><span>{label}</span></TabsTrigger>;
-              return <Fragment key={id}>
-                {group && group !== sections[index - 1]?.group && <div className="settings-navigation-group" aria-hidden="true">{group}</div>}
-                {compact ? <Tooltip label={label} side="right" disabled={expanded} target={tab} /> : tab}
-              </Fragment>;
-            })}
+          </div> : <>
+          {/* Under 900px the list of pages is one labelled select, so no page is an unnamed icon. */}
+          <ChoiceSelect className="settings-page-select" aria-label="Settings page" value={active.id} onValueChange={id => changeSection(id)}>
+            {sections.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+          </ChoiceSelect>
+          <TabsList ref={results} className="settings-navigation-list selection-track" aria-label={title}>
+            {sections.map(({ id, label, icon: Icon, group }, index) => <Fragment key={id}>
+              {group && group !== sections[index - 1]?.group && <div className="settings-navigation-group" aria-hidden="true">{group}</div>}
+              <TabsTrigger value={id} data-found={navigating && id === found?.id || undefined} aria-label={label} onClick={() => { if (id === active.id && query) changeSection(id); }}><Icon /><span>{label}</span></TabsTrigger>
+            </Fragment>)}
             <SelectionMotion selector="[data-slot=tabs-trigger][data-state=active]" />
-          </TabsList>}
+          </TabsList></>}
         </nav>
         <main className="settings-page" aria-label={title}>
           <header className="settings-page-bar">

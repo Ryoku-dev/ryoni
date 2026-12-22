@@ -39,7 +39,6 @@
 .bot-access-mode > span > strong { color: var(--ink); font-size: 12px; font-weight: 620; }
 .bot-access-mode > span > small, .bot-access-note { color: var(--muted); font-size: 11px; line-height: 1.4; }
 .bot-access-note { margin: 1px 0 0; }
-@media (max-width: 767px) { .bot-settings-screen .settings-navigation { flex-basis: 56px; } }
 @media (max-width: 470px) {
   .bot-model-current { grid-template-columns: auto minmax(0, 1fr); padding: 7px; }
   .bot-model-current > button { grid-column: 2; justify-self: start; }

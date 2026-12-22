@@ -41,7 +41,7 @@
 .settings-search-field input { min-width: 0; width: 100%; outline: none; font-size: 13px; background: transparent; }
 .settings-search-field input::placeholder { color: var(--muted); }
 .settings-search-field kbd { background: var(--raised); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
-.settings-navigation .settings-search-open, .settings-navigation .settings-search-close { display: none; }
+.settings-navigation .settings-page-select { display: none; }
 .settings-navigation .settings-navigation-list {
   display: flex; flex-direction: column; justify-content: start; align-items: stretch; width: 100%;
   min-height: 0; overflow: auto; scrollbar-width: thin; padding: 0 8px 14px; gap: 2px; background: transparent;
@@ -150,17 +150,12 @@
 .model-refresh { display: flex; justify-content: flex-end; padding: 4px 10px; }
 
 @media (min-width: 1024px) { .settings-modal-viewport { padding: 40px; } }
-@media (max-width: 767px) {
-  .settings-navigation { flex-basis: 56px; }
-  .settings-navigation:not([data-search-expanded]) :is(.settings-search-bar, .settings-navigation-list) { padding-inline: 4px; align-items: center; }
-  .settings-navigation:not([data-search-expanded]) .settings-search-bar { justify-content: center; }
-  .settings-navigation .settings-search-open { display: inline-flex; }
-  .settings-navigation:not([data-search-expanded]) :is(.settings-search-field, .settings-navigation-group) { display: none; }
-  .settings-navigation:not([data-search-expanded]) [data-slot=tabs-trigger] { justify-content: center; padding-inline: 0; width: 36px; }
-  .settings-navigation:not([data-search-expanded]) [data-slot=tabs-trigger] > span { display: none; }
-  .settings-navigation[data-search-expanded] { position: absolute; inset: 0; z-index: 1; }
-  .settings-navigation[data-search-expanded] .settings-search-open { display: none; }
-  .settings-navigation[data-search-expanded] .settings-search-close { display: inline-flex; }
+@media (max-width: 899px) {
+  .settings-screen { flex-direction: column; }
+  .settings-screen > nav.settings-navigation { flex: none; border-inline-end: 0; border-block-end: 1px solid var(--line); }
+  .settings-navigation .settings-page-select { display: inline-flex; margin: 0 8px 8px; width: calc(100% - 16px); }
+  .settings-navigation > .settings-navigation-list:not(.settings-search-results) { display: none; }
+  .settings-navigation > .settings-search-results { max-height: 40vh; }
   .settings-page-bar { padding-inline-start: 12px; }
 }
 @media (max-width: 639px) {

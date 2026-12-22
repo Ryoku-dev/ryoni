@@ -139,6 +139,16 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
       await win.loadFile(__dirname + "/index.html", { search: "light,default" });
       await wait(500);
       results.opening = await read(() => ({ page: document.querySelector('h1')?.textContent, focus: !!document.activeElement?.closest('.settings-modal-popup') }));
+      // At 760px the Ember card keeps its whole line and its whole button.
+      await win.loadFile(__dirname + "/index.html", { search: "light" });
+      win.setSize(760, 820);
+      await wait(700);
+      results.narrow = await read(() => {
+        const row = document.querySelector('[aria-label="Ryoku status"] .settings-row'), text = row.querySelector('span'), button = row.querySelector('button');
+        const clipped = [text, button, ...row.querySelectorAll('small')].filter(el => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1).map(el => el.textContent);
+        return { clipped, inside: button.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1 };
+      });
+      win.setSize(1280, 900);
       // No Ryoport here: the reason a page did not open used to be drawn inside its card, so the press looked dead.
       await win.loadFile(__dirname + "/index.html", { search: "light,refuses" });
       await wait(500);
@@ -252,6 +262,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   // With no desktop session the Open Style and Open Displays buttons are off and say why, so the press is never a dead end.
   assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open Keyboard", "Open Displays"] });
   assert.deepEqual(results.opening, { page: "General", focus: true });
+  assert.deepEqual(results.narrow, { clipped: [], inside: true });
   assert.deepEqual(results.dark.linksOff, [true, true]);
   assert.match(results.dark.linksReason, /Ryoku desktop session/);
   assert.deepEqual(results.light.linksOff, [false, false]);
