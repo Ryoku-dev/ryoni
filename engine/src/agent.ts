@@ -31,7 +31,7 @@ const storageTool = {
 export async function agentReply(bot: Bot, shared: ModelSelection, thread: Thread, text: string, requireStorage: boolean,
   toolsForHome?: (home: string) => HostTool[], modelContext?: string,
   live?: { signal: AbortSignal; phase: (status: string) => void; frame: (frame: OmpFrame) => void }, inbound = false, direct = false, images?: ChatImageBlock[],
-  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean; asked?: boolean; keep?: boolean; ownerText?: string;
+  visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean; asked?: boolean; keep?: boolean; ownerText?: string; denied?: (tool: string) => void;
     team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
@@ -81,7 +81,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     // watcher ignores (no usable id) still reaches the chat, or the bot would wait with no prompt.
     if (!(kit.approvalUi && cardAnswers(frame))) live?.frame(frame);
   });
-  const stopApprovals = kit.approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
+  const stopApprovals = kit.approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember"), visual?.denied) : undefined;
   const abortClient = () => { void closeBotClient(warm); };
   stop.addEventListener("abort", abortClient, { once: true });
   let scan: Promise<string> | undefined;

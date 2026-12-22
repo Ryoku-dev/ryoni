@@ -8,7 +8,7 @@ export const cardAnswers = (frame: { type?: unknown; id?: unknown; method?: unkn
   frame.type === "extension_ui_request" && typeof frame.id === "string" && !!frame.id && frame.id.length <= 180
   && frame.method === "select" && frame.approval === true;
 
-export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Thread, signal: AbortSignal, memory = false) {
+export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Thread, signal: AbortSignal, memory = false, onDenied?: (tool: string) => void) {
   const pending = new Map<string, AbortController>();
   // A denied call comes back denied while the bot keeps the same access, so a retry does not ask the owner again.
   const denied = new Set<string>();
@@ -36,7 +36,10 @@ export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Threa
         await approveConversationAction({ action: "tool", target: bot.name, detail,
           origin: { id: thread.id, kind: "bot", fullAccess: bot.permission === "full", title: `${bot.name} › ${thread.title}` } }, decision);
         approved = true;
-      } catch { if (!decision.aborted) denied.add(remembered); /* Denying or dismissing the request cancels this tool call. */ }
+      } catch {
+        // Denying or dismissing the request cancels this tool call. A real no also ends an unattended run.
+        if (!decision.aborted) { denied.add(remembered); onDenied?.(typeof frame.title === "string" ? frame.title.replace(/^Allow tool:\s*/, "") : "a command"); }
+      }
       finally { pending.delete(id); }
       if (!decision.aborted) client.send({ id, type: "extension_ui_response",
         ...(approved ? { value: allow } : options.includes("Deny") ? { value: "Deny" } : { cancelled: true }) });

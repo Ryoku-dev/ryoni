@@ -380,7 +380,10 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     let question: string | undefined;
     // A question ends the worker's turn without marking the assignment as canceled.
     const pause = handed ? new AbortController() : undefined;
-    const turn = pause ? { ...live, signal: AbortSignal.any([live.signal, pause.signal]) } : live;
+    // A Deny in a run nobody watches ends it, so the bot cannot keep asking for the same thing.
+    const halt = work ? new AbortController() : undefined;
+    let refused: string | undefined;
+    const turn = pause || halt ? { ...live, signal: AbortSignal.any([live.signal, ...[pause, halt].flatMap(item => item ? [item.signal] : [])]) } : live;
     const workers = new Set<string>();
     try {
       const manager = bot.id === controllerBotId;
@@ -424,11 +427,13 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...ownTools,
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
-        direct ? { ownerChat, keep: true, ownerText: handed ? work?.task.flow?.ownerText : ownerChat ? text : undefined, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoku?.context ?? ""}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: ryoku?.interactive || browserPreferences().agent ||
+        direct ? { ownerChat, keep: true, denied: halt && (tool => { refused ??= `You said no to ${tool}. Tell me what to do instead.`; halt.abort(); }), ownerText: handed ? work?.task.flow?.ownerText : ownerChat ? text : undefined, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoku?.context ?? ""}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: ryoku?.interactive || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
-          : { context: ryoku?.context ?? "", interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, asked: !work, keep: true });
+          : { context: ryoku?.context ?? "", interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, asked: !work, keep: true, denied: halt && (tool => { refused ??= `You said no to ${tool}. Tell me what to do instead.`; halt.abort(); }) });
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
+    // The question reaches a handed task as its Inbox question. Any other run lands as a failed row.
+    if (refused) { if (handed) question ??= refused; else error = refused; }
     // A routine that reached its bot mid-turn skips with a note; the owner's own turn still fails.
     const skipped = busySkip(work?.timed, error);
     answered = !!reply && !question;

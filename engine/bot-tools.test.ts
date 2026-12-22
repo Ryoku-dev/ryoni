@@ -416,6 +416,27 @@ test("a denied tool request is not asked again in the same run", timeout, async 
   stop.abort();
 });
 
+test("a denied tool request ends the run once, and a stopped run is not a denial", timeout, async () => {
+  const { watchBotToolApprovals } = await import("./src/bot-tool-approval");
+  const bot = botFor("ask"), thread = newThread(bot.id), sent: any[] = [], denials: string[] = [];
+  let listener: (frame: any) => void = () => {};
+  const client: any = { subscribe: (fn: typeof listener) => { listener = fn; return () => {}; }, send: (frame: any) => sent.push(frame) };
+  const stop = new AbortController(), stopWatching = watchBotToolApprovals(client, bot, thread, stop.signal, false, text => denials.push(text));
+  const ask = (id: string, command: string) => listener({ type: "extension_ui_request", method: "select", approval: true, id,
+    title: "Allow tool: bash", message: "Arguments: " + command, options: ["Approve Once", "Deny"] });
+  const waitFor = async (test: () => boolean) => { for (let i = 0; i < 200 && !test(); i++) await new Promise(resolve => setTimeout(resolve, 10)); };
+  ask("first", "rm -rf build");
+  await waitFor(() => pendingConversationApprovals().length === 1);
+  answerConversationApproval(pendingConversationApprovals()[0].id, false);
+  await waitFor(() => denials.length === 1);
+  assert.deepEqual(denials, ["bash"], "the run is told once which tool the owner refused");
+  ask("again", "rm -rf build");
+  await waitFor(() => sent.length === 2);
+  assert.equal(denials.length, 1, "a repeat of the refused call is not a second denial");
+  stopWatching();
+  stop.abort();
+});
+
 test("one shell command asks once, through the approval card and not a chat dialog", timeout, async t => {
   await writeFile(askFlag, "");
   t.after(() => rmSync(askFlag, { force: true }));
