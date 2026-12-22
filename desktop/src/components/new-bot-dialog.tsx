@@ -11,7 +11,7 @@ import { BotFolder } from "./bot-folder";
 import { BotMemoryScope } from "./bot-memory";
 import { botCharacters, nextCharacters } from "../bot-characters";
 import { modelLabel } from "../harness/pool-api";
-import { ModelFields, OfferRyoniAuto, useResolvedBotModel } from "./model-fields";
+import { ModelFields, OfferRyoniAuto, botStartModel, useResolvedBotModel } from "./model-fields";
 import "./bot-editor.css";
 
 type Starter = Pick<Bot, "name" | "character" | "jobTitle" | "purpose" | "instructions"> & { first: string; question?: string };
@@ -81,7 +81,7 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
     let name = role.name;
     for (let n = 2; name && names.has(name.toLowerCase()); n++) name = role.name + " " + n;
     const prior = drafts[key];
-    const entry: Setup = prior ?? { profile: { ...bot, ...role, name }, first: firstDraft ?? "", sample: firstDraft === undefined && first ? { first, question } : undefined };
+    const entry: Setup = prior ?? { profile: { ...bot, ...botStartModel(inherited), ...role, name }, first: firstDraft ?? "", sample: firstDraft === undefined && first ? { first, question } : undefined };
     setDrafts({ ...drafts, [key]: key === "custom" ? { ...entry, profile: { ...entry.profile, purpose: purpose.trim() } } : entry });
     setSelected(key);
     setShowModel(false);

@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { NewChatArt } from "./src/components/chat/new-chat";
 import { pickerRows } from "./src/components/chat/model-picker";
 import { poolReadiness } from "./src/components/model-pool";
+import { AutoOffer, botStartModel } from "./src/components/model-fields";
 import type { PoolMemberStatus } from "./src/harness/pool-api";
 import type { OmpModelRow } from "./src/chat/chat-api";
 
@@ -50,4 +51,14 @@ test("Settings > Models says Ryoni needs nothing when a free member is live, and
   const none = poolReadiness([member("a", "free", "off"), member("b", "paid", "ready")]);
   assert.equal(none.ready, false, "a live paid member does not make the free line true");
   assert.match(none.text, /No free model is answering/u);
+});
+
+test("a new bot follows the chat default, and the Auto button sits in its own sentence", () => {
+  assert.deepEqual(botStartModel({ provider: "auto", model: "" }), { harness: "ryoni", provider: "pool", model: "auto" });
+  assert.equal(botStartModel({ harness: "ryoni", provider: "pool", model: "default" }), undefined, "a real shared default is still inherited");
+  const setup = { providers() {}, models() {} };
+  const offer = renderToStaticMarkup(createElement(AutoOffer, { auto: true, choose() {}, setup }));
+  assert.match(offer, /<span[^>]*role="status"[^>]*>.*Use Ryoni Auto.*<\/span>/u, "the button is inside the status sentence");
+  assert.doesNotMatch(offer, /Choose model/u, "no Choose model when Auto is there");
+  assert.match(renderToStaticMarkup(createElement(AutoOffer, { auto: false, choose() {}, setup })), /Choose model/u);
 });

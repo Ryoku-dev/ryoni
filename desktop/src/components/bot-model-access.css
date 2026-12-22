@@ -52,3 +52,4 @@
 .bot-model-settings .omp-model-inline .omp-popup-list { max-height: clamp(136px, 26vh, 250px); }
 .bot-model-settings .omp-model-inline .omp-popup-search { background: var(--paper); }
 .bot-model-settings .omp-model-inline .omp-popup-footer { min-height: 30px; }
+.bot-auto-choice small { flex: 0 1 auto; }

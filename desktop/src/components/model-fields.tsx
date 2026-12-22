@@ -1,7 +1,7 @@
 import { CpuIcon, EyeIcon, KeyIcon, ShieldCheckIcon, ShieldWarningIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { EngineCall } from "../engine-api";
-import { permissionLabels, providerName, ryoniDefault, type ModelSelection, type Permission } from "../model";
+import { permissionLabels, providerName, ryoniAuto, ryoniDefault, type ModelSelection, type Permission } from "../model";
 import type { OmpChatModel } from "../chat/chat-api";
 import { Button } from "../ui/button";
 import { harnessNames, isRyoniDefault } from "../harness/harness-api";
@@ -27,6 +27,28 @@ export function useResolvedBotModel(call: EngineCall, value: ModelSelection, inh
   return { model: result?.key === key ? result.model : undefined, loading: result?.key !== key };
 }
 
+/** A bot with no shared default starts on Ryoni Auto, as new chats do. */
+export const botStartModel = (inherited: ModelSelection) => !inherited.model || inherited.provider === "auto" ? ryoniAuto : undefined;
+
+const autoTerms = "Auto tries free models first, then your paid providers.";
+
+/** The Auto choice sits in the sentence that explains it, not in a row of buttons. */
+export function AutoOffer({ auto, choose, setup }: {
+  auto: boolean; choose: (value: ModelSelection) => void; setup?: { providers: () => void; models: () => void };
+}) {
+  const option = <Button size="sm" variant="outline" aria-label="Use Ryoni Auto" onClick={() => choose(ryoniAuto)}>
+    <HarnessMark harness="ryoni" />Use Ryoni Auto
+  </Button>;
+  if (!setup) return auto ? <div className="bot-auto-choice"><small>{autoTerms}</small>{option}</div> : null;
+  return <>
+    <span role="status" className="bot-auto-choice">{auto ? <><small>{autoTerms}</small>{option}</> : "Choose a model before sending."}</span>
+    <div>
+      <Button size="sm" variant="ghost-muted" onClick={setup.models}>{auto ? "Other models" : "Choose model"}</Button>
+      {!auto && <Button size="sm" variant="outline" aria-label="Add Ryoni provider" onClick={setup.providers}><KeyIcon /> Add provider</Button>}
+    </div>
+  </>;
+}
+
 /** When the inherited model is missing, let the owner explicitly pick an available route. */
 export function OfferRyoniAuto({ call, choose, setup }: {
   call: EngineCall; choose: (value: ModelSelection) => void;
@@ -34,19 +56,7 @@ export function OfferRyoniAuto({ call, choose, setup }: {
 }) {
   const { harnesses } = useHarnesses(call);
   const ryoni = harnesses.find(row => row.id === "ryoni" && row.installed && row.enabled && !row.problem);
-  const auto = ryoni?.models.some(item => item.provider === "pool" && item.id === "auto");
-  const option = <Button size="sm" variant="outline" aria-label="Use Ryoni Auto" onClick={() => choose({ harness: "ryoni", provider: "pool", model: "auto" })}>
-    <HarnessMark harness="ryoni" />Use Ryoni Auto
-  </Button>;
-  const terms = "Auto tries free models first, then your paid providers.";
-  if (!setup) return auto ? <div className="bot-auto-choice">{option}<small>{terms}</small></div> : null;
-  return <>
-    <span role="status">{auto ? terms : "Choose a model before sending."}</span>
-    <div>
-      <Button size="sm" variant="ghost-muted" onClick={setup.models}>{auto ? "Other models" : "Choose model"}</Button>
-      {auto ? option : <Button size="sm" variant="outline" aria-label="Add Ryoni provider" onClick={setup.providers}><KeyIcon /> Add provider</Button>}
-    </div>
-  </>;
+  return <AutoOffer auto={!!ryoni?.models.some(item => item.provider === "pool" && item.id === "auto")} choose={choose} setup={setup} />;
 }
 
 export function ModelFields({ value, inherited, change, call, credentials, inline = false, botId }: {
