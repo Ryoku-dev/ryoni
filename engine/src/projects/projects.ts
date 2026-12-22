@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdir, realpath, rmdir, stat } from "node:fs/promises";
+import { mkdir, realpath, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import type { OmpClone, OmpProjectInfo } from "../../../desktop/src/projects/project-api";
@@ -52,10 +52,17 @@ export async function createProjectDirectory(folder: string, name: string) {
 export async function initializeProject(folder: string, name: string) {
   const path = await createProjectDirectory(folder, name);
   try {
-    await git("git", ["init", "--quiet", "--", path], { timeout: 10_000, maxBuffer: 32_768 });
+    // Older git has no --initial-branch, so fall back to naming the unborn branch afterwards.
+    const init = { timeout: 10_000, maxBuffer: 32_768 };
+    await git("git", ["init", "--quiet", "--initial-branch=main", "--", path], init).catch(async () => {
+      await git("git", ["init", "--quiet", "--", path], init);
+      await git("git", ["-C", path, "symbolic-ref", "HEAD", "refs/heads/main"], init);
+    });
+    // No commit: the owner decides what the first one holds.
+    await writeFile(join(path, ".gitignore"), "node_modules/\n__pycache__/\n*.pyc\n.venv/\n.env\ndist/\nbuild/\n.DS_Store\n*.log\n", { flag: "wx" });
     return path;
   } catch {
-    await rmdir(path).catch(() => undefined);
+    await rm(path, { recursive: true, force: true }).catch(() => undefined);
     throw new OmpError("Git could not initialize the new project folder.");
   }
 }

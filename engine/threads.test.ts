@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -15,6 +15,7 @@ import { recoveryAction } from "./src/harness/omp/recovery";
 import { childSessions, readOmpMessages } from "./src/chat/saved-chats";
 import { applyTranscriptEvent, nativeTranscript, transcriptEntry } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
+import { initializeProject } from "./src/projects/projects";
 
 test("a command that ran reports its exit code instead of a red failure", () => {
   const turn: { streamActivity: OmpActivity[] } = { streamActivity: [] };
@@ -233,4 +234,16 @@ test("Stop while a conversation approval waits is not a denial", async () => {
   const error = await asked.then(() => undefined, (failure: Error) => failure);
   assert.ok(error, "the action does not run");
   assert.equal(isDenial(error.message), false, "and the row does not say Denied by you");
+});
+
+test("a new project folder starts on main with a basic .gitignore and no commit", async () => {
+  const parent = await mkdtemp(join(tmpdir(), "ryoni-new-project-"));
+  try {
+    const path = await initializeProject(parent, "fresh");
+    const git = (...args: string[]) => execFileSync("git", ["-C", path, ...args], { encoding: "utf8" }).trim();
+    assert.equal(git("symbolic-ref", "--short", "HEAD"), "main");
+    assert.match(await readFile(join(path, ".gitignore"), "utf8"), /^node_modules\/$[\s\S]*^\.env$/m);
+    assert.equal(git("rev-list", "--all", "--count"), "0");
+    assert.equal(git("status", "--porcelain"), "?? .gitignore");
+  } finally { await rm(parent, { recursive: true, force: true }); }
 });
