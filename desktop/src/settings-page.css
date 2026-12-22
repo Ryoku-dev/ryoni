@@ -90,6 +90,10 @@
 .settings-section-heading h1 { font-size: 23px; line-height: 1.28; letter-spacing: -.025em; font-weight: 620; overflow-wrap: anywhere; }
 .settings-section-heading p { max-width: 74ch; margin-top: 6px; line-height: 1.55; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .settings-subtitle { margin: 5px 2px -5px; font-size: 14px; font-weight: 610; }
+/* One heading scale: a section heading is 14px whichever page component draws it, so a
+   page's own CSS cannot drift. Markdown bodies and the About product line keep their sizes. */
+.settings-page .settings-page-content :is(h2, h3):not(.document-markdown *, .ry-about *) { font-size: 14px; line-height: 1.4; font-weight: 610; }
+.settings-page .settings-page-content :is(h2, h3):not(.document-markdown *, .ry-about *) > small { font-size: 12px; font-weight: 400; }
 .settings-subsection { display: grid; gap: 13px; margin-top: 10px; }
 .settings-page .settings-fields { gap: 14px; }
 .settings-page .settings-subtabs { flex-flow: row wrap; max-width: 100%; height: auto; }

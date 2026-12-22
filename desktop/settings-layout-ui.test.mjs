@@ -44,25 +44,35 @@ test("section headings start at one x on every page, and a search jump scrolls t
   assert.deepEqual(result.jump, { pulsed: true, visible: true, wrongRow: false });
 });
 
-test("only the page title is 23px: a section heading on Models or About uses the 14px subtitle", async t => {
+test("only the page title is 23px: every section heading on every page is 14px", async t => {
+  const pages = ["general", "chat", "voice", "models", "usage", "ryoku", "oni-helper", "browser-computer", "agents", "memory", "skills",
+    "connectors", "secrets", "code-search", "remote-machines", "omp", "about"];
   const result = await runFixture(t, { name: "settings-heading-scale", fixture, script: `
     const sizes = {};
-    for (const id of ["about", "models"]) {
+    for (const id of ${JSON.stringify(pages)}) {
       await win.loadFile(__dirname + "/index.html", { search: id });
       await wait(500);
       sizes[id] = await read(() => {
-        // The pool page loads from the engine, so a probe stands in for its "Paid" heading.
-        const probe = document.createElement("div"); probe.className = "settings-section-heading"; probe.innerHTML = "<h2>Probe</h2>";
-        document.querySelector(".settings-page-content").append(probe);
-        const px = el => el && getComputedStyle(el).fontSize;
+        // Parts that load from the engine never render here, so copies of their heading markup stand in.
+        const probes = ['<section class="pool-hero"><div class="pool-hero-copy"><h2>Ryoni Auto, Free and Paid</h2></div></section>',
+          '<h3 class="pool-group">Free, no card</h3>', '<section class="field settings-row"><div><h2>Ryoku Ember</h2><small>On.</small></div></section>',
+          '<div class="harness-list-head"><h2>On this computer</h2></div>', '<section class="field settings-row oni-setup"><div><h2>Add Oni Helper</h2></div></section>',
+          '<div class="credentials-toolbar"><h2>Provider connections</h2></div>',
+          '<details class="ryoku-command-catalog"><summary class="field settings-row ryoku-catalog-head"><h2>Commands<small>What an agent can run.</small></h2></summary></details>'];
+        const box = document.createElement("div"); box.className = "probe"; box.innerHTML = probes.join("");
+        document.querySelector(".settings-page-content").append(box);
+        const px = el => getComputedStyle(el).fontSize;
+        const heads = [...document.querySelectorAll(".settings-page-content :is(h2, h3)")].filter(h => !h.closest(".document-markdown, .ry-about"));
         return { title: px(document.querySelector(".settings-page-content > .settings-section-heading h1")),
-          section: [...document.querySelectorAll(".settings-section-heading h2")].map(px) };
+          off: heads.filter(h => px(h) !== "14px").map(h => h.textContent.trim().slice(0, 30) + " " + px(h)),
+          small: px(box.querySelector(".ryoku-catalog-head small")) };
       });
     }
     done(sizes);` });
-  for (const [id, { title, section }] of Object.entries(result)) {
+  for (const [id, { title, off, small }] of Object.entries(result)) {
     assert.equal(title, "23px", id + " page title");
-    assert.ok(section.length && section.every(size => size === "14px"), id + " section headings: " + section);
+    assert.deepEqual(off, [], id + " section headings not 14px");
+    assert.equal(small, "12px", id + " a note inside a heading stays small");
   }
 });
 
