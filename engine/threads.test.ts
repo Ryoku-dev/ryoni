@@ -90,6 +90,12 @@ test("a step stopped while it waited for approval is cancelled, with no error te
   assert.deepEqual([row.state, row.error, row.denied], ["cancelled", undefined, undefined]);
 });
 
+test("a command stopped mid-run reads Interrupted, not Failed", () => {
+  const row = transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "s3", toolName: "bash",
+    isError: true, content: [{ type: "text", text: "Command aborted" }] } }, "t", 0)?.value as OmpActivity;
+  assert.deepEqual([row.state, row.error, row.denied], ["cancelled", undefined, undefined]);
+});
+
 test("a command the owner denied is a denied step with no instruction text", () => {
   const saved = (text: string) => transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "d1", toolName: "bash",
     isError: true, content: [{ type: "text", text }] } }, "t", 0)?.value as OmpActivity;
