@@ -12,7 +12,7 @@ const { applyTranscriptEvent } = await import("./src/chat/transcript");
 const { rememberSecret } = await import("./src/secret-mask");
 const { obscuraBinary, obscuraMarkdown, obscuraVersion } = await import("./src/harness/ryoni/obscura");
 const { blockedText } = await import("./src/blocked-page");
-const { htmlToText, readTarget, untrusted, webReadTool } = await import("./src/harness/ryoni/read");
+const { heading, htmlToText, readTarget, titleOf, untrusted, webReadTool } = await import("./src/harness/ryoni/read");
 const { factsFor, PageRegistry } = await import("./src/harness/ryoni/web");
 
 /** A stand-in Obscura on a temporary PATH. It records every argument it was given, one per line. */
@@ -368,4 +368,11 @@ test("the transcript keeps what a page card needs", () => {
   const blocked = detail.streamActivity![1].page as OmpPage;
   assert.deepEqual(blocked, { url: "https://93.184.216.39/blocked", title: "93.184.216.39", blocked: true },
     "a blocked read keeps the address and nothing else");
+});
+
+test("a button label is never a card title", () => {
+  assert.equal(titleOf('<title>Liberty 4 NC | Amazon</title><meta property="og:title" content="open price modal">'), "Liberty 4 NC | Amazon");
+  assert.equal(titleOf('<meta property="og:title" content="open price modal">'), undefined, "the caller falls back to the host");
+  assert.equal(heading("# open price modal\n\n# Soundcore Liberty 4 NC\n"), "Soundcore Liberty 4 NC");
+  assert.equal(titleOf("<title>Open Source Guide</title>"), "Open Source Guide", "a real title that starts with a capital stays");
 });

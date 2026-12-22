@@ -97,10 +97,17 @@ export interface PageRead {
   blockedReason?: string;
 }
 
-const titleOf = (html: string) => plainText(metaContent(html, ["og:title", "twitter:title"])
-  ?? /<title\b[^>]{0,400}>([\s\S]{0,400}?)<\/title>/iu.exec(html)?.[1] ?? "", 160) || undefined;
+// Shop pages leak button text into og:title or the first heading ("open price modal"). Such a
+// label is never a name, so the next candidate or the host stands in.
+const uiLabel = (value: string) => value.length <= 40
+  && (/\b(?:modal|popup|popover|overlay)\b/iu.test(value) || /^(?:open|close|show|hide|toggle|skip to|add to cart|sign in|log in|menu|search)\b/u.test(value));
+const named = (...candidates: (string | undefined)[]) => {
+  for (const candidate of candidates) { const value = plainText(candidate ?? "", 160); if (value && !uiLabel(value)) return value; }
+};
+export const titleOf = (html: string) => named(metaContent(html, ["og:title", "twitter:title"]),
+  /<title\b[^>]{0,400}>([\s\S]{0,400}?)<\/title>/iu.exec(html)?.[1]);
 const describe = (html: string) => plainText(metaContent(html, ["og:description", "description", "twitter:description"]) ?? "", 220) || undefined;
-const heading = (markdown: string) => plainText(/^#\s+(.+)$/mu.exec(markdown)?.[1] ?? "", 160) || undefined;
+export const heading = (markdown: string) => named(...[...markdown.matchAll(/^#\s+(.+)$/gmu)].slice(0, 3).map(hit => hit[1]));
 
 interface CardFacts { url: string; html: string; /** The status a site answered a plain read with, when it answered nothing else. */ refused?: number; title?: string; description?: string; site?: string; pageDate?: string; price?: number; currency?: string; image?: ChatImageRef; favicon?: ChatImageRef }
 
