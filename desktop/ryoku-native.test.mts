@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultRyokuPreferences, followsDesktop, nativePollMs, ryokuSettingsLink } from "./src/integrations/ryoku/ryoku-native-api.ts";
+import { defaultRyokuPreferences, followsDesktop, nativePollMs, ryokuPages, ryokuSettingsLabel, ryokuSettingsLink } from "./src/integrations/ryoku/ryoku-native-api.ts";
 
 test("launch links pick views or saved conversations, never message text", async () => {
   const { parseLaunchLink } = await import("./electron/chat-links-api.mts");
@@ -34,6 +34,11 @@ test("chat settings buttons only accept exact page IDs", () => {
   for (const url of ["ryoku-settings:toString", "ryoku-settings:%73tyle", "ryoku-settings:style?text=x", "ryoni://view/style"]) {
     assert.equal(ryokuSettingsLink(url), undefined);
   }
+});
+
+test("every Ryoku settings chip is named Open and the page's own name", () => {
+  for (const page of Object.keys(ryokuPages) as (keyof typeof ryokuPages)[]) assert.equal(ryokuSettingsLabel(page), `Open ${ryokuPages[page]}`);
+  assert.equal(ryokuSettingsLabel("displays"), "Open Displays");
 });
 
 test("Ryoku look polling is only an 18-second fallback", () => {

@@ -4,7 +4,7 @@ import { parseRyoniChatLink } from "../../chat-links-api";
 import { chatBrowserUrl, projectCitation } from "../../chat/transcript-api";
 import { ShownContext } from "../shown-media";
 import { CopyControl } from "./message-code";
-import { ryokuPages, ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
+import { ryokuPages, ryokuSettingsLabel, ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
 import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
 import { foundPath } from "../../lib/found-path";
 import { announce } from "../../lib/notice";
@@ -12,10 +12,10 @@ import { Button } from "../../ui/button";
 import { useState } from "react";
 import type { RyokuPage } from "../../integrations/ryoku/ryoku-native-api";
 
-export function RyokuSettingsButton({ page, children }: { page: RyokuPage; children?: ReactNode }) {
+export function RyokuSettingsButton({ page }: { page: RyokuPage }) {
   const host = useRyokuHost();
   const [state, setState] = useState<"idle" | "opening">("idle");
-  const name = ryokuPages[page], label = typeof children === "string" && children.trim() ? children : `Open ${name}`;
+  const name = ryokuPages[page];
   // A desktop this machine does not run used to drop the button out of the answer in silence.
   if (!window.ryoni || !host.status) return null;
   if (!host.status.shell) return <span className="answer-action-note" role="note">{name} is a Ryoku desktop page, and this device is not running Ryoku.</span>;
@@ -28,7 +28,7 @@ export function RyokuSettingsButton({ page, children }: { page: RyokuPage; child
           setState("idle");
           announce(`Ryoku did not open ${name}. Check that the desktop is running, then try again.`);
         });
-    }}>{state === "opening" ? `Opening ${name}…` : label}</Button>
+    }}>{state === "opening" ? `Opening ${name}…` : ryokuSettingsLabel(page)}</Button>
   </>;
 }
 
@@ -62,7 +62,7 @@ export function InlineCode({ className, children }: { className?: string; childr
 export function MessageLink({ href, children }: { href?: string; children?: ReactNode }) {
   const project = useContext(ShownContext)?.project;
   const page = ryokuSettingsLink(href);
-  if (page) return <RyokuSettingsButton page={page}>{children}</RyokuSettingsButton>;
+  if (page) return <RyokuSettingsButton page={page} />;
   const thread = href && parseRyoniChatLink(href);
   if (thread) return <button type="button" className="omp-inline-source" onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: thread }))}>{children}</button>;
   const url = chatBrowserUrl(href);

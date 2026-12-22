@@ -57,7 +57,7 @@ const fixture = palettes => `
       setWorkspace(next);
     };
     return <RyokuHost.Provider value={host}><TooltipProvider delay={0}>
-      <OmpAnswerBody text="[Open the keyboard page](ryoku-settings:keyboard) [Invalid command](ryoku-settings:terminal)" />
+      <OmpAnswerBody text="[Open the keyboard page](ryoku-settings:keyboard) [Displays settings](ryoku-settings:displays) [Invalid command](ryoku-settings:terminal)" />
       {card && <RyokuCompanionCard workspace={workspace} change={save} call={call} />}
       {(!card || stored === "settings") && <AppSettings workspace={workspace}
         close={() => {}} change={card ? save : edit => { window.saved = edit({ preferences: { ryoku: preferences }, theme: "dark" }); }}
@@ -246,7 +246,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   const results = JSON.parse(output.trim().split("\n").at(-1));
   const { section, connected, hub, chatButtons } = results.dark;
   // With no desktop session the Style and Displays buttons are off and say why, so the press is never a dead end.
-  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open the keyboard page"] });
+  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open Keyboard", "Open Displays"] });
   assert.deepEqual(results.dark.linksOff, [true, true]);
   assert.match(results.dark.linksReason, /Ryoku desktop session/);
   assert.deepEqual(results.light.linksOff, [false, false]);

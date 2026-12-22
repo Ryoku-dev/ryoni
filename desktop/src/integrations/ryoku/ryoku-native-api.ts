@@ -164,6 +164,9 @@ export const ryokuPages = {
 } as const;
 export type RyokuPage = keyof typeof ryokuPages;
 export const isRyokuPage = (value: unknown): value is RyokuPage => typeof value === "string" && Object.hasOwn(ryokuPages, value);
+// A chip names its page the same way every time. The model's own link text
+// drifted ("Displays settings", "Open Displays"), so it is not used.
+export const ryokuSettingsLabel = (page: RyokuPage) => `Open ${ryokuPages[page]}`;
 export function ryokuSettingsLink(url?: string) {
   const page = url?.startsWith("ryoku-settings:") ? url.slice(15) : undefined;
   return isRyokuPage(page) ? page : undefined;
