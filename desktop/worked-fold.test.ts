@@ -3,6 +3,7 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { ShownContext } from "./src/components/shown-media";
 import { OmpActivityGroup, OmpLiveResponse, OutsideFold, WorkedFor } from "./src/components/chat/transcript";
 import type { OmpActivity } from "./src/chat/transcript-api";
 
@@ -38,4 +39,13 @@ test("thinking inside a denied group is folded under a Reasoning row, not shown 
   assert.match(html, /<details[^>]*omp-live-reasoning/u);
   assert.match(html, /Reasoning/u);
   assert.match(html, /Did not write a file/u);
+});
+
+test("a running step waits quietly while an approval is open", () => {
+  const running = { ...tool("r", "bash", "ls"), state: "running" as const };
+  const html = (approval: boolean) => renderToStaticMarkup(createElement(ShownContext, { value: { call: (() => undefined) as never, approval } },
+    createElement(OmpActivityGroup, { items: [running] })));
+  assert.match(html(true), /Waiting to run/u);
+  assert.doesNotMatch(html(true), /Running/u);
+  assert.match(html(false), /Running/u);
 });

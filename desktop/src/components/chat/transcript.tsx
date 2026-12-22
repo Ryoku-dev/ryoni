@@ -1,7 +1,7 @@
 import {
   BracketsCurlyIcon as Braces, CheckIcon as Check, CaretRightIcon as ChevronRight,
   WarningCircleIcon as CircleAlert, StopCircleIcon as CircleStop,
-  FileCodeIcon as FileCode, ProhibitIcon as Prohibit, BrowserIcon, MonitorIcon, HardDrivesIcon, DesktopTowerIcon,
+  FileCodeIcon as FileCode, HandPalmIcon as Waiting, ProhibitIcon as Prohibit, BrowserIcon, MonitorIcon, HardDrivesIcon, DesktopTowerIcon,
   GlobeHemisphereWestIcon as Globe2, ListChecksIcon as ListChecks, SpinnerGapIcon as LoaderCircle,
   StarIcon as Star, TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
@@ -16,7 +16,7 @@ import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, reportsAnAction, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -47,9 +47,10 @@ function stepAction(row: OmpActivity, live: boolean) {
   return reportsAnAction(row.name, row.visual) ? actionPhrase(row.summary, live) : "";
 }
 
-function name(row: OmpActivity) {
+function name(row: OmpActivity, waiting = false) {
   const live = row.state === "running";
   if (row.kind === "tool" && row.denied) return deniedPhrase(row.name);
+  if (row.kind === "tool" && live && waiting) return waitingPhrase(row.name);
   if (row.kind === "reasoning") return live ? "Thinking" : "Reasoning";
   if (row.kind === "subagent") return agentLabel(row.name);
   if (stepAction(row, live)) return surfaces.get(row.name)
@@ -280,9 +281,10 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const surface = row.name === "ryoni_browser" ? "browser" : row.visual === "computer" ? "computer" : undefined;
   const Icon = row.name === "ryoni_ryoport" ? HardDrivesIcon : row.name === "ryoni_ryoku" ? DesktopTowerIcon
     : row.visual === "browser" ? BrowserIcon : row.visual === "computer" ? MonitorIcon : row.name === "task" ? Users : row.name === "web_search" ? Globe2 : row.kind === "reasoning" ? Braces : row.name === "bash" ? Terminal : Wrench;
-  const Status = row.state === "running" ? LoaderCircle : row.state === "error" ? CircleAlert : row.state === "cancelled" ? CircleStop : row.denied ? Prohibit : Check;
-  const statusText = row.denied ? "Denied by you" : statusLabels[row.state];
-  const label = name(row), count = row.sources?.length ?? 0, step = target(row);
+  const waiting = row.kind === "tool" && row.state === "running" && !!context?.approval;
+  const Status = waiting ? Waiting : row.state === "running" ? LoaderCircle : row.state === "error" ? CircleAlert : row.state === "cancelled" ? CircleStop : row.denied ? Prohibit : Check;
+  const statusText = row.denied ? "Denied by you" : waiting ? "Waiting" : statusLabels[row.state];
+  const label = name(row, waiting), count = row.sources?.length ?? 0, step = target(row);
   const cards = row.name === "web_search" ? listingSources(row.sources) : [];
   const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");

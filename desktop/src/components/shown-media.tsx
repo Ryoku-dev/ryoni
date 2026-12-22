@@ -13,6 +13,8 @@ export const ShownContext = createContext<{
   browse?: (url: string) => void;
   project?: { cwd: string; open: (path: string, line?: number) => void };
   showPanel?: (kind: "browser" | "computer") => void;
+  /** An approval is open, so a running step is waiting on it. */
+  approval?: boolean;
 } | undefined>(undefined);
 
 const variables: Record<string, string> = {

@@ -1203,8 +1203,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const origin = current?.forkedFrom;
   const sourceChat = origin && chats?.find(chat => chat.id === origin.id);
   const shownIn = useMemo(() => ({ call, chatId: selected, browse: browseUrl, showPanel: panel.show,
-    project: current?.cwd ? { cwd: current.cwd, open: openFile } : undefined,
-  }), [call, selected, browseUrl, panel.show, current?.cwd, openFile]);
+    project: current?.cwd ? { cwd: current.cwd, open: openFile } : undefined, approval: waiting === "approval",
+  }), [call, selected, browseUrl, panel.show, current?.cwd, openFile, waiting]);
   const forkDivider = origin ? <OmpForkOrigin key="fork-origin" origin={origin} open={sourceChat ? () => show(sourceChat) : undefined} /> : null;
   const messages = historyRows ?? detail?.messages ?? [];
   const queuedUser = !!(detail?.queued || detail?.queuedImages?.length) && !liveOutput?.streamParts?.some(part => part.kind === "prompt");

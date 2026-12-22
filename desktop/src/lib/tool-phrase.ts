@@ -92,3 +92,6 @@ const verbFor = (name: string) => verbs[name] ?? `use ${name.replaceAll("_", " "
 
 /** A step the owner said no to never happened, so it must not read in the past tense. */
 export const deniedPhrase = (name: string) => `Did not ${verbFor(name)}${name === "write" || name === "edit" ? " a file" : name === "bash" ? " a command" : ""}`;
+
+/** A step held for approval has not started: no "Running" and no spinner. */
+export const waitingPhrase = (name: string) => `Waiting to ${verbFor(name)}`;

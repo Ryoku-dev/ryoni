@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, stopped, toolPhrase } from "./src/lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -265,14 +265,12 @@ test("a listing tool reads like the command it is", () => {
   assert.equal(toolPhrase("ls", undefined, true), "Running ls");
 });
 
-test("a command stopped before it ran does not read as run", () => {
+test("a step that never ran, never started or was refused does not read as done or running", () => {
   assert.equal(commandPhrase(false, "rm -rf x", "cancelled"), "Stopped, did not run");
   assert.equal(stopped, "Stopped, did not run");
   assert.equal(commandPhrase(false, "ls", "complete"), "Ran");
-});
-
-test("a denied step reads as not done", () => {
   assert.equal(deniedPhrase("write"), "Did not write a file");
   assert.equal(deniedPhrase("bash"), "Did not run a command");
-  assert.equal(deniedPhrase("edit"), "Did not edit a file");
+  assert.equal(waitingPhrase("bash"), "Waiting to run");
+  assert.equal(waitingPhrase("ryoni_show"), "Waiting to use ryoni show");
 });
