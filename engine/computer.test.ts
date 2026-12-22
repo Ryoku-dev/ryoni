@@ -7,7 +7,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
-import { cardNumber, riskWord, risk, rowOf, scene, yesOrNo } from "./src/computer-safety";
+import { cardNumber, holds, riskWord, risk, rowOf, scene, yesOrNo } from "./src/computer-safety";
 import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
@@ -942,6 +942,8 @@ test("a yes is not used on another message, and is not wasted by a clock", async
   const picture = (subject: string, bar = "72%") => drawn(word("Tue 22 Dec", 15, 600), word(bar, 15, 1100), word("Delete", 70, 440), ...side.map((name, i) => word(name, 70 + 32 * i, 20)), word(subject, 167), word(`Body of ${subject}`, 263));
   const total = (text: string, y = 190) => list([label("Order summary", 60), label("Total 40.00", 90), label(text, y), pay, label("Terms", 420)]);
   const chat = (draft: string, ...talk: string[]) => list([button("e1", "Send", 600), label(draft === "yes, Bo" ? "Bo" : "Ana", 20), label("last seen today", 40), ...talk.map((name, i) => label(name, 500 + 40 * i)), label("Message", 600, { role: "entry", value: draft.slice(0, 3) })]);
+  const bars = (look: Look) => ({ ...look, controls: [label("Tab one", 5), label("Address", 60, { role: "entry", value: "chat.example" }), ...look.controls.map(c => ({ ...c, box: [c.box![0], c.box![1] + 300, c.box![2], c.box![3]] }))] });
+  const said = (who: string, ...talk: string[]) => drawn(...side.map((name, i) => word(name, 70 + 32 * i, 20)), word(who, 70), ...talk.map((text, i) => word(text, 200 + 40 * i)), word("Send", 600, 900));
   const click = 'click "Delete"', cases: [string, Look, Look, string, boolean][] = [
     ["another subject under a sidebar", mail("Lease"), mail("Offer"), click, false],
     ["without any boxes", ...[mail("Lease"), mail("Offer")].map(look => ({ ...look, controls: look.controls.map(c => ({ ...c, box: undefined })) })) as [Look, Look], click, false],
@@ -954,10 +956,16 @@ test("a yes is not used on another message, and is not wasted by a clock", async
     ["the Delete key in a picture", picture("Lease"), picture("Offer"), "key delete", false],
     ["another total", total("Shipping 5.00"), total("Shipping 95.00"), 'click "Pay now"', false],
     ["another person", chat("yes", "one"), chat("yes, Bo", "one"), 'click "Send"', false],
+    ["another person under a browser's bars", bars(chat("yes", "one", "two")), bars(chat("yes, Bo", "one", "two")), 'click "Send"', false],
+    ["another person in a picture", said("Ana", "one", "two"), said("Bo", "one", "two"), 'click "Send"', false],
+    ["one more message in a picture", said("Ana", "one", "two"), said("Ana", "one", "two", "three"), 'click "Send"', true],
+    ["another person whose name is beside it", said("Bo", "Ana", "Bo"), said("Ana", "Ana", "Bo"), 'click "Send"', false],
+    ["another person with a longer talk", said("Bo", "Ana", "Bo"), said("Ana", "one", "Ana", "Bo"), 'click "Send"', false],
     ["another draft", chat("yes", "one"), chat("no", "one"), 'click "Send"', false],
     ["nothing", mail("Lease"), mail("Lease"), click, true],
     ...[["Held for 9 min 12 s", "Held for 8 min 59 s"], ["Offer ends in 59 seconds", "Offer ends in 41 seconds"], ["Ends in 04:59", "Ends in 04:51"], ["3 people are viewing this", "12 people are viewing this"]]
       .flatMap(([a, b]) => [190, 270].map((y): [string, Look, Look, string, boolean] => [`${a} at ${y}`, total(a, y), total(b, y), 'click "Pay now"', true])),
+    ["a page that gets its name late", list([bin, { role: "document web", states: ["disabled"] }, label("Lease", 200)]), list([bin, { role: "document web", name: "Mail" }, label("Lease", 200)]), click, true],
     ["a count beside a folder", mail("Inbox (3)"), mail("Inbox (4)"), click, true],
     ["the talk around a message", chat("yes", "one", "Ana is typing…"), chat("yes", "one", "two"), 'click "Send"', true],
     ["the battery in a picture", picture("Lease"), picture("Lease", "71%"), click, true],
@@ -1100,10 +1108,21 @@ test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
     const began = performance.now(), now = { look: { windows: [{ ...window, title: line }], window: "a1", controls: words, width: 1280, height: 720 } };
     for (const step of ["type hello", "key enter", "key a", "click 90,107 \"x\"", "key delete"]) risk(parseStep(step), now, words[1], line);
     rowOf(words, words[1]);
-    scene(now.look, words[1]);
+    holds(scene(now.look, words[1]), scene({ ...now.look, controls: words.slice(1) }), true);
     riskWord(line);
     yesOrNo(line, `Press “${line}” in Test?`);
     cardNumber(line);
     assert.ok(performance.now() - began < 1000, `${line.slice(0, 30)} took ${Math.round(performance.now() - began)} ms`);
   }
+});
+
+test("a yes after filling in a form is about the form as it is then", async () => {
+  const ran: string[] = [], filled = structuredClone(mail);
+  const options = setup([turn(act('set e1 Thursday\nclick "Send"')), done("Sent.")]);
+  const hands = fakeHands(ran, { set: step => { filled.controls[0].value = step.text; } });
+  hands.look = async () => structuredClone(filled);
+  assert.equal((await computerTask("Write to Ines", { ...options, hands, wait: 2000 })).question, "Press “Send” in New message?");
+  computerControl("yes");
+  await computerSettled();
+  assert.equal(ran.length, 2, "one question, and it was sent");
 });

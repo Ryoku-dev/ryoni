@@ -96,25 +96,36 @@ const passwords = /^\W?sudo[\])}|]|^(?=(?:\S+\s+){0,6}\S+\s*$)(?:(?:(?:enter|typ
 const steady = (text = "") => text.replace(/\b(?:an?|\d+) ?(?:s|m|h|d|sec|min|hour|day|week)\p{L}*(?: ago)?\b|just now|\b\d{1,2}(?::\d{2}){1,2}\b|^\d+ ?%$|\(\d+\)|\b\d+ (?=(?:people|person|viewer|watching|online|comment|repl|like|view|new|unread|message)\p{L}*)/giu, "").replace(/\s+/g, " ").trim();
 const presence = /^(?:online|offline|away|idle|active\b.*|last seen\b.*|.*\btyping\b.*)$/iu;
 /**
- * What a yes was about, as one text to compare: everything in the window, for a
+ * What a yes was about, in lines to compare: everything in the window, for a
  * delete or a payment names nothing itself. Clocks, countdowns and counts change
- * on their own and are left out. A message goes to whoever is open with what is
- * written, so there the talk may move on, but not the top, where the name is.
+ * on their own and are left out.
  */
-export function scene(look: Look, about?: Control, sends?: boolean): string {
+export function scene(look: Look, about?: Control): string[] {
   const controls = look.controls.filter(c => !c.outside || about?.outside), picture = controls.every(c => c.role === "screen text");
-  const picked = (c: Control) => !!c.states?.some(state => state === "selected" || state === "checked");
-  const top = Math.min(...controls.map(c => c.box?.[1] ?? Infinity)) + 120;
-  const lines = controls.map((c, i) => {
-    if (sends && presence.test(c.name?.trim() ?? "")) return "";
-    const typed = textual(c.role) && c.role !== "document web";
-    // an unnamed row that is selected is told by the text in it
-    if (sends && !picture && !typed && (c.box?.[1] ?? 0) > top && c.role !== "heading" && !picked(c) && !(controls[i - 1] && picked(controls[i - 1]) && !controls[i - 1].name)) return "";
-    return `${steady(c.name)}${typed ? `=${c.value ?? ""}` : ""}${picked(c) ? "*" : ""}`;
-  }).filter(Boolean);
-  const title = steady(look.windows.find(w => w.id === look.window)?.title).replace(/[•*●+]+/g, "").trim();
   // OCR does not always read a page in one order
-  return [title, ...(picture ? lines.sort() : lines)].join("\n");
+  if (picture) controls.sort((a, b) => (a.box?.[1] ?? 0) - (b.box?.[1] ?? 0) || (a.box?.[0] ?? 0) - (b.box?.[0] ?? 0));
+  const lines = controls.map(c => {
+    // a page is called what the window is, and Firefox names it late
+    if (c.role === "document web") return "";
+    const picked = c.states?.some(state => state === "selected" || state === "checked");
+    return `${steady(c.name)}${textual(c.role) ? `=${c.value ?? ""}` : ""}${picked ? "*" : ""}`;
+  });
+  return [`${steady(look.windows.find(w => w.id === look.window)?.title).replace(/[•*●+]+/g, "").trim()}=`, ...lines.filter(Boolean)];
+}
+/**
+ * Whether a yes given at one scene still holds at another. A talk moves on while
+ * the owner decides, so for a message lines may be added, or go. Never both: one
+ * in the place of another is how the name on top changes.
+ */
+export function holds(was: string[], is: string[], sends?: boolean): boolean {
+  const [a, b] = sends ? [was, is].map(lines => lines.filter(line => !presence.test(line))) : [was, is];
+  // fields, the title and what is selected stay as they are
+  const fixed = (lines: string[]) => lines.filter(line => !sends || /=|\*$/.test(line)).join("\n");
+  if (fixed(a) !== fixed(b)) return false;
+  const [few, many] = a.length < b.length ? [a, b] : [b, a];
+  let at = 0;
+  for (const line of many) if (line === few[at]) at++;
+  return at === few.length;
 }
 
 /** What stands around a control, so that Delete on one row is told from Delete on the next. */

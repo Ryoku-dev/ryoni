@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { breaks, cardNumber, pastes, pressesFocus, risk, rowOf, scene, yesOrNo, type Risk } from "./computer-safety";
+import { breaks, cardNumber, pastes, pressesFocus, holds, risk, rowOf, scene, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -461,15 +461,21 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const look = words?.length ? { ...run.look!, controls: words } : run.look!;
     const danger = risk(step, { look, unread: !words, focused: run.focused, typed: run.typed, clip: run.clip, digits: run.digits }, control, label);
     const about = keys ? run.focused : control;
-    return { danger, about, row: about && rowOf(look.controls, about), window: look.window, scene: scene(look, about, danger?.sends) };
+    return { danger, about, row: about && rowOf(look.controls, about), window: look.window, scene: scene(look, about) };
   };
-  const first = await judge(), { danger } = first;
+  let first = await judge();
+  if (first.danger?.ask && run.moved) {
+    // the owner is asked about the screen as it is now, not as it was before the last steps
+    await takeLook(run, { settle: true }, signal);
+    first = await judge();
+  }
+  const { danger } = first;
   // The yes is for this step on this screen. If anything it was about changed, the
   // model reads the screen again and the owner is asked again.
   const agreed = async () => {
     await afterYes(run, first.window, signal);
     const now = await judge(), far = [0, 1].some(i => Math.abs((now.about?.box?.[i] ?? 0) - (first.about?.box?.[i] ?? 0)) > 12);
-    if (now.danger?.act !== danger!.act || now.window !== first.window || now.scene !== first.scene || now.about?.name !== first.about?.name || now.about?.role !== first.about?.role
+    if (now.danger?.act !== danger!.act || now.window !== first.window || !holds(first.scene, now.scene, danger!.sends) || now.about?.name !== first.about?.name || now.about?.role !== first.about?.role
       || now.row?.count !== first.row?.count || String(now.row?.texts) !== String(first.row?.texts) || (first.row?.count ?? 0) > 1 && far)
     {
       run.changed = true;
