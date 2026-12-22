@@ -2,7 +2,7 @@
 // RYONI_CAPTURE=<dir> also saves a picture of each palette there.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -67,6 +67,17 @@ const fixture = palettes => `
   }
   createRoot(document.getElementById("root")).render(<Harness />);
 `;
+
+test("desktop control has one name on the Desktop page, Browser and computer and the command list", async () => {
+  const browser = await readFile("src/components/browser-settings.tsx", "utf8");
+  const agent = await readFile("src/integrations/ryoku/ryoku-agent-settings.tsx", "utf8");
+  const catalog = await readFile("src/integrations/ryoku/ryoku-command-catalog.tsx", "utf8");
+  assert.match(agent, /Agent desktop control/);
+  assert.match(browser, /<span>Agent desktop control</);
+  assert.doesNotMatch(browser, /Ryoku desktop control|Open Ryoku page/);
+  assert.match(browser, /Open Desktop page/);
+  assert.doesNotMatch(catalog, /Not available here/, "a count that is missing says why");
+});
 
 test("Ryoni wears the desktop's colours by default and its own when turned off", async t => {
   const home = await mkdtemp(join(tmpdir(), "ryoku-native-"));
@@ -280,7 +291,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   assert.equal(results.dark.ryoportReason, undefined);
   assert.equal(results.dark.controlDisabled, true);
   assert.equal(results.dark.catalog, false, "the command list waits behind its heading");
-  assert.equal(results.dark.catalogCount, "Not available here", "a catalogue that did not load says so, not Checking forever");
+  assert.equal(results.dark.catalogCount, "Needs a Ryoku session", "a catalogue that did not load says why, not Checking forever");
   assert.equal(results.light.saved.ryokuDefaults, 1);
   assert.deepEqual(results.light.saved.preferences.ryoku, { native: true, machines: true, agentDesktop: false });
   assert.equal(results.light.control, true);

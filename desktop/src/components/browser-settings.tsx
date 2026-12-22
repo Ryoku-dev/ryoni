@@ -116,8 +116,8 @@ export function BrowserSettings({ call, value, change, ryoku, view: section, onV
     </SettingsGroup>
     <h3 className="browser-settings-heading">Computer use</h3>
     <p className="browser-settings-note">In a chat’s side panel, open Desktop to show a window or display. Add a screenshot to share just one frame.</p>
-    {ryoku && <SettingsGroup><div className="field settings-row"><span>Ryoku desktop control<small>Choose a model for desktop and voice tasks and manage which commands agents can run.</small></span>
-      <Button variant="outline" size="sm" onClick={ryoku}>Open Ryoku page</Button></div></SettingsGroup>}
+    {ryoku && <SettingsGroup><div className="field settings-row"><span>Agent desktop control<small>Turn it on, choose a model for desktop and voice tasks and manage which commands agents can run on the Desktop page.</small></span>
+      <Button variant="outline" size="sm" onClick={ryoku}>Open Desktop page</Button></div></SettingsGroup>}
     <h3 className="browser-settings-heading">OMP tools</h3>
     <SettingsGroup title="Native tools">
       {!native && (error ? <p className="field settings-row" role="status">OMP tools are unavailable. The chat browser and local preview still work.</p> : <SettingsSkeleton />)}
