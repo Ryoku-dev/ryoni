@@ -31,8 +31,8 @@ function useLibrary(kind: OmpLibrarySnapshot["kind"], call: EngineCall, cwd?: st
     const result = await call({ ...action, cwd });
     if (latestRequest.current !== id) return undefined;
     if (result?.ompLibrary) { setSnapshot({ cwd, library: result.ompLibrary }); setMissing(false); }
-    // Opening the page with no OMP is a state to show, not an error to announce.
-    else if (opening) setMissing(true);
+    // Opening the page with no OMP is a state to show, not an error to announce. A failed request is one.
+    else if (opening && result?.ompMissing) setMissing(true);
     else setNotice("Could not update the OMP library. Refresh it and try again.");
     setBusy(false);
     return result;

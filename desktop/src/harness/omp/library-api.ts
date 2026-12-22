@@ -108,6 +108,7 @@ export type OmpLibraryRequest = { cwd?: string } & (
 
 export interface OmpLibraryReply {
   ompLibrary?: OmpLibrarySnapshot;
+  ompMissing?: boolean;
   ompNote?: OmpNote;
   ompRegistry?: OmpSkillRegistry;
   ompSkillDetail?: OmpSkillDetail;

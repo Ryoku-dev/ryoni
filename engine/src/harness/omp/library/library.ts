@@ -26,15 +26,20 @@ let mutations: Promise<unknown> = Promise.resolve();
 
 function digest(text: string) { return createHash("sha256").update(text).digest("hex"); }
 
+// No omp binary is a state the page shows; any other failure stays an error.
+class OmpMissing extends Error { constructor() { super("OMP is not installed."); } }
+
 async function command(cwd: string, args: string[]) {
   try {
     return (await exec("omp", args, { cwd, env: ompEnvironment(cwd), timeout: 7500, maxBuffer: 8 * 1024 * 1024 })).stdout.trim();
-  } catch { throw new Error("OMP could not complete this library action."); }
+  } catch (error) {
+    throw (error as { code?: string }).code === "ENOENT" ? new OmpMissing() : new Error("OMP could not complete this library action.");
+  }
 }
 
 async function json<T>(cwd: string, args: string[]): Promise<T> {
   try { return JSON.parse(await command(cwd, args)) as T; }
-  catch { throw new Error("OMP could not read this library data."); }
+  catch (error) { throw error instanceof OmpMissing ? error : new Error("OMP could not read this library data."); }
 }
 
 async function directory(path: string | undefined) {
@@ -502,6 +507,14 @@ async function libraryRequest(request: OmpLibraryRequest, cwd: string, projectSe
 }
 
 export async function ompLibrary(request: OmpLibraryRequest): Promise<OmpLibraryReply> {
+  if (request.op === "omp-library") return ompLibraryRequest(request).catch(error => {
+    if (error instanceof OmpMissing) return { ompMissing: true };
+    throw error;
+  });
+  return ompLibraryRequest(request);
+}
+
+async function ompLibraryRequest(request: OmpLibraryRequest): Promise<OmpLibraryReply> {
   const registry = request.op === "omp-skill-search" || request.op === "omp-skill-registry-action";
   if (registry || !request.cwd) return withProfile(cwd => libraryRequest(request, cwd, false));
   return libraryRequest(request, await directory(request.cwd), true);
