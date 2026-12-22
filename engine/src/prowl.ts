@@ -17,7 +17,7 @@ const operations = new Map(prowlOperations.map(item => [item.id, item]));
 const agentOperations = prowlOperations.filter(item => item.agent);
 type Overview = { snapshot: ProwlSnapshot; indexes: Map<string, string> };
 let overviewCache: { until: number; promise: Promise<Overview> } | undefined;
-let availability: { until: number; path?: string; promise: Promise<boolean> } | undefined;
+let availability: { until: number; promise: Promise<boolean> } | undefined;
 
 async function standaloneFolder() {
   // This folder has no repo or registered project ancestor on a normal installation.
@@ -46,19 +46,12 @@ async function json(args: string[], cwd: string, timeout = 5000): Promise<unknow
 }
 
 export function prowlAvailable() {
-  // The answer is kept for 5 seconds, but not across a changed PATH.
-  if (!availability || Date.now() >= availability.until || availability.path !== process.env.PATH) {
+  if (!availability || Date.now() >= availability.until) {
     const promise = Promise.all((process.env.PATH ?? "").split(":").filter(isAbsolute)
       .map(path => access(join(path, "prowl"), constants.X_OK).then(() => true, () => false))).then(found => found.some(Boolean));
-    availability = { until: Date.now() + 5000, path: process.env.PATH, promise };
+    availability = { until: Date.now() + 5000, promise };
   }
   return availability.promise;
-}
-
-/** Whether chats are given ryoni_prowl. The Code search switch decides, and the program has to be on PATH.
- * preferences.knowledge.prowl is a bot-form flag nothing reads, so its seeded false never hides the tool. */
-export async function prowlOffered(preferences: { prowlEnabled?: boolean }) {
-  return preferences.prowlEnabled !== false && await prowlAvailable();
 }
 
 type RegisteredProject = { policy?: ProwlProject["policy"]; identity?: ProwlIdentity };
@@ -76,12 +69,10 @@ async function projectList(cwd: string) {
       if (typeof item.root !== "string" || !isAbsolute(item.root)) continue;
       const policy = record(item.policy);
       const identity = prowlIdentity(item.project_id, item.worktree_id);
-      // Several registrations can share one root. A row that resolves to no
-      // identity must not replace an entry that already carries one, or the
-      // valid worktree is lost behind a stale duplicate.
-      if (!identity && worktrees.get(item.root)?.identity) continue;
-      worktrees.set(item.root, { identity,
-        policy: { memory: policy.memory_enabled === true, sensitive: policy.sensitive === true,
+      const existing = worktrees.get(item.root);
+      // Prevent stale/broken entries without identity from overwriting valid active entries
+      if (existing?.identity && !identity) continue;
+      worktrees.set(item.root, { identity, policy: { memory: policy.memory_enabled === true, sensitive: policy.sensitive === true,
           shared: policy.share_reusable === true, excluded: policy.excluded === true } });
     }
     if (!start.more) break;
