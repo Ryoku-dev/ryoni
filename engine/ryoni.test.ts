@@ -2314,5 +2314,17 @@ test("a price in the answer that no read page listed gets the unverified note", 
   assert.deepEqual(watch.unbacked("Liberty 4 NC is $79.98 at Amazon, the other is $59.50 and one is 30,00 €."), ["$79.98", "$59.50", "30,00 €"], "a price no page showed, and a model-typed card price, are not");
   assert.match(unbackedNote(["$79.98"]), /no page I read listed \$79\.98/u);
   watch.reset();
-  assert.deepEqual(watch.unbacked("It costs $20."), ["$20"], "a new turn starts with nothing read");
+  assert.deepEqual(watch.unbacked("It costs $20."), [], "a new turn starts with nothing read, and a turn with no web tool is not checked");
+});
+
+test("the unverified price note needs a web tool, ignores the owner's own figures and trailing zeros", async () => {
+  const { pickWatch } = await import("./src/harness/ryoni/derived-picks");
+  const run = (watch: ReturnType<typeof pickWatch>, content: string) =>
+    (watch.watch({ name: "web_read", label: "r", description: "", parameters: {}, execute: async () => ({ content: [{ type: "text", text: content }], details: {} }) } as never) as
+      { execute: (...a: unknown[]) => Promise<unknown> }).execute("1", {});
+  const watch = pickWatch();
+  assert.deepEqual(watch.unbacked("Hosting costs $5/month."), [], "a coding answer that read no page is not checked");
+  await run(watch, "Kettle 79.90 EUR today.");
+  assert.deepEqual(watch.unbacked("The kettle is $79.9, and $50 as you said.", "Is $50 fair?"), [], "a trailing zero and the owner's own figure are backed");
+  assert.deepEqual(watch.unbacked("It is $1,000 and $50.", "Is $5 fair?"), ["$1,000", "$50"], "thousands are not decimals");
 });

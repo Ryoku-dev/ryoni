@@ -293,3 +293,8 @@ test("a numbered title is kept apart from its neighbours, and one page and title
   const result = await run(webImagesTool(request), { query: "GTA 6 screenshots" });
   assert.deepEqual(result.details.images.map(pic => pic.page), [source(96)], "GTA 5 is dropped and the repeat is not shown twice");
 });
+
+test("two pictures on one gallery page with the same title are both kept when their sizes differ", () => {
+  const found = parseBingImages(row(1, { t: "Gallery" }) + row(2, { t: "Gallery", purl: source(1) }, "expw=800&amp;exph=600"));
+  assert.deepEqual(found.map(pic => pic.original), [origin(1), origin(2)]);
+});

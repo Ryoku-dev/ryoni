@@ -369,7 +369,7 @@ test("an outlet is read when its page was prefetched, and one with no page at al
   const stamp = new Date().toISOString();
   const sources: OmpSource[] = [{ url: "https://www.bbc.com/news/a", title: "A", readAt: stamp }, { url: "https://www.cnbc.com/b", title: "B", readAt: stamp, opened: false }];
   assert.deepEqual(unreadOutlets("BBC and CNBC both report it.", sources), [], "a source with readAt and no opened flag is not listed");
-  assert.deepEqual(unreadOutlets("USA Today, AP, CBS, Axios, The Hill and Barron's agree.", sources), ["AP", "USA Today", "CBS News", "Axios", "The Hill", "Barron's"]);
+  assert.deepEqual(unreadOutlets("USA Today, AP News, CBS News, Axios, The Hill and Barron's agree.", sources), ["AP", "USA Today", "CBS News", "Axios", "The Hill", "Barron's"]);
 });
 
 test("each chip in the closing row names its site, so no number stands bare", () => {
@@ -377,6 +377,11 @@ test("each chip in the closing row names its site, so no number stands bare", ()
   const row = /<p class="omp-sources">.*?<\/p>/u.exec(html)?.[0] ?? "";
   assert.match(row, />1 bbc\.com</u);
   assert.match(row, />2 cnbc\.com</u);
+});
+
+test("a school course or a bare CBS is not read as an outlet", () => {
+  assert.deepEqual(unreadOutlets("AP Calculus is hard and CBS aired it.", []), []);
+  assert.deepEqual(unreadOutlets("AP reports the vote, per AP.", []), ["AP"]);
 });
 
 test("a product word is not read as an outlet unless named as one", () => {

@@ -54,8 +54,9 @@ export function parseBingImages(html: string, limit = mostResults): BingPicture[
   for (const { tag } of tags(html, "a")) {
     if (results.length >= cap) break;
     const picture = bingPicture(tag);
-    // The same page and title can list one picture under several files.
-    const key = `${picture?.page}\n${picture?.title}`;
+    // The same page, title and size can list one picture under several files. A gallery page with a
+    // generic title lists different pictures at other sizes.
+    const key = `${picture?.page}\n${picture?.title}\n${picture?.width}x${picture?.height}`;
     if (!picture || seen.has(picture.original) || seen.has(key)) continue;
     seen.add(picture.original).add(key);
     results.push(picture);

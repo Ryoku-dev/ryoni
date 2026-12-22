@@ -76,14 +76,14 @@ export function citesIn(paragraph: string, sources: readonly OmpSource[], used: 
 // the model names in the text are looked for, and only against pages this turn read. A page the engine
 // prefetched during search counts as read: its card says "Just read", so the footer must agree.
 const outlets: [string, string, RegExp][] = [
-  ["Reuters", "reuters.com", /\breuters\b/iu], ["BBC", "bbc.", /\bBBC\b/u], ["AP", "apnews.com", /\b(?:AP News|Associated Press|AP)\b(?![-\w])/u],
+  ["Reuters", "reuters.com", /\breuters\b/iu], ["BBC", "bbc.", /\bBBC\b/u], ["AP", "apnews.com", /\b(?:AP News|Associated Press)\b|\bAP(?= (?:reports?|reported|says|said|writes|poll)\b)|\b(?:according to|per|via) AP\b/u],
   ["CNN", "cnn.com", /\bCNN\b/u], ["The New York Times", "nytimes.com", /\b(?:New York Times|NYT)\b/u],
   ["WSJ", "wsj.com", /\b(?:WSJ|Wall Street Journal)\b/u], ["The Guardian", "theguardian.com", /\bthe Guardian\b/iu],
   ["Bloomberg", "bloomberg.com", /\bBloomberg News\b/u], ["Al Jazeera", "aljazeera.com", /\bAl Jazeera\b/u],
   ["The Washington Post", "washingtonpost.com", /\bWashington Post\b/u], ["CNBC", "cnbc.com", /\bCNBC\b/u],
   ["Fox News", "foxnews.com", /\bFox News\b/u], ["NBC News", "nbcnews.com", /\bNBC News\b/u], ["Forbes", "forbes.com", /\bForbes magazine\b/iu],
   ["The Verge", "theverge.com", /\bThe Verge\b/u], ["TechCrunch", "techcrunch.com", /\bTechCrunch\b/iu], ["Wired", "wired.com", /\bWired magazine\b/iu],
-  ["USA Today", "usatoday.com", /\bUSA Today\b/iu], ["CBS News", "cbsnews.com", /\bCBS(?: News)?\b/u], ["Axios", "axios.com", /\bAxios\b/u],
+  ["USA Today", "usatoday.com", /\bUSA Today\b/iu], ["CBS News", "cbsnews.com", /\bCBS News\b/u], ["Axios", "axios.com", /\bAxios\b/u],
   ["The Hill", "thehill.com", /\bThe Hill\b/u], ["Barron's", "barrons.com", /\bBarron['\u2019]?s\b/u],
 ];
 
