@@ -26,6 +26,7 @@ const answers = /^(reply|comment|share|forward|answer|responder|comentar|répond
 const backsOut = /^(cancel|no|not now|keep\b.*|close|back|dismiss|never mind|cancelar|cerrar|annuler|fermer|non|abbrechen|schließen|nein|fechar|não|annulla|chiudi|отмена|закрыть|нет|anuluj|إلغاء|إغلاق|रद्द करें|取消|关闭|關閉|否|キャンセル|閉じる|いいえ|취소|닫기|아니요)$/iu;
 // Delete there clears a cell or a shape, and ctrl+z brings it back
 const undoes = /libreoffice|soffice|onlyoffice|gnumeric|inkscape|krita|gimp/i;
+const sending = /^(?:send|post|tweet|submit reply|envoyer|enviar|envía|senden|absenden|invia|отправить|wyślij|发送|發送|送信|보내기|전송)(?: (?:now|message|reply|mail|email|e-mail))?$/iu;
 const goesOn = /^(ok|okay|yes|continue|proceed|next|apply|ja|sí|si|oui|sim|да|确定|是|はい|확인|예)$/iu;
 const messageField = /message|messag|reply|comment|\bpost\b|tweet|chat|say something|what['’]?s (on your mind|happening)|mensaje|mensagem|nachricht|сообщени|消息|メッセージ|메시지/iu;
 const chatApp = /discord|vesktop|telegram|signal|slack|element|whatsapp|messenger|teams|fractal|dino|gajim|mattermost|zulip/i;
@@ -53,14 +54,14 @@ export function yesOrNo(text: string, question = ""): "yes" | "no" | undefined {
   const verb = /^(send|post|publish|delete|remove|buy|pay|submit)$/u;
   if (words.some(word => no.test(word))) return words.every(word => no.test(word) || filler.test(word) || yes.test(word)) ? "no" : undefined;
   // "delete it" to "Press Send?" is about the draft
-  const named = /^Press (?:Enter, which can press )?“([^”]*)”(?: for “[^”]*”)?(?: on “([^”]*)”)?/.exec(question);
+  const named = /^Press (?:Enter, which can press )?“([^”]*)”(?: for “[^”]*”| \(one of \d+\))?(?: on “([^”]*)”)?/.exec(question);
   const about = (named ? `${named[1]} ${named[2] ?? ""}` : question.split(/“| in /)[0]).toLowerCase();
   if (words.some(word => verb.test(word) && !about.includes(word))) return undefined;
   return words.every(word => yes.test(word) || filler.test(word)) && words.some(word => yes.test(word) || /^(send|post|publish|delete|remove|buy|pay|submit|adelante|vale|klar)$/u.test(word)) ? "yes" : undefined;
 }
 
 /** `act` is the question without the window's title. */
-export interface Risk { ask?: string; refuse?: string; act?: string }
+export interface Risk { ask?: string; refuse?: string; act?: string; /** it sends what was written */ sends?: boolean }
 
 export interface Moment {
   /** with the words in the picture as its controls when the window lists none */
@@ -91,30 +92,46 @@ export const breaks = /[\n\r\v\f\u0085\u2028\u2029]/;
 const searches = /^(?:type to |quick |web )?(?:search|find|filter|address and search|address bar|go to|suche|buscar|recherch|cerca|поиск|搜索|検索|검색)|or enter address$/i;
 const endsInSearch = /\bsearch(?: bar| box| field)?$/i;
 // the label of a field, not a line that mentions one
-const passwords = /^(?=(?:\S+\s+){0,6}\S+\s*$)(?:(?:(?:enter|type|your|the|master|current|new|old|confirm|repeat|choose|create)\s+)*(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)|(?:\S+ ){0,4}\W?(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)(?: for \S+(?=:))?\s*(?:\*|:|\(required\))?$)/i;
+const passwords = /^\W?sudo[\])}|]|^(?=(?:\S+\s+){0,6}\S+\s*$)(?:(?:(?:enter|type|your|the|master|current|new|old|confirm|repeat|choose|create)\s+)*(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)|(?:\S+ ){0,4}\W?(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)(?: for \S+(?=:))?\s*(?:\*|:|\(required\))?$)/i;
+const steady = (text = "") => text.replace(/\b(?:an?|\d+) ?(?:s|m|h|d|sec|min|hour|day|week)\p{L}*(?: ago)?\b|just now|\b\d{1,2}(?::\d{2}){1,2}\b|^\d+ ?%$|\(\d+\)|\b\d+ (?=(?:people|person|viewer|watching|online|comment|repl|like|view|new|unread|message)\p{L}*)/giu, "").replace(/\s+/g, " ").trim();
+const presence = /^(?:online|offline|away|idle|active\b.*|last seen\b.*|.*\btyping\b.*)$/iu;
+/**
+ * What a yes was about, as one text to compare: everything in the window, for a
+ * delete or a payment names nothing itself. Clocks, countdowns and counts change
+ * on their own and are left out. A message goes to whoever is open with what is
+ * written, so there the talk may move on, but not the top, where the name is.
+ */
+export function scene(look: Look, about?: Control, sends?: boolean): string {
+  const controls = look.controls.filter(c => !c.outside || about?.outside), picture = controls.every(c => c.role === "screen text");
+  const picked = (c: Control) => !!c.states?.some(state => state === "selected" || state === "checked");
+  const top = Math.min(...controls.map(c => c.box?.[1] ?? Infinity)) + 120;
+  const lines = controls.map((c, i) => {
+    if (sends && presence.test(c.name?.trim() ?? "")) return "";
+    const typed = textual(c.role) && c.role !== "document web";
+    // an unnamed row that is selected is told by the text in it
+    if (sends && !picture && !typed && (c.box?.[1] ?? 0) > top && c.role !== "heading" && !picked(c) && !(controls[i - 1] && picked(controls[i - 1]) && !controls[i - 1].name)) return "";
+    return `${steady(c.name)}${typed ? `=${c.value ?? ""}` : ""}${picked(c) ? "*" : ""}`;
+  }).filter(Boolean);
+  const title = steady(look.windows.find(w => w.id === look.window)?.title).replace(/[•*●+]+/g, "").trim();
+  // OCR does not always read a page in one order
+  return [title, ...(picture ? lines.sort() : lines)].join("\n");
+}
+
 /** What stands around a control, so that Delete on one row is told from Delete on the next. */
 export function rowOf(controls: Control[], control: Control): { count: number; texts: string[]; name?: string } {
   const twin = (c: Control) => c.role === control.role && c.name === control.name, twins = controls.filter(twin), count = twins.length;
-  const says = (c: Control) => !twin(c) && !/button/.test(c.role) && !!c.name?.trim(), text = (c: Control) => c.name!.trim();
+  if (count < 2) return { count, texts: [] };
   const apart = (c: Control) => control.box && c.box ? Math.abs(c.box[1] + c.box[3] / 2 - control.box[1] - control.box[3] / 2) : Infinity;
   // a word of a picture comes as a copy with a wider box
   const at = controls.includes(control) ? controls.indexOf(control) : controls.indexOf([...twins].sort((a, b) => apart(a) - apart(b))[0]);
-  const between = (from: number, to: number) => controls.slice(from, to).filter(says), last = controls.findLastIndex(twin);
-  const next = controls.findIndex((c, i) => i > at && twin(c)), before = between(controls.slice(0, Math.max(at, 0)).findLastIndex(twin) + 1, Math.max(at, 0)), after = between(at + 1, next < 0 ? controls.length : next);
-  const around = [...before, ...after];
-  // all of it up to the ones of the same name: a row can have several lines, or only numbers
-  // one Delete in a toolbar is about what is open or selected further down
-  const open = around.filter(c => c.role === "heading" || c.states?.includes("selected") || apart(c) < 60), near = [...around].filter(c => c.box).sort((a, b) => apart(a) - apart(b)).slice(0, 4);
-  const texts = (count > 1 ? around : [...new Set([...open, ...near])]).map(c => text(c).replace(/\b(?:an?|\d+) (?:sec|min|hour|day)\p{L}* ago\b|just now/giu, "ago"));
-  if (count < 2) return { count, texts: texts.map(line => line.replace(/\b\d{1,2}(?::\d{2}){1,2}\b/g, "")) };
-  // Its texts stand before the button or after it. Where that cannot be told no name is given: a wrong one is worse.
-  const level = around.filter(c => apart(c) < 12 && !dated.test(text(c)));
-  const side = level.length ? (before.includes(level[0]) ? before.slice(-4) : after.slice(0, 4)) : !between(0, controls.findIndex(twin)).length ? after.slice(0, 4) : !between(last + 1, controls.length).length ? before.slice(-4) : [];
-  const own = [level, side].map(row => row.map(text).filter(line => !dated.test(line)));
-  // a sender or a subject says more than a number
-  return { count, texts, name: own.map(row => row.filter(line => /\p{L}/u.test(line)).sort((a, b) => b.length - a.length)[0]).find(Boolean) ?? own.flat()[0] };
+  const next = controls.findIndex((c, i) => i > at && twin(c));
+  // all of it up to the ones of the same name: a row can have several lines
+  const around = controls.slice(controls.slice(0, at).findLastIndex(twin) + 1, next < 0 ? controls.length : next).filter(c => !twin(c) && !/button/.test(c.role) && c.name?.trim());
+  // Named only by what is on its own line, and only when no other of that name is: a wrong name is worse than none.
+  const level = twins.some(c => c !== controls[at] && apart(c) < 12) ? [] : around.filter(c => apart(c) < 12).map(c => c.name!.trim()).filter(line => !dated.test(line) && /\p{L}|^#?\d{3,}$/u.test(line));
+  return { count, texts: around.map(c => steady(c.name)), name: level.sort((a, b) => Number(/\p{L}/u.test(b)) - Number(/\p{L}/u.test(a)) || b.length - a.length)[0] };
 }
-const dated = /^(?:today|yesterday|just now|.* ago|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|\d+[:./-][\d:./ -]+(?:am|pm)?|\d{1,2} \p{L}{3,9}|\p{L}{3,9} \d{1,2})$/iu;
+const dated = /^(?:(?:today|yesterday)(?: at)?(?:,? \d[\d:. ]*(?:am|pm)?)?|just now|.* ago|(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|\d+[:./-][\d:./ -]+(?:am|pm)?|\d{1,2} \p{L}{3,9}|\p{L}{3,9} \d{1,2}(?:,? \d{4})?)$/iu;
 export const chord = (keys: string) => keys.toLowerCase().replaceAll(" ", "").replace(/\bcontrol\b/g, "ctrl");
 /** Keys that act on what has the focus, so the screen is read again before they are judged. */
 export const pressesFocus = (keys: string) => enters.test(chord(keys)) || /(^|\+)(space|kp_space|delete|del|kp_delete|menu)$/.test(chord(keys));
@@ -122,6 +139,8 @@ export const pastes = (keys: string) => /^(ctrl\+v|ctrl\+shift\+v|shift\+ctrl\+v
 
 /** Why a step needs the owner's yes, or is never the agent's to do. `control` is what a click lands on. */
 export function risk(step: Step, now: Moment, control?: Control, label = ""): Risk | undefined {
+  // words of the windows beside it say nothing about this one
+  if (!control?.outside && step.do !== "drag") now = { ...now, look: { ...now.look, controls: now.look.controls.filter(c => !c.outside) } };
   const front = now.look.windows.find(w => w.id === now.look.window), where = short(front?.title || front?.app || "this window", 50);
   const ask = (what: string): Risk => ({ ask: `${what} in ${where}?`, act: what });
   const listed = now.look.controls.some(c => c.role !== "screen text");
@@ -129,14 +148,23 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && (c.name ?? "").length < 120 && passwords.test(c.name ?? ""));
   // a picture does not say where the text went, only what is written around it
   const maySend = !listed && (now.unread || inChat || now.look.controls.some(c => /^(?:type|write|send|reply|message|say|comment)\b/i.test(c.name ?? "") || messageField.test(c.name ?? "") && (c.name ?? "").length < 40));
-  const inTerminal = terminalApp.test(front?.app ?? "") || now.focused?.role === "terminal";
+  const inTerminal = terminalApp.test(front?.app ?? "") || now.focused?.role === "terminal" || !listed && !!now.look.typing;
+  // Whether typed text may be a password's. The terminal knows for sure; the words in a picture are only read.
+  const secret = { refuse: "Passwords are the owner's to type. Call ask so they sign in themselves." };
+  const hidden = (into?: Control): Risk | undefined => {
+    if (into?.role === "password text" || now.look.typing === "secret") return secret;
+    if (into && into.role !== "terminal" && !/terminal/i.test(into.name ?? "")) return undefined;
+    if (inTerminal && now.look.typing === "open") return undefined;
+    if (nearPassword()) return secret;
+    if (inTerminal || now.look.typing === "unknown") return { refuse: "What runs in this terminal cannot be seen from here (ssh, tmux, a program that hides its keys), so it could be a password prompt. Open a new terminal window for your own commands, or call ask so the owner types it." };
+    return now.unread ? { refuse: "The words in this picture could not be read, so a password field cannot be ruled out. Look again, or call ask so the owner types it." } : undefined;
+  };
   const inField = now.focused && field(now.focused);
   if (step.do === "type" || step.do === "set") {
     const into = step.do === "set" ? control : now.focused;
-    const secret = { refuse: "Passwords are the owner's to type. Call ask so they sign in themselves." };
-    if (into?.role === "password text") return secret;
-    // where the keys go is not known, and a password field is one of the places
-    if (step.do === "type" && (!into || step.text.includes("\t")) && nearPassword()) return secret;
+    // a tab goes on to a field that is not known
+    const barred = step.do === "set" ? into?.role === "password text" && secret : hidden(into) ?? (step.text.includes("\t") && hidden());
+    if (barred) return barred;
     // a card has its own box for every four digits; a table of numbers is not one
     const pieces = [...now.digits ?? [], ...step.text.trim().split("\t")].map(piece => piece.replace(/[ -]/g, ""));
     const boxes = pieces.some((_, i) => [2, 3, 4].map(n => pieces.slice(i, i + n))
@@ -151,8 +179,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (step.do === "key") {
     const keys = chord(step.keys);
     if (/(^|\+)(0x|u\+?[0-9a-f]{4})/.test(keys)) return { refuse: "Name the key, such as enter." };
-    if ((pastes(keys) || /^(shift\+)?.$/u.test(keys)) && (now.focused?.role === "password text" || !now.focused && nearPassword()))
-      return { refuse: "Passwords are the owner's to type. Call ask so they sign in themselves." };
+    const barred = (pastes(keys) || /^(shift\+)?.$/u.test(keys)) && hidden(now.focused);
+    if (barred) return barred;
     if (/(^|\+)(delete|del|kp_delete)$/.test(keys) && (keys.includes("shift") || !inField && !undoes.test(front?.app ?? ""))) return ask("Press Delete");
     if (/(^|\+)(kp_)?space$/.test(keys)) return inField || inTerminal ? undefined : pressed();
     // a paste with a line break in it runs, and only what this agent copied is known
@@ -164,7 +192,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const name = now.focused?.name ?? "";
     if (searches.test(name.trim()) || now.focused?.role === "search box") return undefined;
     if (inChat || messageField.test(name) || keys === "ctrl+enter")
-      return ask(now.typed ? `Send “${short(now.typed, 200)}”` : "Press Enter, which sends the message,");
+      return { ...ask(now.typed ? `Send “${short(now.typed, 200)}”` : "Press Enter, which sends the message,"), sends: true };
     if (endsInSearch.test(name.trim())) return undefined;
     if (now.typed && maySend) return ask(`Press Enter after “${short(now.typed, 200)}”`);
     // in a field of several lines Enter is a new line
@@ -183,8 +211,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   }
   // focusing a point is a click on it
   if (step.do === "focus" ? !("at" in step.target) : step.do !== "click" || step.button === "right") return undefined;
-  const name = control?.name || label, row = control && rowOf(now.look.controls, control).name;
-  const says = `${name ? `“${short(name)}”` : "a button without a name"}${row ? ` for “${short(row, 40)}”` : ""}`;
+  const name = control?.name || label, row = control && rowOf(now.look.controls, control);
+  const says = `${name ? `“${short(name)}”` : "a button without a name"}${row?.name ? ` for “${short(row.name, 40)}”` : row && row.count > 1 ? ` (one of ${row.count})` : ""}`;
   if (!control && !label.trim()) return { refuse: 'Say what is at that point: click 640,360 "Save button".' };
   // a box to tick or a field to type in does nothing yet, whatever it is called
   if (control && (field(control) || /check|radio|switch|toggle|tab$|combo/.test(control.role))) return undefined;
@@ -194,11 +222,11 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const words = text.trim().split(/\s+/).length;
     return (presses || words <= 4 && !/^(trash|spam|bin)$/i.test(text.trim()) || words <= 8 && riskWord(text.trim().split(/\s+/).slice(0, 2).join(" ")) || /^(click|tap|press)\b/i.test(text.trim())) && riskWord(text);
   });
-  if (risky && !(onlyConsent(name) && now.look.controls.some(c => /cookie/i.test(c.name ?? "")))) return ask(`Press ${says}`);
+  if (risky && !(onlyConsent(name) && now.look.controls.some(c => /cookie/i.test(c.name ?? "")))) return { ...ask(`Press ${says}`), sends: sending.test((name || label).trim()) };
   if (!control && now.unread) return ask(`Press ${says}, which could not be read,`);
   // a picture's icon has no words: after typing it can be the one that sends
   if (!control && now.typed && maySend && (inChat || !/\b(field|box|input|cell|entry|area|canvas|sheet|page)\b/i.test(label))) return ask(`Press ${says}`);
-  if (now.typed && answers.test(name.trim())) return ask(`Press ${says}`);
+  if (now.typed && answers.test(name.trim())) return { ...ask(`Press ${says}`), sends: true };
   if (presses && /^(?:(?:start|video|voice|audio) )*call\b/i.test(name.trim())) return ask(`Press ${says}`);
   // an icon with no name could be a paper plane or a bin
   if (presses && !name.trim()) return ask(`Press ${says}`);

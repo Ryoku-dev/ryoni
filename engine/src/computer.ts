@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { breaks, cardNumber, pastes, pressesFocus, risk, rowOf, yesOrNo, type Risk } from "./computer-safety";
+import { breaks, cardNumber, pastes, pressesFocus, risk, rowOf, scene, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -191,6 +191,8 @@ interface Run {
   typed?: string;
   clip?: string;
   digits?: string[];
+  // the last yes was not used, since the screen had changed
+  changed?: boolean;
   // the step waiting for the owner's yes
   answer?: (said: string) => void;
 }
@@ -388,7 +390,7 @@ async function aim(run: Run, target: Target, signal?: AbortSignal): Promise<[Tar
 }
 
 // Nothing, once OCR failed or took too long: that is not the same as no words.
-const pictureWords = async (run: Run) => run.words && Promise.race([run.words, sleep(4000).then(() => undefined)]);
+const pictureWords = async (run: Run) => run.words && Promise.race([run.words, sleep(8000).then(() => undefined)]);
 
 // The owner's answer to whether one step may run. The model waits; nothing is
 // remembered, so the next such step asks again.
@@ -416,7 +418,9 @@ function answerStep(run: Run, said: string) {
 async function permitted(run: Run, danger: Risk, target?: Target) {
   if (danger.refuse) throw new Error(danger.refuse);
   if (target) void run.hands.point?.(target).catch(() => undefined);
-  const said = await askOwner(run, danger.ask!);
+  const again = run.changed ? " The screen changed after your last yes." : "";
+  run.changed = false;
+  const said = await askOwner(run, danger.ask! + again);
   if (said === "yes") return;
   throw new Error(said === "no" ? `The owner was asked "${danger.ask}" and said no. Do not try it another way.`
     : said ? `The owner was asked "${danger.ask}" and said: "${said}". The step was not run; do what they say.` : "The owner paused the task.");
@@ -440,7 +444,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
   const front = run.look?.windows.find(w => w.focused)?.id;
   if (!run.look || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
-    || run.moved && (places || step.do === "key" && pastes(step.keys) || step.do === "type" && (!run.focused || breaks.test(step.text))))
+    || run.moved && (places || step.do === "key" && pastes(step.keys) || step.do === "type" && (!run.focused || breaks.test(step.text))) || step.do === "type" && run.look.typing)
     await takeLook(run, { settle: !!run.moved }, signal);
   const asked = step;
   const judge = async () => {
@@ -452,21 +456,25 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
       control = found;
     }
     const label = "target" in step && "at" in step.target ? step.target.label : undefined;
-    const words = run.look!.controls.length || /^(scroll|wait|window|open|hover)$/.test(step.do) ? [] : await pictureWords(run);
+    // a terminal says itself where its keys go; its output scrolls on while the owner decides
+    const words = run.look!.controls.length || /^(scroll|wait|window|open|hover)$/.test(step.do) || keys && run.look!.typing === "open" ? [] : await pictureWords(run);
     const look = words?.length ? { ...run.look!, controls: words } : run.look!;
     const danger = risk(step, { look, unread: !words, focused: run.focused, typed: run.typed, clip: run.clip, digits: run.digits }, control, label);
     const about = keys ? run.focused : control;
-    return { danger, about, row: about && rowOf(look.controls, about), window: look.window, title: look.windows.find(w => w.id === look.window)?.title?.replace(/[\d:()•*●+]+/g, "").trim() };
+    return { danger, about, row: about && rowOf(look.controls, about), window: look.window, scene: scene(look, about, danger?.sends) };
   };
   const first = await judge(), { danger } = first;
-  // The yes is for this step on this screen. A clock or a count in the title may
-  // change; of several with one name it has to be the one in the same place.
+  // The yes is for this step on this screen. If anything it was about changed, the
+  // model reads the screen again and the owner is asked again.
   const agreed = async () => {
     await afterYes(run, first.window, signal);
     const now = await judge(), far = [0, 1].some(i => Math.abs((now.about?.box?.[i] ?? 0) - (first.about?.box?.[i] ?? 0)) > 12);
-    if (now.danger?.act !== danger!.act || now.window !== first.window || now.title !== first.title || now.about?.name !== first.about?.name || now.about?.role !== first.about?.role
+    if (now.danger?.act !== danger!.act || now.window !== first.window || now.scene !== first.scene || now.about?.name !== first.about?.name || now.about?.role !== first.about?.role
       || now.row?.count !== first.row?.count || String(now.row?.texts) !== String(first.row?.texts) || (first.row?.count ?? 0) > 1 && far)
-      throw new Error("The screen changed while the owner was deciding, so this was not run. Read it again.");
+    {
+      run.changed = true;
+      throw new Error("The screen changed while the owner was deciding, so this was not run. Read it again; if it is still right, do it again and they are asked once more.");
+    }
   };
   if (danger) {
     await permitted(run, danger, "target" in step ? step.target : undefined);

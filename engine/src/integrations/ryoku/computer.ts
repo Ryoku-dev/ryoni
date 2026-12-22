@@ -126,7 +126,8 @@ export function ryokuHands(): ComputerHands {
       await writeFile(temp, JSON.stringify({ id, state, goal, title, updated, question: approve ? detail : undefined }), { mode: 0o600 });
       await rename(temp, path);
     },
-    point: async target => "ref" in target ? call("ui_act", { ref: target.ref, do: "show" }) : undefined,
+    point: async target => "ref" in target ? call("ui_act", { ref: target.ref, do: "show" })
+      : "at" in target ? call("point", { x: target.at[0], y: target.at[1], label: target.label ?? "" }) : undefined,
     spent: jevSince,
     resume: () => { if (process.env.XDG_RUNTIME_DIR) rmSync(join(process.env.XDG_RUNTIME_DIR, "ryoku-agent", "stopped"), { force: true }); },
   };

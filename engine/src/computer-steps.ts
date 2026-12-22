@@ -5,7 +5,7 @@
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 
 export type Point = [number, number];
-export interface Control { ref?: string; role: string; name?: string; value?: string; states?: string[]; box?: number[]; off?: boolean }
+export interface Control { ref?: string; role: string; name?: string; value?: string; states?: string[]; box?: number[]; off?: boolean; /** a word of the picture that is not in the window that was read */ outside?: boolean }
 /** `n` names it for the model: w3 stays w3 while the job lasts, whatever is in front. */
 export interface OpenWindow { id: string; app?: string; title?: string; focused?: boolean; n?: number }
 export interface Look {
@@ -18,6 +18,8 @@ export interface Look {
   picture?: { data: string; mimeType: string };
   /** the owner is using the mouse or keyboard right now */
   ownerBusy?: boolean;
+  /** What typed text reaches in this window's terminal, as the terminal itself says: `secret` waits for a password, `unknown` cannot be seen into. */
+  typing?: "open" | "secret" | "unknown";
 }
 
 export type Target = { ref: string } | { name: string } | { at: Point; label?: string };
