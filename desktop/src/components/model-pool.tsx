@@ -320,7 +320,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
         <Button size="sm" variant="ghost-muted" disabled={first} onClick={up} aria-label="Move up"><ArrowUpIcon /></Button>
         <Button size="sm" variant="ghost-muted" disabled={last} onClick={down} aria-label="Move down"><ArrowDownIcon /></Button>
         {!paid && member.keyed && <Button size="sm" variant="ghost-destructive" onClick={() => void change({ forget: true })}>Delete key</Button>}
-        {remove && <Button size="sm" variant="ghost-destructive" onClick={remove}>{member.subscription ? "Sign out" : "Delete"}</Button>}
+        {remove && <Button size="sm" variant="ghost-destructive" onClick={remove}>{member.subscription ? "Sign out" : "Remove"}</Button>}
       </div>
       {result && result !== "running" && <TestResult result={result} />}
     </div>}

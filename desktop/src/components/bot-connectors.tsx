@@ -280,7 +280,7 @@ export function BotConnectors({ botId, call, openThread, workspaceConnectors }: 
     {removing && <SettingsDialog open title="Disconnect connector?" description={`New events from ${removing.target} will stop. Previous conversations stay in Ryoni.`}
       close={() => setRemoving(undefined)} footer={<>
         <Button size="sm" variant="ghost-muted" onClick={() => setRemoving(undefined)}>Cancel</Button>
-        <Button size="sm" disabled={pending} onClick={() => void change({ op: "bot-connector-remove", botId, connectorId: removing.id })}>Disconnect</Button>
+        <Button size="sm" variant="destructive" disabled={pending} onClick={() => void change({ op: "bot-connector-remove", botId, connectorId: removing.id })}>Disconnect</Button>
       </>}>{null}</SettingsDialog>}
   </section>;
 }
