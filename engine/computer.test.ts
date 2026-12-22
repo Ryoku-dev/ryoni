@@ -860,7 +860,7 @@ test("steps that send, pay, delete or sign in are caught by name, in the words o
 test("Enter, Delete and secrets are judged by where the keys go", () => {
   const at = (app: string, title = "x") => screen([], { windows: [{ id: "a1", app, title }] });
   const enter = (app: string, more = {}) => risk({ do: "key", keys: "enter" }, { look: at(app), typed: "hello", ...more })?.hand;
-  assert.equal(enter("org.gnome.TextEditor"), undefined);
+  assert.ok(enter("org.gnome.TextEditor"), "a picture does not say what Enter does");
   assert.equal(enter("discord"), "Press enter to send “hello” in x");
   assert.equal(enter("kitty", { typed: "rm -rf ~/old" }), "Press Enter to run “rm -rf ~/old” in x");
   assert.ok(enter("kitty", { typed: undefined }), "Enter alone repeats what is on the line");
@@ -936,7 +936,7 @@ test("a window that is only a picture is asked about when it cannot be read", ()
   assert.equal(click("Name field", { look: words("Write a review"), typed: "hi" }), undefined);
   assert.ok(click("OK", { look: words("Delete Report 12?", "OK") }, { role: "screen text", name: "OK" })?.hand);
   assert.ok(risk({ do: "key", keys: "enter" }, { look: words("Write to Bob"), typed: "hi" })?.hand);
-  assert.equal(risk({ do: "key", keys: "enter" }, { look: words("New folder", "Name"), typed: "Invoices" }), undefined);
+  assert.ok(risk({ do: "key", keys: "enter" }, { look: words("New folder", "Name"), typed: "Invoices" })?.hand);
   assert.ok(risk({ do: "key", keys: "enter" }, { look: words(), unread: true, typed: "hi" })?.hand);
   assert.ok(risk({ do: "key", keys: "enter" }, { look: words("Send") })?.hand);
 });
@@ -1051,7 +1051,7 @@ test("no other spelling of a step gets past the rules", async () => {
   for (const app of ["org.gnome.Polari", "hexchat", "im.nheko.Nheko", "org.kde.neochat", "some.new.App"]) stops(app, run("key enter", look(app, [button("e2", "Emoji")]), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 600, 900, 40] } }));
   assert.equal(run("key enter", look("org.gnome.TextEditor", []), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 40, 900, 640] } }), undefined);
   // a link's first words, and a shortcut a page gave to a button
-  for (const name of ["Close my account permanently and lose everything in it", "Delete everything I ever wrote on this site"]) stops(name, click(name, "link"));
+  for (const name of ["Close my account permanently and lose everything in it", "Close my account permanently and delete all data", "Delete everything I ever wrote on this site"]) stops(name, click(name, "link"));
   assert.equal(click("How to delete a branch without losing your work", "link"), undefined);
   for (const keys of ["alt+shift+s", "ctrl+alt+p", "shift+alt+1"]) stops(keys, run(`key ${keys}`, look("firefox", [page])));
   stops("no search", run("key enter", look("firefox", [page]), { focused: field("Search and transfer to") }));
@@ -1214,7 +1214,7 @@ test("their word that it was pressed is no proof, and what was typed is not forg
   chat.words = async () => [{ role: "screen text", name: "Message Ana", box: [90, 95, 60, 12] }];
   await computerTask("Tell Ana", { ...setup([turn(act("click 90,95 \"message field\"\ntype I accept\nkey enter")), turn(act("key enter"))]), hands: chat, wait: 2000 });
   computerControl("yes");
-  await asked("Press Enter to send what was typed in Ana if it looks right.");
+  await asked("Press Enter to submit what was typed in Ana if it looks right.");
   assert.equal(drawn.length, 2);
   computerControl("cancel");
   await computerSettled();
@@ -1228,6 +1228,44 @@ test("a hand on the mouse is waited for before the window is brought back", asyn
   assert.equal(task.steps, 1);
   computerControl("cancel");
   await computerSettled();
+});
+test("a window beside the one in front is not clicked, and a picture of several is judged as a page", () => {
+  const two = [{ id: "a1", app: "org.gnome.TextEditor", title: "Notes", focused: true }, { id: "a2", app: "firefox", title: "Shop" }], word: Control = { role: "screen text", name: "Bestellung abschließen", box: [800, 295, 120, 20] };
+  for (const controls of [[word], [button("e1", "Save")]]) for (const line of ['click 850,305 "Bestellung abschließen"', "right 850,305", "drag 850,305 900,400", 'focus 850,305 "field"'])
+    assert.match(risk(parseStep(line), { look: screen(controls, { windows: two, box: [0, 0, 640, 720] }) }, controls[0] === word ? word : undefined, "Weiter lesen")?.refuse ?? "", /outside the window in front/, line);
+  assert.ok(risk(parseStep("drag 100,305 900,400"), { look: screen([word], { windows: two, box: [0, 0, 640, 720] }) })?.hand);
+  // a menu can hang over the edge of its window
+  assert.equal(risk(parseStep("click 700,50"), { look: screen([{ ref: "e2", role: "menu item", name: "Copy", box: [650, 40, 90, 20] }], { windows: two, box: [0, 0, 640, 720] }) }, { ref: "e2", role: "menu item", name: "Copy", box: [650, 40, 90, 20] }), undefined);
+  assert.ok(risk(parseStep("click 850,305"), { look: screen([word], { windows: two }) }, { ...word, name: "Continue" }, "Continue")?.hand, "not known where it ends");
+});
+test("Enter in an app that is only a picture is the owner's, and so are more ways to end something", () => {
+  const look = (app: string, controls: Control[], more: Partial<Look> = {}) => screen(controls, { windows: [{ id: "a1", app, title: "x", focused: true }], ...more });
+  const run = (line: string, look: Look, more = {}, control?: Control) => risk(parseStep(line), { look, ...more }, control);
+  const stops = (why: string, danger: ReturnType<typeof risk>) => assert.ok(danger?.hand || danger?.refuse, why);
+  const chat = [{ role: "screen text", name: "hello all" }];
+  for (const app of ["legcord", "zoom", "steam", "ryoni"]) for (const line of ["key enter", "type hi\\n", "key shift+enter"]) stops(`${app} ${line}`, run(line, look(app, chat), { typed: "hello all", mayType: true }));
+  assert.equal(run("key enter", look("spotify", chat), { typed: "abba", aimed: { word: "Search" } }), undefined);
+  for (const name of ["Ersetzen", "Alle ersetzen", "Remplacer", "Reemplazar", "Sostituisci", "Заменить", "替换", "置き換える", "Überschreiben", "Écraser", "Formatieren", "格式化", "Leeren", "Installieren", "Drucken", "Compartir", "Quitter le groupe", "Bestellung abschließen", "Passer commande"]) for (const role of ["button", "menu item"])
+    stops(`${role} ${name}`, run("click e1", look("org.some.App", []), {}, { ...button("e1", name), role }));
+  for (const name of ["Drucken…", "Datei", "Öffnen", "Nouveau", "Buscar", "String", "Bring to front"]) assert.equal(run("click e1", look("org.some.App", []), {}, { ...button("e1", name), role: "menu item" }), undefined, name);
+  const exists = look("org.gnome.TextEditor", [{ role: "dialog", name: "" }, { role: "label", name: "Eine Datei mit dem Namen „a.txt“ existiert bereits. Möchten Sie sie ersetzen?" }, button("e1", "Ok"), button("e2", "Abbrechen")]);
+  stops("a question in German", run("click e1", exists, {}, exists.controls[2]));
+  stops("its Enter", run("key enter", exists));
+  for (const role of ["list item", "check box", "radio button"]) for (const name of ["Delete", "Print"]) stops(`${role} ${name}`, run("key enter", look("org.some.App", [button("e1", name), { ref: "e2", role, name: "HP Laser", states: ["focused"] }]), { focused: { ref: "e2", role, name: "HP Laser", states: ["focused"] } }));
+  for (const name of ["Newsletter abmelden", "Abo kündigen", "Résilier mon abonnement", "Se déconnecter", "Darse de baja", "Cerrar sesión", "取消订阅", "ログアウト", "Opt out", "Claim prize"]) stops(name, run("click e1", web([]), {}, { ref: "e1", role: "link", name }));
+  for (const name of ["In den Warenkorb", "Ajouter au panier", "Добавить в корзину"]) assert.equal(run("click e1", web([]), {}, button("e1", name)), undefined, name);
+  for (const name of ["Write", "Reply"]) { const mail = look("thunderbird", [button("e1", name)]); assert.equal(run("click e1", mail, {}, mail.controls[0]), undefined, name); }
+  // vi writes and leaves with two letters; the owner went on with the line; a picture's program from a file
+  const shell = look("kitty", [], { typing: "open" });
+  stops("ZZ", run("type ggdGZZ", shell, { line: "~", edited: true }));
+  stops("Z and Z", run("type Z", shell, { line: "~", edited: true, typed: "Z" }));
+  assert.equal(run("type echo PIZZA", shell, { line: "nero@pc:~$" }), undefined);
+  stops("more than was typed", { hand: run("key enter", shell, { typed: "ls -la", line: "~ $ ls -la ; rm -r old" })?.hand });
+  assert.equal(run("key enter", shell, { typed: "ls -la", line: "~ $ ls -la" })?.ask, "Run “ls -la” in x?");
+  assert.ok(!onlyReads("fastfetch -c evil.jsonc") && !onlyReads("ip -b file a") && onlyReads("fastfetch") && onlyReads("ip -br a"));
+  const began = performance.now();
+  run(`type ${"\\n".repeat(9000)}x`, web([]));
+  assert.ok(performance.now() - began < 500);
 });
 test("a letter written in one window is no part of the command in another", async () => {
   let front = "n";
@@ -1413,7 +1451,8 @@ test("the owner is told no row, and does not count what a picture may hide", () 
   const ask = (controls: Control[]) => risk({ do: "click", target: { ref: "e1" } }, { look: screen(controls) }, controls[1])?.hand;
   assert.equal(ask([...row("Ana", 40), ...row("Bob", 80)]), "Press “Delete” (one of 2, see the pointer) in Test");
   assert.equal(ask([...row("Ana", 40, "screen text"), ...row("Bob", 80, "screen text")]), "Press “Delete” (one of several, see the pointer) in Test");
-  assert.equal(ask([{ role: "screen text", name: "x" }, { role: "screen text", name: "Delete", outside: true }]), "Press “Delete” outside Test");
+  assert.equal(ask([{ role: "screen text", name: "x" }, { role: "screen text", name: "Delete", outside: true }]), undefined);
+  assert.match(risk(parseStep("click 9,9"), { look: screen([]) }, { role: "screen text", name: "Delete", outside: true })?.refuse ?? "", /outside the window in front/);
 });
 
 // OCR missed the sudo prompt in 26 of 72 pictures of a terminal. The terminal knows.

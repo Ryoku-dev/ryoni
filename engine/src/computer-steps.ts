@@ -16,6 +16,8 @@ export interface Look {
   width: number;
   height: number;
   picture?: { data: string; mimeType: string };
+  /** where the window that was read lies in the picture; missing when that is not known */
+  box?: number[];
   /** the owner is using the mouse or keyboard right now */
   ownerBusy?: boolean;
   /** What typed text reaches in this window's terminal, as the terminal itself says: `secret` waits for a password, `unknown` cannot be seen into. */
