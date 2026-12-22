@@ -2301,3 +2301,18 @@ test("turn on dark mode takes the Ryoku control, not the screen", { timeout: 30_
     assert.ok(!requests[0].tools!.some(row => row.function.name === "ryoni_browser"), "the visible browser is not even offered");
   } finally { await client.close(); }
 });
+
+test("a price in the answer that no read page listed gets the unverified note", async () => {
+  const { pickWatch, unbackedNote } = await import("./src/harness/ryoni/derived-picks");
+  const run = (watch: ReturnType<typeof pickWatch>, name: string, content: string, details: object = {}) =>
+    (watch.watch({ name, label: name, description: "", parameters: {}, execute: async () => ({ content: [{ type: "text", text: content }], details }) } as never) as
+      { execute: (...a: unknown[]) => Promise<unknown> }).execute("1", {});
+  const watch = pickWatch();
+  await run(watch, "web_read", "Soundcore Liberty 4 NC. Now $99.99 at the shop. EarFun Air Pro 4: 49,99 EUR.");
+  await run(watch, "show_picks", "Showing 1 picks", { picks: [{ price: 129, priceSource: "shop.example" }, { price: 59.5, priceSource: "model" }] });
+  assert.deepEqual(watch.unbacked("Liberty 4 NC is $99.99, the EarFun is 49.99 €, and $129 for the third."), [], "page and card prices are backed, in any notation");
+  assert.deepEqual(watch.unbacked("Liberty 4 NC is $79.98 at Amazon, the other is $59.50 and one is 30,00 €."), ["$79.98", "$59.50", "30,00 €"], "a price no page showed, and a model-typed card price, are not");
+  assert.match(unbackedNote(["$79.98"]), /no page I read listed \$79\.98/u);
+  watch.reset();
+  assert.deepEqual(watch.unbacked("It costs $20."), ["$20"], "a new turn starts with nothing read");
+});

@@ -19,7 +19,7 @@ import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, load
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { callWriter, writtenTools } from "./calls";
-import { articlePicks, pickWatch, pricedOnly } from "./derived-picks";
+import { articlePicks, pickWatch, pricedOnly, unbackedNote } from "./derived-picks";
 import { showPicksTool } from "./picks";
 import { showImageTool, webImagesTool } from "./images";
 import { webBrowseTool, type BrowseHandle } from "./browse";
@@ -339,6 +339,11 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
         limitToolText(content, model.contextWindow) }, { triggerTurn: true }).catch(failed);
     }
     await drawOwedPicks(ownerText);
+    // A price in the answer that no page read this turn listed is said to be unchecked, under the answer.
+    const last = session.messages.slice(before).filter(row => row.role === "assistant").at(-1) as AssistantMessage | undefined;
+    const answer = last ? textOf(last) : "";
+    const unbacked = stopWrites.signal.aborted ? [] : watch.unbacked(answer);
+    if (unbacked.length) { const note = unbackedNote(unbacked); events.delta("text", "ryoni-price-note", note); events.block("text", "ryoni-price-note", note); }
     // A weak free route plans the files in its reasoning and still answers with steps. Ask it once,
     // on the owner's own words only, and send the next tool turn elsewhere with a call required.
     if (!full || options.persona || options.ephemeral || !asksToBuild(ownerText)) return;

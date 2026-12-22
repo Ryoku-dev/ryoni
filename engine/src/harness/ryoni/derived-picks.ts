@@ -28,8 +28,27 @@ export function articlePicks(details: Record<string, unknown>) {
   return picks.length < 2 ? undefined : { ...details, picks };
 }
 
+// A price the model quotes must be one a page this turn read listed. Numbers are compared as bare
+// digits so "$79.98", "79,98 EUR" and "79.98" agree, and a trailing ".00" does not matter.
+const digits = (value: string) => value.replace(/[.,]00$/u, "").replace(/\D/gu, "");
+const quoted = /(?:[$€£]\s?(\d+(?:[.,]\d+)*)|(\d+(?:[.,]\d+)*)\s?(?:[€£$]|USD|EUR|GBP)(?![\p{L}\p{N}]))/gu;
+
+/** The prices an answer quotes that none of the text this turn read contains. */
+export function unbackedPrices(answer: string, read: string) {
+  const known = new Set((read.match(/\d[\d.,]*/gu) ?? []).map(digits));
+  const missing = new Map<string, string>();
+  for (const hit of answer.matchAll(quoted)) {
+    const shown = hit[0].trim(), key = digits((hit[1] ?? hit[2]));
+    if (key && !known.has(key) && !missing.has(key)) missing.set(key, shown);
+  }
+  return [...missing.values()];
+}
+
+export const unbackedNote = (prices: string[]) =>
+  `Not checked: no page I read listed ${prices.join(", ")}. Treat ${prices.length > 1 ? "those prices" : "that price"} as unconfirmed.`;
+
 export function pickWatch() {
-  let seen = new Map<string, { name: string; why: string }>(), reads = new Map<string, { name: string; why: string }>(), called = false;
+  let seen = new Map<string, { name: string; why: string }>(), reads = new Map<string, { name: string; why: string }>(), called = false, text = "";
   const keep = (into: Map<string, { name: string; why: string }>, url: unknown, name: unknown, why: unknown) => {
     if (typeof url !== "string" || typeof name !== "string" || typeof why !== "string" || !name.trim() || why.trim().length < 4) return;
     const key = listingKey(url);
@@ -37,18 +56,25 @@ export function pickWatch() {
   };
   return {
     /** A new turn starts with nothing seen. */
-    reset() { seen = new Map(); reads = new Map(); called = false; },
+    reset() { seen = new Map(); reads = new Map(); called = false; text = ""; },
+    /** Every price the answer names that no search result, read page or priced card of this turn showed. */
+    unbacked: (answer: string) => unbackedPrices(answer, text),
     /** Watch a tool's results without changing what it returns. */
     watch(tool: ToolDefinition): ToolDefinition {
       if (!["web_search", "web_read", "show_picks"].includes(tool.name)) return tool;
       return { ...tool, async execute(...args) {
         const done = await tool.execute(...args);
         const details = record(done.details);
-        if (tool.name === "show_picks") called = true;
-        else if (tool.name === "web_search") {
+        text += `\n${(done.content ?? []).map(part => part.type === "text" ? part.text : "").join("\n")}`;
+        if (tool.name === "show_picks") {
+          called = true;
+          // A price the model typed into a card is a memory of one, so only a page-listed price counts.
+          for (const pick of Array.isArray(details.picks) ? details.picks : []) { const row = record(pick); if (typeof row.price === "number" && row.priceSource !== "model") text += ` ${row.price}`; }
+        }
+        if (tool.name === "web_search") {
           const found = record(details.response).sources;
           for (const source of Array.isArray(found) ? found : []) { const row = record(source); keep(seen, row.url, row.title, row.snippet); }
-        } else {
+        } else if (tool.name === "web_read") {
           const page = record(details.page);
           if (!page.blocked) keep(reads, page.url, page.title, page.description);
         }
