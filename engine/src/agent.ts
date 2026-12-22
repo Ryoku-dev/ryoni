@@ -77,7 +77,8 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const desktopKey = `bot:${thread.id}`;
   const unsubscribe = client.subscribe(frame => {
     if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") forgetDesktop(desktopKey);
-    live?.frame(frame);
+    // The approval card answers this command, so the chat gets no dialog for it too.
+    if (!(kit.approvalUi && frame.type === "extension_ui_request" && frame.method === "select" && frame.approval === true)) live?.frame(frame);
   });
   const stopApprovals = kit.approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
   const abortClient = () => { void closeBotClient(warm); };

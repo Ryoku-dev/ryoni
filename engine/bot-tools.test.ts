@@ -26,7 +26,7 @@ globalThis.fetch = (input, init) => /^http:\/\/127\.0\.0\.1:\d+\//.test(String(i
 
 const ops = ["audio.volume", "music.open", "app.launch", "system.status", "manager.storage", "screen.capture", "pointer.click", "ui.locate", "keyboard.type", "terminal.type",
   ...Array.from({ length: 114 }, (_, i) => `fixture.operation-${i}`)].map(id => ({ id, access: /^(audio|music|app|pointer|keyboard|terminal)\./.test(id) ? "change" : "read", label: `Fixture: ${id}. `.repeat(7) }));
-const ryokuLog = join(root, "ryoku.log"), ompLog = join(root, "omp.log");
+const ryokuLog = join(root, "ryoku.log"), ompLog = join(root, "omp.log"), askFlag = join(root, "ask-approval");
 await writeFile(ryokuLog, "");
 await writeFile(ompLog, "");
 await symlink("/bin/bash", join(root, "bash"));
@@ -61,7 +61,11 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const { type, id, message, tools: next, result } = JSON.parse(line);
   log({ type, message, result: result?.content[0].text });
   if (type === 'set_host_tools') tools = next;
-  if (type === 'prompt' && tools[0]) {
+  if (type === 'extension_ui_response') answer(promptId);
+  else if (type === 'prompt' && fs.existsSync(${JSON.stringify(askFlag)})) {
+    promptId = id;
+    send({ type: 'extension_ui_request', id: 'ask-1', method: 'select', approval: true, title: 'Allow tool: bash', message: 'Arguments: ls', options: ['Approve Once', 'Deny'] });
+  } else if (type === 'prompt' && tools[0]) {
     promptId = id;
     send({ type: 'host_tool_call', id: 'call-' + id, toolName: tools[0].name, arguments: {} });
   } else if (type === 'prompt') answer(id);
@@ -410,4 +414,16 @@ test("a denied tool request is not asked again in the same run", timeout, async 
   assert.equal(pendingConversationApprovals().length, 1, "a changed permission asks again");
   stopWatching();
   stop.abort();
+});
+
+test("one shell command asks once, through the approval card and not a chat dialog", timeout, async t => {
+  await writeFile(askFlag, "");
+  t.after(() => rmSync(askFlag, { force: true }));
+  const bot = botFor("ask"), cards: string[] = [], dialogs: string[] = [];
+  const off = onApprovalChange(() => { for (const card of pendingConversationApprovals()) { cards.push(card.detail ?? ""); answerConversationApproval(card.id, true); } });
+  t.after(off);
+  // A turn that must ask still hands the harness's own select frame to the live view.
+  await turn(bot, omp, { frame: item => { if ((item as { approval?: boolean }).approval) dialogs.push(String((item as { title?: string }).title)); } });
+  assert.equal(cards.length, 1, "the owner sees one card");
+  assert.deepEqual(dialogs, [], "the live chat gets no second dialog for the same command");
 });
