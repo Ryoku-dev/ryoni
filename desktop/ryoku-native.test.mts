@@ -42,6 +42,11 @@ test("every Ryoku settings chip is named Open and the page's own name", () => {
   assert.equal(ryokuSettingsLabel("ryoku-apps"), "Open Ryoku apps");
 });
 
+test("the accent and colours have a page of their own, so an accent request does not open Style", async () => {
+  assert.equal(ryokuSettingsLink("ryoku-settings:wallpaper-colours"), "wallpaper-colours");
+  assert.equal(ryokuSettingsLabel("wallpaper-colours"), "Open Wallpaper & colours");
+});
+
 test("Ryoku look polling is only an 18-second fallback", () => {
   assert.equal(nativePollMs, 18_000);
 });

@@ -160,7 +160,7 @@ export interface RyoportResult {
 export const ryokuPages = {
   style: "Style", displays: "Displays", keyboard: "Keyboard", shortcuts: "Shortcuts",
   "ryoku-apps": "Ryoku apps", "voice-typing": "Voice and typing", "system-check": "System check",
-  updates: "Updates", "oni-helper": "Oni Helper", ryostore: "Ryostore",
+  updates: "Updates", "oni-helper": "Oni Helper", ryostore: "Ryostore", "wallpaper-colours": "Wallpaper & colours",
 } as const;
 export type RyokuPage = keyof typeof ryokuPages;
 export const isRyokuPage = (value: unknown): value is RyokuPage => typeof value === "string" && Object.hasOwn(ryokuPages, value);
