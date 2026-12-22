@@ -63,11 +63,15 @@ export function actionPhrase(summary: string | undefined, live: boolean) {
   return known ? `${known[live ? 0 : 1]}${host ? ` ${host}` : ""}` : "";
 }
 
+/** A step the owner stopped before it ran. Its tool name would claim work that never happened. */
+export const stopped = "Stopped, did not run";
+
 /**
  * The verb of a command row. The command itself sits next to it, so "a command" only gets in the
  * way of the part that matters when the row runs out of room.
  */
-export function commandPhrase(live: boolean, command?: string) {
+export function commandPhrase(live: boolean, command?: string, state?: OmpActivityState) {
+  if (state === "cancelled") return stopped;
   return command ? (live ? "Running" : "Ran") : toolPhrase("bash", undefined, live);
 }
 

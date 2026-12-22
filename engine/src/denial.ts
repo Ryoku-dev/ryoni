@@ -10,3 +10,6 @@ export const approvalBlock = (approval: string, aborted?: boolean) =>
   approval === "deny" ? DECLINED_ACTION : aborted ? ABORTED_ACTION : undefined;
 
 export const isDenial = (text?: string) => text === DECLINED_ACTION || text === DECLINED_CONVERSATION;
+
+// What the harness reports for a tool that was waiting when Stop was pressed. It never ran.
+export const isAbort = (text?: string) => /^operation aborted\.?$/i.test(text?.trim() ?? "");

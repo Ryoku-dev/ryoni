@@ -53,7 +53,7 @@ function name(row: OmpActivity) {
   if (row.kind === "subagent") return agentLabel(row.name);
   if (stepAction(row, live)) return surfaces.get(row.name)
     ?? (row.visual === "computer" ? "Desktop" : row.visual === "machine" ? "Ryoport" : row.name === "ryoni_browser" ? "Visual browser" : "Browser");
-  if (row.name === "bash") return row.children?.length ? (live ? "Running commands" : "Ran commands") : commandPhrase(live, row.summary);
+  if (row.name === "bash") return row.children?.length ? (live ? "Running commands" : "Ran commands") : commandPhrase(live, row.summary, row.exit === undefined ? row.state : undefined);
   return toolPhrase(row.name, row.visual, live);
 }
 

@@ -6,7 +6,7 @@ import { prowlReferences } from "../prowl-references";
 import { cacheChatImage, chatImageBlock, chatImageReference, isChatImageReference, maxToolImageBytes } from "../chat-images";
 import { restoreVideoPaths, stripDesktopBlocks } from "../attachment-context";
 import { sentReferences } from "../composer-mentions";
-import { isDenial } from "../denial";
+import { isAbort, isDenial } from "../denial";
 import { isShownMedia } from "../shown-media";
 
 const activityLimit = 20;
@@ -234,6 +234,7 @@ function projection(id: string, name: string, status: OmpActivityState, details:
   const input = record(args);
   // A no from the owner is not a failure, and the words meant for the model stay off the row.
   if (status === "error" && isDenial(reason)) { activity.state = "complete"; activity.denied = true; }
+  else if (status === "error" && isAbort(reason)) activity.state = "cancelled";
   else if (status === "error" && reason) activity.error = reason;
   activity.visual = visualActivity(name, input);
   if (name === "ryoni_ryoport") {

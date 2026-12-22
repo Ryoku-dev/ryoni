@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
-import { actionPhrase, commandExit, commandPhrase, toolPhrase } from "./src/lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, stopped, toolPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -263,4 +263,10 @@ test("only a write or a command that lands in the chat folder opens it", () => {
 test("a listing tool reads like the command it is", () => {
   assert.equal(toolPhrase("ls", undefined, false), "Ran ls");
   assert.equal(toolPhrase("ls", undefined, true), "Running ls");
+});
+
+test("a command stopped before it ran does not read as run", () => {
+  assert.equal(commandPhrase(false, "rm -rf x", "cancelled"), "Stopped, did not run");
+  assert.equal(stopped, "Stopped, did not run");
+  assert.equal(commandPhrase(false, "ls", "complete"), "Ran");
 });

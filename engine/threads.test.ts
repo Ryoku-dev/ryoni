@@ -83,6 +83,12 @@ test("a Stop press while an approval waits is not shown as denied by the owner",
   assert.deepEqual([row.state, row.denied], ["error", undefined]);
 });
 
+test("a step stopped while it waited for approval is cancelled, with no error text", () => {
+  const row = transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "s2", toolName: "bash",
+    isError: true, content: [{ type: "text", text: "Operation aborted" }] } }, "t", 0)?.value as OmpActivity;
+  assert.deepEqual([row.state, row.error, row.denied], ["cancelled", undefined, undefined]);
+});
+
 test("a command the owner denied is a denied step with no instruction text", () => {
   const saved = (text: string) => transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "d1", toolName: "bash",
     isError: true, content: [{ type: "text", text }] } }, "t", 0)?.value as OmpActivity;
