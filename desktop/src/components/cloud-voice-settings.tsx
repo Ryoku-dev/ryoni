@@ -78,7 +78,7 @@ export function CloudVoiceSettings({ provider, model, selectModel, onReady }: {
     <div className="field settings-row">
       <span>{name} API key<small>{credential?.storage === "encrypted" ? "Stored with system encryption." : credential?.storage === "session" ? "Available until Ryoni quits." : "Add a dedicated speech API key."}</small></span>
       <div className="row-actions">
-        {credential?.available && <Button size="sm" variant="ghost-muted" disabled={busy || editing || signingIn} onClick={() => void save(null, false)}>Remove</Button>}
+        {credential?.available && <Button size="sm" variant="ghost-muted" disabled={busy || editing || signingIn} onClick={() => void save(null, false)}>Delete</Button>}
         <Button size="sm" variant="outline" aria-expanded={editing} disabled={!credential || busy || signingIn} onClick={() => setEditing(value => !value)}><KeyIcon /> {credential?.available ? "Replace key" : "Add key"}</Button>
       </div>
     </div>

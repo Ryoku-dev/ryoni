@@ -75,7 +75,7 @@ export function MachineSettings({ machine, busy, run }: { machine: RyoportMachin
       }}><PencilSimpleIcon /> Edit</Button>
       <Button size="compact" variant="ghost-muted" onClick={() => showCredentials(true)}><KeyIcon /> Guest login</Button>
       <Button className="ml-auto" size="icon-xs" variant="ghost-muted" disabled={machine.running || busy}
-        aria-label={`Remove ${machine.name}`} title="Remove machine" onClick={() => setConfirm(true)}><TrashIcon /></Button>
+        aria-label={`Delete ${machine.name}`} title="Delete machine" onClick={() => setConfirm(true)}><TrashIcon /></Button>
     </div>
     {editing && !machine.running && <form className="machine-create" onSubmit={event => {
       event.preventDefault();
@@ -99,13 +99,13 @@ export function MachineSettings({ machine, busy, run }: { machine: RyoportMachin
       {field === "iso" && <p>Save with no image selected to eject the boot ISO.</p>}
       <Button type="submit" size="compact" disabled={busy || (!value && field !== "iso" && field !== "sshUser")}>Save setting</Button>
     </form>}
-    {confirm && <Overlay open title={`Remove ${machine.name}?`} description="This deletes the virtual machine, its disk, and its snapshots."
+    {confirm && <Overlay open title={`Delete ${machine.name}?`} description="This deletes the virtual machine, its disk, and its snapshots."
       close={() => setConfirm(false)} footer={<>
       <Button variant="outline" onClick={() => setConfirm(false)}>Cancel</Button>
       <Button variant="destructive" disabled={machine.running || busy} onClick={() => {
         setConfirm(false);
         void run({ action: "remove", name: machine.name });
-      }}>Remove machine</Button>
+      }}>Delete machine</Button>
     </>}>{null}</Overlay>}
     {credentials && <Overlay open title={`${machine.name} guest login`} close={() => showCredentials(false)}>
       {login ? <div className="machine-login">

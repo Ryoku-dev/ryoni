@@ -64,7 +64,7 @@ export function RyoniConnections({ entry, row, busy, change, call, refresh, mode
 
   async function disconnect() {
     setNotice("");
-    if (await change({ op: "harness-disconnect", id: "ryoni", provider })) setNotice(`${name} removed.`);
+    if (await change({ op: "harness-disconnect", id: "ryoni", provider })) setNotice(`${name} deleted.`);
   }
 
   return <form className="ryoni-connections" aria-label={`Connect ${name}`} onSubmit={save}>
@@ -89,7 +89,7 @@ export function RyoniConnections({ entry, row, busy, change, call, refresh, mode
       {ember && !saved && <Button size="sm" variant="ghost" onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>What Ryoku Ember gives you</Button>}
       {!keyless && !ember && <Button type="submit" size="sm" variant={signInLabel ? "ghost" : undefined} disabled={busy}>{local ? "Save" : saved ? "Replace key" : "Save key"}</Button>}
       {entry.signup && !saved && !ember && !local && mode !== "plan" && <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(entry.signup!)}>Get a key</Button>}
-      {saved && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={disconnect}>Remove</Button>}
+      {saved && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={disconnect}>Delete</Button>}
     </div>
     {waiting && <div className="ryoni-signin" role="status">
       {signin.userCode ? <p>Enter <strong className="ryoni-signin-code">{signin.userCode}</strong> on the page that opened. If it did not open, go to <code>{signin.url}</code></p>

@@ -140,15 +140,15 @@ function SkillRegistry({ call, cwd, close }: Props & { close: () => void }) {
       {registry.installed.map(({ name, version }) => <div key={name}>
         <div className="omp-library-row">
           <Package size={15} /><span><strong>{name}</strong><small>{version ?? "Listed in OMP manifest"}</small></span>
-          {remove !== name && <Button size="sm" variant="ghost-muted" disabled={busy} aria-label={`Remove ${name}`}
-            onClick={() => setRemove(name)}>Remove</Button>}
+          {remove !== name && <Button size="sm" variant="ghost-muted" disabled={busy} aria-label={`Delete ${name}`}
+            onClick={() => setRemove(name)}>Delete</Button>}
         </div>
         {remove === name && <div className="omp-library-row omp-registry-remove">
-          <span><small>Remove this skill from the profile?</small></span>
+          <span><small>Delete this skill from the profile?</small></span>
           <Button size="sm" variant="ghost-muted" disabled={busy} onClick={() => setRemove("")}>Cancel</Button>
           <Button size="sm" variant="destructive-outline" disabled={busy}
             onClick={() => void request({ op: "omp-skill-registry-action", action: "uninstall", name })}>
-            {pending === name ? "Removing…" : "Remove skill"}
+            {pending === name ? "Deleting…" : "Delete skill"}
           </Button>
         </div>}
       </div>)}

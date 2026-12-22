@@ -66,7 +66,7 @@ export function NativeInput({ setting, label, detail, placeholder, disabled, sav
       <Button size="xs" variant="secondary" type="submit" disabled={disabled || value === saved}>Save</Button>
       {secret && setting.overridden && <Button size="xs" variant="ghost-muted" disabled={disabled} onClick={() => {
         void save({ op: "omp-setting-credential", key: setting.key }).then(ok => { if (ok) setDraft(undefined); });
-      }}>Remove</Button>}
+      }}>Delete</Button>}
     </div>
   </form>;
 }
@@ -130,9 +130,9 @@ function ProviderCredentials({ call, providers, label, onChanged }: { call: Engi
       if (!reply?.ompAuthAccounts) throw new Error();
       setAccounts(reply.ompAuthAccounts);
       setFailed(false);
-      setStatus("Key removed.");
+      setStatus("Key deleted.");
       onChanged?.();
-    } catch { setFailed(true); setStatus("Could not remove the provider key."); }
+    } catch { setFailed(true); setStatus("Could not delete the provider key."); }
     finally { setPending(false); }
   }
 
@@ -150,7 +150,7 @@ function ProviderCredentials({ call, providers, label, onChanged }: { call: Engi
     </form>
     {accounts?.filter(account => account.type === "api_key").map(account => <div className="field settings-row" key={account.credentialId}>
       <span><CheckIcon size={14} aria-hidden="true" /> {account.label}<small>{account.active ? "Active credential" : "Stored credential"}</small></span>
-      <Button size="xs" variant="ghost-muted" disabled={pending} onClick={() => void remove(account.credentialId)}>Remove</Button>
+      <Button size="xs" variant="ghost-muted" disabled={pending} onClick={() => void remove(account.credentialId)}>Delete</Button>
     </div>)}
     {status && <div className="field settings-row"><small role={failed ? "alert" : "status"}>{status}</small></div>}
   </div>;

@@ -68,7 +68,7 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
     setNotice("");
     if (await change({ op: "harness-disconnect", id: "ryoni", provider: entry.id })) {
       if (editing === entry.id) { setEditing(undefined); setForm(empty); }
-      setNotice(`${entry.name} removed.`);
+      setNotice(`${entry.name} deleted.`);
       refresh();
     }
   }
@@ -80,7 +80,7 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
         <span className="custom-list-text"><strong>{entry.name}</strong>
           <small>{entry.baseUrl} · {entry.models} model{entry.models === 1 ? "" : "s"}</small></span>
         <Button size="xs" variant="ghost-muted" disabled={busy} onClick={() => edit(entry)}>Edit</Button>
-        <Button size="xs" variant="ghost-destructive" disabled={busy} onClick={() => void remove(entry)}>Remove</Button>
+        <Button size="xs" variant="ghost-destructive" disabled={busy} onClick={() => void remove(entry)}>Delete</Button>
       </li>)}
     </ul>}
     <form className="ryoni-connections" aria-label={editing ? "Edit custom provider" : "Add a custom server"} onSubmit={save}>

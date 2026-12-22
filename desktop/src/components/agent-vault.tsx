@@ -139,7 +139,7 @@ export function AgentVault({ call, bots, projects }: { call: EngineCall; bots: B
               {source.kind === "composio" && !expired && <Button variant="outline" size="sm" onClick={() => open({ kind: "connect", source })}><PlusIcon />Link app</Button>}
               {managed ? <Button variant="outline" size="sm" onClick={() => open({ kind: "rotate", source })}><ArrowClockwiseIcon />Renew</Button> :
                 <Button variant="ghost-muted" size="icon-sm" aria-label={"Replace credential for " + source.name} onClick={() => open({ kind: "rotate", source })}><ArrowClockwiseIcon /></Button>}
-              <Button variant="ghost-muted" size="icon-sm" aria-label={"Remove " + source.name} onClick={() => open({ kind: "remove", source })}><TrashIcon /></Button>
+              <Button variant="ghost-muted" size="icon-sm" aria-label={"Delete " + source.name} onClick={() => open({ kind: "remove", source })}><TrashIcon /></Button>
             </div>
             {source.project && <div className="vault-project-scope"><code>{source.project.directory}</code>
               <code>{source.project.command}{source.project.mcpTool && " · " + source.project.mcpTool}</code>
@@ -184,10 +184,10 @@ export function AgentVault({ call, bots, projects }: { call: EngineCall; bots: B
       vaultId={dialog.source.id} call={call} close={close} back={close} connected={async (_, id) => {
         if (await load({ action: "status" })) open(id ? { kind: "access", id } : undefined);
       }} />}
-    {dialog?.kind === "remove" && <SettingsDialog open close={close} title={"Remove " + dialog.source.name + "?"}
-      description="This removes the credential, linked accounts and grants from Ryoni. Revoke upstream access separately at the provider."
+    {dialog?.kind === "remove" && <SettingsDialog open close={close} title={"Delete " + dialog.source.name + "?"}
+      description="This deletes the credential, linked accounts and grants from Ryoni. Revoke upstream access separately at the provider."
       footer={<><Button size="sm" variant="ghost-muted" onClick={close}>Cancel</Button>
-        <Button size="sm" variant="destructive-outline" onClick={async () => { if (await load({ action: "remove", id: dialog.source.id })) close(); }}>Remove credential</Button></>}>{errorLine}</SettingsDialog>}
+        <Button size="sm" variant="destructive-outline" onClick={async () => { if (await load({ action: "remove", id: dialog.source.id })) close(); }}>Delete credential</Button></>}>{errorLine}</SettingsDialog>}
     {selected && dialog?.kind === "revoke" && <SettingsDialog open close={close} title={"Revoke " + selected.name + "?"}
       description="This stops access in Ryoni and asks Composio to revoke the provider’s tokens. Other apps using this connection may lose access. You’ll need to sign in again to reconnect."
       footer={<><Button size="sm" variant="ghost-muted" disabled={pending} onClick={() => open({ kind: "access", id: selected.id })}>Back</Button>

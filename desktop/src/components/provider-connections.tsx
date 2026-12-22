@@ -219,7 +219,7 @@ function AccountList({ call, providerId, refresh }: { call: EngineCall; provider
       const result = await call({ op: "omp-auth-remove", providerId, credentialId: account.credentialId });
       if (result?.ompAuthAccounts) {
         setAccounts(result.ompAuthAccounts);
-        refresh(result.ompAuthNotice ?? "Credential removed.");
+        refresh(result.ompAuthNotice ?? "Credential deleted.");
       }
     } finally { setBusy(false); setRemoving(undefined); }
   }
@@ -230,9 +230,9 @@ function AccountList({ call, providerId, refresh }: { call: EngineCall; provider
       {accounts?.map(account => <div className="credential-account" key={account.credentialId}>
         <span><strong>{account.label}</strong><small>{[account.detail, account.active ? "Active" : ""].filter(Boolean).join(" · ")}</small></span>
         {removing === account.credentialId ? <>
-          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove(account)}>{busy ? "Removing…" : "Confirm removal"}</Button>
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove(account)}>{busy ? "Deleting…" : "Confirm delete"}</Button>
           <Button size="sm" variant="ghost-muted" disabled={busy} onClick={() => setRemoving(undefined)}>Cancel</Button>
-        </> : <Button size="sm" variant="outline" disabled={busy} onClick={() => setRemoving(account.credentialId)}>Remove</Button>}
+        </> : <Button size="sm" variant="outline" disabled={busy} onClick={() => setRemoving(account.credentialId)}>Delete</Button>}
       </div>)}
     </div>
   );
