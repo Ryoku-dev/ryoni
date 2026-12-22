@@ -447,12 +447,16 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   // It was pressed once what there was to press is gone, or what was typed left its field.
   const typed = run.typed?.trim().split(/[\n\r\t]/)[0].slice(0, 40), tab = (controls: Control[]) => controls.find(c => /tab$/.test(c.role) && c.states?.includes("selected"))?.name;
   const count = (controls: Control[]) => on ? controls.filter(c => c.role === on.role && c.name === on.name).length : 0;
-  const holds = (controls: Control[]) => !!typed && controls.some(c => (c.role === "screen text" ? c.name : c.value)?.includes(typed));
+  // the picture of a terminal is read letter by letter, so its longest word has to do
+  const known = typing ? typed?.split(/\s+/).sort((a, b) => b.length - a.length)[0] : typed;
+  const holds = (controls: Control[]) => !!known && controls.some(c => (c.role === "screen text" ? c.name : c.value)?.includes(known));
+  // Delete takes what was selected
+  const picked = before.filter(c => c.name && c.states?.includes("selected") && !/tab$/.test(c.role));
   const gone = (look: Look, controls: Control[]) => {
     // another tab is only looked at
     const was = tab(before), renamed = look.windows.find(w => w.id === window)?.title !== title;
     if (was && tab(controls) !== was && controls.some(c => /tab$/.test(c.role) && c.name === was) || renamed && !tab(controls) && before.some(c => c.role === "document web")) return false;
-    return count(controls) < count(before) || holds(before) && !holds(controls) || !!typing && !emptyPrompt(before[0]?.name) && emptyPrompt(controls[0]?.name);
+    return count(controls) < count(before) || holds(before) && !holds(controls) || picked.some(p => !controls.some(c => c.role === p.role && c.name === p.name)) || !!typing && !emptyPrompt(before[0]?.name) && emptyPrompt(controls[0]?.name);
   };
   const watch = async () => {
     for (let times = 0, pace = Math.min(hold, 700), picture: string | undefined; run.answer === mine; pace = Math.min(pace * 1.05, 5000)) {
@@ -540,11 +544,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     first = await judge();
   };
   if (first.danger?.hand || first.danger?.ask) await again();
-  if (first.danger?.hand && first.about?.off && first.about.ref) {
-    // pointing at what is scrolled away brings it into view
-    await run.hands.point?.({ ref: first.about.ref }).catch(() => undefined);
-    await again();
-  }
+  if (first.danger?.hand && first.about?.off) throw new Error("That is scrolled out of view, and the owner has to see what they press. Scroll until it is in view, then write this line again.");
   const { danger } = first;
   if (danger?.hand) return handOver(run, line, danger.hand, first.about, "target" in step ? step.target : undefined, first.controls, hold, ready?.());
   if (danger?.ask && step.do === "key" && (step.repeat ?? 1) > 1) throw new Error("This needs the owner's yes, and one yes is for one press. Do it once.");

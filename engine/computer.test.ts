@@ -603,12 +603,13 @@ test("the owner is told about the screen as it is, and a pointer over a picture 
 });
 
 test("what the owner is to press is brought to them", async () => {
-  // below the fold: pointing at it scrolls it into view, where it has another ref
-  let scrolled = false;
-  const pointed: unknown[] = [], hands = { ...fakeHands([]), point: async (target: unknown) => { pointed.push(target); scrolled = true; } };
-  hands.look = async () => screen([scrolled ? button("e7", "Place order") : { ref: "e1", role: "button", name: "Place order", off: true }]);
-  assert.equal((await computerTask("Order it", { ...setup([turn(act("click e1"))]), hands, wait: 2000 })).hand, true);
-  assert.deepEqual(pointed, [{ ref: "e1" }, { ref: "e7" }]);
+  // below the fold: they cannot judge what they cannot see
+  let down = false, told = "";
+  const pointed: unknown[] = [], hands = { ...fakeHands([], { scroll: () => { down = true; } }), point: async (target: unknown) => { pointed.push(target); } };
+  hands.look = async () => screen([down ? button("e7", "Place order") : { ref: "e1", role: "button", name: "Place order", off: true }]);
+  assert.equal((await computerTask("Order it", { ...setup([turn(act("click e1")), (context: any) => { told = said(context); return turn(act('scroll down 9\nclick "Place order"')); }]), hands, wait: 2000 })).hand, true);
+  assert.match(told, /scrolled out of view/);
+  assert.deepEqual(pointed, [{ ref: "e7" }]);
   computerControl("cancel");
   await computerSettled();
   // behind another window
@@ -629,15 +630,30 @@ test("what the owner sent is not taken for unsent text, and a command they had t
   await asked("Press enter to send the message in Ana if it looks right.");
   computerControl("cancel");
   await computerSettled();
-  let line = "~ $ make clean";
-  const shell = fakeHands([]);
-  shell.look = async () => screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: { ...image, data: line } as any, typing: "open" });
-  shell.words = async () => [{ role: "screen text", name: line, box: [5, 700, 60, 12] }];
-  assert.equal((await computerTask("Run it", { ...setup([turn(act("key enter")), done("Ran.")]), hands: shell, wait: 2000 })).hand, true);
-  await new Promise(resolve => setTimeout(resolve, 40));
-  line = "~ $";
+  // Starship's prompt is not known as one, and the picture was read badly
+  for (const [before, after, typed] of [["~ $ make clean", "~ $", ""], [":| nake clean", ":|", "type make clean\n"]]) {
+    let line = before;
+    const shell = fakeHands([]);
+    shell.look = async () => screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: { ...image, data: line } as any, typing: "open" });
+    shell.words = async () => [{ role: "screen text", name: line, box: [5, 700, 60, 12] }];
+    assert.equal((await computerTask("Run it", { ...setup([turn(act(`${typed}key enter`)), done("Ran.")]), hands: shell, wait: 2000 })).hand, true);
+    await new Promise(resolve => setTimeout(resolve, 40));
+    line = after;
+    await computerSettled();
+    assert.equal(computerStatus()?.reply, "Ran.");
+  }
+  // a file that was deleted with a key
+  const file = (name: string, selected = true): Control => ({ role: "grid cell", name, states: selected ? ["selected"] : [] }), folder = (...files: Control[]) => screen(files, { windows: [{ id: "a1", app: "org.gnome.Nautilus", title: "Work", focused: true }] });
+  let look = folder(file("april.txt"), file("may.txt", false));
+  const files = fakeHands([]);
+  files.look = async () => structuredClone(look);
+  assert.equal((await computerTask("Delete April", { ...setup([turn(act("key delete")), done("Gone.")]), hands: files, wait: 2000 })).hand, true);
+  look = folder(file("april.txt", false), file("may.txt"));
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(computerStatus()?.hand, true, "another one was only selected");
+  look = folder(file("may.txt"));
   await computerSettled();
-  assert.equal(computerStatus()?.reply, "Ran.");
+  assert.equal(computerStatus()?.reply, "Gone.");
 });
 
 // Going on too early makes the agent work under the owner's hands.
