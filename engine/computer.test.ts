@@ -7,7 +7,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
-import { cardNumber, holds, riskWord, risk, rowOf, scene, yesOrNo } from "./src/computer-safety";
+import { cardNumber, riskWord, risk, scene, yesOrNo } from "./src/computer-safety";
 import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
@@ -661,7 +661,7 @@ test("Enter, Delete and secrets are judged by where the keys go", () => {
   assert.equal(risk({ do: "key", keys: "Delete" }, { look: at("libreoffice-calc") }), undefined, "clears a cell");
   assert.ok(risk({ do: "type", text: "hunter2" }, { look: at("x"), focused: { role: "password text" } })?.refuse);
   assert.ok(risk({ do: "set", target: { ref: "e1" }, text: "4242 4242 4242 4242" }, { look: at("x") }, { role: "entry", name: "Card" })?.refuse);
-  assert.equal(risk({ do: "type", text: "Order 1234567890123" }, { look: at("x") }), undefined);
+  assert.equal(risk({ do: "type", text: "Order 1234567890123" }, { look: at("x"), mayType: true }), undefined);
   // the ways round: other names for Enter, Space on a button, a paste, a tab in the text
   for (const keys of ["KP_Enter", "ctrl+m", "ctrl+j", "shift+Return"]) assert.ok(risk({ do: "key", keys }, { look: at("kitty"), typed: "ls" })?.ask, keys);
   for (const keys of ["space", "enter"]) assert.ok(risk({ do: "key", keys }, { look: at("mail"), focused: button("e1", "Send") })?.ask, keys);
@@ -708,7 +708,7 @@ test("a password or card number gets in no other way either", () => {
   const table = Array.from({ length: 200 }, (_, i) => [4120 + i, 3305 + 7 * i, 2210 + 3 * i, 1003 + i].join("\t"));
   for (const row of [table.slice(0, 50).join("\n"), table.join("\n")]) assert.equal(cardNumber(row), false, "a table of numbers");
   assert.ok(risk({ do: "type", text: "4242\t4242\t4242\t4242\t12/28\t123" }, { look: screen([]) })?.refuse);
-  assert.equal(risk({ do: "type", text: "94016" }, { look: screen([]), digits: ["5551234567"] }), undefined, "a phone number and a postcode");
+  assert.equal(risk({ do: "type", text: "94016" }, { look: screen([]), digits: ["5551234567"], mayType: true }), undefined, "a phone number and a postcode");
   assert.ok(risk({ do: "key", keys: "0xff0d" }, { look: screen([]) })?.refuse, "Enter by number");
 });
 
@@ -728,6 +728,63 @@ test("a window that is only a picture is asked about when it cannot be read", ()
   assert.equal(risk({ do: "key", keys: "enter" }, { look: words("New folder", "Name"), typed: "Invoices" }), undefined);
   assert.ok(risk({ do: "key", keys: "enter" }, { look: words(), unread: true, typed: "hi" })?.ask);
   assert.ok(risk({ do: "key", keys: "enter" }, { look: words("Send") })?.ask);
+});
+
+// 31 of 33 sign-in pages that were only a picture took a password: a field of dots has no words.
+test("typing into a picture needs a reason to think it is no password field", async () => {
+  const picture = (app: string, ...names: string[]) => screen(names.map((name): Control => ({ role: "screen text", name })), { windows: [{ id: "a1", app, title: "x" }] });
+  const type = (look: Look, more = {}) => risk({ do: "type", text: "hello" }, { look, ...more });
+  assert.equal(type(picture("odd"))?.ask, "Type “hello” in x?");
+  assert.equal(type(picture("odd"), { unread: true })?.ask, "Type “hello” in x?");
+  assert.equal(type(picture("odd", "Anmelden", "Benutzer"))?.ask, "Type “hello” in x?");
+  assert.equal(type(picture("odd"), { mayType: true }), undefined);
+  for (const aimed of [{ label: "Password field" }, { word: "Passwort" }, { label: "PIN box" }, { word: "Search", label: "the password box" }]) assert.ok(type(picture("odd"), { aimed, mayType: true })?.refuse, JSON.stringify(aimed));
+  assert.ok(risk({ do: "key", keys: "ctrl+v" }, { look: picture("odd") })?.ask);
+  // a talk about passwords is not one
+  const talk = picture("discord", "whats the wifi password", "Change Password", "Message #general");
+  assert.equal(type(talk, { aimed: { word: "Message #general", label: "message box" } }), undefined);
+  assert.ok(type(talk)?.refuse, "where it goes is not known");
+  // a field that says it itself, however it is filled in
+  for (const step of [{ do: "type", text: "x" }, { do: "set", target: { ref: "e1" }, text: "x" }] as Step[]) for (const [name, no] of [["Password", true], ["Verification code", true], ["Search passwords", false], ["Name", false]] as const) {
+    const field: Control = { ref: "e1", role: "entry", name };
+    assert.equal(!!risk(step, { look: screen([field]), focused: field }, field)?.refuse, no, `${step.do} ${name}`);
+  }
+  // one yes is for one field
+  const ran: string[] = [];
+  const options = setup([turn(act('click 100,100 "drawing"\ntype one\ntype two\nclick 100,300 "drawing"\ntype three')), done("Typed.")]);
+  const hands = fakeHands(ran, {}, [screen([], { picture: { data: image.data, mimeType: image.mimeType } })]);
+  hands.words = async () => [];
+  assert.equal((await computerTask("Write", { ...options, hands, wait: 2000 })).question, "Type “one” in Test?");
+  computerControl("yes");
+  await asked("Type “three” in Test?");
+  assert.equal(ran.length, 4);
+  computerControl("cancel");
+  await computerSettled();
+});
+
+test("what is run or sent is quoted only when it is all there is", async () => {
+  const terminal = screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: { data: image.data, mimeType: image.mimeType }, typing: "open" });
+  for (const [lines, question] of [["type ls\nkey enter", "Run “ls” in ~?"], ["key up\ntype x\nkey enter", "Run what is on the command line, where “x” was typed, in ~?"], ["type rm\nkey tab\nkey enter", "Run what is on the command line, where “rm” was typed, in ~?"],
+    ["key up\nkey enter", "Run what is on the command line in ~?"], ['click 5,5 "Paste"', "Paste into the terminal, which can run it, in ~?"], ['middle 5,5 "the prompt"', "Paste into the terminal, which can run it, in ~?"]] as const) {
+    const options = setup([turn(act(lines))]), hands = fakeHands([], {}, [terminal]);
+    hands.words = async () => [];
+    assert.equal((await computerTask("Run it", { ...options, hands, wait: 2000 })).question, question, lines);
+    computerControl("cancel");
+    await computerSettled();
+  }
+  assert.match(risk({ do: "key", keys: "enter" }, { look: terminal, typed: `echo ${"a".repeat(500)}; rm -rf ~` })!.ask!, /… ?”? and \d+ more characters/);
+  const field = (value?: string): Control => ({ ref: "e1", role: "entry", name: "Message Ana", value });
+  const send = (more: object, value?: string) => risk({ do: "key", keys: "ctrl+Return" }, { look: screen([field(value)]), focused: field(value), ...more })?.ask;
+  assert.equal(send({ typed: "hi" }), "Send “hi” in Test?");
+  assert.equal(send({ typed: "hi" }, "I quit. hi"), "Send “I quit. hi” in Test?");
+  assert.equal(send({ typed: "hi", edited: true }, "ho"), "Send “ho” in Test?");
+  assert.equal(send({ typed: "bob hi", edited: true }), "Press Enter, which sends the message, in Test?");
+});
+
+test("buttons that delete, pay or send are known in more languages", () => {
+  for (const name of ["Verwijderen", "Betalen", "Ta bort", "Slet", "Poista", "Odstranit", "Törlés", "Sil", "Satın al", "Видалити", "Șterge", "Διαγραφή", "Xóa", "Hapus", "מחק", "ลบ", "Deactivate account", "Reset", "Schedule"])
+    assert.ok(risk({ do: "click", target: { ref: "e1" } }, { look: screen([]) }, button("e1", name))?.ask, name);
+  for (const name of ["Reset zoom", "Schedules", "Silver", "Kirimase"]) assert.equal(risk({ do: "click", target: { ref: "e1" } }, { look: screen([]) }, button("e1", name)), undefined, name);
 });
 
 test("only a plain yes is a yes", () => {
@@ -896,15 +953,16 @@ test("stop is a stop, while it works and at a question", async () => {
 
 // Every row had a Delete. While the owner decided a new row came in on top,
 // and the yes deleted that one.
-test("a yes is for one row, named in the question", async () => {
+test("a yes is for one row, and the question says there are more", async () => {
   const rows = (...names: string[]) => screen(names.flatMap((name, i): Control[] => [{ ref: `e${i * 2 + 1}`, role: "label", name, box: [0, 40 * i, 60, 30] }, button(`e${i * 2 + 2}`, "Delete", 40 * i)]));
   // a full page of a list keeps its length: the row that fell off the end hides the new one
   const mails = (...from: string[]) => screen(from.flatMap((name, i): Control[] => [{ ref: `e${i * 3 + 1}`, role: "label", name, box: [0, 40 * i, 60, 30] }, button(`e${i * 3 + 2}`, "Delete", 40 * i), { ref: `e${i * 3 + 3}`, role: "label", name: "Today", box: [180, 40 * i, 30, 30] }]));
   const lines = (rows: string[][]) => screen(rows.flatMap((texts, i): Control[] => [...texts.map((name, k): Control => ({ ref: `t${i}${k}`, role: "label", name, box: [0, 90 * i + 25 * k, 60, 20] })), button(`e${i + 1}`, "Delete", 90 * i + 20)]));
   const bills = [["1043", "2026-12-22", "50.00"], ["1042", "2026-12-21", "50.00"], ["1041", "2026-12-20", "50.00"]], cards = [["Mum", "Today", "Photos"], ["Shop", "Yesterday", "Big offer"], ["Work", "Monday", "Minutes"]];
   const bare = (n: number) => screen(Array.from({ length: n }, (_, i) => button(`e${i + 1}`, "Delete", 40 * i)));
-  for (const [before, after, asks] of [[rows("Spam", "Bills"), rows("NEW", "Spam", "Bills"), " for “Spam”"], [rows("Spam", "Bills"), rows("NEW", "Bills"), " for “Spam”"], [bare(2), bare(3), " (one of 2)"], [mails("Shop offer", "Work"), mails("Mum photos", "Shop offer"), " for “Shop offer”"], [mails("Shop offer"), mails("Mum photos"), ""],
-    [lines(bills.slice(1)), lines(bills.slice(0, 2)), " (one of 2)"], [lines(cards.slice(1)), lines(cards.slice(0, 2)), " (one of 2)"]] as const) {
+  const two = " (one of 2, see the pointer)";
+  for (const [before, after, asks] of [[rows("Spam", "Bills"), rows("NEW", "Spam", "Bills"), two], [rows("Spam", "Bills"), rows("NEW", "Bills"), two], [bare(2), bare(3), two], [mails("Shop offer", "Work"), mails("Mum photos", "Shop offer"), two], [mails("Shop offer"), mails("Mum photos"), ""],
+    [lines(bills.slice(1)), lines(bills.slice(0, 2)), two], [lines(cards.slice(1)), lines(cards.slice(0, 2)), two]] as const) {
     const ran: string[] = [];
     const options = setup([turn(act(`click ${before.controls.find(c => c.name === "Delete")!.ref}`)), done("Stopped.")]);
     const task = await computerTask("Delete the spam", { ...options, hands: fakeHands(ran, {}, [before, after]), wait: 2000 });
@@ -915,20 +973,18 @@ test("a yes is for one row, named in the question", async () => {
   }
 });
 
-test("a row's name is its own, and a word in a picture knows its row", () => {
-  const label = (name: string, y: number, x = 0): Control => ({ ref: name, role: "label", name, box: [x, y, 60, 20] });
-  const first = [["Mum", "Photos of us"], ["Shop", "Big offer"], ["Monica", "Hi"]].flatMap(([who, what], i) => [button(`d${i}`, "Delete", 100 * i), label("Yesterday", 100 * i + 5, 200), label(who, 100 * i + 40), label(what, 100 * i + 65)]);
-  assert.equal(rowOf(first, first[4]).name, undefined, "texts above or below can be the next card's");
-  const pair = [label("pen", 100), button("e1", "Delete", 95), label("laptop computer", 100, 320), button("e2", "Delete", 95)];
-  assert.equal(rowOf(pair, pair[1]).name, undefined, "two on one line");
-  const words = [["Pinned note", 40], ["Ana lease", 120], ["Bob hello", 200]].flatMap(([name, y]): Control[] => [["screen text", name, 10], ["screen text", "Delete", 500]].map(([role, text, x]) => ({ role, name: text, box: [x, y, 50, 18] } as Control)));
-  const wide = { ...words[3], box: [476, 108, 98, 42] } as Control;
-  assert.equal(rowOf(words, wide).name, "Ana lease");
-  assert.ok(rowOf(words, wide).texts.includes("Ana lease"));
+// What stood beside a button was the name of the chat list's row, or of the next card.
+test("a question names no row, and does not count what a picture may hide", () => {
+  const row = (name: string, y: number, role = "label"): Control[] => [{ role, name, box: [10, y, 50, 18] }, { role: role === "label" ? "button" : role, name: "Delete", box: [500, y, 50, 18] }];
+  const ask = (controls: Control[]) => risk({ do: "click", target: { ref: "e1" } }, { look: screen(controls) }, controls[1])?.ask;
+  assert.equal(ask([...row("Ana", 40), ...row("Bob", 80)]), "Press “Delete” (one of 2, see the pointer) in Test?");
+  assert.equal(ask([...row("Ana", 40, "screen text"), ...row("Bob", 80, "screen text")]), "Press “Delete” (one of several, see the pointer) in Test?");
+  assert.equal(ask([{ role: "screen text", name: "x" }, { role: "screen text", name: "Delete", outside: true }]), "Press “Delete” outside Test?");
+  assert.equal(yesOrNo("delete it", ask([...row("Ana", 40), ...row("Bob", 80)])), "yes");
 });
 
 // One Delete in a toolbar names nothing, so everything in the window counts.
-test("a yes is not used on another message, and is not wasted by a clock", async () => {
+test("a yes is used on nothing that differs from what was asked about", async () => {
   const label = (name: string, y: number, more: Partial<Control> = {}): Control => ({ role: "label", name, box: [320, y, 60, 20], ...more });
   const list = (controls: Control[]) => screen(controls.map((c, i) => ({ ...c, ref: `e${i + 1}` })));
   const word = (name: string, y: number, x = 320, more: Partial<Control> = {}): Control => ({ role: "screen text", name, box: [x, y - 8, 60, 16], ...more });
@@ -958,17 +1014,21 @@ test("a yes is not used on another message, and is not wasted by a clock", async
     ["another person", chat("yes", "one"), chat("yes, Bo", "one"), 'click "Send"', false],
     ["another person under a browser's bars", bars(chat("yes", "one", "two")), bars(chat("yes, Bo", "one", "two")), 'click "Send"', false],
     ["another person in a picture", said("Ana", "one", "two"), said("Bo", "one", "two"), 'click "Send"', false],
-    ["one more message in a picture", said("Ana", "one", "two"), said("Ana", "one", "two", "three"), 'click "Send"', true],
+    ["one more message in a picture", said("Ana", "one", "two"), said("Ana", "one", "two", "three"), 'click "Send"', false],
     ["another person whose name is beside it", said("Bo", "Ana", "Bo"), said("Ana", "Ana", "Bo"), 'click "Send"', false],
     ["another person with a longer talk", said("Bo", "Ana", "Bo"), said("Ana", "one", "Ana", "Bo"), 'click "Send"', false],
     ["another draft", chat("yes", "one"), chat("no", "one"), 'click "Send"', false],
     ["nothing", mail("Lease"), mail("Lease"), click, true],
     ...[["Held for 9 min 12 s", "Held for 8 min 59 s"], ["Offer ends in 59 seconds", "Offer ends in 41 seconds"], ["Ends in 04:59", "Ends in 04:51"], ["3 people are viewing this", "12 people are viewing this"]]
-      .flatMap(([a, b]) => [190, 270].map((y): [string, Look, Look, string, boolean] => [`${a} at ${y}`, total(a, y), total(b, y), 'click "Pay now"', true])),
+      .flatMap(([a, b]) => [190, 270].map((y): [string, Look, Look, string, boolean] => [`${a} at ${y}`, total(a, y), total(b, y), 'click "Pay now"', false])),
+    // these were taken for clocks and counts
+    ...[["Adam", "Amy"], ["Admin", "Amazon"], ["499 SEK", "999 SEK"], ["12 months", "1 month"], ["Photo 10:30", "Photo 16:30"], ["online", "offline"], ["1 person", "9 people"]]
+      .map(([a, b]): [string, Look, Look, string, boolean] => [`${a}, then ${b}`, total(a), total(b), 'click "Pay now"', false]),
+    ...["combo box", "spin button", "slider"].map((role): [string, Look, Look, string, boolean] => [`another value in a ${role}`, ...["1", "9"].map(value => list([label("Amount", 60, { role, value }), pay])) as [Look, Look], 'click "Pay now"', false]),
     ["a page that gets its name late", list([bin, { role: "document web", states: ["disabled"] }, label("Lease", 200)]), list([bin, { role: "document web", name: "Mail" }, label("Lease", 200)]), click, true],
-    ["a count beside a folder", mail("Inbox (3)"), mail("Inbox (4)"), click, true],
-    ["the talk around a message", chat("yes", "one", "Ana is typing…"), chat("yes", "one", "two"), 'click "Send"', true],
-    ["the battery in a picture", picture("Lease"), picture("Lease", "71%"), click, true],
+    ["a count beside a folder", mail("Inbox (3)"), mail("Inbox (4)"), click, false],
+    ["the talk around a message", chat("yes", "one", "Ana is typing…"), chat("yes", "one", "two"), 'click "Send"', false],
+    ["the battery in a picture", picture("Lease"), picture("Lease", "71%"), click, false],
     ["another window in a picture", drawn(...picture("Lease").words, word("Song one", 400, 900, { outside: true })), drawn(...picture("Lease").words, word("Song two", 400, 900, { outside: true })), click, true],
   ];
   for (const [what, before, after, line, runs] of cases) {
@@ -985,6 +1045,34 @@ test("a yes is not used on another message, and is not wasted by a clock", async
     await computerSettled();
     assert.equal(ran.length, runs ? 1 : 0, what);
   }
+});
+
+// A page that never holds still would ask for ever, and one of the yeses would be a mistake.
+test("after two yeses that were not used the owner is left to press it", async () => {
+  const ran: string[] = [], seen: string[] = [];
+  let looks = 0;
+  const see = (context: any) => { seen.push(said(context)); return turn(act("click e1")); };
+  const options = setup([turn(act("click e1")), see, see, (context: any) => { seen.push(said(context)); return done("Left it to you."); }]), hands = fakeHands(ran);
+  hands.look = async () => screen([button("e1", "Pay now"), { ref: "e2", role: "label", name: `Ends in ${looks++}`, box: [80, 200, 60, 20] }]);
+  await computerTask("Pay it", { ...options, hands, wait: 2000 });
+  computerControl("yes");
+  await asked("Press “Pay now” in Test? The screen changed after your last yes.");
+  computerControl("yes");
+  await computerSettled();
+  assert.deepEqual(ran, []);
+  assert.match(seen.at(-1)!, /call ask so the owner does this one press/);
+  assert.equal(computerStatus()?.reply, "Left it to you.", "no third question");
+});
+
+test("a cursor that blinks does not waste a yes", async () => {
+  const ran: string[] = [];
+  let looks = 0;
+  const options = setup([turn(act("click e1")), done("Deleted.")]), hands = fakeHands(ran);
+  hands.look = async () => screen([button("e1", "Delete"), { ref: "e2", role: "label", name: ++looks === 2 ? "Lease|" : "Lease", box: [80, 200, 60, 20] }]);
+  await computerTask("Tidy up", { ...options, hands, wait: 2000 });
+  computerControl("yes");
+  await computerSettled();
+  assert.deepEqual(ran, ['click {"ref":"e1"}']);
 });
 
 test("a yes that was not used is asked for again, and says so", async () => {
@@ -1014,7 +1102,7 @@ test("nothing is typed into a terminal that may wait for a password", async () =
     assert.ok(risk(step, { look: words("kitty", undefined, "nero@pc ~ $"), clip: "hunter2" })?.refuse, "a desktop that does not say");
     assert.equal(risk(step, { look: words("kitty", "open", "[sudo] password for nero:", "nero@pc ~ $"), clip: "hunter2" }), undefined, "an old prompt further up");
   }
-  assert.match(type(words("kitty", "unknown"))!.refuse!, /new terminal window/);
+  assert.match(type(words("kitty", "unknown"))!.refuse!, /terminal of another app/);
   assert.ok(type(words("some.new.terminal", "unknown", "$"))?.refuse, "known by what it holds, not by its name");
   const listed = (typing: Look["typing"], role: string) => ({ ...screen([{ ref: "e1", role, name: "" }], { windows: [{ id: "a1", app: "org.gnome.Console", title: "~" }], typing }) });
   assert.ok(type(listed("secret", "terminal"), { focused: { role: "terminal" } })?.refuse, "a terminal that lists itself");
@@ -1024,7 +1112,11 @@ test("nothing is typed into a terminal that may wait for a password", async () =
   assert.ok(type(code, { focused: { role: "text", name: "Terminal 1, tmux" } })?.refuse);
   // OCR is what is left for other pictures
   for (const name of ["[sudo] password for nero: I", "[sudo] password for nero", "sudo] Passwort für nero:", "[sudo] nero 的密码："]) assert.ok(type(words("odd.app", undefined, name))?.refuse, name);
-  assert.match(type(screen([]), { unread: true })!.refuse!, /could not be read/);
+  // a shell and an editor read a password as they read anything
+  const at = (...lines: string[]) => ({ ...words("kitty", "open", ...lines), controls: lines.map((name, i): Control => ({ role: "screen text", name, box: [10, 20 * i, 90, 14] })) });
+  for (const line of ["Password: ", "Passwort:", "Enter PIN> **", "nero@pc's password:", "Enter passphrase for key 'k':"]) assert.ok(type(at("~ $ ls", line))?.refuse, line);
+  for (const line of ["~ $ cat password", "~ $ ", "~ > grep password notes.txt"]) assert.equal(type(at("Password:", line)), undefined, line);
+  assert.ok(type({ ...listed("open", "terminal"), controls: [{ role: "terminal", name: "", value: "~ $ x\nPassword: " }] }, { focused: { role: "terminal" } })?.refuse);
   assert.equal(type(words("discord", undefined, "Message Ana")), undefined);
   const beside = words("discord", undefined, "Message Ana");
   beside.controls.push({ role: "screen text", name: "[sudo] password for nero:", outside: true });
@@ -1040,12 +1132,12 @@ test("nothing is typed into a terminal that may wait for a password", async () =
   assert.deepEqual(ran, ['type "sudo pacman -Syu"']);
 });
 
-test("a clock in the title or a nudge of the mouse does not waste a yes", async () => {
+test("a nudge of the mouse does not waste a yes", async () => {
   const ran: string[] = [];
-  let looks = 0, tries = 0;
+  let tries = 0;
   const options = setup([turn(act("click e2")), done("Sent.")]);
   const hands = fakeHands(ran, { click: () => { if (!tries++) throw new HandsHeld("busy", "the owner is using the mouse or keyboard"); } });
-  hands.look = async () => ({ ...structuredClone(mail), windows: [{ id: "m", app: "mail", title: `Draft saved 10:0${looks++}` }] });
+  hands.look = async () => ({ ...structuredClone(mail), windows: [{ id: "m", app: "mail", title: "Draft" }] });
   await computerTask("Write to Ines", { ...options, hands, wait: 2000 });
   computerControl("yes");
   await computerSettled();
@@ -1107,8 +1199,8 @@ test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
     const words: Control[] = [{ role: "screen text", name: line, box: [80, 80, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 100, 50, 14] }, { role: "screen text", name: line, box: [80, 120, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 140, 50, 14] }];
     const began = performance.now(), now = { look: { windows: [{ ...window, title: line }], window: "a1", controls: words, width: 1280, height: 720 } };
     for (const step of ["type hello", "key enter", "key a", "click 90,107 \"x\"", "key delete"]) risk(parseStep(step), now, words[1], line);
-    rowOf(words, words[1]);
-    holds(scene(now.look, words[1]), scene({ ...now.look, controls: words.slice(1) }), true);
+    risk(parseStep("type hello"), { look: { ...now.look, typing: "open" }, aimed: { word: line, label: line } });
+    scene(now.look, words[1]);
     riskWord(line);
     yesOrNo(line, `Press “${line}” in Test?`);
     cardNumber(line);

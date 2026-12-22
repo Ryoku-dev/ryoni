@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { breaks, cardNumber, pastes, pressesFocus, holds, risk, rowOf, scene, yesOrNo, type Risk } from "./computer-safety";
+import { breaks, cardNumber, pastes, pressesFocus, risk, scene, twins, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -189,10 +189,13 @@ interface Run {
   read?: string[];
   focused?: Control;
   typed?: string;
+  edited?: boolean;
   clip?: string;
   digits?: string[];
-  // the last yes was not used, since the screen had changed
-  changed?: boolean;
+  aimed?: { word?: string; label?: string };
+  mayType?: boolean;
+  // yeses that were not used since the screen had changed, by step
+  unused?: Map<string, number>;
   // the step waiting for the owner's yes
   answer?: (said: string) => void;
 }
@@ -415,11 +418,14 @@ function answerStep(run: Run, said: string) {
   answer?.(said);
 }
 
+const pressThemselves = "The screen changed after two yeses to this step, so it is not run. Do not try it again: call ask so the owner does this one press themselves.";
+
 async function permitted(run: Run, danger: Risk, target?: Target) {
   if (danger.refuse) throw new Error(danger.refuse);
   if (target) void run.hands.point?.(target).catch(() => undefined);
-  const again = run.changed ? " The screen changed after your last yes." : "";
-  run.changed = false;
+  const unused = run.unused?.get(danger.act!) ?? 0;
+  if (unused > 1) throw new Error(pressThemselves);
+  const again = unused ? " The screen changed after your last yes." : "";
   const said = await askOwner(run, danger.ask! + again);
   if (said === "yes") return;
   throw new Error(said === "no" ? `The owner was asked "${danger.ask}" and said no. Do not try it another way.`
@@ -456,12 +462,11 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
       control = found;
     }
     const label = "target" in step && "at" in step.target ? step.target.label : undefined;
-    // a terminal says itself where its keys go; its output scrolls on while the owner decides
-    const words = run.look!.controls.length || /^(scroll|wait|window|open|hover)$/.test(step.do) || keys && run.look!.typing === "open" ? [] : await pictureWords(run);
+    const words = run.look!.controls.length || /^(scroll|wait|window|open|hover)$/.test(step.do) || step.do === "key" && !pressesFocus(step.keys) && !pastes(step.keys) && !/^(shift\+)?.$/u.test(step.keys) ? [] : await pictureWords(run);
     const look = words?.length ? { ...run.look!, controls: words } : run.look!;
-    const danger = risk(step, { look, unread: !words, focused: run.focused, typed: run.typed, clip: run.clip, digits: run.digits }, control, label);
+    const danger = risk(step, { look, unread: !words, focused: run.focused, aimed: run.aimed, mayType: run.mayType, typed: run.typed, edited: run.edited, clip: run.clip, digits: run.digits }, control, label);
     const about = keys ? run.focused : control;
-    return { danger, about, row: about && rowOf(look.controls, about), window: look.window, scene: scene(look, about) };
+    return { danger, about, count: about ? twins(look.controls, about) : 0, window: look.window, scene: scene(look, about) };
   };
   let first = await judge();
   if (first.danger?.ask && run.moved) {
@@ -474,12 +479,15 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   // model reads the screen again and the owner is asked again.
   const agreed = async () => {
     await afterYes(run, first.window, signal);
-    const now = await judge(), far = [0, 1].some(i => Math.abs((now.about?.box?.[i] ?? 0) - (first.about?.box?.[i] ?? 0)) > 12);
-    if (now.danger?.act !== danger!.act || now.window !== first.window || !holds(first.scene, now.scene, danger!.sends) || now.about?.name !== first.about?.name || now.about?.role !== first.about?.role
-      || now.row?.count !== first.row?.count || String(now.row?.texts) !== String(first.row?.texts) || (first.row?.count ?? 0) > 1 && far)
-    {
-      run.changed = true;
-      throw new Error("The screen changed while the owner was deciding, so this was not run. Read it again; if it is still right, do it again and they are asked once more.");
+    // a cursor that blinks or a button that was pointed at is back in a moment
+    for (let tries = 0; ; tries++) {
+      const now = await judge(), moved = [0, 1].some(i => Math.abs((now.about?.box?.[i] ?? 0) - (first.about?.box?.[i] ?? 0)) > 12);
+      if (now.danger?.act === danger!.act && now.window === first.window && now.scene === first.scene
+        && now.about?.name === first.about?.name && now.about?.role === first.about?.role && !(first.count > 1 && moved)) break;
+      if (tries < 2) { await sleep(350, signal); await takeLook(run, {}, signal); continue; }
+      const unused = (run.unused?.get(danger!.act!) ?? 0) + 1;
+      (run.unused ??= new Map()).set(danger!.act!, unused);
+      throw new Error(unused > 1 ? pressThemselves : "The screen changed while the owner was deciding, so this was not run. Read it again; if it is still right, do it again and they are asked once more.");
     }
   };
   if (danger) {
@@ -499,19 +507,28 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     if (danger && tries < 3 && (step.do === "click" && !step.count || step.do === "key") && !/cut short/.test(error.message)) { await agreed(); continue; }
     throw new Error("The owner used the mouse or keyboard just now, so this was not run. Check what they changed.");
   }
+  if (danger) run.unused?.delete(danger.act!);
   // what was typed can be a code or an address: the saved task keeps only how much
   said(task, "text" in step ? `${step.do === "set" ? `set “${control?.name ?? "a field"}”` : "type"} (${step.text.length} characters)` : line.slice(0, 160));
-  if (step.do === "click" || step.do === "focus") run.focused = control && textual(control.role) ? control : undefined;
-  if (step.do === "set") { run.focused = control; run.typed = step.text; }
+  if (step.do === "click" || step.do === "focus") {
+    run.focused = control && textual(control.role) ? control : undefined;
+    run.aimed = { word: control?.role === "screen text" ? control.name : undefined, label: "at" in step.target ? step.target.label : undefined };
+  }
+  if (step.do === "set") { run.focused = control; run.typed = step.text; run.edited = false; }
   if (step.do === "type") run.typed = `${run.typed ?? ""}${step.text}`;
   if (step.do === "key" && pastes(step.keys)) run.typed = `${run.typed ?? ""}${run.clip ?? "what was on the clipboard"}`;
   if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
   if ("text" in step) run.digits = /^[\d\s-]+$/.test(step.text) ? [...run.digits ?? [], ...step.text.trim().split("\t")].slice(-4) : undefined;
   if (step.do === "key" && !/tab/i.test(step.keys)) run.digits = undefined;
-  if (danger || step.do === "key" && /enter|return/i.test(step.keys)) run.typed = undefined;
+  // what was typed is all there is only while nothing else touched the line
+  if (step.do === "key" ? !/^(shift\+)?.$|enter|return|escape/iu.test(step.keys) : run.typed && !/^(type|set|scroll|wait|hover)$/.test(step.do)) run.edited = true;
+  // a yes to type in a picture's field ends where the field may be another one
+  if (danger?.typing) run.mayType = true;
+  if (step.do === "type" ? /[\t\n\r]/.test(step.text) : step.do !== "scroll" && step.do !== "wait" && step.do !== "hover" && !(step.do === "key" && /^(shift\+)?.$|backspace|space|left|right|home|end/iu.test(step.keys))) run.mayType = false;
+  if (danger && !danger.typing || step.do === "key" && /enter|return/i.test(step.keys)) { run.typed = undefined; run.edited = false; }
   if (step.do === "key" && /tab/i.test(step.keys) || step.do === "type" && step.text.includes("\t")) run.focused = undefined;
   run.moved = true;
-  if (step.do === "window" || step.do === "open") run.look = run.focused = undefined;
+  if (step.do === "window" || step.do === "open") run.look = run.focused = run.aimed = undefined;
 }
 
 // Yes is often a click, which leaves the owner's hand on the mouse and Ryoni in
@@ -980,6 +997,7 @@ export function computerControl(action: "pause" | "resume" | "cancel" | "yes" | 
   if ((action === "yes" || action === "no") && task.question) {
     if (run.answer) answerStep(run, action);
     else {
+      run.unused = undefined;
       run.feedback = `You asked: ${task.question}\nThe owner says: ${action}`;
       carryOn(run, options);
     }
