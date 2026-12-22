@@ -325,7 +325,7 @@ const fixture = String.raw`
     if (request.op === "ryoku-native" && view === "action-chip-off") return { ...result, ryokuNative: { shell: false } };
     if (request.op === "ryoku-native" && !style) return { ...result, ryokuNative: { shell: !view.startsWith("welcome") || view === "welcome-ryoku" } };
     // The Ryoku offer only appears where the desktop agent manifest is live.
-    if (view === "offer" && request.op === "ryoku-agent-info") return { ...result, ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
+    if ((view === "offer" || view === "action-chip") && request.op === "ryoku-agent-info") return { ...result, ryokuAgentInfo: { manifest: { version: 1, live: true, operations: [] } } };
     if (request.op === "ryoku-native" && style) {
       const look = window.looks[style];
       if (!look) throw new Error("No palette " + style);
@@ -1893,6 +1893,11 @@ async function check(capture) {
     assert.match(note, /then try again/, "with one next step");
     assert.doesNotMatch(note, /unavailable here|Error|ENOENT/, "and no raw engine text");
     await picture("action-chip-failed");
+    // A desktop that answers nothing leaves the chip off, with the reason on it.
+    await load("action-chip-idle,ryoku-dark");
+    await until(() => document.querySelector(".answer-action")?.getAttribute("aria-disabled") === "true");
+    await click(".answer-action");
+    await until(() => [...document.querySelectorAll("[role=status]")].some(el => el.textContent.includes("Open a Ryoku desktop session")));
     // A machine that is not running Ryoku says so instead of dropping the button out of the answer.
     await load("action-chip-off,ryoku-dark");
     await until(() => !!document.querySelector(".answer-action-note"));

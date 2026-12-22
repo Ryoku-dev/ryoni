@@ -76,3 +76,19 @@ export function useRyokuNative(preferences: RyokuPreferences | undefined, theme:
   }, [reduceMotion]);
   return { status, ready, machines: !!(preferences?.machines && status?.shell && status.ryoport) };
 }
+
+let liveCheck: { expires: number; value: Promise<boolean> } | undefined;
+/** Whether a desktop session answers, asked once for every chip in the chat. */
+export function useRyokuLive() {
+  const [live, setLive] = useState<boolean>();
+  useEffect(() => {
+    let canceled = false;
+    if (!liveCheck || liveCheck.expires <= Date.now()) {
+      liveCheck = { expires: Date.now() + 4000, value: Promise.resolve(window.ryoni?.engine({ op: "ryoku-agent-info" }))
+        .then(reply => reply?.ryokuAgentInfo?.manifest.live === true, () => false) };
+    }
+    void liveCheck.value.then(value => { if (!canceled) setLive(value); });
+    return () => { canceled = true; };
+  }, []);
+  return live;
+}

@@ -23,6 +23,7 @@ await Promise.all(["bin", "state/ryoku", "run"].map(name => mkdir(join(root, nam
 const finding = { id: "boot-images", name: "boot images", status: "todo", detail: "one image is stale" };
 await writeFile(join(root, "bin/ryoku"), `#!/usr/bin/env bash
 case "$*" in
+  "agent manifest") [ -e "${root}/live" ] && echo '{"version":1,"live":true,"operations":[]}' || echo '{"version":1,"live":false,"operations":[]}';;
   *--json*) echo '[${JSON.stringify(finding)}]';;
   *--events*)
     echo '{"event":"password"}'; again=false
@@ -49,6 +50,12 @@ test("Settings opens allowed pages through the shell, including from Doctor", as
   await writeFile(join(root, "bin/ryoku-shell"), `#!/bin/sh\nprintf '%s\\n' "$*" >> '${log}'\n`, { mode: 0o755 });
   const tool = doctorTool(() => origin, () => false);
   const signal = new AbortController().signal;
+  const { forgetRyokuManifest } = await import("./src/integrations/ryoku/ryoku-agent");
+  // Without a desktop session the shell would exit 0 and show nothing, so the chip must hear a no.
+  await assert.rejects(ryoportRequest({ op: "ryoku-settings", page: "style" }, false), /running Ryoku desktop session/);
+  assert.equal(await readFile(log, "utf8").catch(() => ""), "");
+  await writeFile(join(root, "live"), "");
+  forgetRyokuManifest();
   await ryoportRequest({ op: "ryoku-settings", page: "style" }, false);
   await tool.run({ action: "settings", page: "displays" }, signal);
   await assert.rejects(tool.run({ action: "settings", page: "constructor" }, signal), /Choose a Ryoku Settings page/);

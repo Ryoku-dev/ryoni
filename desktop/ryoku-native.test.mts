@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { defaultRyokuPreferences, followsDesktop, nativePollMs, ryokuSettingsLabel, ryokuSettingsLink } from "./src/integrations/ryoku/ryoku-native-api.ts";
+import { defaultRyokuPreferences, followsDesktop, ryokuChipReason, nativePollMs, ryokuSettingsLabel, ryokuSettingsLink } from "./src/integrations/ryoku/ryoku-native-api.ts";
 
 test("launch links pick views or saved conversations, never message text", async () => {
   const { parseLaunchLink } = await import("./electron/chat-links-api.mts");
@@ -45,6 +45,13 @@ test("every Ryoku settings chip is named Open and the page's own name", () => {
 test("the accent and colours have a page of their own, so an accent request does not open Style", async () => {
   assert.equal(ryokuSettingsLink("ryoku-settings:wallpaper-colours"), "wallpaper-colours");
   assert.equal(ryokuSettingsLabel("wallpaper-colours"), "Open Wallpaper & colours");
+});
+
+test("a chat chip says why it cannot open a page when no desktop session answers", () => {
+  assert.match(ryokuChipReason("displays", false)!, /Open a Ryoku desktop session/);
+  assert.equal(ryokuChipReason("displays", true), undefined);
+  assert.equal(ryokuChipReason("displays", undefined), undefined, "no verdict yet is not a no");
+  assert.equal(ryokuChipReason("ryostore", false), undefined, "the Store opens without a session");
 });
 
 test("Ryoku look polling is only an 18-second fallback", () => {

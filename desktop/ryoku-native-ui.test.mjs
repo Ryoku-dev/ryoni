@@ -27,6 +27,7 @@ const fixture = palettes => `
   const [mode, stored, savedVersion] = location.search.slice(1).split(",");
   const card = Boolean(savedVersion);
   const engine = async request => {
+    if (request.op === "ryoku-agent-info") return call(request);
     if (request.op === "ryoku-settings") {
       if (stored === "refuses") throw new Error("Ryoku Settings did not open.");
       (window.openedHub ??= []).push(request.page);
@@ -259,8 +260,8 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   const { section, connected, hub, chatButtons } = results.dark;
-  // With no desktop session the Open Style and Open Displays buttons are off and say why, so the press is never a dead end.
-  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open Keyboard", "Open Displays"] });
+  // With no desktop session the Settings buttons and the chat chips are off and say why, so the press is never a dead end.
+  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Desktop", connected: true, hub: undefined, chatButtons: ["Open Keyboard", "Open Displays"] });
   assert.deepEqual(results.opening, { page: "General", focus: true });
   assert.deepEqual(results.narrow, { clipped: [], inside: true });
   assert.deepEqual(results.dark.linksOff, [true, true]);

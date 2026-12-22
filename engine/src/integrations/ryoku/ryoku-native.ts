@@ -2,6 +2,7 @@ import { isRyokuPage, nativePollMs, type RyokuNativeStatus } from "../../../../d
 import { installed, localCommand, openDesktopApp } from "../../commands";
 import { OmpError } from "../../harness/omp/client";
 import { ryokuColours, onRyokuColours } from "./ryoku-colours";
+import { ryokuAgentAvailable } from "./ryoku-agent";
 
 let here: { expires: number; value: Promise<boolean> } | undefined;
 /** The one check for a Ryoku desktop. Everything Ryoku only exists where this answers yes. */
@@ -59,8 +60,10 @@ export const watchRyoku = createRyokuWatch();
 export async function openRyokuSettings(page: unknown) {
   if (!isRyokuPage(page)) throw new OmpError("Choose a Ryoku Settings page.");
   if (!await ryokuHere()) throw new OmpError("Ryoku Settings is unavailable here.");
-  if (page === "ryostore") await openDesktopApp("ryostore-app", []);
-  else await localCommand("ryoku-shell", ["hub", "open", page]);
+  if (page === "ryostore") { await openDesktopApp("ryostore-app", []); return; }
+  // Hub open exits 0 with no session to show it in, so the chip looked dead. Say so up front.
+  if (!await ryokuAgentAvailable()) throw new OmpError("Ryoku Settings needs a running Ryoku desktop session. Sign in to the desktop, then try again.");
+  await localCommand("ryoku-shell", ["hub", "open", page]);
 }
 
 export async function openRyoport(name?: string) {

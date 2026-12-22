@@ -4,8 +4,8 @@ import { parseRyoniChatLink } from "../../chat-links-api";
 import { chatBrowserUrl, projectCitation } from "../../chat/transcript-api";
 import { ShownContext } from "../shown-media";
 import { CopyControl } from "./message-code";
-import { ryokuPages, ryokuSettingsLabel, ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
-import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
+import { ryokuChipReason, ryokuPages, ryokuSettingsLabel, ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
+import { useRyokuHost, useRyokuLive } from "../../integrations/ryoku/use-ryoku-native";
 import { foundPath } from "../../lib/found-path";
 import { announce } from "../../lib/notice";
 import { Button } from "../../ui/button";
@@ -14,13 +14,16 @@ import type { RyokuPage } from "../../integrations/ryoku/ryoku-native-api";
 
 export function RyokuSettingsButton({ page }: { page: RyokuPage }) {
   const host = useRyokuHost();
+  const reason = ryokuChipReason(page, useRyokuLive());
   const [state, setState] = useState<"idle" | "opening">("idle");
   const name = ryokuPages[page];
   // A desktop this machine does not run used to drop the button out of the answer in silence.
   if (!window.ryoni || !host.status) return null;
   if (!host.status.shell) return <span className="answer-action-note" role="note">{name} is a Ryoku desktop page, and this device is not running Ryoku.</span>;
   return <>
-    <Button type="button" size="xs" variant="outline" className="answer-action" disabled={state === "opening"} onClick={() => {
+    <Button type="button" size="xs" variant="outline" className="answer-action" disabled={state === "opening"} aria-disabled={reason ? true : undefined} onClick={() => {
+      // Left pressable on purpose: a dead button says nothing, and the toast says why.
+      if (reason) return announce(reason);
       setState("opening");
       void window.ryoni!.engine({ op: "ryoku-settings", page }).then(
         () => setState("idle"), () => {
