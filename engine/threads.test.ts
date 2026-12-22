@@ -288,4 +288,9 @@ test("a Prowl lookup the model fixed on the next try stops reading red, and its 
   ], "fixture");
   assert.deepEqual(fixed.activity?.map(row => row.state), ["complete", "complete"]);
   assert.equal(fixed.activity?.[0].prowl?.error, undefined);
+  const [other] = nativeTranscript([
+    { role: "assistant", content: [call("a", { action: "peek", query: "missing.py:3" }), call("b", { action: "peek", query: "pomodoro.py:18" })] },
+    result("a", "error: no such file missing.py", true), result("b", "18: def start():", false),
+  ], "fixture");
+  assert.deepEqual(other.activity?.map(row => row.state), ["error", "complete"], "a peek of another file does not clear this one's failure");
 });

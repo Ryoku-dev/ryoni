@@ -521,6 +521,9 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
   if (text || message.activity?.length || message.images?.length) return { type: "message", value: message };
 }
 
+// "app.ts" and "app.ts:12-18" name the same file, which is how a corrected peek reads.
+const lookupFile = (query?: string) => query?.replace(/:\d+(?:-\d+)?$/u, "");
+
 export function composeTranscript(rows: TranscriptEntry[], limit = 120): OmpTranscriptMessage[] {
   const result: OmpTranscriptMessage[] = [];
   const calls = new Map<string, OmpTranscriptMessage>();
@@ -536,9 +539,9 @@ export function composeTranscript(rows: TranscriptEntry[], limit = 120): OmpTran
   }
   for (const message of result) message.activity &&= message.activity.map((row, at, all) =>
     // A failure the same tool call later got past was part of the work, so it stops reading as red.
-    // A code lookup counts as the same step when the next one of its kind worked, as a corrected citation does.
+    // A code lookup counts as the same step when a later one of its kind on the same file worked, as a corrected citation does.
     row.state === "error" && row.summary && all.slice(at + 1).some(next => next.name === row.name && next.state === "complete"
-      && (next.summary === row.summary || row.name === "ryoni_prowl" && next.prowl?.operation === row.prowl?.operation))
+      && (next.summary === row.summary || row.name === "ryoni_prowl" && next.prowl?.operation === row.prowl?.operation && lookupFile(next.summary) === lookupFile(row.summary)))
       ? { ...row, state: "complete", error: undefined, ...(row.prowl && { prowl: { ...row.prowl, error: undefined } }) } : row);
   return result.slice(-limit);
 }
