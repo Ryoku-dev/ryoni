@@ -68,8 +68,11 @@ async function projectList(cwd: string) {
     for (const item of start.projects.map(record)) {
       if (typeof item.root !== "string" || !isAbsolute(item.root)) continue;
       const policy = record(item.policy);
-      worktrees.set(item.root, { identity: prowlIdentity(item.project_id, item.worktree_id),
-        policy: { memory: policy.memory_enabled === true, sensitive: policy.sensitive === true,
+      const identity = prowlIdentity(item.project_id, item.worktree_id);
+      const existing = worktrees.get(item.root);
+      // Prevent stale/broken entries without identity from overwriting valid active entries
+      if (existing?.identity && !identity) continue;
+      worktrees.set(item.root, { identity, policy: { memory: policy.memory_enabled === true, sensitive: policy.sensitive === true,
           shared: policy.share_reusable === true, excluded: policy.excluded === true } });
     }
     if (!start.more) break;
