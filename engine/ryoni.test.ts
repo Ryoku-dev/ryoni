@@ -2289,7 +2289,7 @@ test("Doctor reads its findings and says a first guess before it checks that gue
   try {
     await client.prompt("My bar disappeared after an update.");
     const system = String(requests[0].messages[0].content);
-    const order = ["ryoni_doctor findings", "first guess in one line", "then check that guess", "If a finding has status todo", "Never install part of a system upgrade"].map(part => system.indexOf(part));
+    const order = ["findings action", "first guess in one line", "then check that guess", "If a finding has status todo", "Never install part of a system upgrade"].map(part => system.indexOf(part));
     assert.ok(order.every(at => at >= 0), JSON.stringify(order));
     assert.deepEqual(order, [...order].sort((a, b) => a - b));
   } finally { await client.close(); }

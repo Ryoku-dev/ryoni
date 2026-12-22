@@ -113,3 +113,10 @@ export function doctorTitle(summary: string | undefined, live: boolean) {
 
 /** What a Doctor step acted on: the finding, unit or page after the action word. */
 export const doctorTarget = (summary?: string) => summary?.split(" ").slice(1).join(" ") ?? "";
+
+/** A refusal from the sandbox or a missing path says nothing to the owner. The raw text stays behind the row's chevron. */
+export function failureReason(name: string, error?: string) {
+  if (!error) return undefined;
+  if (name === "ryoni_doctor" && /sandbox|may only read|ENOENT|EACCES|EPERM|no such file/i.test(error)) return "Doctor could not run here";
+  return undefined;
+}

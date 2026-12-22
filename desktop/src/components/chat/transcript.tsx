@@ -16,7 +16,7 @@ import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, reportsAnAction, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureReason, reportsAnAction, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -295,12 +295,13 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const exit = commandExit(row.name, row.state, row.exit);
   const expanded = !!(count || row.error || row.children?.length || (row.summary && row.summary.length > 72));
   const needsStatusText = row.state === "error" || row.state === "cancelled";
+  const reason = failureReason(row.name, row.error) ?? row.error;
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>
     {step && <span className="omp-activity-summary" title={step}>{step}</span>}
     {exit && <small className="omp-activity-exit">{exit}</small>}
-    {row.error && <span className="omp-activity-reason" title={row.error}>{row.error}</span>}
+    {reason && <span className="omp-activity-reason" title={reason}>{reason}</span>}
     {!!count && row.name === "web_search" && <span className="omp-source-marks" aria-hidden="true">
       {row.sources!.slice(0, 3).map(source => <SourceMark key={source.url} image={source.favicon} letter={sourceLetter(source.url)} />)}
     </span>}

@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, stays, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureReason, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -300,4 +300,11 @@ test("a denied step is a row that says Denied by you", () => {
   assert.equal(deniedTitle, "Denied by you");
   assert.equal(stays({ ...tool("no"), denied: true as const }), true, "the row stays out of the fold");
   assert.equal(stays(tool("ran")), false);
+});
+
+test("a failed Doctor row hides the sandbox and raw paths", () => {
+  assert.equal(failureReason("ryoni_doctor", "this sandbox may only read /home"), "Doctor could not run here");
+  assert.equal(failureReason("ryoni_doctor", "ENOENT: no such file or directory, open '/x/y'"), "Doctor could not run here");
+  assert.equal(failureReason("ryoni_doctor", "This chat has read-only access, so nothing can be repaired here."), undefined);
+  assert.equal(failureReason("bash", "exit 1"), undefined);
 });

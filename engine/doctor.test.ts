@@ -212,6 +212,7 @@ test("Doctor is added once, and stays away after the owner deletes it", async ()
     .bots.find(bot => bot.id === doctorBotId)?.permission, "full", "an owner's Full choice for Doctor stays Full");
   assert.match(doctor.systemPrompt, /report evidence action/);
   assert.doesNotMatch(doctor.systemPrompt, /ryoku doctor --report/);
+  assert.doesNotMatch(doctor.systemPrompt, /ryoni_doctor/, "tool names stay out of Doctor's prompt");
   assert.equal(withDoctor(first), undefined);
   const gone = normalizeWorkspace({ ...first, bots: first.bots.filter(bot => bot.id !== doctorBotId) })!;
   assert.equal(withDoctor(gone), undefined);
