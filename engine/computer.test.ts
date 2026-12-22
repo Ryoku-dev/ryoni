@@ -1147,10 +1147,10 @@ test("a key is judged by the menu or question that the last key opened", async (
 });
 
 test("an address goes to the browser's own bar, and nowhere it could press something", async () => {
-  const go = async (lines: string, value: (typed: string) => string, focus?: Control) => {
+  const go = async (lines: string, value: (typed: string) => string, focus?: Control, role = "entry") => {
     let typed = "";
     const ran: string[] = [], hands = fakeHands(ran, { type: step => { typed += step.text; } });
-    hands.look = async () => web([{ ref: "e1", role: "entry", name: "Address and search bar", value: value(typed), box: [80, 5, 400, 20] }, { ref: "e8", role: "document web", name: "Shop" }, button("e2", "Send"), ...focus ? [focus] : []]);
+    hands.look = async () => web([{ ref: "e1", role, name: "Address and search bar", value: value(typed), box: [80, 5, 400, 20] }, { ref: "e8", role: "document web", name: "Shop" }, button("e2", "Send"), ...focus ? [focus] : []]);
     // web() puts its document first; the bar stands before it
     const look = hands.look;
     hands.look = async (...args) => { const seen = await look(...args); seen.controls.sort((a, b) => Number(b.ref === "e1") - Number(a.ref === "e1")); return seen; };
@@ -1162,6 +1162,8 @@ test("an address goes to the browser's own bar, and nowhere it could press somet
   const all = "key ctrl+l\ntype shop.example\nkey enter";
   assert.deepEqual(await go(all, typed => typed), { ran: 3, hand: false });
   assert.deepEqual(await go(all.replace("ctrl+l", "ctrl+t"), typed => typed), { ran: 3, hand: false });
+  // Firefox lists its bar as a box that suggests
+  assert.deepEqual(await go(all, typed => typed, undefined, "combo box"), { ran: 3, hand: false });
   // the page kept the shortcut, so the text is not in the bar
   assert.deepEqual(await go(all, () => "https://shop.example/pay"), { ran: 2, hand: true });
   assert.deepEqual(await go("key ctrl+l\nkey enter", () => ""), { ran: 1, hand: true });

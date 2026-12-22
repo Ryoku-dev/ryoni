@@ -201,7 +201,7 @@ export const searching = (control: Pick<Control, "name" | "role">) => control.ro
 /** A browser's own bar for addresses, which stands before the page. */
 export const addressBar = (look: Look) => {
   const front = look.windows.find(w => w.id === look.window), before = look.controls.slice(0, Math.max(0, look.controls.findIndex(c => c.role === "document web")));
-  return browserApp.test(front?.app ?? "") ? before.find(c => field(c) && seeks(c.name)) : undefined;
+  return browserApp.test(front?.app ?? "") ? before.find(c => takesText(c) && seeks(c.name)) : undefined;
 };
 // the label of a field, not a line that mentions one
 const passwords = /^\W?sudo[\])}|]|^(?=(?:\S+\s+){0,6}\S+\s*$)(?:(?:(?:enter|type|your|the|master|current|new|old|confirm|repeat|choose|create)\s+)*(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)|(?:\S+ ){0,4}\W?(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)(?: for \S+(?=:))?\s*(?:\*|:|\(required\))?$)/i;
