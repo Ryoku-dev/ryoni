@@ -178,9 +178,10 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
       {!!active.trail?.length && <Trail steps={active.trail} live={active.state === "working"} />}
       {active.question ? <div className="desktop-ask">
         <strong role="status">{active.question}</strong>
-        {active.approve && <div role="group" aria-label="Answer yes or no">
+        {active.hand && <p>You press this one in the app. Ryoni goes on once it is done.</p>}
+        {(active.approve || active.hand) && <div role="group" aria-label={active.hand ? "Say whether you did it" : "Answer yes or no"}>
           <Button size="xs" variant="outline" disabled={pending} onClick={() => control("no")}>No</Button>
-          <Button size="xs" disabled={pending} onClick={() => control("yes")}>Yes</Button>
+          <Button size="xs" variant={active.hand ? "outline" : undefined} disabled={pending} onClick={() => control("yes")}>{active.hand ? "Done" : "Yes"}</Button>
         </div>}
       </div> : active.detail && active.detail !== active.trail?.at(-1) && <p>{active.detail}</p>}
       {allowed && <form className="desktop-steer" onSubmit={event => {
@@ -188,7 +189,7 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
         if (steering.trim()) void run({ op: "computer-task", expected, text: steering.trim(), wait: 0 });
       }}>
         <input aria-label={active.question ? "Answer desktop question" : "Steer desktop task"} maxLength={2000} value={steering} disabled={pending}
-          placeholder={active.approve ? "Or say what to do instead" : active.question ? "Your answer" : "Add an instruction…"} onChange={event => setSteer({ key, text: event.target.value })} />
+          placeholder={active.approve || active.hand ? "Or say what to do instead" : active.question ? "Your answer" : "Add an instruction…"} onChange={event => setSteer({ key, text: event.target.value })} />
         <Button type="submit" size="xs" disabled={pending || !steering.trim()} aria-label={active.state === "paused" ? "Send answer and resume" : "Send instruction"}>
           {active.state === "paused" ? "Send & resume" : "Send"}
         </Button>
@@ -206,7 +207,7 @@ export function ComputerTask({ addResult }: { addResult?: (text: string) => void
       </div>
       {review && <>
         <p>The model can see {showMe ? "" : "and control "}your whole screen, including other windows. Close sensitive content first.{!showMe
-          && " It asks before it sends, buys, posts or deletes. Take over at any time."}</p>
+          && " You make the last press yourself when something is sent, paid for, posted or deleted. Take over at any time."}</p>
         {route.some((key, index) => (index === 0 || fallback) && key.startsWith("pool/")) &&
           <p>Ryoni Auto can use more than one provider you set up.</p>}
         {route.length > 1 && <label className="desktop-fallback">

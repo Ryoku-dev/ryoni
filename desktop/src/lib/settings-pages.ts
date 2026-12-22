@@ -38,6 +38,7 @@ export const settingsSections: SettingsDestination[] = [
       ["privacy-keys", "Your model keys", "provider key token secret sign in stored keyring permissions"],
       ["keys-folder", "Keys folder", "keys files folder file plain stored where keyring permissions"],
       ["privacy-access", "What an agent may do", "access permissions read only ask approval full files commands shell browser desktop"],
+      ["last-press", "Always yours to press", "send pay buy post delete confirm desktop computer use password card"],
       ["privacy-network", "What leaves this computer", "network internet web search duckduckgo exa telemetry page fetch privacy"],
       ["time-zone", "Time zone", "time timezone clock schedule routine automation"] ] },
   { id: "chat", label: "Chat", icon: ChatsCircleIcon, group: "Ryoni", heading: "Chat appearance",

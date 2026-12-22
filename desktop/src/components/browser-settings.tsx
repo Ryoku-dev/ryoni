@@ -115,7 +115,7 @@ export function BrowserSettings({ call, value, change, ryoku, view: section, onV
         </ChoiceSelect></label>
     </SettingsGroup>
     <h3 className="browser-settings-heading">Computer use</h3>
-    <p className="browser-settings-note">In a chat’s side panel, open Desktop to show a window or display. Add a screenshot to share just one frame.</p>
+    <p className="browser-settings-note">In a chat’s side panel, open Desktop to show a window or display. Add a screenshot to share just one frame. A desktop task stops before anything is sent, paid for, posted or deleted: you press that button yourself.</p>
     {ryoku && <SettingsGroup><div className="field settings-row"><span>Agent desktop control<small>Turn it on, choose a model for desktop and voice tasks and manage which commands agents can run on the Desktop page.</small></span>
       <Button variant="outline" size="sm" onClick={ryoku}>Open Desktop page</Button></div></SettingsGroup>}
     <h3 className="browser-settings-heading">OMP tools</h3>
