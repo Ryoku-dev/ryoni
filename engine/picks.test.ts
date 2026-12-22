@@ -515,3 +515,11 @@ test("a pick whose page is rented out or sold out gets no card while two others 
     showPicksTool(route, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board", "https://93.184.216.36/gone")));
   assert.deepEqual(shown(result).picks.map(card => card.url), ["https://93.184.216.34/board", "https://93.184.216.35/board"]);
 });
+
+test("a shoe page with one size out of stock keeps its pick", async () => {
+  const shoe = `<html><script type="application/ld+json">{"@type":"Product","name":"Keychron C2 Pro","offers":[{"@type":"Offer","price":"74.50","priceCurrency":"USD","availability":"https://schema.org/InStock"},{"@type":"Offer","price":"74.50","priceCurrency":"USD","availability":"https://schema.org/OutOfStock"}]}</script><body>Over 2,000 already sold this month!</body></html>`;
+  const route = async (url: URL) => url.pathname === "/shoe" ? html(shoe) : shop(url);
+  const result = await run({ title: "Boards", items: [pick(), pick({ url: "https://93.184.216.35/board" }), pick({ url: "https://93.184.216.36/shoe" })] },
+    showPicksTool(route, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board", "https://93.184.216.36/shoe")));
+  assert.deepEqual(shown(result).picks.map(card => card.url), ["https://93.184.216.34/board", "https://93.184.216.35/board", "https://93.184.216.36/shoe"]);
+});

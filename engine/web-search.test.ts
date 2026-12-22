@@ -14,7 +14,7 @@ const { ompSourceUrl } = await import("../desktop/src/chat/transcript-api");
 const { applyTranscriptEvent } = await import("./src/chat/transcript");
 const { trimImageCache } = await import("./src/chat-images");
 const { engineHome } = await import("./src/paths");
-const { locale, pageFacts, parseDuckDuckGo, parseExa, plainText, privateAddress, publicUrl, webSearchTool, PageRegistry } = await import("./src/harness/ryoni/web");
+const { amount, locale, pageFacts, parseDuckDuckGo, parseExa, plainText, privateAddress, publicUrl, webSearchTool, PageRegistry } = await import("./src/harness/ryoni/web");
 assert.equal(engineHome, home, "engine modules resolve their home after the test sets it");
 
 // A real DuckDuckGo HTML answer: one ad, one direct link and one wrapped in the uddg redirect.
@@ -136,7 +136,7 @@ test("a result page gives its site name, product price, rating and icon", () => 
     image: "https://93.184.216.34/thumb.png", icon: "/icon-32.png",
   }, "a PNG icon wins over the SVG one, and the price comes out of the JSON-LD graph");
   assert.deepEqual(pageFacts('<script type="application/ld+json">{"@type":"Product","offers":{"@type":"Offer","lowPrice":12,"priceCurrency":"eur"}}</script>'),
-    { price: 12, currency: "EUR", products: 1 });
+    { products: 1 }, "a lowPrice with no price is a teaser for the cheapest option");
   assert.deepEqual(pageFacts('<meta property="og:price:amount" content="49.99"><meta property="og:price:currency" content="GBP">'),
     { price: 49.99, currency: "GBP" }, "a meta price names no product");
   const roundup = '<script type="application/ld+json">' + '{"@type":"ItemList","itemListElement":['
@@ -509,4 +509,18 @@ test("a search result titled with button text takes its host as the title", () =
   const row = (title: string) => `<div class="result results_links web-result "><h2 class="result__title"><a class="result__a" href="https://93.184.216.34/p">${title}</a></h2></div>`;
   assert.equal(parseDuckDuckGo(row("open price modal"), 8)[0].title, "93.184.216.34");
   assert.equal(parseDuckDuckGo(row("Keychron C2 Pro"), 8)[0].title, "Keychron C2 Pro");
+});
+
+test("one sold out offer or a sales boast does not mark a page unavailable, and lowPrice is a teaser", () => {
+  const ld = (body: string) => `<script type="application/ld+json">${body}</script>`;
+  const shoe = ld('{"@type":"Product","name":"Runner","offers":[{"@type":"Offer","price":"90","availability":"https://schema.org/InStock"},{"@type":"Offer","price":"90","availability":"https://schema.org/OutOfStock"}]}');
+  assert.equal(pageFacts(shoe).unavailable, undefined, "one size out of stock leaves the shoe on sale");
+  const allGone = ld('{"@type":"Product","name":"Runner","offers":[{"@type":"Offer","price":"90","availability":"https://schema.org/OutOfStock"},{"@type":"Offer","price":"90","availability":"https://schema.org/SoldOut"}]}');
+  assert.equal(pageFacts(allGone).unavailable, true, "every offer gone is gone");
+  const roundup = ld('{"@type":"ItemList","itemListElement":[{"@type":"Product","name":"One","offers":{"@type":"Offer","price":10,"availability":"https://schema.org/Discontinued"}},{"@type":"Product","name":"Two","offers":{"@type":"Offer","price":20,"availability":"https://schema.org/InStock"}}]}');
+  assert.equal(pageFacts(roundup).unavailable, undefined, "a list article with one discontinued product still lists the rest");
+  assert.equal(pageFacts(`${ld('{"@type":"Product","name":"Mat","offers":{"@type":"Offer","price":"20"}}')}<body>Over 2,000 already sold this month!</body>`).unavailable, undefined);
+  assert.equal(pageFacts(ld('{"@type":"Product","name":"Flat","offers":{"@type":"Offer","price":"900","availability":"RentalFlatUnavailable"}}')).unavailable, true);
+  assert.equal(pageFacts(ld('{"@type":"Product","name":"Flat","offers":{"@type":"AggregateOffer","lowPrice":533,"priceCurrency":"EUR"}}')).price, undefined, "a numeric lowPrice is a teaser too");
+  assert.equal(amount("CA$ 500"), 500, "CA$ is a currency, not 'circa'");
 });
