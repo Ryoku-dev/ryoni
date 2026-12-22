@@ -30,8 +30,7 @@ test("if one pick has a picture, every pick gets a well from the first paint", (
   assert.match(well, />Listed on 93\.184\.216\.34/u, "a page price names its host without a mouse hover");
   assert.doesNotMatch(placeholder, /omp-pick-compact/u, "a missing picture does not leave a hole");
   assert.match(placeholder, /class="omp-pick-shot"/u, "the placeholder shares the picture's well");
-  assert.match(placeholder, /class="omp-source-mark"/u);
-  assert.match(placeholder, />93\.184\.216\.35</u);
+  assert.doesNotMatch(placeholder, />93\.184\.216\.35</u, "a price the model remembered names no store");
   assert.match(placeholder, /about 39\.00/u);
   assert.match(placeholder, /not checked/u);
 });

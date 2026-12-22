@@ -50,11 +50,12 @@ function words(value: unknown, limit: number) {
  * Search answers are mostly articles. A first offer from a page with several products belongs on
  * the card only if it names this pick.
  */
-function matchesProduct(pick: ListedPick, facts: PageFact) {
-  const named = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/gu, " ").trim();
+const named = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/gu, " ").trim();
+function sameName(pick: ListedPick, facts: PageFact) {
   const mine = named(pick.name), theirs = facts.product ? named(facts.product) : "";
-  return facts.products === 1 || (!!theirs && (!!mine && (theirs.includes(mine) || mine.includes(theirs))));
+  return !!theirs && !!mine && (theirs.includes(mine) || mine.includes(theirs));
 }
+const matchesProduct = (pick: ListedPick, facts: PageFact) => facts.products === 1 || sameName(pick, facts);
 
 const isProduct = (facts: PageFact) => facts.price !== undefined || (facts.products ?? 0) > 0;
 const usePage = (pick: ListedPick, facts: PageFact) => (facts.products ?? 0) <= 1 || matchesProduct(pick, facts);
@@ -167,6 +168,13 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
         } catch { /* A page that will not answer leaves this card without a picture. */ }
       }));
       stop.throwIfAborted();
+      // A search card for the same product already cached a picture, even when this pick's own page was not read.
+      for (const pick of found) {
+        if (pick.image) continue;
+        const twin = [...seen.values()].find(facts => facts.image && facts.products === 1 && sameName(pick, facts)
+          && !found.some(other => other.image?.id === facts.image?.id));
+        if (twin?.image) pick.image = twin.image;
+      }
       const shared = new Set<string>();
       for (const pick of found) {
         if (!pick.image) continue;

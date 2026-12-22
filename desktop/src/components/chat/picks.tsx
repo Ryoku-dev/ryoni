@@ -13,7 +13,8 @@ function PickCard({ pick, well, modelNote }: { pick: OmpPick; well: boolean; mod
   const showSite = !pick.image || shot.failed;
   const cost = money(pick);
   const remembered = cost !== undefined && pick.priceSource === "model";
-  const host = pick.url ? hostOf(pick.url) : "";
+  // A price the model remembered names no store, so the card does not guess a retailer for it.
+  const host = pick.url && !remembered ? hostOf(pick.url) : "";
   const badge = pick.badge && <b className="omp-pick-badge">{pick.badge}</b>;
   const checked = !remembered && pick.priceSource ? `Listed on ${pick.priceSource}` : "";
   const dated = pageDated(pick.pageDate);

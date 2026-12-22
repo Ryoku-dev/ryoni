@@ -496,3 +496,14 @@ test("derived picks take the product's own name and survive the priced filter", 
   assert.deepEqual((kept?.picks as unknown as ListedPick[]).map(card => card.name), ["Keychron C2 Pro", "Keychron C2 Pro"],
     "product pages that price one product name the card, and the cards pass the filter");
 });
+
+test("a pick with no readable page borrows the picture of the search card for the same product", async () => {
+  const seen: ReadFacts = new Map();
+  const image = { id: "c".repeat(64), mimeType: "image/png" as const, name: "Search result image" };
+  seen.set(listingKey("https://93.184.216.50/board"), { image, product: "Keychron C2 Pro Wireless", products: 1, host: "93.184.216.50" });
+  const result = await run({ title: "Boards", items: [pick({ url: "https://93.184.216.99/board" }),
+    pick({ name: "Other board", url: "https://93.184.216.98/board" })] }, showPicksTool(shop, seen, new PageRegistry()));
+  const [same, other] = shown(result).picks;
+  assert.equal(same.image?.id, image.id, "the same product takes the picture the search already cached");
+  assert.equal(other.image, undefined, "another product does not");
+});
