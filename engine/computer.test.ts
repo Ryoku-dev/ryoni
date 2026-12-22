@@ -874,7 +874,7 @@ test("Enter, Delete and secrets are judged by where the keys go", () => {
   assert.ok(risk({ do: "set", target: { ref: "e1" }, text: "4242 4242 4242 4242" }, { look: at("x") }, { role: "entry", name: "Card" })?.refuse);
   assert.equal(risk({ do: "type", text: "Order 1234567890123" }, { look: at("x"), mayType: true }), undefined);
   // the ways round: other names for Enter, Space on a button, a paste, a tab in the text
-  for (const keys of ["KP_Enter", "ctrl+m", "ctrl+j", "shift+Return"]) assert.equal(risk({ do: "key", keys }, { look: at("kitty"), typed: "ls" })?.ask, "Run “ls” in x?", keys);
+  for (const keys of ["KP_Enter", "ctrl+m", "ctrl+j", "shift+Return"]) assert.equal(risk({ do: "key", keys }, { look: at("kitty"), typed: "ls", line: "~ $ ls" })?.ask, "Run “ls” in x?", keys);
   for (const keys of ["space", "enter"]) assert.ok(risk({ do: "key", keys }, { look: at("mail"), focused: button("e1", "Send") })?.hand, keys);
   assert.equal(risk({ do: "key", keys: "space" }, { look: at("music"), focused: button("e1", "Play") }), undefined);
   assert.ok(risk({ do: "key", keys: "ctrl+shift+v" }, { look: { ...at("kitty"), typing: "open" }, clip: "rm -rf ~\n", line: "~ $" })?.refuse);
@@ -987,8 +987,10 @@ test("what is run or sent is quoted only when it is all there is", async () => {
   for (const [lines, question] of [["type ls\nkey enter", "Run “ls” in ~?"], ["type ls\\ngit status\\n", "Run “ls ⏎ git status” in ~?"], ["type make\nkey enter", "Press Enter to run “make” in ~ if it looks right."],
     ["key up\ntype x\nkey enter", `${unknown}, where “x” was typed, in ~ if it looks right.`], ["type ls\nkey tab\nkey enter", `${unknown}, where “ls” was typed, in ~ if it looks right.`],
     ["type ls\nkey x\nkey enter", `${unknown}, where “ls” was typed, in ~ if it looks right.`], ["key up\nkey enter", `${unknown} in ~ if it looks right.`]] as const) {
-    const options = setup([turn(act(lines))]), hands = fakeHands([], {}, [terminal]);
-    hands.words = async () => [{ role: "screen text", name: "nero@pc", box: [5, 700, 60, 12] }];
+    let typed = "";
+    const options = setup([turn(act(lines))]), hands = fakeHands([], { type: step => { typed += step.text; } }, [terminal]);
+    hands.look = async () => ({ ...terminal, picture: { ...image, data: `x${typed}` } as any });
+    hands.words = async () => [{ role: "screen text", name: `nero@pc ${typed}`.trim(), box: [5, 700, 60, 12] }];
     assert.equal((await computerTask("Run it", { ...options, hands, wait: 2000 })).question, question, lines);
     computerControl("cancel");
     await computerSettled();
@@ -1263,15 +1265,56 @@ test("Enter in an app that is only a picture is the owner's, and so are more way
   stops("more than was typed", { hand: run("key enter", shell, { typed: "ls -la", line: "~ $ ls -la ; rm -r old" })?.hand });
   assert.equal(run("key enter", shell, { typed: "ls -la", line: "~ $ ls -la" })?.ask, "Run “ls -la” in x?");
   assert.ok(!onlyReads("fastfetch -c evil.jsonc") && !onlyReads("ip -b file a") && onlyReads("fastfetch") && onlyReads("ip -br a"));
+  assert.ok(!onlyReads("cat a | uniq - out") && !onlyReads("printf -v PATH /tmp/x; ls"));
+  stops("changed since", { hand: run("key enter", shell, { typed: "ls", line: "~ $ rm -rf build" })?.hand });
+  // a dialog drawn in a terminal, a terminal among other controls, capitals as keys
+  for (const typing of ["unknown", "secret"] as const) stops(typing, run("key space", look("kitty", [], { typing })));
+  assert.equal(run("key space", shell), undefined);
+  for (const line of ["key enter", "type rm -rf build\\n"]) stops(line, run(line, look("terminator", [button("e1", "New tab")], { typing: "open" }), { typed: "rm -rf build", line: "~ $" }));
+  stops("Z", run("key shift+z", shell, { line: "~" }));
+  // an icon of a chat, whoever wrote the draft
+  for (const label of ["paper plane", "blue icon", "arrow"]) for (const app of ["discord", "firefox"]) stops(`${app} ${label}`, risk(parseStep(`click 900,600 "${label}"`), { look: look(app, chat) }, undefined, label));
+  assert.equal(risk(parseStep('click 900,600 "message box"'), { look: look("discord", chat) }, undefined, "message box"), undefined);
+  const apply = look("gparted", [{ role: "dialog", name: "" }, { role: "label", name: "Are you sure you want to apply the pending operations?" }, button("e1", "Apply"), button("e2", "Cancel")]);
+  stops("GParted", run("click e1", apply, {}, apply.controls[2]));
+  stops("a draft", run("key ctrl+shift+d", web([])));
+  for (const name of ["Place my order", "Place this order", "Verify email address", "Activate account", "Request to book", "Stop subscription"]) stops(name, run("click e1", web([]), {}, { ref: "e1", role: "link", name }));
+  for (const name of ["Save", "Save changes", "Open dispute", "Return items"]) stops(name, run("click e1", web([]), {}, button("e1", name)));
+  for (const name of ["Force Off", "Sign Transaction"]) stops(name, run("click e1", look("org.some.App", []), {}, button("e1", name)));
+  // a browser read from its picture
+  for (const name of ["Complete booking", "Jetzt abschließen"]) stops(name, run("click 5,5", look("firefox", [{ role: "screen text", name }]), {}, { role: "screen text", name }));
+  for (const name of ["Email", "Next", "How our neighbours grow tomatoes on a roof"]) assert.equal(run("click 5,5", look("firefox", [{ role: "screen text", name }]), {}, { role: "screen text", name }), undefined, name);
+  const create = web([{ ref: "e1", role: "button", name: "Create", box: [100, 100, 100, 40] }, { ref: "e2", role: "image", name: "plus icon", box: [105, 105, 20, 20] }, { ref: "e3", role: "label", name: "Create", box: [140, 105, 50, 20] }]);
+  stops("a drag inside a button", run("drag 110,110 180,115", create));
+  assert.match(run("type example.com\\n", web([]), { bar: true, focused: { role: "entry", name: "Address and search bar" } })?.refuse ?? "", /line of its own/);
   const began = performance.now();
   run(`type ${"\\n".repeat(9000)}x`, web([]));
   assert.ok(performance.now() - began < 500);
 });
+test("a field that was set does not get the keys", async () => {
+  const fields = (secret: boolean) => web([{ ref: "e1", role: "entry", name: "Email", box: [80, 100, 200, 30] }, secret ? { ref: "e2", role: "password text", name: "Password", box: [80, 140, 200, 30], states: ["focused"] } : { ...button("e2", "Send"), states: ["focused"] }]);
+  for (const secret of [true, false]) {
+    const ran: string[] = [];
+    await computerTask("Fill it in", { ...setup([turn(act("set e1 a@b.c\ntype  on Friday at noon")), done("Stopped.")]), hands: { ...fakeHands(ran), look: async () => fields(secret) }, wait: 2000 });
+    computerControl("cancel");
+    await computerSettled();
+    assert.equal(ran.length, 1);
+  }
+});
+test("with a password on the screen the next press is the owner's", () => {
+  const look = (app: string, ...names: string[]) => screen([...app === "firefox" ? [{ role: "document web", name: "Sign in" }] : [], { ref: "e9", role: "password text", name: "Password", box: [80, 100, 200, 30], states: ["focused"] }, ...names.map((name, i) => button(`e${i}`, name, 200 + 40 * i))], { windows: [{ id: "a1", app, title: "x", focused: true }] });
+  const press = (app: string, name: string) => { const now = look(app, name); return risk(parseStep("click e0"), { look: now }, now.controls.at(-1)); };
+  for (const [app, names] of [["firefox", ["Next", "Weiter", "OK"]], ["org.remmina.Remmina", ["OK", "Connect", "Open", "Next", "Mount", "Apply"]]] as const) for (const name of names) assert.ok(press(app, name)?.hand, `${app} ${name}`);
+  for (const [app, names] of [["firefox", ["Show password", "Menu", "Cancel"]], ["org.remmina.Remmina", ["Cancel", "Show password"]]] as const) for (const name of names) assert.equal(press(app, name), undefined, `${app} ${name}`);
+  const now = look("org.gnome.seahorse");
+  assert.ok(risk(parseStep("key enter"), { look: now, focused: now.controls[0] })?.hand);
+});
 test("a letter written in one window is no part of the command in another", async () => {
   let front = "n";
-  const windows = () => [{ id: "n", app: "notes", title: "Notes", focused: front === "n" }, { id: "k", app: "kitty", title: "~", focused: front === "k" }], hands = fakeHands([], { window: step => { front = step.id; } });
-  hands.look = async () => front === "n" ? screen([{ ref: "e1", role: "text", name: "Body", states: ["focused", "multi-line"] }], { windows: windows(), window: "n" }) : screen([], { windows: windows(), window: "k", picture: image as any, typing: "open" });
-  hands.words = async () => [{ role: "screen text", name: "~ $", box: [5, 700, 60, 12] }];
+  const windows = () => [{ id: "n", app: "notes", title: "Notes", focused: front === "n" }, { id: "k", app: "kitty", title: "~", focused: front === "k" }], hands = fakeHands([], { window: step => { front = step.id; line = "~ $ "; }, type: step => { line += step.text; } });
+  let line = "~ $ ";
+  hands.look = async () => front === "n" ? screen([{ ref: "e1", role: "text", name: "Body", states: ["focused", "multi-line"] }], { windows: windows(), window: "n" }) : screen([], { windows: windows(), window: "k", picture: { ...image, data: line } as any, typing: "open" });
+  hands.words = async () => [{ role: "screen text", name: line, box: [5, 700, 60, 12] }];
   const task = await computerTask("Write, then list", { ...setup([turn(act("type Dear Ana\nwindow w2\ntype ls\nkey enter"))]), hands, wait: 2000 });
   assert.equal(task.question, "Run “ls” in ~?");
   computerControl("cancel");
@@ -1650,9 +1693,10 @@ const clipboardTool = { name: "clipboard", label: "Copy", description: "Copy", p
 
 test("what already stood on the command line makes it the owner's to run", async () => {
   for (const [line, question] of [["~ $", "Run “ls” in ~?"], ["~ $ rm -rf ~;", "Press Enter to run what is on the command line, where “ls” was typed, in ~ if it looks right."]]) {
-    const options = setup([turn(act("type ls\nkey enter")), done("Ran it.")]), hands = fakeHands([]);
-    hands.look = async () => screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: image as any, typing: "open" });
-    hands.words = async () => [{ role: "screen text", name: line, box: [5, 700, 60, 12] }];
+    let typed = "";
+    const options = setup([turn(act("type ls\nkey enter")), done("Ran it.")]), hands = fakeHands([], { type: step => { typed += step.text; } });
+    hands.look = async () => screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: { ...image, data: `x${typed}` } as any, typing: "open" });
+    hands.words = async () => [{ role: "screen text", name: `${line} ${typed}`, box: [5, 700, 60, 12] }];
     assert.equal((await computerTask("List it", { ...options, hands, wait: 2000 })).question, question);
     computerControl("cancel");
     await computerSettled();

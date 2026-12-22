@@ -566,7 +566,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     // No browser says that its address bar has the keys. After ctrl+l it does, and what was typed stands in it.
     const bar = run.bar ? addressBar(look) : undefined;
     const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed?.trim() && bar.value?.includes(run.typed.trim()) && !run.focused?.value?.includes(run.typed.trim())) ? bar : run.focused;
-    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf }, control, label);
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, bar: !!bar }, control, label);
     return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };
   let first = await judge();
@@ -617,7 +617,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   }
   const into = step.do === "type" ? run.bar && run.look && addressBar(run.look) || run.focused || { role: "", name: run.aimed?.word } : control;
   if (step.do === "set" || step.do === "type" ? !run.look?.typing && !searching(into!) : clipboard && !run.look?.typing && !(run.focused && searching(run.focused)) || step.do === "click" && /check|radio|combo|option|switch/.test(control?.role ?? "")) task.filled = true;
-  if (step.do === "set" ? true : !/^(?:click|focus|type)$/.test(step.do) || step.do === "type" && step.text.includes("\t")) run.sure = step.do === "set";
+  if (step.do === "set" ? true : !/^(?:click|focus|type)$/.test(step.do) || step.do === "type" && step.text.includes("\t")) run.sure = false;
   if (step.do === "click" && step.button === "right") {
     const left = risk({ ...step, button: undefined }, { look: run.look!, typed: run.typed, filled: task.filled }, control, "at" in step.target ? step.target.label : undefined);
     run.menuOf = left?.hand && (control?.name || "at" in step.target && step.target.label || "this");
@@ -626,7 +626,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   } else if (step.do === "click" || step.do === "window" || step.do === "open" || step.do === "key" && /enter|return|escape|space/i.test(step.keys)) run.menuOf = undefined;
   if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d)$/.test(chord(step.keys)) && run.look && addressBar(run.look)) { run.bar = true; run.typed = undefined; run.edited = false; }
   else if (!/^(?:type|wait|hover)$/.test(step.do)) run.bar = false;
-  if (step.do === "set") { run.focused = control; run.typed = step.text; run.edited = false; }
+  // it fills the field and leaves the keys where they were
+  if (step.do === "set") { run.typed = step.text; run.edited = false; }
   const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");
   // a command line may hold something already, and a pasted text that is not known is only called that
   if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || run.look?.typing && adds.includes("\t") || clipboard && first.clip === undefined)) run.edited = true;
