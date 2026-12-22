@@ -1310,6 +1310,44 @@ test("a card or a code the owner typed is neither quoted nor read out, and its d
   const box: Control = { ref: "e1", role: "entry", name: "1234 1234 1234 1234", box: [10, 10, 200, 30] };
   assert.ok(risk(parseStep("key 2"), { look: at(box), focused: box, digits: ["424242424242424"] })?.refuse);
 });
+test("a long page, a list of a form and the browser's own menu are worked like any other", () => {
+  const press = (look: Look, control: Control, now = {}) => risk(parseStep("click e9"), { look, ...now }, control)?.hand;
+  const link: Control = { ref: "e9", role: "link", name: "Kettle 12", box: [10, 10, 90, 20] }, long = { ...web([link]), cut: true };
+  assert.equal(press(long, link), undefined);
+  for (const more of [{ name: "" }, { role: "heading" }, { name: "Unsubscribe" }]) assert.ok(press(long, { ...link, box: [300, 300, 90, 20], ...more }), JSON.stringify(more));
+  const choice: Control = { ref: "e9", role: "menu item", name: "Austria", states: ["focused"], box: [10, 40, 90, 20] }, other = { ...choice, ref: "e10", name: "Sweden", box: [10, 60, 90, 20] };
+  const list = web([{ ref: "e2", role: "combo box", name: "Country", states: ["expanded"] }, { ref: "e3", role: "menu", name: "" }, choice, other]);
+  for (const control of [choice, other, { ...other }]) assert.equal(press(list, control), undefined);
+  assert.equal(risk(parseStep("key enter"), { look: list, focused: choice }), undefined);
+  assert.ok(press(web([{ ref: "e2", role: "combo box", name: "Country" }, choice]), choice), "a menu of the page");
+  const remove = { ...choice, name: "Delete account" };
+  assert.ok(press(web([{ ref: "e2", role: "combo box", name: "Do", states: ["expanded"] }, remove]), remove));
+  const own: Control = { ref: "e9", role: "menu item", name: "New tab Ctrl+T", box: [900, 40, 90, 20] };
+  assert.equal(press(screen([own], { windows: [{ id: "a1", app: "chromium", title: "Shop" }] }), own), undefined);
+  for (const name of ["https://shop.example/orders/5/cancel", "https://x.org/rsvp?a=yes", "example.org/unsub?u=1, 1 of 2"]) assert.ok(press(web([]), { ...link, name }), name);
+  for (const name of ["example.org/blog/kettles", "Like/unlike and other stories"]) assert.equal(press(web([]), { ...link, name }), undefined, name);
+  // a code in a field that only a label names
+  const code: Control = { ref: "e1", role: "entry", name: "", value: "482913", box: [10, 10, 200, 30] };
+  assert.doesNotMatch(risk(parseStep("key enter"), { look: web([{ role: "label", name: "Verification code" }, code]), focused: code })?.hand ?? "482913", /482913/);
+  for (const text of ["4242.4242.4242.4242", "4242\u00a04242\u00a04242\u00a04242"]) assert.ok(cardNumber(text), text);
+});
+test("a click after a long thought is judged on the screen as it is by then, and Enter after a set goes to a field", async () => {
+  const ran: string[] = [];
+  let typed = false;
+  const next: Control = { ref: "e2", role: "button", name: "Next", box: [10, 60, 90, 30] };
+  const look = async () => web([{ ref: "e1", role: typed ? "password text" : "entry", name: typed ? "Password" : "Email", box: [10, 10, 200, 30] }, next]);
+  await computerTask("Sign in", { ...setup([async () => { await new Promise(resolve => setTimeout(resolve, 1100)); typed = true; return turn(act("click e2")); }]), hands: { ...fakeHands(ran), look }, wait: 3000 });
+  await asked("Press “Next” to sign in in Shop if it looks right.");
+  assert.equal(ran.length, 0);
+  computerControl("cancel");
+  await computerSettled();
+  let told = "";
+  const field: Control = { ref: "e1", role: "search box", name: "Search", box: [10, 10, 200, 30] };
+  await computerTask("Find", { ...setup([turn(act("set e1 kettle\nkey enter")), (context: any) => { told = said(context); return done("Read."); }]), hands: { ...fakeHands(ran), look: async () => web([field]) }, wait: 2000 });
+  await computerSettled();
+  assert.match(told, /Click it first/);
+  assert.equal(ran.length, 1);
+});
 test("a clock in the button's name is not a press, and neither is a desktop without a window", async () => {
   let left = 60;
   const look = async () => { left = left > 10 ? left - 1 : 60; return screen([button("e1", `Complete purchase (0:${String(left).padStart(2, "0")})`)], { windows: [{ id: "a1", app: "firefox", title: "Shop", focused: true }] }); };

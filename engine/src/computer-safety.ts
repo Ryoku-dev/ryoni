@@ -183,7 +183,9 @@ export interface Moment {
 
 const luhn = (digits: string) => [...digits].reverse().reduce((sum, d, i) => sum + (i % 2 ? (Number(d) * 2 > 9 ? Number(d) * 2 - 9 : Number(d) * 2) : Number(d)), 0) % 10 === 0;
 const network = /^(4\d{12}(\d{3}){0,2}|5[1-5]\d{14}|2[2-7]\d{14}|3[47]\d{13}|3[0689]\d{12}|6\d{15,18})$/;
-export const cardNumber = (text: string) => (text.match(/(?:\d[ -]?){13,19}/g) ?? []).map(run => run.replace(/\D/g, "")).some(run => network.test(run) && luhn(run));
+/** A field for a password, a code or a card, by its own name or the label beside it. */
+export const holdsSecret = (look: Look, into?: Control) => into?.role === "password text" || !!into && !into.name?.trim() && look.controls.some(c => /^(?:label|static|heading)$/.test(c.role) && (c.name ?? "").length < 60 && secretName(c.name)) || !!into && !searches.test(into.name?.trim() ?? "") && secretName(into.name);
+export const cardNumber = (text: string) => (text.match(/(?:\d[ .\u00a0\u202f-]?){13,19}/g) ?? []).map(run => run.replace(/\D/g, "")).some(run => network.test(run) && luhn(run));
 const short = (text = "", n = 60) => { const line = text.replace(/\s+/g, " ").trim(); return line.length > n ? `${line.slice(0, n - 1)}…` : line; };
 // what is run or sent, and how much of it does not fit in the question
 const whole = (text: string, n: number) => { const line = text.trim().replace(/\s*[\n\r]\s*/g, " ⏎ ").replace(/\t/g, " ⇥ ").replace(/\s+/g, " "); return `“${short(line, n)}”${line.length > n ? ` and ${line.length - n + 1} more characters` : ""}`; };
@@ -194,7 +196,7 @@ const terminalOnly = /\+[mjo]$/;
 const secretWord = "password|passphrase|passcode|contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|lösenord|clave|geheimzahl|κωδικός|mật khẩu|hasło|heslo|jelszó|parola|şifre|пароль|密码|密碼|パスワード|비밀번호|كلمة المرور|סיסמה";
 // what the model or the app calls a field
 const secretField = new RegExp(`${secretWord}|\\b(?:pin|puk|passkey|mnemonic|cvv2?|cvc2?|csc|t?otp|2fa|mfa|secret|token)\\b|(?:api|master|private|secret|access|security|recovery|licen[sc]e|encryption|signing|ssh)[ -]?key|(?:seed|recovery|secret|backup|verification|security|wallet|pass) ?(?:phrase|words)|(?:verification|confirmation|security) (?:number|digits)|(?:\\d|four|five|six|eight)[ -]digits?\\b|`
-  + "card ?(?:number|no\\b|verification|security)|prüf(?:nummer|ziffer)|\\bm?tan\\b|\\bdigit \\d|kartennummer|número d[eo] (?:la )?(?:tarjeta|cartão)|numéro de (?:la )?carte|numero (?:della )?carta|номер карты|卡号|カード番号|카드 ?번호|验证码|驗證碼|認証コード|確認コード|인증 ?(?:번호|코드)", "iu");
+  + "cryptogramme|passord|salasana|adgangskode|parolă|пароль|card ?(?:number|no\\b|verification|security)|prüf(?:nummer|ziffer)|\\bm?tan\\b|\\bdigit \\d|kartennummer|número d[eo] (?:la )?(?:tarjeta|cartão)|numéro de (?:la )?carte|numero (?:della )?carta|номер карты|卡号|カード番号|카드 ?번호|验证码|驗證碼|認証コード|確認コード|인증 ?(?:번호|코드)", "iu");
 // A code signs in or pays, unless it is one of these
 const codeField = /(?:^|[^\p{L}]|\p{L}{4,})(?:code|kod|kód|kodu|cod|kode|codice|código|koodi|код)s?(?!\p{L})/iu;
 const plainCode = /(?:post(?:al)?|zip|promo(?:tion(?:al)?)?|coupon|discount|voucher|gift|referral|country|area|product|item|source|qr|language|colou?r|error|status|currency|airport|booking|class|course|tax|dress|bar|dial(?:ling)?|branch|sort|rabatt|gutschein|länder)[ -]?code|code (?:editor|cell|block|review|search|snippet|view|postal|promo|barre)|c[óo]dig?[oc]e? (?:postale?|promo\p{L}*|fiscale|de (?:descuento|país|barras))|почтов|промокод/iu;
@@ -302,7 +304,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const talks = (text = "") => text.length < 60 && (messageField.test(text) || searches.test(text.trim()));
   // Whether typed text may be a password's. The terminal knows for sure; the words in a picture are only read.
   const secret = { refuse: "Passwords and codes are the owner's to type. Call ask so they do it themselves." };
-  const named = (into?: Control) => into?.role === "password text" || !!into && !into.name?.trim() && now.look.controls.some(c => /^(?:label|static|heading)$/.test(c.role) && (c.name ?? "").length < 60 && secretName(c.name)) || !!into && !searches.test(into.name?.trim() ?? "") && secretName(into.name);
+  const named = (into?: Control) => holdsSecret(now.look, into);
   // Buttons of a question and lines of a menu take their letter alone.
   // With a password on the screen the next press signs in, whatever the button is called.
   const signsIn = now.look.controls.some(c => c.role === "password text" && !c.off);
@@ -405,7 +407,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (!talking && (seeks(name) || now.focused?.role === "search box" && !riskWord(name))) return undefined;
     // the field says best what it holds
     const holds = inField && now.focused!.value?.trim(), text = now.edited ? undefined : now.typed;
-    const own = secretName(name) || now.focused?.role === "password text" || [holds, text].some(value => value && cardNumber(value));
+    const own = named(now.focused) || [holds, text].some(value => value && cardNumber(value));
     const says = own ? undefined : holds && (!text || holds.replace(/\s+/g, " ").includes(text.replace(/\s+/g, " ").trim())) ? holds : holds ? undefined : text;
     if (inChat || messageField.test(name) || /ctrl\+.*enter$/.test(keys)) {
       return hand(says ? `Press ${step.keys} to send ${whole(says, 200)}` : `Press ${step.keys} to send the message`);
@@ -425,6 +427,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // Enter and Space press what has the focus. In a field Enter presses the form's own button.
   function pressed(key: string): Risk | undefined {
     const itself = now.focused && !inField && now.focused.role !== "document web" ? risk({ do: "click", target: { name: now.focused.name ?? "" } }, now, now.focused) : undefined;
+    if (now.focused && option(now.look, now.focused)) return itself;
     // on a list or a box Enter goes to the button the dialog has for it
     if (itself || now.focused && !inField && now.focused.role !== "document web" && (key !== "Enter" || !/item|cell|check|radio|list|row/.test(now.focused.role))) return itself;
     const asks = now.look.controls.some(c => /dialog|alert/.test(c.role)) || !undoes.test(front?.app ?? "");
@@ -486,7 +489,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // "Open link in new tab" opens what the menu belongs to
   if (now.menuOf && !/^(?:copy|inspect|cancel|save|bookmark)/i.test(name.trim())) return press(`Press ${says} for “${short(now.menuOf)}”`);
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
-  if (risky) return press(`Press ${says}`);
+  if (risky || [name, label].some(text => /\w\.\w+[/?#]|:\/\//.test(text) && actingAddress(text))) return press(`Press ${says}`);
+  if (control && option(now.look, control)) return undefined;
   if (!control && now.unread) return press(`Press ${says}`);
   // where a click only puts the caret, whatever was typed before
   const ground = (undoes.test(front?.app ?? "") || webEditor.test(front?.title ?? "")) && /\b(?:canvas|sheet|page|background|map|cell|drawing|scene|timeline|document|paragraph|margin|empty|blank)\b/i.test(label);
@@ -497,7 +501,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (!control && maySend && (now.typed ? inChat || !place : (inChat || page) && !place)) return press(`Press ${says}`);
   // what the window does not list at that point can be anything
   const bare = listed && !presses && (!control || page && !/icon|item|cell/.test(control.role)), called = /\b(icon|button|symbol|glyph|cross|x)\b/i.test(label);
-  if (bare && now.look.cut || listed && !presses && (page || !control) && called || bare && !control && (page && !(now.typed ? ground : place) || now.look.controls.every(c => !c.box)))
+  // a link that says where it goes is judged by that, on a long page as on a short one
+  if (bare && now.look.cut && !(/link/.test(control?.role ?? "") && control!.name?.trim()) || listed && !presses && (page || !control) && called || bare && !control && (page && !(now.typed ? ground : place) || now.look.controls.every(c => !c.box)))
     return press(`Press ${label && label !== name ? `“${short(label)}”` : says}`);
   if ((now.typed || filled || page && !listed) && answers.test(name.trim())) return press(`Press ${says}`);
   // a paper plane is often only an image or a row of the page, with a name of its own or none
@@ -509,7 +514,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // What sends a form can be called anything, so on a page only a name that surely does not is left to the agent.
   const said = (control?.name?.trim() || inside?.name || name).trim(), follows = /link/.test(control?.role ?? ""), words = !listed && !place;
   // a browser lists its own menus before the page
-  const inPage = browserApp.test(front?.app ?? "") && !!control && now.look.controls.indexOf(control) > now.look.controls.findIndex(c => c.role === "document web");
+  const start = now.look.controls.findIndex(c => c.role === "document web"), inPage = browserApp.test(front?.app ?? "") && !!control && start >= 0 && placeOf(now.look, control) > start;
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
   if (page && (presses || follows || words || drawn && filled) && (goesOn.test(said) || tells.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
@@ -538,8 +543,15 @@ const field = (control: Control) => textual(control.role) && !/^(document web|te
 const takesText = (control: Control) => !/button|link|menu/.test(control.role) && (field(control) || control.role === "combo box" || control.role !== "terminal" && !!control.states?.includes("editable"));
 // what a press does something with: in a picture, a word or three alone
 const pressable = (control: Control) => /button|link|menu item/.test(control.role) || control.role === "screen text" && (control.name ?? "").trim().split(/\s+/).length < 4;
-const asksYes = /[([]\s*y(?:es)?\s*[/|]\s*n(?:o)?|\by(?:es)?\/n(?:o)?\b|are you sure|press (?:any key|y\b)/i;
+const asksYes = /[([]\s*y(?:es)?\s*[/|]\s*n(?:o)?|\by(?:es)?\/n(?:o)?\b|are you sure|press (?:any key|y\b)|\(y(?:es)? or no?\b/i;
 
+const placeOf = (look: Look, control: Control) => look.controls.findIndex(c => c === control || !!c.ref && c.ref === control.ref && c.name === control.name);
+/** A choice of an open list of a form, which browsers list as a menu. */
+function option(look: Look, control: Control) {
+  let i = /^menu item$/.test(control.role) ? placeOf(look, control) : -1;
+  while (i > 0 && /^(?:menu|menu item|separator)$/.test(look.controls[i].role)) i--;
+  return i >= 0 && look.controls[i].role === "combo box" && !!look.controls[i].states?.includes("expanded");
+}
 const ordinary = (name: string) => sendsNothing(name) || /^(?:save(?: as)?|(?:create|new) folder|rename)$/i.test(name.trim());
 const saving = /\bsav(?:e|ing)\b|speicher|enregistr|guardar|salv|сохран|зберег|opsla|zapis|spara|gemme|lagre|ulož|ment[eé]s|kaydet|tallen|保存|儲存|저장/iu;
 /** What an app's own dialog asks, "" when it is one without a question, nothing when none is open. */

@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { addressBar, breaks, cardNumber, chord, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, risk, searching, secretName, yesOrNo, type Risk } from "./computer-safety";
+import { addressBar, breaks, cardNumber, chord, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, holdsSecret, risk, searching, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -189,6 +189,8 @@ interface Run {
   // the newest reading, and the newest the model was shown
   look?: Look;
   moved?: boolean;
+  /** the field that was filled by a set, until something else is done */
+  setIn?: Control;
   /** when the screen was last read */
   readAt?: number;
   /** the command line before anything was typed on it */
@@ -379,7 +381,7 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
 }
 
 // a card or a code the owner filled in is not for the model
-const masked = (look: Look): Look => ({ ...look, controls: look.controls.map(c => c.value && (secretName(c.name) || cardNumber(c.value)) ? { ...c, value: "(hidden)" } : c) });
+const masked = (look: Look): Look => ({ ...look, controls: look.controls.map(c => c.value && (holdsSecret(look, c) || cardNumber(c.value)) ? { ...c, value: "(hidden)" } : c) });
 
 // a reading as a message to the model, and the one its next refs mean
 async function shown(run: Run, look: Look) {
@@ -555,7 +557,9 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   // is whatever lies under it by now. None of these is judged on an old reading.
   const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
   const front = run.look?.windows.find(w => w.focused)?.id, clipboard = step.do === "key" && pastes(step.keys) || undefined;
-  if (!run.look || clipboard || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
+  // the owner may have filled something in while the model was thinking
+  const old = "target" in step && step.do !== "hover" && Date.now() - run.readAt! > 1000;
+  if (!run.look || clipboard || old || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
     || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure && Date.now() - run.readAt! < 600) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || step.do === "type" && run.look.typing)
     await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
   const asked = step;
@@ -589,6 +593,9 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   };
   if (first.danger?.hand || first.danger?.ask) await again();
   if (first.danger?.hand && first.about?.off) throw new Error("That is scrolled out of view, and the owner has to see what they press. Scroll until it is in view, then write this line again.");
+  // a set leaves the keys where they were, so the owner's Enter would go nowhere
+  const filled = run.setIn, here = run.focused;
+  if (filled && step.do === "key" && /(?:enter|return)$/i.test(step.keys) && !run.look!.typing && run.look!.controls.length && !(here?.role === filled.role && here.name === filled.name)) throw new Error(`The keys are not in “${filled.name ?? "the field"}” that was set. Click it first, then write this key again.`);
   const { danger } = first;
   if (danger?.hand) return handOver(run, line, danger.hand, first.about, "target" in step ? step.target : undefined, first.controls, hold, ready?.());
   if (danger?.ask && step.do === "key" && (step.repeat ?? 1) > 1) throw new Error("This needs the owner's yes, and one yes is for one press. Do it once.");
@@ -639,7 +646,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d)$/.test(chord(step.keys)) && run.look && addressBar(run.look)) { run.bar = true; run.typed = undefined; run.edited = false; }
   else if (!/^(?:type|wait|hover)$/.test(step.do)) run.bar = false;
   // it fills the field and leaves the keys where they were
-  if (step.do === "set") { run.typed = step.text; run.edited = false; }
+  if (step.do === "set") { run.typed = step.text; run.edited = false; run.setIn = control; }
+  else if (!/^(?:type|wait|scroll|hover)$/.test(step.do)) run.setIn = undefined;
   const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");
   // a command line may hold something already, and a pasted text that is not known is only called that
   if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || run.look?.typing && adds.includes("\t") || clipboard && first.clip === undefined)) run.edited = true;
