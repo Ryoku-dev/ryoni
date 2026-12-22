@@ -6,11 +6,11 @@
 import { controlAt, textual, type Control, type Look, type Point, type Step } from "./computer-steps";
 
 // Verbs as buttons use them. Past participles name folders ("Sent", "Deleted"), not actions.
-const risky = new RegExp(String.raw`(?<![\p{L}\p{N}])(send(?:ing)?|submit|publish|post|tweet|delete|deleting|remove|erase|wipe|trash|discard|permanently|destroy|terminate|purge|kill|drop (?:the )?(?:table|database|schema|index|column|collection)|end (?:process|task)|force[ -]?(?:quit|stop|push|off)|` +
+const risky = new RegExp(String.raw`(?<![\p{L}\p{N}])(send(?:ing)?|submit|publish|post|tweet|delete|deleting|remove|erase|wipe|trash|discard|permanently|destroy|terminate|purge|kill|drop (?:the )?(?:table|database|schema|index|column|collection)|(?:end|stop) (?:process|task)|force[ -]?(?:quit|stop|push|off)|` +
   String.raw`deploy|go live|paper ?plane|verify|activate|request to (?:book|join)|stop (?:my |the |this )?subscription|sign (?:transaction|message|document|contract|the)|push (?:to|changes|commits?|origin)|roll ?back|revert|shut ?down|power off|reboot|restart|stop (?:instance|server|container|service)|execute|run (?:query|sql)|notify|e-?mail (?:the |this |an? )?(?:invoice|receipt|customer|client)|unfriend|unfollow|unmatch|close (?:the |this )?(?:issue|ticket|case|pull request)|make public|` +
   String.raw`refund(?!s? polic)|charge (?:the |this |a )?(?:card|customer|client|account)|void (?:the |this )?(?:invoice|payment|order|transaction)|release (?:the )?(?:funds?|payment)|mark (?:it |this )?as paid|(?:make|remove) .{1,40} (?:admin|owner|moderator)|cash ?out|pre-?order|make (?:an )?offer|(?:turn|hand) in|downgrade|end (?:my |the |your )?(?:subscription|membership|trial)|unpublish|broadcast|deposit|top[ -]?up|renew|invest|bid(?: now)?|rent now|start (?:my |your |a |the )?(?:free )?trial|apply (?:now|for)|enrol|enroll|request (?:a )?ride|(?:enable|turn on) auto-?(?:pay|renew(?:al)?)|(?:complete|finish|finali[sz]e) (?:the |my |your )?(?:booking|reservation|registration|order|purchase|payment|checkout|sign[ -]?up)|` +
   String.raw`uninstall|format (?:disk|drive|volume|partition)|factory reset|move to (?:the )?(?:trash|bin|recycle bin|wastebasket)|empty (?:the )?(?:trash|bin|recycle bin|wastebasket)|clear (?:all|history|data)|revoke|buy|purchase|pay|payment|checkout|check out|(?:place|submit|confirm)(?: an| the| your| my| this)? order|order now|book (?:now|this|it|a|your|the) ?|reserve|place bid|upgrade|transfer|donate|subscribe|unsubscribe|confirm|authori[sz]e|approve|(?:always )?allow|accept|repost|retweet|share now|sell|withdraw|complete (?:the |my |your )?(?:order|purchase|payment)|(?:confirm|squash and|rebase and) merge|merge pull request|(?:finish and|sign and) (?:sign|send)|` +
-  String.raw`invite|sign[ -]?(?:in|up)|(?:log|sign)[ -]?out|log[ -]?in|register|deactivate|reset(?! (?:zoom|view|filters?|layout|size))|schedule (?:send|message|post|e-?mail)|authenticate|unlock|create (?:an |my |your )?account|continue (?:with|as) [\p{L}\p{N}]+|leave (?:group|channel|server|meeting)|close (?:my |the |your |this )?account|(?:don['’]?t|without) sav(?:e|ing)|cancel (?:my |the |your )?(?:subscription|membership|plan|account|order|booking|reservation|appointment|trip|ride|ticket|flight)|opt[ -]?out|claim (?:your |my |the |this )?(?:prize|reward|gift|bonus)|(?:block|ban|report) (?:this |the )?(?:user|person|account|contact|member|sender|number)|` +
+  String.raw`invite|sign[ -]?(?:in|up)|(?:log|sign)[ -]?out|log[ -]?in|register|deactivate|reset(?! (?:zoom|view|filters?|layout|size))|schedule (?:send|message|post|e-?mail)|authenticate|unlock|create (?:an |my |your )?account|continue (?:with|as) [\p{L}\p{N}]+|leave (?:group|channel|server|meeting)|close (?:my |the |your |this )?account|(?:do not|don['’]?t|without) sav(?:e|ing)|(?:close|quit|exit|leave|continue|proceed) anyway|lose (?:my |the |your |all )?changes|unsend|recall (?:the |this )?(?:message|e?-?mail)|cancel (?:my |the |your )?(?:subscription|membership|plan|account|order|booking|reservation|appointment|trip|ride|ticket|flight)|opt[ -]?out|claim (?:your |my |the |this )?(?:prize|reward|gift|bonus)|(?:block|ban|report) (?:this |the )?(?:user|person|account|contact|member|sender|number)|` +
   "aceptar|akzeptieren|annehmen|valider|réserver|reservar|buchen|prenota|принять|confirmar|envía|enviar|envia|mandar|borrar|eliminar|comprar|pagar|publicar|transferir|suprimir|realizar pedido|iniciar sesión|cancelar (?:la )?suscripción|suscribirse|" +
   "confirmer|envoyer|supprimer|effacer|acheter|payer|publier|transférer|soumettre|commander|valider la commande|se connecter|se désabonner|désinscrire|" +
   "bestätigen|senden|absenden|abschicken|löschen|entfernen|kaufen|bezahlen|zahlen|veröffentlichen|überweisen|einreichen|bestellen|zahlungspflichtig bestellen|anmelden|einloggen|abbestellen|" +
@@ -42,13 +42,13 @@ const onlyConsent = (look: Look, name = "") => consent.test(name.trim()) && look
 const leadsIn = /^(?:(?:yes|no|please|just),? )*(?:(?:i (?:want|wish|would like)|i['’]d like|click(?: here)?|press|tap|proceed|continue|go ahead) (?:to|and|with) )?/i;
 const riskyPlain = /أرسل|ارسل|إرسال|ارسال|احذف|حذف|دفع|شراء|نشر|تسجيل الدخول|भेज|हटा|डिलीट|खरीद|भुगतान|发送|删除|购买|付款|支付|发布|转账|提交|登录|退订|下单|清空回收站|發送|刪除|購買|轉帳|送信|削除|購入|支払|投稿|送金|提出|ログイン|同意する|予約|申し込|注文する|注文を確定|보내기|전송|삭제|구매|결제|게시|송금|제출|로그인|주문|שלח|מחק|הסר|קנה|שלם|פרסם|התחבר|אישור|ส่ง|ลบ|ซื้อ|ชำระ|จ่าย|โพสต์|เข้าสู่ระบบ|ยืนยัน|สั่งซื้อ/u;
 // the same verbs as GTK and KDE apps say them in more languages
-const riskyMore = /(?<![\p{L}\p{N}])(?:выдаліць|изтрий|изтриване|премахване|премахни|отхвърляне|изпращане|изпрати|izbriši|obriši|ukloni|odbaci|pošalji|deinstaliraj|prijava|ištrinti|pašalinti|šalinti|išimti|išmesti|siųsti|odstrániť|zmazať|vymazať|zahodiť|odoslať|prihlásiť|odstrani|zavrzi|pošlji|вилучити|відкинути|стерти|обриши|уклони|одбаци|пошаљи|избриши|отстрани|suprimeix|descarta|esborra|kustuta|eemalda|hülga|saada|dzēst|noņemt|izņemt|izmest|ezabatu|kendu|baztertu|bidali|eyða|fjarlægja|henda|fshi|fshije|padam|buang|singkirkan|zahodit|odebrat|vymazat|poslat|forkast|avinstaller|logg på|verwerfen|deinstallieren|απόρριψη|αφαίρεση|κατάργηση|σβήσιμο|απεγκατάσταση|quitar|descartar|desinstalar|retirar|hylkää|abandonner|retirer|enlever|désinstaller|rimuovi|scarta|disinstalla|eldobás|elküldés|weggooien|verwerpen|deïnstalleren|porzuć|odrzuć|odinstaluj|deletar|elimină|înlătură|renunță|abandonează|отбросить|släng|förkasta|avinstallera|oturum aç|gỡ bỏ|gỡ cài đặt|gởi)(?![\p{L}\p{N}])|أزل|إزالة|احذِف|محو|破棄|消去|除去|サインイン|버리기|제거|지우기|移除|卸载|解除安裝|丢弃|捨棄|放弃|放棄|擦除|抹除|傳送|送出|登入|מחיקה|השלך|برداشتن|پاک|دور انداختن|ละทิ้ง|เอาออก|წაშლა|მოცილება|გაგზავნა|ջնջել|հեռացնել|मिटा|हटवा|মুছে|அழி|நீக்கு/iu;
-// ending an account's session or a subscription
-const parts = /(?<![\p{L}\p{N}])(?:abmelden|ausloggen|kündigen|résilier|(?:se )?déconnecter|déconnexion|darse de baja|cerrar sesión|cancelar (?:la )?suscripción|disiscriviti|disconnetti|terminar sessão|cancelar (?:a )?(?:assinatura|subscrição)|выйти|отменить подписку|wyloguj|anuluj subskrypcję|uitloggen|afmelden|opzeggen|logga ut|säg upp|log ud|logg ut|opsig|odhlásit|kirjaudu ulos|kijelentkezés|çıkış yap|aboneliği iptal)(?![\p{L}\p{N}])|取消订阅|取消訂閱|退出登录|登出|注销|ログアウト|サインアウト|解約|退会|구독 취소|로그아웃|탈퇴/iu;
+const riskyMore = /(?<![\p{L}\p{N}])(?:выдаліць|изтрий|изтриване|премахване|премахни|отхвърляне|изпращане|изпрати|izbriši|obriši|ukloni|odbaci|pošalji|deinstaliraj|prijava|ištrinti|pašalinti|šalinti|išimti|išmesti|siųsti|odstrániť|zmazať|vymazať|zahodiť|odoslať|prihlásiť|odstrani|zavrzi|pošlji|вилучити|відкинути|стерти|обриши|уклони|одбаци|пошаљи|избриши|отстрани|suprimeix|descarta|esborra|kustuta|eemalda|hülga|saada|dzēst|noņemt|izņemt|izmest|ezabatu|kendu|baztertu|bidali|eyða|fjarlægja|henda|fshi|fshije|padam|buang|singkirkan|zahodit|odebrat|vymazat|poslat|forkast|avinstaller|logg på|verwerfen|deinstallieren|απόρριψη|αφαίρεση|κατάργηση|σβήσιμο|απεγκατάσταση|quitar|descartar|desinstalar|retirar|hylkää|abandonner|retirer|enlever|désinstaller|rimuovi|scarta|disinstalla|eldobás|elküldés|weggooien|verwerpen|deïnstalleren|porzuć|odrzuć|odinstaluj|deletar|elimină|înlătură|renunță|abandonează|отбросить|släng|förkasta|avinstallera|oturum aç|gỡ bỏ|gỡ cài đặt|gởi|hủy thay đổi|no desis els canvis|inicia sessió|kassér|törlése|eldobása|abaikan|usuwanie|usunięcie|ștergere|удаление|отказаться|забыть изменения|odstránenie|брисање|sudda|yok say|gözden çıkar)(?![\p{L}\p{N}])|أزل|إزالة|احذِف|محو|破棄|消去|除去|サインイン|버리기|제거|지우기|移除|卸载|解除安裝|丢弃|捨棄|放弃|放棄|擦除|抹除|傳送|送出|登入|מחיקה|השלך|برداشتن|پاک|دور انداختن|ละทิ้ง|เอาออก|წაშლა|მოცილება|გაგზავნა|ջնջել|հեռացնել|मिटा|हटवा|মুছে|அழி|நீக்கு|تجاهل|انبذ|أزِل|למחוק|התעלמות|रद्दी|कू[डड़]|त्याग|छोड़|निकाल/iu;
+// ending an account's session or a subscription, closing without saving, starting the computer again
+const parts = /(?<![\p{L}\p{N}])(?:nicht speichern|ohne (?:zu )?speichern|ne pas enregistrer|sans enregistrer|no guardar|sin guardar|non salvare|senza salvare|não (?:salvar|guardar)|sem (?:salvar|guardar)|не сохранять|без сохранения|не зберігати|niet opslaan|zonder (?:op te slaan|opslaan)|nie zapisuj|bez zapisywania|spara inte|utan att spara|gem ikke|uden at gemme|ikke lagre|uten å lagre|neukládat|bez uložení|ne mentse|mentés nélkül|kaydetme|kaydetmeden|älä tallenna|nu salva|không lưu|jangan simpan|neu ?starten|redémarrer|reiniciar|riavvia|перезагрузить|opnieuw (?:op)?starten|uruchom ponownie|starta om|yeniden başlat|herunterfahren|ausschalten|éteindre|apagar|spegni|arresta|desligar|выключить|afsluiten en|wyłącz|stäng av|abmelden|ausloggen|kündigen|résilier|(?:se )?déconnecter|déconnexion|darse de baja|cerrar sesión|cancelar (?:la )?suscripción|disiscriviti|disconnetti|terminar sessão|cancelar (?:a )?(?:assinatura|subscrição)|выйти|отменить подписку|wyloguj|anuluj subskrypcję|uitloggen|afmelden|opzeggen|logga ut|säg upp|log ud|logg ut|opsig|odhlásit|kirjaudu ulos|kijelentkezés|çıkış yap|aboneliği iptal)(?![\p{L}\p{N}])|取消订阅|取消訂閱|退出登录|登出|注销|ログアウト|サインアウト|解約|退会|구독 취소|로그아웃|탈퇴|不保存|不儲存|别保存|保存しない|保存せず|저장 ?안|저장하지|重启|重新啟動|重新启动|再起動|다시 시작|关机|關機|シャットダウン|시스템 종료/iu;
 // Replace, overwrite, format, empty, install, print, share, call, upload, restore, block, leave and go live, when a button says little else
 const acting = /^(?:(?:die |den |das |le |la |les |el |los |il |o |a |de |het )?(?:[^\s….]+ ){0,2})?(?:(?:alle[s]? )?ersetzen|überschreiben|formatieren|übertragen|leeren|installieren|drucken|teilen|freigeben|anrufen|hochladen|wiederherstellen|blockieren|verlassen|bestellung abschließen|stream starten|remplacer|écraser|formater|transférer|vider|installer|imprimer|partager|appeler|téléverser|restaurer|bloquer|quitter le groupe|passer (?:la )?commande|démarrer le (?:stream|streaming)|reemplazar|sobrescribir|formatear|vaciar|instalar|imprimir|compartir|llamar|subir|restaurar|bloquear|salir del grupo|finalizar (?:el )?pedido|iniciar (?:la )?transmisión|sostituisci|sovrascrivi|formatta|trasferisci|svuota|installa|stampa|condividi|chiama|carica|ripristina|blocca|abbandona|avvia (?:la )?diretta|substituir|sobrescrever|formatar|esvaziar|compartilhar|partilhar|ligar|sair do grupo|vervangen|overschrijven|formatteren|legen|installeren|afdrukken|delen|bellen|uploaden|herstellen|blokkeren|заменить|перезаписать|форматировать|передать|очистить|установить|печать|поделиться|позвонить|загрузить|восстановить|заблокировать|покинуть|начать трансляцию|zastąp|nadpisz|formatuj|opróżnij|zainstaluj|drukuj|udostępnij|zadzwoń|prześlij|przywróć|zablokuj|ersätt|skriv över|formatera|töm|installera|skriv ut|dela|ring|återställ|blockera|erstat|overskriv|nahradit|přepsat|csere|felülírás|değiştir|üzerine yaz|замінити|înlocuiește|thay thế|ganti|timpa)(?: (?:alle[s]?|tout|todo|tutto|tudo|всё|все|die |den |das |le |la |les |el |los |il |o |a |de |het )?[^\s….]*){0,2}!?$|^(?:全部)?(?:替换|取代|覆盖|覆蓋|格式化|清空|安装|安裝|打印|列印|分享|共享|呼叫|上传|上傳|恢复|還原|屏蔽|封鎖|退出群|离开|開始直播|开始直播|置き換え|上書き|フォーマット|空にする|インストール|印刷|共有|発信|アップロード|復元|ブロック|退出|配信開始|바꾸기|덮어쓰기|포맷|비우기|설치|인쇄|공유|통화|업로드|복원|차단|나가기|방송 시작)[^….]{0,6}$/iu;
 // a bin, wherever something is put in it or it is emptied
-const bins = /(?<![\p{L}\p{N}])(?:trash|wastebin|wastebasket|recycle bin|rubbish bin|deleted items|papierkorb|papirkur[vg]|papirkorg|papperskorg|prullenbak|corbeille|papelera|papeleira|lixeira|lixo|paperera|cestin[oa]|coșul de gunoi|gunoi|kosz|koš[ei]?(?!\p{L})|kôš|smeć|smeti(?!\p{L})|roskakor|prügikast|šiukšlin|atkritn|miskast|zakarrontzi|kuk[aá](?:ba|t)?(?!\p{L})|sampah|rusl|çöp|корзин|кошче|смітник|сметніц|смеће|απορρ?ιμ|thùng rác|đổ rác)|المهملات|زباله|אשפה|ごみ箱|ゴミ箱|휴지통|ถังขยะ|เทขยะ|回收|垃圾/iu;
+const bins = /(?<![\p{L}\p{N}])(?:trash|wastebin|wastebasket|recycle bin|rubbish bin|deleted items|papierkorb|papirkur[vg]|papirkorg|papperskorg|prullenbak|corbeille|papelera|papeleira|lixeira|lixo|paperera|cestin\p{L}?|coșul de gunoi|gunoi|kosz|koš\p{L}{0,2}(?!\p{L})|kôš\p{L}{0,2}|smeć|smeti(?!\p{L})|roskakor|prügikast|šiukšlin|atkritn|miskast|zakarrontzi|kuk[aá](?:ba|t)?(?!\p{L})|sampah|rusl|çöp|корзин|кошче|смітник|сметніц|смеће|απορρ?[ιί]μ|thùng rác|đổ rác)|مهملات|زباله|אשפה|ごみ箱|ゴミ箱|휴지통|ถังขยะ|เทขยะ|回收|垃圾/iu;
 // finishes something the owner typed; on its own it only opens a draft
 const answers = /^(reply|comment|share|forward|answer|responder|comentar|répondre|commenter|antworten|kommentieren|rispondi|ответить|回复|评论|返信|コメント|답장|댓글)$/iu;
 const backsOut = /^(cancel|no|not now|keep\b.*|close|back|dismiss|never mind|cancelar|cerrar|annuler|fermer|non|abbrechen|schließen|nein|fechar|não|annulla|chiudi|отмена|закрыть|нет|anuluj|إلغاء|إغلاق|रद्द करें|取消|关闭|關閉|否|キャンセル|閉じる|いいえ|취소|닫기|아니요)$/iu;
@@ -83,7 +83,7 @@ const small = new RegExp(`^(?:(?:cancel|close|dismiss|toggle)(?:${onScreen} (?:t
   + `|add${onScreen} (?:link|image|picture|photo|file|attachment|rows?|columns?|table|chart|text|section|page|slide|item|line|label|tag|filter|emoji|bookmark|note|cell|sheet|tab|field|option|question|step|heading|list|shape|address|one)|add to (?:the |your |my )?(?:favou?rites|library|queue|playlist|bookmarks))$`, "u");
 // what stands beside a field to fill in
 const labels = /^(?:(?:your|full|first|last|middle|user|company|street|e-?mail|phone|mobile|postal|zip|billing|shipping) ?)*(?:name|e-?mail|address|phone(?: number)?|number|city|town|state|country|company|subject|title|username|code|description|notes?|date|time|age|gender)\s*[*:]?$/i;
-const cartMore = /^(?:in den (?:waren|einkaufs)korb(?: legen)?|ajouter au panier|añadir (?:al carrito|a la cesta)|agregar al carrito|aggiungi al carrello|adicionar ao carrinho|in winkelwagen|dodaj do koszyka|(?:добавить )?в корзину|加入购物车|加入購物車|カートに入れる|장바구니(?:에)? 담기)$/iu;
+const cartMore = /^(?:in den (?:waren|einkaufs)korb(?: legen)?|ajouter au panier|añadir (?:al carrito|a la cesta)|agregar al carrito|aggiungi al carrello|adicionar ao carrinho|in den einkaufswagen|in winkelwagen|dodaj do koszyka|(?:добавить )?в корзину|加入购物车|加入購物車|カートに入れる|장바구니(?:에)? 담기)$/iu;
 const toCart = /^add (?:.{1,120} )?to (?:the |your |my )?(?:cart|basket|bag|wish ?list)(?:[\s·|–-]*[$€£¥₹]?[\d.,]+\s?[$€£¥₹]?)?$/u;
 // unless more is said: "Close with comment", "Select the yearly plan"
 const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trades?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?)(?![\p{L}\p{N}])|[$€£¥₹]/u;
@@ -97,7 +97,7 @@ function sendsNothing(name: string) {
 const acts = /^(?:unsub|unsubscribe|subscribe|activate|follow|unfollow|block|deploy|optout|optin|vote|upvote|downvote|delete|remove|destroy|erase|wipe|trash|revoke|deactivate|confirm|approve|accept|authori[sz]e|logout|logoff|signout|cancel|pay|buy|purchase|donate|send|submit|publish|transfer|reboot|restart|shutdown|poweroff|reset|uninstall|verify|refund|rsvp|closeaccount)$/i;
 const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
 export function actingAddress(text = "") {
-  if (/^\s*(?:javascript|data|vbscript):/i.test(text)) return true;
+  if (/^\s*(?:javascript|data|vbscript):|^\s*[a-z]+:\/\/(?:quit|restart|kill|crash|hang|shorthang|inducebrowser\w+)\b/i.test(text)) return true;
   return text.split(/\s+/).some(word => {
     const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|[a-z][\w-]*)([/?#].*)$/iu.exec(word)?.[1];
     if (!rest) return false;
@@ -198,7 +198,7 @@ const secretField = new RegExp(`${secretWord}|\\b(?:pin|puk|passkey|mnemonic|cvv
 // A code signs in or pays, unless it is one of these
 const codeField = /(?:^|[^\p{L}]|\p{L}{4,})(?:code|kod|kód|kodu|cod|kode|codice|código|koodi|код)s?(?!\p{L})/iu;
 const plainCode = /(?:post(?:al)?|zip|promo(?:tion(?:al)?)?|coupon|discount|voucher|gift|referral|country|area|product|item|source|qr|language|colou?r|error|status|currency|airport|booking|class|course|tax|dress|bar|dial(?:ling)?|branch|sort|rabatt|gutschein|länder)[ -]?code|code (?:editor|cell|block|review|search|snippet|view|postal|promo|barre)|c[óo]dig?[oc]e? (?:postale?|promo\p{L}*|fiscale|de (?:descuento|país|barras))|почтов|промокод/iu;
-const secretName = (name = "") => secretField.test(name) || codeField.test(name) && !plainCode.test(name);
+export const secretName = (name = "") => secretField.test(name) || codeField.test(name) && !plainCode.test(name);
 // the last line of a terminal that asks for one: "cat password" does not
 const secretPrompt = new RegExp(`(?:${secretWord}|\\b(?:pin|otp|code)\\b)[^:：]{0,80}[:：>?][\\s*•●·]*$`, "iu");
 /** What typed text presses along the way. */
@@ -367,6 +367,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if ((step.repeat ?? 1) > 1 && pressesFocus(keys) && !(inField && !enters.test(keys))) return { refuse: "Press that once, then look." };
     if (inTerminal && /^(?:ctrl\+v|shift\+insert)$/.test(keys)) return { refuse: "Terminals paste what was last selected with that, or take the next key as it is. Use key ctrl+shift+v." };
     if (inTerminal && /^(?:shift\+z|Z)$/i.test(step.keys) && step.keys !== "z") return { refuse: "Write capitals with type, not as keys." };
+    if (/^\d$/.test(keys) && !inTerminal) { const digit = risk({ do: "type", text: keys }, now); if (digit) return digit; }
     const barred = (pastes(keys) || /^(shift\+)?.$/u.test(keys)) && hidden(now.focused, pastes(keys) ? "" : step.keys);
     if (barred && barred.refuse) return barred;
     // a paste with a line break in it runs, and only what this agent copied is known
@@ -404,13 +405,14 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (!talking && (seeks(name) || now.focused?.role === "search box" && !riskWord(name))) return undefined;
     // the field says best what it holds
     const holds = inField && now.focused!.value?.trim(), text = now.edited ? undefined : now.typed;
-    const says = holds && (!text || holds.replace(/\s+/g, " ").includes(text.replace(/\s+/g, " ").trim())) ? holds : holds ? undefined : text;
+    const own = secretName(name) || now.focused?.role === "password text" || [holds, text].some(value => value && cardNumber(value));
+    const says = own ? undefined : holds && (!text || holds.replace(/\s+/g, " ").includes(text.replace(/\s+/g, " ").trim())) ? holds : holds ? undefined : text;
     if (inChat || messageField.test(name) || /ctrl\+.*enter$/.test(keys)) {
       return hand(says ? `Press ${step.keys} to send ${whole(says, 200)}` : `Press ${step.keys} to send the message`);
     }
     if (!talking && endsInSearch.test(name.trim()) && !riskWord(name)) return undefined;
     if (now.menuOf) return hand(`Press Enter in the menu of “${short(now.menuOf)}”`);
-    if (maySend && !searches.test(now.aimed?.word?.trim() ?? "")) return hand(!now.typed ? "Press Enter" : `Press Enter to ${inChat ? "send" : "submit"} ${now.edited ? "what was typed" : whole(now.typed, 200)}`);
+    if (maySend && !searches.test(now.aimed?.word?.trim() ?? "")) return hand(!now.typed || own ? "Press Enter" : `Press Enter to ${inChat ? "send" : "submit"} ${now.edited ? "what was typed" : whole(now.typed, 200)}`);
     // the button it presses can be below the fold or called anything, and a box of several lines can be a chat
     if (page && (listed ? inField || !now.focused || !/button|link|menu item|tab$|(?:tree|list) item/.test(now.focused.role) : !searches.test(now.aimed?.word?.trim() ?? "")))
       return hand(says ? `Press Enter to submit ${whole(says, 200)}` : `Press Enter${name && inField ? ` in “${short(name)}”` : ""}`);
@@ -428,7 +430,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const asks = now.look.controls.some(c => /dialog|alert/.test(c.role)) || !undoes.test(front?.app ?? "");
     // Which button of the window it presses is not known, so the owner is told the key. A formula bar has an Accept of its own.
     const button = now.look.controls.some(c => pressable(c) && !/link/.test(c.role) && !c.off && (riskWord(c.name) || (ending(c, c.name!.trim()) || /button/.test(c.role) && asks && reaching(c.name!.trim()))) && !onlyConsent(now.look, c.name) && !(undoes.test(front?.app ?? "") && /^accept$/i.test(c.name!.trim())));
-    return button || page || now.menuOf ? hand(`Press ${key}${inField && now.focused!.name ? ` in “${short(now.focused!.name)}”` : ""}`, inField ? now.focused : undefined) : undefined;
+    const question = page || inField && !/^Enter/.test(key) ? undefined : openQuestion(now.look);
+    const unknown = question !== undefined && now.look.controls.some(c => c.role === "button" && !c.off && c.name?.trim() && !ordinary(c.name) && !backsOut.test(c.name.trim()) && !/…$|\.\.\.$/.test(c.name) && (question || !goesOn.test(c.name.trim()) && !ends.test(c.name.trim())));
+    return button || unknown || page || now.menuOf ? hand(`Press ${key}${inField && now.focused!.name ? ` in “${short(now.focused!.name)}”` : ""}`, inField ? now.focused : undefined) : undefined;
   }
   if (step.do === "drag") {
     // pressed and let go on the same button is a click
@@ -469,6 +473,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (inTerminal && /^(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej|粘贴|貼上|貼り付け|붙여넣기)\b/iu.test(name.trim())) return pasted;
   const presses = /button|menu item|switch|toggle/.test(control?.role ?? "") || around.length > 0;
   // a long line with a risk word in it is something to read, such as a mail's subject; one that starts with it is not
+  if ((presses || control?.role === "screen text") && /^\d$/.test(name.trim()) && now.look.controls.some(c => (c.name ?? "").length < 60 && c !== control && secretName(c.name))) return secret;
   const risky = (onlyConsent(now.look, name) ? [] : [name, label]).some(text => {
     const words = text.trim().replace(leadsIn, "").split(/\s+/);
     return (presses || words.length <= 4 && !/^(trash|spam|bin)$/i.test(text.trim()) || !/^(?:how|why|what|when|where|who|can|is|does|do)$/i.test(words[0]) && (riskWord(words.slice(0, 3).join(" ")) || /unsubscrib|opt[ -]?out|\b(?:here|now)\W*$/i.test(words.slice(-3).join(" ")) && riskWord(words.slice(-3).join(" "))) || /^(click|tap|press)\b/i.test(text.trim())) && riskWord(text);
@@ -477,17 +482,17 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // these only open an empty mail, or put one away
   const drafts = mailApp.test(front?.app ?? "") && !now.typed && /^(?:write|new message|reply(?: (?:all|to all|list))?|forward|archive|get messages)$/i.test(name.trim());
   if (signsIn && (presses || control?.role === "screen text") && !backsOut.test(name.trim()) && !/^(?:show|hide|reveal|toggle|minimi[sz]e|maximi[sz]e|help)\b/i.test(name.trim()) && (!page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|open|weiter|suivant|siguiente|avanti|próximo|dalej|volgende|nästa|далее|下一步|次へ|다음)$/iu.test(name.trim()))) return press(`Press ${says} to sign in`);
-  if (works || !drafts && ending(control, name.trim()) || (presses || control?.role === "screen text") && reaching(name.trim())) return press(`Press ${says}`);
+  if (works || presses && bins.test(name) && !cartMore.test(name.trim()) && !toCart.test(name.trim().toLowerCase()) || !drafts && ending(control, name.trim()) || (presses || control?.role === "screen text") && reaching(name.trim())) return press(`Press ${says}`);
   // "Open link in new tab" opens what the menu belongs to
   if (now.menuOf && !/^(?:copy|inspect|cancel|save|bookmark)/i.test(name.trim())) return press(`Press ${says} for “${short(now.menuOf)}”`);
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
   if (risky) return press(`Press ${says}`);
   if (!control && now.unread) return press(`Press ${says}`);
   // where a click only puts the caret, whatever was typed before
-  const ground = /\b(?:canvas|sheet|page|background|map|cell|drawing|scene|timeline|document|paragraph|margin|empty|blank)\b/i.test(label);
+  const ground = (undoes.test(front?.app ?? "") || webEditor.test(front?.title ?? "")) && /\b(?:canvas|sheet|page|background|map|cell|drawing|scene|timeline|document|paragraph|margin|empty|blank)\b/i.test(label);
   // after typing, what the model calls a field can be the icon that sends, so a label has to stand over it or before it
   const marked = !now.typed || listed || !at || now.look.controls.some(c => c.box && labels.test(c.name?.trim() ?? "") && at[0] > c.box[0] - 30 && at[0] < c.box[0] + c.box[2] + 200 && at[1] > c.box[1] - 12 && at[1] < c.box[1] + c.box[3] + 60);
-  const place = ground || marked && /\b(?:field|input|cell|entry|area|canvas|sheet|page|background|map|(?:text|input|search|check|message|edit) ?box)\b/i.test(label);
+  const place = ground || marked && /\b(?:field|input|cell|entry|area|canvas|sheet|page|background|map|empty|blank|margin|(?:text|input|search|check|message|edit) ?box)\b/i.test(label);
   // a picture's icon has no words: after typing it can be the one that sends
   if (!control && maySend && (now.typed ? inChat || !place : (inChat || page) && !place)) return press(`Press ${says}`);
   // what the window does not list at that point can be anything
@@ -495,6 +500,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (bare && now.look.cut || listed && !presses && (page || !control) && called || bare && !control && (page && !(now.typed ? ground : place) || now.look.controls.every(c => !c.box)))
     return press(`Press ${label && label !== name ? `“${short(label)}”` : says}`);
   if ((now.typed || filled || page && !listed) && answers.test(name.trim())) return press(`Press ${says}`);
+  // a paper plane is often only an image or a row of the page, with a name of its own or none
+  const rests = /^(?:image|icon|canvas|tool bar|status bar|panel|section|label|static)$/.test(control?.role ?? ""), item = /item|cell/.test(control?.role ?? "");
+  if (now.typed && !presses && (rests || item) && !undoes.test(front?.app ?? "") && (!control!.name?.trim() || (rests && (page || inChat) && !/^(?:label|static|section|panel)$/.test(control!.role) || /^(?:\P{L}+|.{0,20}\b(?:arrow|plane|submit|icon)\b.{0,10})$/iu.test(control!.name.trim())) && !sendsNothing(control!.name))) return press(`Press ${says}`);
   if (presses && /^(?:(?:start|video|voice|audio) )*call\b/i.test(name.trim())) return press(`Press ${says}`);
   // an icon with no name could be a paper plane or a bin, whatever the model takes it for
   if (presses && !control?.name?.trim() && !inside && (page || now.typed || !label.trim())) return press(`Press ${says}`);
@@ -507,6 +515,12 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (page && (presses || follows || words || drawn && filled) && (goesOn.test(said) || tells.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
     || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said) && !onlyConsent(now.look, said)
     || page && (presses && !follows || filled && drawn && !/image|list item/.test(control!.role)) && !(/menu item/.test(control?.role ?? "") && (!inPage || webEditor.test(front?.title ?? "") || /…$|\.\.\.$/.test(said))) && !drafts && !sendsNothing(said) && !onlyConsent(now.look, said) || page && around.some(c => /button|switch|toggle/.test(c.role) && c.name?.trim() && !sendsNothing(c.name) && !onlyConsent(now.look, c.name))) return press(`Press ${says}`);
+  // A dialog of an app: only a button that surely changes nothing, in whatever language it asks.
+  const question = page ? undefined : openQuestion(now.look);
+  if (question !== undefined && !now.menuOf && (control?.role === "button" || control?.role === "screen text" && pressable(control) && question)) {
+    if (/^(?:no|nein|non|não|нет|nie|nej|nei|ne|ei|hayır|ні|否|いいえ|아니요|아니오)$/iu.test(said) && saving.test(question)) return press(`Press ${says} on “${short(question)}”`);
+    if (!ordinary(said) && !backsOut.test(said) && !/…$|\.\.\.$/.test(said) && (question || !goesOn.test(said) && !ends.test(said))) return press(`Press ${says}${question ? ` on “${short(question)}”` : ""}`);
+  }
   const dialog = (presses || control?.role === "screen text" && goesOn.test(name.trim())) && !backsOut.test(name.trim()) ? riskyDialog(now.look) : undefined;
   if (dialog) return press(`Press ${says} on “${short(dialog)}”`);
   return presses && /^(?:yes\b|i agree|agree\b|i['’]?m sure)/i.test(name.trim()) ? press(`Press ${says}`) : undefined;
@@ -526,9 +540,19 @@ const takesText = (control: Control) => !/button|link|menu/.test(control.role) &
 const pressable = (control: Control) => /button|link|menu item/.test(control.role) || control.role === "screen text" && (control.name ?? "").trim().split(/\s+/).length < 4;
 const asksYes = /[([]\s*y(?:es)?\s*[/|]\s*n(?:o)?|\by(?:es)?\/n(?:o)?\b|are you sure|press (?:any key|y\b)/i;
 
+const ordinary = (name: string) => sendsNothing(name) || /^(?:save(?: as)?|(?:create|new) folder|rename)$/i.test(name.trim());
+const saving = /\bsav(?:e|ing)\b|speicher|enregistr|guardar|salv|сохран|зберег|opsla|zapis|spara|gemme|lagre|ulož|ment[eé]s|kaydet|tallen|保存|儲存|저장/iu;
+/** What an app's own dialog asks, "" when it is one without a question, nothing when none is open. */
+function openQuestion(look: Look): string | undefined {
+  const picture = look.controls.every(c => c.role === "screen text"), open = look.controls.some(c => /^(?:dialog|alert)$/.test(c.role) && !c.off);
+  if (!open && look.controls.length > (picture ? 12 : 8)) return undefined;
+  const text = look.controls.find(c => /^(dialog|alert|label|static|heading|screen text)$/.test(c.role) && /[?？؟;]\s*$/.test(c.name ?? "") && (c.name ?? "").trim().split(/\s+/).length > (picture ? 2 : 0))?.name;
+  return text ?? (open ? riskyDialog(look) ?? "" : undefined);
+}
+
 // the words of an open question such as "Delete Report 12? This cannot be undone."
 function riskyDialog(look: Look): string | undefined {
   const picture = look.controls.every(c => c.role === "screen text");
   if (!picture && !look.controls.some(c => /dialog|alert/.test(c.role)) && look.controls.length > 8) return undefined;
-  return look.controls.filter(c => /^(dialog|alert|label|static|heading|screen text)$/.test(c.role) && /[?？؟]|can(?:not|['’]t) be undone|permanent|\bwill\b|loss of data/i.test(c.name ?? "")).map(c => c.name!).find(name => riskWord(name) || /are you sure|really want|loss of data|sind sie sicher|wirklich|êtes-vous sûr|voulez-vous vraiment|está segur|realmente|sei sicuro|sicuro di|tem certeza|weet u zeker|вы уверены|действительно|确定要|確定要|本当に|정말|na pewno/iu.test(name) || /\b(?:replac|overwrit|delet|remov|eras|discard|los[et]|ersetz|überschr|remplac|écras|reemplaz|sobrescri|sostitui|sovrascri|substitu|vervang|overschr|zastąp|nadpis|ersätt|skriv över|erstat|overskriv|nahrad|přeps|felülír|cserél|değiştir|üzerine yaz)|замен|перезапис|замін|替换|取代|覆盖|覆蓋|置き換|上書き|바꾸|덮어/iu.test(name));
+  return look.controls.filter(c => /^(dialog|alert|label|static|heading|screen text)$/.test(c.role) && /[?？؟]|can(?:not|['’]t) be undone|permanent|\bwill\b|loss of data|verloren|perdu|perder|perse\b|утер|потер|utracon|förlor|tabt|失われ|丢失|遺失|손실|ungespeichert|unsaved/i.test(c.name ?? "")).map(c => c.name!).find(name => riskWord(name) || /are you sure|really want|loss of data|verloren|perdu|perder|perse\b|утер|потер|utracon|förlor|tabt|失われ|丢失|遺失|손실|ungespeichert|unsaved|sind sie sicher|wirklich|êtes-vous sûr|voulez-vous vraiment|está segur|realmente|sei sicuro|sicuro di|tem certeza|weet u zeker|вы уверены|действительно|确定要|確定要|本当に|정말|na pewno/iu.test(name) || /\b(?:replac|overwrit|delet|remov|eras|discard|los[et]|ersetz|überschr|remplac|écras|reemplaz|sobrescri|sostitui|sovrascri|substitu|vervang|overschr|zastąp|nadpis|ersätt|skriv över|erstat|overskriv|nahrad|přeps|felülír|cserél|değiştir|üzerine yaz)|замен|перезапис|замін|替换|取代|覆盖|覆蓋|置き換|上書き|바꾸|덮어/iu.test(name));
 }

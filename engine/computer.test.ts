@@ -966,7 +966,7 @@ test("typing into a picture needs a reason to think it is no password field", as
   // one yes is for one field
   const ran: string[] = [];
   const options = setup([turn(act('click 100,100 "drawing"\ntype one\ntype two\nclick 100,300 "drawing"\ntype three')), done("Typed.")]);
-  const hands = fakeHands(ran, {}, [screen([], { picture: { data: image.data, mimeType: image.mimeType } })]);
+  const hands = fakeHands(ran, {}, [screen([], { windows: [{ id: "a1", app: "org.inkscape.Inkscape", title: "Test", focused: true }], picture: { data: image.data, mimeType: image.mimeType } })]);
   hands.words = async () => [];
   assert.equal((await computerTask("Write", { ...options, hands, wait: 2000 })).question, "Type “one” in Test?");
   computerControl("yes");
@@ -1090,7 +1090,7 @@ test("no other spelling of a step gets past the rules", async () => {
   stops("no place", spot("the small picture right of Invoice 12"));
   stops("typed before", spot("message area", { typed: "hi" }));
   assert.equal(spot("message area"), undefined);
-  assert.equal(spot("empty part of the page", { typed: "hi" }), undefined);
+  assert.ok(spot("empty part of the page", { typed: "hi" })?.hand, "only the model says so");
   const home: Control = { ref: "e3", role: "link", name: "Home", box: [100, 110, 40, 10] };
   stops("under it", run("click e3", look("firefox", [page, { ...button("e2", "Proceed"), box: [80, 100, 200, 60] }, home]), {}, home));
   for (const name of ["Send", "Go live", "Start Streaming"]) stops(name, run("click e1", look("org.some.App", []), {}, { ref: "e1", role: "check box", name }));
@@ -1269,6 +1269,47 @@ test("a word in a picture, a short drag and alt with a letter press a button as 
   assert.ok(line("nero@box ~ $ ls -la")?.ask);
   assert.ok(line("nero@box ~ $ rm -rf docs; ls -la")?.hand);
 });
+test("an app's own dialog is answered by the owner in any language, unless the button surely changes nothing", () => {
+  const dialog = (text: string, ...names: string[]) => screen([{ role: "dialog", name: "x" }, { role: "label", name: text }, ...names.map((name, i) => button(`e${i + 1}`, name, 100 + i * 40))], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] });
+  const press = (look: Look, name: string, now = {}) => risk(parseStep("click e1"), { look, ...now }, look.controls.find(c => c.name === name))?.hand;
+  for (const [text, ...names] of [["Save changes to “Letter” before closing?", "Don't Save", "Do Not Save", "Close anyway", "No"], ["Dokument vor dem Schließen speichern?", "Nicht speichern", "Verwerfen", "Nein"], ["Voulez-vous enregistrer ?", "Ne pas enregistrer", "Ne pas tenir compte", "Non"],
+    ["文書を保存しますか？", "保存しない", "いいえ"], ["Zavřít bez uložení?", "Něco jiného", "Ne"], ["Send the report?", "OK", "Yes", "Los"]]) for (const name of names) {
+    const look = dialog(text, name, "Cancel");
+    assert.ok(press(look, name), `${text} ${name}`);
+    for (const key of ["enter", "space"]) assert.ok(risk({ do: "key", keys: key }, { look, focused: look.controls[2] })?.hand, `${key} ${name}`);
+    assert.equal(press(look, "Cancel"), undefined);
+  }
+  // without a question, and with buttons that ask on
+  for (const name of ["OK", "Save", "Search", "Browse…", "Create Folder", "Apply"]) assert.equal(press(dialog("Name", name, "Cancel"), name), undefined, name);
+  assert.ok(press(dialog("Options", "Los geht's", "Cancel"), "Los geht's"));
+  for (const name of ["Nicht speichern", "Fermer sans enregistrer", "Lose changes", "Neu starten", "Herunterfahren", "Trwałe usunięcie", "Cestina", "Presunúť do koša", "Μετακίνηση στα απορρίμματα", "ย้ายไปยังถังขยะ", "रद्दी में ले जाएं", "Unsend"])
+    for (const role of ["button", "menu item"]) assert.ok(risk(parseStep("click e1"), { look: screen([{ ...button("e1", name), role }]) }, { ...button("e1", name), role })?.hand, `${role} ${name}`);
+});
+test("after typing, an icon or a row that says nothing may be the one that sends", () => {
+  const on = (app: string, role: string, name: string, now = {}) => risk(parseStep("click e2"), { look: screen([{ role: "document web", name: "Support chat" }, { ref: "e1", role: "entry", name: "", box: [10, 10, 200, 30] }].slice(app === "firefox" ? 0 : 1), { windows: [{ id: "a1", app, title: "Support chat", focused: true }] }), typed: "hello", ...now }, { ref: "e2", role, name, box: [220, 10, 20, 20] })?.hand;
+  for (const app of ["firefox", "org.some.App"]) for (const role of ["image", "icon", "list item", "table cell", "tree item", "canvas", "tool bar"]) for (const name of ["", "arrow", "➤"]) assert.ok(on(app, role, name), `${app} ${role} ${name}`);
+  assert.equal(on("org.some.App", "list item", "April report"), undefined);
+  assert.equal(on("firefox", "list item", "ABBA Gold"), undefined);
+  assert.equal(on("libreoffice-calc", "table cell", ""), undefined);
+  assert.equal(on("firefox", "image", "", { typed: undefined }), undefined);
+});
+test("a card or a code the owner typed is neither quoted nor read out, and its digits are not pressed one by one", async () => {
+  const field = (name: string, value: string): Control => ({ ref: "e1", role: "entry", name, value, box: [10, 10, 200, 30], states: ["focused"] });
+  const at = (control: Control) => web([control, button("e2", "Next")]);
+  for (const control of [field("Card number", "4242 4242 4242 4242"), field("Number", "4242424242424242"), field("CVC", "123"), field("Verification code", "482913")]) {
+    const said = risk(parseStep("key enter"), { look: at(control), focused: control })?.hand ?? "";
+    assert.ok(said && !said.includes(control.value!), said);
+  }
+  let seen = "";
+  await computerTask("Buy", { ...setup([(context: any) => { seen = JSON.stringify(context.messages); return done("Read."); }]), hands: { ...fakeHands([]), look: async () => at(field("Card number", "4242 4242 4242 4242")) }, wait: 2000 });
+  await computerSettled();
+  assert.ok(seen.includes("Card number") && !seen.includes("4242"), seen.slice(-600));
+  const pad = screen([{ role: "label", name: "Enter your PIN" }, button("e1", "1")]);
+  assert.ok(risk(parseStep("click e1"), { look: pad }, pad.controls[1])?.refuse);
+  assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", "1"), button("e2", "+")]) }, button("e1", "1")), undefined, "a calculator");
+  const box: Control = { ref: "e1", role: "entry", name: "1234 1234 1234 1234", box: [10, 10, 200, 30] };
+  assert.ok(risk(parseStep("key 2"), { look: at(box), focused: box, digits: ["424242424242424"] })?.refuse);
+});
 test("a clock in the button's name is not a press, and neither is a desktop without a window", async () => {
   let left = 60;
   const look = async () => { left = left > 10 ? left - 1 : 60; return screen([button("e1", `Complete purchase (0:${String(left).padStart(2, "0")})`)], { windows: [{ id: "a1", app: "firefox", title: "Shop", focused: true }] }); };
@@ -1436,6 +1477,7 @@ test("saying to do it all by itself changes nothing, and desktop operations that
   // a chat's own clicks name nothing
   for (const [operation, ...args] of [["ui.click", "e4"], ["ui.action", "e4", "press"], ["pointer.click", "5", "5"], ["pointer.drag", "1", "1", "2", "2"], ["keyboard.key", "enter"], ["keyboard.type", "y"], ["terminal.type", "1-1", "ls", "enter"], ["terminal.type", "1-1", "y", "nothing"], ["store.remove", "themes", "x"]]) assert.ok(leftToOwner(operation, args), operation);
   for (const [operation, ...args] of [["ui.set", "e4", "Ada"], ["pointer.scroll", "5", "5"], ["screen.capture"], ["terminal.type", "1-1", "rm x", "nothing"], ["audio.volume", "40"]]) assert.equal(leftToOwner(operation, args), undefined, operation);
+  assert.ok(leftToOwner("ui.set", ["Verification code", "482913"]));
 });
 
 test("a click on a picture is judged by the words under it", async () => {
@@ -1691,7 +1733,7 @@ test("a click on what is inside a button is a click on the button", () => {
   assert.equal(risk({ do: "click", target: { ref: "e5" } }, { look: page }, price)?.hand, "Press “499 SEK” in “Pay now” in Shop", "by its number too");
   assert.equal(at(715, 115, "picture", page, page.controls.at(-1)), undefined);
   assert.ok(at(900, 500, "grey icon", page, page.controls[0]) === "Press what looks like “grey icon” in Shop");
-  assert.equal(at(900, 500, "empty space", page, page.controls[0]), undefined);
+  assert.ok(at(900, 500, "empty space", page, page.controls[0]) === undefined);
   assert.ok(at(900, 500, "grey icon", web([{ role: "list item", name: "Ana", box: [800, 480, 300, 40] }]), { role: "list item", name: "Ana" }), "in a row");
   assert.ok(at(900, 500, "round icon", screen([button("e1", "Open")])), "an app that does not list it");
   assert.ok(at(900, 500, "photo", screen([{ role: "button", name: "Open" }])), "nothing says where it is");

@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { addressBar, breaks, cardNumber, chord, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, risk, searching, yesOrNo, type Risk } from "./computer-safety";
+import { addressBar, breaks, cardNumber, chord, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, risk, searching, secretName, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -378,9 +378,12 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
   run.focused = focusOf(look);
 }
 
+// a card or a code the owner filled in is not for the model
+const masked = (look: Look): Look => ({ ...look, controls: look.controls.map(c => c.value && (secretName(c.name) || cardNumber(c.value)) ? { ...c, value: "(hidden)" } : c) });
+
 // a reading as a message to the model, and the one its next refs mean
 async function shown(run: Run, look: Look) {
-  let text = lookText(look, run.seen);
+  let text = lookText(masked(look), run.seen && masked(run.seen));
   run.seen = look;
   if (run.words) {
     // a small change in a picture is easy to miss, so its new words are spelled out
@@ -647,6 +650,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const digits = run.digits ?? [];
   if ("text" in step) run.digits = !/^[\d\s-]+$/.test(step.text) ? undefined : step.do === "set" ? [...digits, step.text.trim(), ""].slice(-5) : `${digits.join("\t")}${step.text}`.split("\t").slice(-5);
   else if (step.do === "click" || step.do === "focus" || step.do === "key" && /tab/i.test(step.keys)) { if (digits.at(-1)) run.digits = [...digits, ""].slice(-5); }
+  else if (step.do === "key" && /^\d$/.test(step.keys)) run.digits = `${digits.join("\t")}${step.keys}`.split("\t").slice(-5);
   else if (step.do === "key") run.digits = undefined;
   // what was typed is all there is only while nothing else touched the line
   if (step.do === "key" ? !/enter|return/i.test(step.keys) && !pastes(step.keys) && !(/^escape$/i.test(step.keys) && !run.typed) : run.typed && !/^(type|set|scroll|wait|hover)$/.test(step.do)) run.edited = true;
