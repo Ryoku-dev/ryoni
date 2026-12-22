@@ -410,3 +410,7 @@ test("a table wraps inside its bubble, so a narrow chat beside the side browser 
   assert.match(css, /\.omp-markdown-table\s*\{[^}]*min-width:\s*0/u, "the wrapper may shrink below its table and scroll");
   assert.match(css, /\.omp-markdown-table :is\(th, td\)\s*\{[^}]*overflow-wrap:\s*anywhere/u, "a long link in a cell breaks instead of widening the table");
 });
+
+test("a search card shows its whole picture, so a logo is not cropped", () => {
+  assert.match(readFileSync("src/components/chat/transcript.css", "utf8"), /\.omp-source-thumb img\s*\{[^}]*object-fit:\s*contain/u);
+});

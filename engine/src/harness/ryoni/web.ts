@@ -83,6 +83,11 @@ export function searchTargetUrl(href?: string) {
   } catch { return undefined; }
 }
 
+// Shop pages leak button text into a title ("open price modal"). Such a label is never a name.
+export const uiLabel = (value: string) => value.length <= 40
+  && (/\b(?:modal|popup|popover|overlay)\b/iu.test(value) || /^(?:open|close|show|hide|toggle|skip to|add to cart|sign in|log in|menu|search)\b/u.test(value));
+const resultTitle = (title: string, url: string) => uiLabel(title) ? new URL(url).hostname.replace(/^www\./u, "") : title;
+
 export function parseDuckDuckGo(html: string, limit: number): WebSource[] {
   const found: WebSource[] = [], seen = new Set<string>();
   for (const block of html.split(/<div\s+class="result[\s"]/).slice(1)) {
@@ -93,7 +98,7 @@ export function parseDuckDuckGo(html: string, limit: number): WebSource[] {
     const title = anchor ? plainText(anchor[2], 180) : "";
     if (!url || !title || seen.has(url)) continue;
     const snippet = /<(?:a|div|td)\b[^>]*\bresult__snippet\b[^>]*>([\s\S]*?)<\/(?:a|div|td)>/i.exec(block);
-    found.push({ url, title, ...(snippet?.[1] && { snippet: snippetText(snippet[1]) || undefined }) });
+    found.push({ url, title: resultTitle(title, url), ...(snippet?.[1] && { snippet: snippetText(snippet[1]) || undefined }) });
     seen.add(url);
   }
   return found;
@@ -108,7 +113,7 @@ export function parseExa(payload: string, limit: number): WebSource[] {
     const title = plainText(/^Title:\s*(.+)\s*$/m.exec(block)?.[1] ?? "", 180);
     if (!url || !title || seen.has(url)) continue;
     const snippet = snippetText((block.split(/\n(?:Text|Highlights):\s*/)[1] ?? "").replace(/\n---\s*$/, ""));
-    found.push({ url, title, ...(snippet && { snippet }) });
+    found.push({ url, title: resultTitle(title, url), ...(snippet && { snippet }) });
     seen.add(url);
   }
   return found;

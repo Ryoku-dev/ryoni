@@ -6,7 +6,7 @@ import { blockedText } from "../../blocked-page";
 import { record, text } from "../adapter";
 import { obscuraBinary, obscuraMarkdown } from "./obscura";
 import {
-  enrichTimeout, factsFor, listingImage, metaContent, pageFacts, plainText, publicUrl, readPage,
+  enrichTimeout, factsFor, uiLabel, listingImage, metaContent, pageFacts, plainText, publicUrl, readPage,
   rememberRead, requestPage, siteIcon, PageRegistry, type PageRequest, type ReadFacts,
 } from "./web";
 
@@ -97,10 +97,7 @@ export interface PageRead {
   blockedReason?: string;
 }
 
-// Shop pages leak button text into og:title or the first heading ("open price modal"). Such a
-// label is never a name, so the next candidate or the host stands in.
-const uiLabel = (value: string) => value.length <= 40
-  && (/\b(?:modal|popup|popover|overlay)\b/iu.test(value) || /^(?:open|close|show|hide|toggle|skip to|add to cart|sign in|log in|menu|search)\b/u.test(value));
+// A label like "open price modal" is never a name, so the next candidate or the host stands in.
 const named = (...candidates: (string | undefined)[]) => {
   for (const candidate of candidates) { const value = plainText(candidate ?? "", 160); if (value && !uiLabel(value)) return value; }
 };

@@ -504,3 +504,9 @@ test("a marketing 'from' price is not the page's price, and a rented or sold out
   assert.equal(pageFacts(`${ld('"price":"500"')}<body><p>Schon vermietet</p></body>`).unavailable, true);
   assert.equal(pageFacts(ld('"price":"500","availability":"https://schema.org/InStock"')).unavailable, undefined);
 });
+
+test("a search result titled with button text takes its host as the title", () => {
+  const row = (title: string) => `<div class="result results_links web-result "><h2 class="result__title"><a class="result__a" href="https://93.184.216.34/p">${title}</a></h2></div>`;
+  assert.equal(parseDuckDuckGo(row("open price modal"), 8)[0].title, "93.184.216.34");
+  assert.equal(parseDuckDuckGo(row("Keychron C2 Pro"), 8)[0].title, "Keychron C2 Pro");
+});
