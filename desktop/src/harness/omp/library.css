@@ -5,7 +5,7 @@
 .omp-library-location span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .omp-library-scope-options { display: flex; gap: 2px; }
 .omp-library-heading, .omp-library-title, .omp-library-row { display: flex; align-items: center; gap: 9px; }
-.omp-library-heading { justify-content: space-between; min-height: 25px; padding-inline: 1px; }
+.omp-library-heading { justify-content: space-between; min-height: 25px; padding-inline: 2px; }
 .omp-library-heading h2, .omp-library-title strong, .omp-library-row strong { font-size: 13px; font-weight: 620; line-height: 1.3; }
 .omp-library-heading small { margin-inline-start: 4px; font-variant-numeric: tabular-nums; }
 .omp-library :is(.omp-library-heading small, .omp-library-row small, .omp-library-title small, .omp-library-subtle, .omp-library-field small) { color: var(--muted); font-size: 11px; line-height: 1.45; }

@@ -1,5 +1,5 @@
 .workspace-connectors { display: grid; gap: 9px; min-width: 0; }
-.workspace-connectors h3 { font-size: 13px; font-weight: 620; }
+.workspace-connectors h3 { margin-inline: 2px; font-size: 13px; font-weight: 620; }
 .workspace-connectors h3 small { margin-inline-start: 3px; color: var(--muted); font-size: 11px; }
 .workspace-connectors-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
 .workspace-connectors-toolbar .connector-search { flex: 1 1 190px; min-width: 0; }

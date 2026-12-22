@@ -118,7 +118,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         <h2 className="settings-subtitle">Privacy and access</h2>
         <SettingsGroup>
           <div className="field settings-row" data-setting="privacy-keys"><span>Your model keys<small>Saved only on this computer, never in the cloud.</small></span></div>
-          <div className="field settings-row"><span>Keys folder<small>Ryoni keeps them as plain files in one folder on this computer.</small>
+          <div className="field settings-row" data-setting="keys-folder"><span>Keys folder<small>Ryoni keeps them as plain files in one folder on this computer.</small>
             <details className="settings-fold"><summary>Details</summary>
               <p>~/.local/state/ryoku/ryoni-engine/harness/ryoni (under XDG_STATE_HOME when you set it), or your RYONI_ENGINE_HOME. Files 600; a folder Ryoni makes is 700. Plain files, not an OS keyring.</p></details></span></div>
           <div className="field settings-row" data-setting="privacy-access"><span>What an agent may do<small>Read-only cannot change files. Ask shows you each change to approve first. Full access works without asking.</small></span></div>

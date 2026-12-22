@@ -26,6 +26,12 @@ test("search finds the words a newcomer uses", () => {
   assert.ok(hit("voice").some(item => item.id === "voice" && !item.row), "a page still answers its own name");
 });
 
+test("search lands on the row it names and ranks the page that owns the word first", () => {
+  assert.deepEqual(row("keys folder"), { id: "general", row: "keys-folder", label: "Keys folder" }, "its own row, not the model keys row beside it");
+  assert.equal(searchPages(pages(), "spend").groups[0].id, "usage", "Spend is a row on Usage, so Usage leads the Models page that only mentions it");
+  assert.ok(hit("shortcut").length, "a shortcut finds the page that sets it");
+});
+
 test("a nav heading never repeats the item under it", () => {
   for (const page of pages()) {
     const first = pages().find(other => other.group === page.group);

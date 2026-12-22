@@ -2,7 +2,7 @@
 .browser-preferences .settings-row { padding: 8px 13px; }
 .browser-settings-nav { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin-bottom: 2px; }
 .browser-settings-refresh { margin-inline-start: auto; }
-.browser-settings-heading { margin: 4px 3px 0; font-size: 13px; font-weight: 640; }
+.browser-settings-heading { margin: 4px 2px 0; font-size: 13px; font-weight: 640; }
 .browser-settings-note { margin: 6px 3px; color: var(--muted); font-size: 12px; }
 .browser-settings-note[role="alert"] { color: var(--danger); }
 .browser-preferences .settings-row.browser-native-input { display: grid; grid-template-columns: minmax(0, 1fr) minmax(145px, 47%); gap: 8px; }

@@ -34,7 +34,8 @@ export const settingsSections: SettingsDestination[] = [
     keywords: "theme dark light color mode daemon background startup autostart notifications notify sound privacy keys security access permissions agent",
     rows: [["color-mode", "Color mode", "theme dark light system appearance"], ["ryoku-colors", "Colors", "theme accent palette appearance ryoku desktop look style light dark mode"], ["chat-alerts", "Chat alerts", "notifications notify sound finish needs you"],
       ["start-at-sign-in", "Start at sign-in", "daemon background startup autostart"], ["service-status", "Service status", "background running"],
-      ["privacy-keys", "Your model keys", "provider key token secret sign in stored file folder keyring permissions"],
+      ["privacy-keys", "Your model keys", "provider key token secret sign in stored keyring permissions"],
+      ["keys-folder", "Keys folder", "keys files folder file plain stored where keyring permissions"],
       ["privacy-access", "What an agent may do", "access permissions read only ask approval full files commands shell browser desktop"],
       ["privacy-network", "What leaves this computer", "network internet web search duckduckgo exa telemetry page fetch privacy"],
       ["time-zone", "Time zone", "time timezone clock schedule routine automation"] ] },
@@ -118,11 +119,14 @@ export function searchPages(pages: readonly SettingsDestination[], query: string
     // "approve" should find "approval": try the word without a common ending too.
     return terms.every(term => text.includes(term) || (term.length > 5 && text.includes(term.replace(/(?:ing|ed|es|e)$/, ""))));
   };
+  // A page named for the word leads, then a page with a row named for it, before pages that only list it.
+  const rank = (group: { label: string; rows: SearchResult[] }) => Number(group.label.toLocaleLowerCase().startsWith(terms[0])) * 2
+    + Number(group.rows.some(item => item.label?.toLocaleLowerCase().startsWith(terms[0])));
   const groups = terms.length ? pages.flatMap(section => {
     const { id, label } = section;
     const rows: SearchResult[] = (section.rows ?? []).filter(([, title, words]) => matchesText(title, words, label)).map(([row, title]) => ({ id, row, label: title }));
     const sectionMatch = matchesText(label, section.group, section.heading, section.description, section.keywords);
     return sectionMatch || rows.length ? [{ id, label, rows, sectionMatch }] : [];
-  }).sort((a, b) => Number(b.label.toLocaleLowerCase().startsWith(terms[0])) - Number(a.label.toLocaleLowerCase().startsWith(terms[0]))) : [];
+  }).sort((a, b) => rank(b) - rank(a)) : [];
   return { groups, matches: groups.flatMap(({ id, label, rows, sectionMatch }) => [...(sectionMatch ? [{ id, label }] : []), ...rows]), terms };
 }

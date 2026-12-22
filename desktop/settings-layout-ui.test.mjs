@@ -1,0 +1,45 @@
+// Run with node --test settings-layout-ui.test.mjs in an isolated virtual display.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runFixture } from "./electron-fixture.mjs";
+
+const fixture = `
+  import { createRoot } from "react-dom/client";
+  import { AppSettings } from "./src/components/app-settings";
+  import { TooltipProvider } from "./src/ui/tooltip";
+  import "./src/styles.css";
+  const call = async () => new Promise(() => {});
+  createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
+    <AppSettings workspace={{ preferences: { sharedModel: { harness: "ryoni", provider: "pool", model: "auto" } }, bots: [], theme: "dark", hiddenOmpProjects: [] }}
+      call={call} close={() => {}} project="/tmp/ryoni-notes" initialSection={decodeURIComponent(location.search.slice(1)) || undefined} />
+  </TooltipProvider>);
+`;
+
+test("section headings start at one x on every page, and a search jump scrolls to the row it names", async t => {
+  const result = await runFixture(t, { name: "settings-layout", fixture, script: `
+    const heads = { general: ".settings-subtitle", voice: ".voice-settings-section h3", "browser-computer": ".browser-settings-heading",
+      agents: ".harness-list-head h2", skills: ".omp-library-heading h2", connectors: ".workspace-connectors h3", about: ".ry-credits .settings-section-heading h2" };
+    const left = {};
+    for (const [id, selector] of Object.entries(heads)) {
+      await win.loadFile(__dirname + "/index.html", { search: id });
+      await wait(500);
+      left[id] = await web.executeJavaScript("(() => { const page = document.querySelector('.settings-page-content').getBoundingClientRect().left;" +
+        "const h = document.querySelector(" + JSON.stringify(selector) + "); return h && Math.round(h.getBoundingClientRect().left - page); })()");
+    }
+    await win.loadFile(__dirname + "/index.html", { search: "general" });
+    await wait(400);
+    await read(() => { document.querySelector('.settings-page-scroll').scrollTop = 0; document.querySelector('input[aria-label="Search settings"]').focus(); });
+    web.insertText("keys folder");
+    await wait(150);
+    web.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    await wait(500);
+    const jump = await read(() => {
+      const row = document.querySelector('[data-setting="keys-folder"]');
+      const pane = document.querySelector('.settings-page-scroll').getBoundingClientRect(), box = row?.getBoundingClientRect();
+      return { pulsed: !!row?.classList.contains("settings-search-target-pulse"), visible: !!box && box.top >= pane.top && box.bottom <= pane.bottom,
+        wrongRow: !!document.querySelector('[data-setting="privacy-keys"].settings-search-target-pulse') };
+    });
+    done({ left, jump });` });
+  assert.deepEqual(Object.values(result.left).filter(value => value !== result.left.general), [], `every heading sits where General's does (${JSON.stringify(result.left)})`);
+  assert.deepEqual(result.jump, { pulsed: true, visible: true, wrongRow: false });
+});

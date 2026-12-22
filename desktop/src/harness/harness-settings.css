@@ -1,4 +1,4 @@
-.harness-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-inline: 14px 8px; }
+.harness-list-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; padding-inline: 2px 8px; }
 .harness-list-head h2 { font-size: 16px; font-weight: 620; }
 .harness-error { padding-inline: 14px; color: var(--danger); font-size: 12px; }
 .harness-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 15px; }
