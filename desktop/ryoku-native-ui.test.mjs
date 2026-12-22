@@ -97,6 +97,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
           if (!button) return { error: window.__error ?? "nothing rendered" };
           const status = document.querySelector('[aria-label="Ryoku status"]');
           const links = [...status.querySelectorAll('button')].filter(item => ['Style', 'Displays'].includes(item.textContent));
+          const linksOff = links.map(item => item.disabled);
           const hub = links[0];
           links.slice(1).forEach(button => button.click());
           hub?.click();
@@ -104,6 +105,8 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
           const chatButtons = [...answer.querySelectorAll('button')].map(item => item.textContent);
           answer.querySelector('button')?.click();
           return {
+            linksOff,
+            linksReason: [...status.querySelectorAll('.settings-row')].find(row => row.querySelector('.row-actions'))?.querySelector('small')?.textContent,
             chatButtons,
             section: document.querySelector('h1')?.textContent,
             connected: status.textContent.includes('On. New chats open on Ryoku Ember'),
@@ -133,7 +136,7 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
         if (${JSON.stringify(capture)}) writeFileSync(${JSON.stringify(capture)} + "/settings-" + name.replace(",", "-") + ".png", (await web.capturePage()).toPNG());
       }
       // No Ryoport here: the reason a page did not open used to be drawn inside its card, so the press looked dead.
-      await win.loadFile(__dirname + "/index.html", { search: "dark,refuses" });
+      await win.loadFile(__dirname + "/index.html", { search: "light,refuses" });
       await wait(500);
       await read(() => [...document.querySelectorAll('[aria-label="Ryoku status"] button')].find(b => b.textContent === "Style")?.click());
       await wait(150);
@@ -242,7 +245,12 @@ test("Ryoni wears the desktop's colours by default and its own when turned off",
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   const { section, connected, hub, chatButtons } = results.dark;
-  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["displays", "style", "keyboard"], chatButtons: ["Open the keyboard page"] });
+  // With no desktop session the Style and Displays buttons are off and say why, so the press is never a dead end.
+  assert.deepEqual({ section, connected, hub, chatButtons }, { section: "Ryoku desktop", connected: true, hub: ["keyboard"], chatButtons: ["Open the keyboard page"] });
+  assert.deepEqual(results.dark.linksOff, [true, true]);
+  assert.match(results.dark.linksReason, /Ryoku desktop session/);
+  assert.deepEqual(results.light.linksOff, [false, false]);
+  assert.deepEqual(results.light.hub, ["displays", "style", "keyboard"]);
   // The colours are the desktop's. The shape is Ryoni's, the same with them and without.
   assert.deepEqual(["dark", "light", "wallpaper", "dark,off"].map(name => [results[name].colours, results[name].dark, results[name].accent]),
     [["", true, "#ce5e32"], ["", false, "#ce5e32"], ["", false, "#415f91"], [null, true, ""]]);

@@ -30,6 +30,7 @@ export function RyokuSettings({ call, ryoku, change, openModels }: {
 }) {
   const host = useRyokuHost();
   const [launchError, setLaunchError] = useState<"ryoku" | "ryoport">();
+  const [live, setLive] = useState<boolean>();
   const { harnesses, request } = useHarnesses(call, false);
   useEffect(() => { void request({ op: "harnesses" }).catch(() => false); }, [request]);
   const ryoni = harnesses.find(row => row.id === "ryoni");
@@ -43,15 +44,15 @@ export function RyokuSettings({ call, ryoku, change, openModels }: {
     <SettingsGroup aria-label="Ryoku status">
       <div className="field settings-row"><span>Ryoku Ember<small>{emberRow.about}</small></span>
         <Button size="sm" variant="secondary" onClick={openModels}>{emberRow.action}</Button></div>
-      {window.ryoni && <div className="field settings-row"><span>Ryoku Settings</span>
+      {window.ryoni && <div className="field settings-row"><span>Ryoku Settings{live === false && <small>Open a Ryoku desktop session to use these.</small>}</span>
         <div className="row-actions">
-          <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("style")}>Style</Button>
-          <Button type="button" size="sm" variant="secondary" onClick={() => openSettings("displays")}>Displays</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={live === false} onClick={() => openSettings("style")}>Style</Button>
+          <Button type="button" size="sm" variant="secondary" disabled={live === false} onClick={() => openSettings("displays")}>Displays</Button>
         </div></div>}
       {launchError === "ryoku" && launchFailed}
     </SettingsGroup>
     <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => change({ agentDesktop })}
-      models={openModels} check={() => openSettings("system-check")} />
+      models={openModels} check={() => openSettings("system-check")} onLive={setLive} />
     {/* Nothing can be done here without Ryoport on the machine, so the whole card waits for it. */}
     {host.status?.ryoport && <SettingsGroup>
       <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{`Ryoport ${host.status?.ryoport} · ${ryoportConsent} The Ryoport panel manages them. ${ryokuChangeConsent}`}</small></label>

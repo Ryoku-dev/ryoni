@@ -44,8 +44,10 @@ function ComputerModel({ call, models }: { call: EngineCall; models: () => void 
   </SettingsGroup>;
 }
 
-export function RyokuAgentSettings({ call, enabled, change, models, check }: {
+export function RyokuAgentSettings({ call, enabled, change, models, check, onLive }: {
   call: EngineCall; enabled: boolean; change: (value: boolean) => void; models: () => void; check: () => void;
+  /** Tells the page whether a Ryoku desktop session answered, so its own buttons can say when they cannot work. */
+  onLive?: (live: boolean | undefined) => void;
 }) {
   const [info, setInfo] = useState<RyokuAgentInfo>();
   const [loading, setLoading] = useState(true);
@@ -63,6 +65,7 @@ export function RyokuAgentSettings({ call, enabled, change, models, check }: {
   }
 
   const available = info?.manifest.live === true;
+  useEffect(() => onLive?.(loading ? undefined : available), [onLive, loading, available]);
   const unavailable = loading ? "Checking desktop control…" : "Desktop control is unavailable on this machine.";
   return <>
     <SettingsGroup>
