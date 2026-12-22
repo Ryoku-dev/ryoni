@@ -95,3 +95,21 @@ export const deniedPhrase = (name: string) => `Did not ${verbFor(name)}${name ==
 
 /** A step held for approval has not started: no "Running" and no spinner. */
 export const waitingPhrase = (name: string) => `Waiting to ${verbFor(name)}`;
+
+/** A denied step is its own row: the owner's no, with what was not done beside it. */
+export const deniedTitle = "Denied by you";
+
+const doctorSteps: Record<string, Phrase> = {
+  check: ["Checking the system", "Checked the system"], findings: ["Reading the last check", "Read the last check"],
+  evidence: ["Reading the evidence", "Read the evidence"], repair: ["Repairing", "Repaired"],
+  settings: ["Opening Settings", "Opened Settings"],
+};
+
+/** The row title for a Doctor step. Its summary is "action id", and the bare action read as nonsense. */
+export function doctorTitle(summary: string | undefined, live: boolean) {
+  const word = summary?.split(" ", 1)[0] ?? "";
+  return Object.hasOwn(doctorSteps, word) ? doctorSteps[word][live ? 0 : 1] : toolPhrase("ryoni_doctor", undefined, live);
+}
+
+/** What a Doctor step acted on: the finding, unit or page after the action word. */
+export const doctorTarget = (summary?: string) => summary?.split(" ").slice(1).join(" ") ?? "";

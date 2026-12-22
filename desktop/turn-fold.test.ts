@@ -1,8 +1,8 @@
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
+import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, stays, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -284,4 +284,20 @@ test("the load tool reads as a sentence, not a raw name", () => {
 test("a failed Prowl card kept outside the fold has room above the answer", () => {
   const css = readFileSync("src/components/chat/transcript.css", "utf8");
   assert.match(css, /\.omp-prowl-row\[data-state=error\]\s*\{[^}]*margin-block/);
+});
+
+test("a Doctor row names what it did, not 'Checked Ryoku check'", () => {
+  assert.equal(doctorTitle("check", false), "Checked the system");
+  assert.equal(doctorTitle("check boot-images", true), "Checking the system");
+  assert.equal(doctorTitle("findings", false), "Read the last check");
+  assert.equal(doctorTitle("settings updates", false), "Opened Settings");
+  assert.equal(doctorTitle("nonsense", false), "Checked Ryoku");
+  assert.equal(doctorTarget("check boot-images"), "boot-images");
+  assert.equal(doctorTarget("findings"), "");
+});
+
+test("a denied step is a row that says Denied by you", () => {
+  assert.equal(deniedTitle, "Denied by you");
+  assert.equal(stays({ ...tool("no"), denied: true as const }), true, "the row stays out of the fold");
+  assert.equal(stays(tool("ran")), false);
 });

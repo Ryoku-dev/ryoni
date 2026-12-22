@@ -16,7 +16,7 @@ import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, reportsAnAction, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, reportsAnAction, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -41,7 +41,7 @@ const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "p
 const statusLabels: Record<OmpActivityState, string> = { running: "Running", complete: "Complete", error: "Failed", cancelled: "Interrupted" };
 // A step that reports the action it took is named by its surface, and the action carries the tense.
 const surfaces = new Map([["ryoni_ryoku", "Ryoku"], ["ryoni_ryoport", "Ryoport"], ["ryoni_bots", "Bots"],
-  ["ryoni_automations", "Automations"], ["ryoni_doctor", "Ryoku doctor"]]);
+  ["ryoni_automations", "Automations"]]);
 
 /** True when the row's summary is the action word, and we can say it in words. */
 function stepAction(row: OmpActivity, live: boolean) {
@@ -50,10 +50,11 @@ function stepAction(row: OmpActivity, live: boolean) {
 
 function name(row: OmpActivity, waiting = false) {
   const live = row.state === "running";
-  if (row.kind === "tool" && row.denied) return deniedPhrase(row.name);
+  if (row.kind === "tool" && row.denied) return deniedTitle;
   if (row.kind === "tool" && live && waiting) return waitingPhrase(row.name);
   if (row.kind === "reasoning") return live ? "Thinking" : "Reasoning";
   if (row.kind === "subagent") return agentLabel(row.name);
+  if (row.name === "ryoni_doctor") return doctorTitle(row.summary, live);
   if (stepAction(row, live)) return surfaces.get(row.name)
     ?? (row.visual === "computer" ? "Desktop" : row.visual === "machine" ? "Ryoport" : row.name === "ryoni_browser" ? "Visual browser" : "Browser");
   if (row.name === "bash") return row.children?.length ? (live ? "Running commands" : "Ran commands") : commandPhrase(live, row.summary, row.exit === undefined ? row.state : undefined, !!row.startedAt);
@@ -62,6 +63,8 @@ function name(row: OmpActivity, waiting = false) {
 
 /** The muted part of a step line: the action in the tense it reads in, or what it acted on. */
 function target(row: OmpActivity) {
+  if (row.kind === "tool" && row.denied) return deniedPhrase(row.name);
+  if (row.name === "ryoni_doctor") return doctorTarget(row.summary);
   return stepAction(row, row.state === "running") || row.summary || "";
 }
 
@@ -291,7 +294,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
   const exit = commandExit(row.name, row.state, row.exit);
   const expanded = !!(count || row.error || row.children?.length || (row.summary && row.summary.length > 72));
-  const needsStatusText = row.state === "error" || row.state === "cancelled" || !!row.denied;
+  const needsStatusText = row.state === "error" || row.state === "cancelled";
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>

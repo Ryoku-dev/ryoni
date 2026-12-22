@@ -10,7 +10,8 @@ export type RepeatRow = { key: string; tool: OmpActivity; items: OmpActivity[]; 
 /** Results the user came for, and anything that went wrong, stay on screen. */
 export const shows = (row: OmpActivity): boolean => row.name === "ryoni_show" || row.name === "ryoni_secret"
   || !!(row.shown || (row.resultFile && row.name !== "write" && row.name !== "edit") || row.images?.length || row.sources?.length || row.picks?.length || row.gallery?.length || row.page || row.children?.some(stays));
-export const stays = (row: OmpActivity): boolean => row.state !== "complete" || shows(row);
+// A step the owner denied keeps its own row: folded away it was only a count in a header.
+export const stays = (row: OmpActivity): boolean => row.state !== "complete" || !!row.denied || shows(row);
 
 type ResponsePart = Exclude<OmpOutputPart, { kind: "prompt" }>;
 type LiveSteps = { kind: "steps"; id: string; parts: ResponsePart[]; items: OmpActivity[] };
