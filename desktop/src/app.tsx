@@ -540,7 +540,6 @@ export function App() {
     selectBot(routine.botId);
     setScheduleBot(current => current ? routine.botId : "");
     setEditor(editor?.type === "routine" ? editor.back : undefined);
-    setActivity("routines");
     setNotice("Automation saved");
     return true;
   }

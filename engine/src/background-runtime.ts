@@ -49,6 +49,8 @@ function unitFile() {
 // schedule. From then on it only changes when they change it.
 const chosenPath = join(engineHome, "start-at-sign-in-chosen");
 const choose = () => writeFile(chosenPath, "", { mode: 0o600 });
+// The line about it is said once. After that a schedule saved later stays quiet.
+const toldPath = join(engineHome, "start-at-sign-in-told");
 
 let notice: StartNotice | undefined;
 export const startNotice = () => notice;
@@ -76,8 +78,10 @@ async function checkStart() {
     if (!chosen) notice = "unavailable";
     await choose().catch(() => undefined);
   } else {
-    notice = !chosen && await setStartAtSignIn(true).then(() => true, () => false) ? "on" : "off";
+    const turnedOn = !chosen && await setStartAtSignIn(true).then(() => true, () => false);
+    if (turnedOn || !await access(toldPath).then(() => true, () => false)) notice = turnedOn ? "on" : "off";
   }
+  if (notice) await writeFile(toldPath, "", { mode: 0o600 }).catch(() => undefined);
 }
 
 async function releaseRuntime() {

@@ -530,6 +530,14 @@ async function check(capture) {
     assert.match(await read(() => document.querySelector("#routine-editor [role=status]").textContent), /Paused/);
     await click('.overlay-heading [aria-label="Close"]');
     assert.ok(await read(() => !window.actions.some(a => a.op === "automation-save")));
+    // Saving an automation from a bot's chat leaves the owner on that bot, not on the Schedule page.
+    await click('[aria-label="Schedule this prompt"]');
+    await find("#routine-editor");
+    await click('button[form="routine-editor"]');
+    await until(() => !document.querySelector("#routine-editor"));
+    assert.ok(await read(() => window.actions.some(a => a.op === "automation-save")));
+    assert.equal(await read(() => document.querySelector('.rail-action[aria-label="Schedule"]')?.getAttribute("aria-current") ?? null), null,
+      "saving an automation jumped to Schedule");
     await click('.reply-meta [aria-label="Discuss with a bot"]');
     assert.equal(await read(() => document.querySelectorAll(".chat-bot-choice").length), 1);
     await fill('[aria-label="Excerpt"]', "Check the order.");

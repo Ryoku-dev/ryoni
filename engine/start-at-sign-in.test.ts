@@ -43,7 +43,7 @@ const changes = () => existsSync(log) ? readFileSync(log, "utf8").split("\n").fi
 
 beforeEach(() => {
   account = root;
-  for (const file of [enabled, log, join(home, "start-at-sign-in-chosen")]) rmSync(file, { force: true });
+  for (const file of [enabled, log, join(home, "start-at-sign-in-chosen"), join(home, "start-at-sign-in-told")]) rmSync(file, { force: true });
   dismissStartNotice();
   systemd();
 });
@@ -82,7 +82,7 @@ test("Undo turns it off and it stays off", async () => {
   assert.equal(startNotice(), undefined);
   await save();
   assert.equal(existsSync(enabled), false);
-  assert.equal(startNotice(), "off");
+  assert.equal(startNotice(), undefined, "the owner was told once; saving again does not tell them again");
   await setStartAtSignIn(true);
   assert.deepEqual([existsSync(enabled), startNotice()], [true, undefined]);
 });
