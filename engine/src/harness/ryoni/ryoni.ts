@@ -221,7 +221,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     if (name === "bash") rewriteShell(args);
     // A call that may change something makes every earlier answer in this turn suspect.
     if (!repeatKey(name, record(args), cwd)) earlier.clear();
-    pace.step();
+    pace.step(name);
     // The host tools reach this machine even when the harness builtins are off, so they ask
     // whenever the chat is not full access. That is where OMP would run with always-ask.
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");

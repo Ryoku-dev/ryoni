@@ -2206,6 +2206,15 @@ test("a bot on assigned work gets a wider budget than a chat", async () => {
   assert.equal(idle.line(), "", "a slow first model call alone is not a probing turn");
 });
 
+test("a research turn on web tools does not raise the keep-going ask", async () => {
+  const { createPace } = await import("./src/harness/ryoni/pace");
+  let at = 0;
+  const pace = createPace(false, () => at);
+  for (const tool of ["web_search", "web_read", "web_read", "web_fetch", "web_search", "web_read", "web_read", "web_read", "web_search", "show_picks", "web_read", "web_read", "web_read", "web_read"]) pace.step(tool);
+  at = 300_000;
+  assert.equal(pace.line(), "", "fourteen web calls over five minutes are research, not probing");
+});
+
 test("the same command or read twice in a turn comes back as the first answer, a change runs again", { timeout: 30_000 }, async t => {
   const same = { name: "bash", args: { command: "test -e flag" } };
   const { model, requests } = await localModel(t, [same, same, { name: "bash", args: { command: ": > flag" } }, same, "answer"]);

@@ -11,13 +11,16 @@ const budgets = { chat: { calls: 12, ms: 120_000 }, assigned: { calls: 40, ms: 6
 
 export const paceLine = "You have made many tool calls without replying. Answer with what you know so far, name the one check you would run next, and ask the owner whether to keep going.";
 
+// Reading the web is how a news or price question gets answered, not probing, so it is not counted.
+const research = /^(?:web_|show_)/;
+
 export function createPace(assigned: boolean, now = () => Date.now()) {
   const budget = assigned ? budgets.assigned : budgets.chat;
   let started = now(), calls = 0, told = false;
   return {
     /** A new owner message: the count and the clock start again. */
     turn() { started = now(); calls = 0; told = false; },
-    step() { calls += 1; },
+    step(tool = "") { if (!research.test(tool)) calls += 1; },
     /** The line for the next model call, once per turn, or "" inside the budget. */
     line() {
       if (told || !calls || (calls < budget.calls && now() - started < budget.ms)) return "";
