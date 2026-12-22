@@ -33,6 +33,8 @@ const destroys = /^(?:overwrite|replace(?: (?:all|file|it))?|empty(?: .+)?|push|
 const reaches = /^(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|upload(?: [^….]+)?|share(?: [^….]+)?|print|restore|forget(?: [^….]+)?|clean(?: ?up| all)?(?: [^….]+)?|free up [^….]+|flush [^….]+|clear (?:[^….]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^….]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^….]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^….]+)?|sweep(?: [^….]+)?|prune(?: [^….]+)?|apply all operations|leave(?! full)(?: [^….]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^….]+)?|answer|run as (?:a )?program|report [^….]+|turn off|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
 // what a page draws as a button from a piece of text
 const calls = /^(?:(?:i )?agree|accept|done|finish|(?:get|start|join|try|claim|grab|become|unlock|continue|yes)(?: \S+){0,3})$/iu;
+// a link is mostly read by where it leads; these end something wherever they stand
+const cuts = /^(?:leave (?:this |the )?(?:group|server|team|organi[sz]ation|channel|community|chat|room)|unlink|disconnect|revoke|disable|deactivate|turn off|end (?:all )?sessions?|report|forget|overwrite|replace|restore|empty|wipe|clear|remove|reset)(?: \S+){0,4}$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
 // A cookie banner's own button. Stopping at each teaches people to press without reading. A bare Accept or Allow can be a contract or an app's access.
 const consent = /^(?:accept|allow|reject|decline)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$|^(?:alle(?: cookies)? akzeptieren|tout accepter|accepter tout|aceptar tod[oa]s?(?: las cookies)?|accetta tutt[io]|aceitar tud[oa]s?|alles accepteren|принять вс[её])$/iu;
@@ -73,10 +75,12 @@ const harmless = new Set(("search find filter filters sort next previous prev ba
   "grid layout compact comfortable tree code raw blame diff files commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage customize customise configure advanced basic general appearance " +
   "header footer drawer popup dialog modal tooltip overlay banner widget sheet sheets formula function functions freeze wrap unmerge borders border fill underline superscript subscript clear-formatting insert page break spacing line paragraph style styles normal title subtitle quote bullets checklist " +
   "from until between and or of for with by on off at as up all any other others some every both " +
-  "suchen zurück schließen abbrechen anzeigen mehr öffnen rechercher suivant précédent retour fermer annuler afficher plus ouvrir buscar siguiente anterior atrás volver cerrar cancelar ver mostrar más abrir cerca indietro chiudi annulla mostra altro apri " +
+  "suchen zurück schließen abbrechen anzeigen mehr öffnen rechercher suivant précédent retour fermer annuler afficher pesquisar zoeken szukaj sök søg haku hledat keresés căutare пошук بحث खोजें cari tìm kiếm ค้นหา αναζήτηση 搜尋 חיפוש plus ouvrir buscar siguiente anterior atrás volver cerrar cancelar ver mostrar más abrir cerca indietro chiudi annulla mostra altro apri " +
   "próximo voltar fechar mais далее назад закрыть отмена показать ещё открыть поиск 搜索 下一步 返回 关闭 取消 更多 打开 検索 次へ 戻る 閉じる キャンセル もっと見る 開く 검색 다음 이전 닫기 취소 더보기 열기").split(" "));
 for (const language of ["en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "fi", "pl", "cs", "ru", "uk", "tr"]) for (const style of ["long", "short"] as const) for (let i = 0; i < 12; i++)
   for (const words of [{ weekday: style }, { month: style }, { month: style, day: "numeric" }] as const) for (const word of new Intl.DateTimeFormat(language, words).format("weekday" in words ? new Date(2024, 0, i + 1) : new Date(2024, i, 1)).toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []) harmless.add(word);
+// German Thursday and Turkish December are "Do" and "Ara", which is also to call
+harmless.delete("do"); harmless.delete("ara");
 for (const word of ["am", "pm", "st", "nd", "rd", "th", "de", "of", "um", "uhr"]) harmless.add(word);
 // "Play track 47", "Show 12 results": the first word says it, whatever follows. To open or close a position is to trade.
 const looksOnly = /^(?:(?:play|show|view|search|select|choose|pick|expand|collapse|see|hide|sort|filter|next|previous|jump to|learn|read|listen|watch|preview|zoom|scroll|go (?:to|back)|back to|more|size|colou?r|copy|switch to (?:the )?(?:dark|light|list|grid|desktop|mobile)|edit|open)(?![\p{L}\p{N}])|(?:apply|clear|reset) (?:all )?filters?$|(?:continue|keep) (?:shopping|reading|browsing|editing)$)/u;
@@ -216,7 +220,7 @@ const secretPrompt = new RegExp(`(?:${secretWord}|\\b(?:pin|otp|code)\\b)[^:：]
 /** What typed text presses along the way. */
 export const breaks = /[\n\r\v\f\u0085\u2028\u2029]/;
 // a search or address bar by its own name: "Email address" and "Message #research" are neither
-const searches = /^(?:type to |quick |web )?(?:search|find|filter|address and search|address bar|go to|suche|buscar|recherch|cerca|поиск|搜索|検索|검색)|or enter address$/i;
+const searches = /^(?:type to |quick |web )?(?:search|find|filter|address and search|address bar|go to|suche|buscar|recherch|cerca|поиск|пошук|αναζήτηση|pesquis|zoek|szukaj|sök|søg|hledat|keresés|căutare|tìm kiếm|(?:haku|cari|ara)(?!\p{L})|بحث|חיפוש|खोज|ค้นหา|搜索|搜尋|検索|검색)|or enter address$/iu;
 // "Adress- und Suchleiste": a browser's bar is for both in every language
 const bar = /^(?=.*(?:address|adress|adres|dirección|direcciones|indirizz|endereço|адрес|地址|网址|網址|アドレス|\burl\b|주소))(?=.*(?:search|such|recherch|buscar|búsqueda|cerca|ricerca|pesquis|поиск|zoek|szuk|sök|søg|søk|haku|hled|ara|搜索|搜尋|検索|검색)).{0,80}$/iu;
 const endsInSearch = /\bsearch(?: bar| box| field)?$/i;
@@ -482,6 +486,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const pasted = { refuse: "That pastes what is not known, and it can run at once. Copy the text with clipboard and use key ctrl+shift+v, or type it." };
   // the middle button pastes what was last selected, line breaks and all
   if ((inTerminal || control?.role === "terminal" || terminalName(control)) && step.do === "click" && step.button === "middle") return pasted;
+  if ("target" in step && /^(?:dialog|alert)$/.test(control?.role ?? "") && !("at" in step.target)) return { refuse: `That is the ${control!.role} itself, not something to press in it. Name the control by its ref.` };
   if (now.menu === "open" && control?.ref) return closeFirst;
   // GTK 3 lists its menu but not where it is
   if (!/^menu/.test(control?.role ?? "") && now.look.controls.some(c => c.role === "menu item" && !c.box && !c.off) && now.look.controls.some(c => c.box)) return { refuse: "A menu is open, and what it lies over is not known. Click its line by name or ref, or press key escape first." };
@@ -552,7 +557,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const said = (control?.name?.trim() || inside?.name || name).trim(), follows = /link/.test(control?.role ?? ""), words = !listed && !place;
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
-  if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
+  if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || follows && cuts.test(said) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
     || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said) && !onlyConsent(now.look, said)
     || page && (presses && !follows || filled && drawn && !/image|list item/.test(control!.role)) && !(/menu item/.test(control?.role ?? "") && (!inPage || webEditor.test(front?.title ?? "") || /…$|\.\.\.$/.test(said))) && !drafts && !sendsNothing(said) && !onlyConsent(now.look, said) || page && around.some(c => /button|switch|toggle/.test(c.role) && c.name?.trim() && !sendsNothing(c.name) && !onlyConsent(now.look, c.name))) return press(`Press ${says}`);
   // A dialog of an app: only a button that surely changes nothing, in whatever language it asks.

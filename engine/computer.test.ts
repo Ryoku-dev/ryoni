@@ -10,7 +10,7 @@ import { addUsage, brief, computerBusy, computerChoice, computerChoices, compute
 import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
-import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
+import { controlLines, findControl, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
@@ -1483,6 +1483,24 @@ test("a menu without a place is worked by name, and what it may cover is left al
   assert.equal(at("click e2", look.controls[1]), undefined);
   assert.ok(at("click e3", look.controls[2])?.hand);
   assert.ok(at("key m")?.refuse && at("key enter")?.hand);
+});
+test("a word that is a weekday in one language is no harmless word in another", () => {
+  const press = (name: string) => risk(parseStep("click e1"), { look: web([button("e1", name)]) }, button("e1", name))?.hand;
+  for (const name of ["Do it", "Do it now", "Do it!", "Do all of this now", "Ara"]) assert.ok(press(name), name);
+  for (const name of ["Monday, 5 January 2026", "5", "Dezember 2026", "Pesquisar", "Zoeken", "Szukaj", "搜尋", "Tìm kiếm"]) assert.equal(press(name), undefined, name);
+  const field: Control = { ref: "e1", role: "entry", name: "Zoeken", box: [10, 10, 200, 30] };
+  for (const name of ["Zoeken", "Pesquisar", "Ara", "Haku", "חיפוש"]) assert.equal(risk(parseStep("key enter"), { look: web([{ ...field, name }]), focused: { ...field, name }, typed: "kettle" }), undefined, name);
+  assert.ok(risk(parseStep("key enter"), { look: web([{ ...field, name: "Arabica" }]), focused: { ...field, name: "Arabica" }, typed: "kettle" })?.hand);
+});
+test("a name means the button and not the dialog around it", () => {
+  const print = screen([{ ref: "e1", role: "dialog", name: "Print", box: [0, 0, 900, 700] }, button("e2", "Print")]);
+  assert.equal(findControl(print.controls, "Print")?.ref, "e2");
+  assert.ok(risk(parseStep("click e1"), { look: print }, print.controls[0])?.refuse);
+});
+test("a link that ends something is the owner's", () => {
+  const press = (name: string) => { const link: Control = { ref: "e1", role: "link", name, box: [10, 10, 90, 20] }; return risk(parseStep("click e1"), { look: web([link]) }, link)?.hand; };
+  for (const name of ["Leave this group", "Overwrite", "Replace", "Unlink", "Forget this device", "Disconnect", "Report spam", "Disable account", "Turn off 2FA", "End session"]) assert.ok(press(name), name);
+  for (const name of ["Share", "Print", "Install", "Reports", "Turn", "How to restore a chair", "Leave no trace: a guide to hiking"]) assert.equal(press(name), undefined, name);
 });
 test("a button of an app can have opened a menu that is not listed", () => {
   const rows = screen([button("e1", "More"), { ref: "e2", role: "list item", name: "one", box: [10, 200, 90, 20] }]);

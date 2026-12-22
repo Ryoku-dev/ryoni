@@ -143,12 +143,15 @@ const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivi
 export const textual = (role: string) => /^(entry|text|text box|search box|password text|terminal|document web|spin button)$/.test(role);
 const caption = (role: string) => role === "label" || role === "static" || role === "heading" || role === "screen text";
 
+const wraps = (role: string) => /^(?:dialog|alert|document web|panel|section|frame|tool bar|status bar|menu bar)$/.test(role);
+
 /** The control a name means: an exact match before a partial one, something to press before a caption. */
 export function findControl(controls: Control[], name: string): Control | undefined {
   const wanted = squash(name);
   const exact = controls.filter(c => same(squash(c.name), wanted));
   const found = exact.length ? exact : controls.filter(c => squash(c.name).toLowerCase().includes(wanted.toLowerCase()));
-  const presses = found.filter(c => !caption(c.role));
+  // a dialog called Print holds the button of that name
+  const presses = found.filter(c => !caption(c.role) && !wraps(c.role));
   const best = presses.length ? presses : found;
   if (best.length > 1 && !exact.length) return undefined; // two partial matches: a guess could press the wrong one
   return best.find(c => !c.off) ?? best[0];
