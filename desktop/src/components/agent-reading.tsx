@@ -5,8 +5,11 @@ import { PageCard } from "./chat/page-card";
 
 const host = (address?: string) => (address && URL.canParse(address) ? new URL(address).hostname : "");
 
+// With no title, the domain alone would repeat for every page on one site, so the path goes with it.
 function label(row: OmpActivity) {
-  return row.page?.title || host(readAddress(row)) || "A page";
+  const address = readAddress(row);
+  const path = address && URL.canParse(address) ? new URL(address).pathname.replace(/\/$/, "") : "";
+  return row.page?.title || (host(address) && `${host(address)}${path}`) || "A page";
 }
 
 function Shown({ row }: { row: OmpActivity }) {

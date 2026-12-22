@@ -69,11 +69,20 @@ test("the pages of a turn are listed in order, whatever row they sit in", () => 
     { id: "task", kind: "subagent", name: "task", state: "complete", children: [read("two", "https://example.com/two")] },
     { id: "pics", kind: "tool", name: "web_images", state: "complete", summary: "a game", gallery: [{ title: "a", page: "https://example.com/p", thumb: { id: "a".repeat(64), mimeType: "image/png", bytes: 1, name: "a" } as never }] }];
   assert.deepEqual(agentReads(rows).map(row => row.id), ["one", "two"], "searching alone is not a page read, and pictures are drawn in the chat");
-  assert.equal(opensForReading(rows)?.id, "two");
+  assert.equal(opensForReading(rows), undefined, "a quick read draws nothing in the browser, so it does not open the panel");
   assert.equal(opensForReading([]), undefined);
   assert.equal(readAddress(rows[0]), "https://mozilla.org/firefox/notes");
   const step = (summary: string): OmpActivity => ({ id: summary, kind: "tool", name: "web_browse", state: "complete", summary });
   assert.deepEqual(agentReads([step("open · https://example.com/x"), step("click · e3")]).map(row => row.id), ["open · https://example.com/x"], "only a step that opened a page");
+  assert.equal(opensForReading([rows[0], step("open · https://example.com/x")])?.id, "open · https://example.com/x", "a browse step still opens it");
+});
+
+test("a read with no title is listed by its page, not by the bare domain twice", () => {
+  const bare = (id: string, address: string) => read(id, address, { page: undefined });
+  const html = renderToStaticMarkup(createElement(AgentBrowserState, { ...controls,
+    reads: [bare("a", "https://example.com/guide/start"), bare("b", "https://example.com/guide/end")] }));
+  assert.match(html, />example\.com\/guide\/start</u);
+  assert.match(html, />example\.com\/guide\/end</u);
 });
 
 test("the panel shows the page the agent read, marks it, and keeps the turn's pages to step back through", () => {

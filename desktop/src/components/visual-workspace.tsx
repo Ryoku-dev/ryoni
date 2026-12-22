@@ -51,7 +51,7 @@ export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live
     function check() {
       const now = Date.now();
       const newest = opensPanel(live, now);
-      // A quick read opens the panel too, since it shows the page there.
+      // A browse step the live-row check missed still opens it; a quick read does not.
       const reading = !newest && opensForReading(live);
       if (reading && !seen.current.calls.has(reading.id)) {
         if (seen.current.calls.size > 100) seen.current.calls.clear();
