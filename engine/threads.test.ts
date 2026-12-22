@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { approvalBlock, DECLINED_ACTION, isDenial } from "./src/denial";
+import { approvalBlock, DECLINED_ACTION, DECLINED_CONVERSATION, isDenial } from "./src/denial";
 import type { OmpActivity } from "../desktop/src/chat/transcript-api";
 import { shortTitle } from "./src/chat/saved-chats";
 import { titleFromPrompt } from "../desktop/src/model";
@@ -96,10 +96,15 @@ test("a command stopped mid-run reads Interrupted, not Failed", () => {
   assert.deepEqual([row.state, row.error, row.denied], ["cancelled", undefined, undefined]);
 });
 
+test("the declined text tells the model to stop and ask", () => {
+  for (const text of [DECLINED_ACTION, DECLINED_CONVERSATION]) assert.match(text, /stop and ask the user/i);
+});
+
 test("a command the owner denied is a denied step with no instruction text", () => {
   const saved = (text: string) => transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "d1", toolName: "bash",
     isError: true, content: [{ type: "text", text }] } }, "t", 0)?.value as OmpActivity;
-  for (const text of ["The user declined this action.", "The user did not approve this conversation action. Do not retry it without a new user request."]) {
+  for (const text of [DECLINED_ACTION, DECLINED_CONVERSATION, "The user declined this action.",
+    "The user did not approve this conversation action. Do not retry it without a new user request."]) {
     const row = saved(text);
     assert.deepEqual([row.state, row.denied, row.error], ["complete", true, undefined], text);
   }
