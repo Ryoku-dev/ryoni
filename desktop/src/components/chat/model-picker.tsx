@@ -20,6 +20,15 @@ const effortLabels: Record<string, string> = {
   xhigh: "Extra high", max: "Max",
 };
 
+const poolOrder = ["auto", "free", "paid"];
+
+/** A new owner sees Ryoni Auto, Free and Paid first. The long list waits behind "All models" or a search. */
+export function pickerRows(rows: OmpModelRow[], harness: HarnessId, query: string, provider: string, all: boolean) {
+  if (harness !== "ryoni" || all || query.trim() || provider) return rows;
+  const pool = rows.filter(row => row.provider === "pool" && !row.role).sort((a, b) => poolOrder.indexOf(a.id) - poolOrder.indexOf(b.id));
+  return pool.length ? pool : rows;
+}
+
 type Effort = { value?: string; change: (level: string) => Promise<boolean> };
 
 /** The harnesses on the left, the models of the chosen one on the right. `model.harness` says which one is in use. */
@@ -48,6 +57,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   const [failed, setFailed] = useState(false);
   const [total, setTotal] = useState(0);
   const [cursor, setCursor] = useState(0);
+  const [all, setAll] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const selectedEffort = useRef<HTMLButtonElement>(null);
   const [changingEffort, setChangingEffort] = useState(false);
@@ -62,6 +72,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   const initialHarness = triggerHarness ?? (!model && ryoniProviders ? "ryoni" : inUse);
   const [browsing, setHarness] = useState<HarnessId>(initialHarness);
   const harness = forHarness ?? browsing;
+  const listed = pickerRows(rows, harness, query, provider, all);
   const { harnesses } = useHarnesses(call, open);
   const rail = settingsMenu?.choices ?? harnesses.filter(row => row.installed && row.enabled || row.id === inUse).map(row => row.id);
   const shown = harnesses.find(row => row.id === harness);
@@ -73,6 +84,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   function choose(id: HarnessId) {
     if (id === harness) return;
     setHarness(id);
+    setAll(false);
     setProvider("");
     setQuery("");
     setRows([]);
@@ -91,6 +103,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
     });
     setQuery("");
     setProvider("");
+    setAll(false);
     setRows([]);
     setTotal(0);
     setHarness(initialHarness);
@@ -116,7 +129,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
         setRows(available);
         setTotal(data?.ompModelPicker?.total ?? 0);
         setFailed(!data?.ompModelPicker);
-        setCursor(query.trim() ? 0 : initialCursor(available));
+        setCursor(query.trim() ? 0 : initialCursor(pickerRows(available, harness, query, provider, false)));
         setLoading(false);
       });
     }, query ? 145 : 0);
@@ -206,16 +219,16 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
           aria-controls={resultId} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
             if (event.key === "ArrowUp" || event.key === "ArrowDown") {
               event.preventDefault();
-              const index = Math.max(0, Math.min(rows.length - 1, cursor + (event.key === "ArrowDown" ? 1 : -1)));
+              const index = Math.max(0, Math.min(listed.length - 1, cursor + (event.key === "ArrowDown" ? 1 : -1)));
               setCursor(index);
               document.getElementById(`${resultId}-option-${index}`)?.scrollIntoView({ block: "nearest" });
             } else if (event.key === "Enter") {
               event.preventDefault();
-              if (!loading && rows[cursor]) void pick(rows[cursor]);
+              if (!loading && listed[cursor]) void pick(listed[cursor]);
             }
           }} />
       </label>
-      {!inSettings && (providers.length > 1 || (!!useProviderDefault && providers.length > 0)) && <div className="omp-popup-filters" ref={filters} data-edge={filterEdge || undefined} aria-label="Filter providers"
+      {!inSettings && listed === rows && (providers.length > 1 || (!!useProviderDefault && providers.length > 0)) && <div className="omp-popup-filters" ref={filters} data-edge={filterEdge || undefined} aria-label="Filter providers"
         onScroll={measureFilters}
         onWheel={event => { if (filters.current && event.deltaY) filters.current.scrollLeft += event.deltaY; }}>
         <button type="button" aria-pressed={!provider} onClick={() => setProvider("")}>All providers</button>
@@ -227,18 +240,20 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
           : harness === "ryoni" && !shown?.models.length ? shown?.problem ?? "Add a provider in Settings › Models."
           : !query && shown?.signIn && !shown.models.length ? shown.problem ?? (setupHarnesses.includes(harness) ? `${harnessNames[harness]} has no models yet. Sign in to it first.`
             : `Sign in first. Run ${shown.signIn} in a terminal.`) : "No matching available models."}</p>}
-        {rows.map((row, index) => {
+        {listed.map((row, index) => {
           const current = harness !== inUse ? false : model ? row.provider === model.provider && row.id === model.id && !row.role : !!chatId && row.current;
           const pool = row.provider === "pool" && Object.hasOwn(poolModels, row.id) ? poolModels[row.id as PoolModelId] : undefined;
           return <button type="button" id={`${resultId}-option-${index}`} key={`${row.provider}/${row.id}/${row.role ?? ""}`}
             className="omp-popup-option" data-highlight={index === cursor || undefined} onMouseMove={() => setCursor(index)}
             onClick={() => void pick(row)} disabled={loading || changingModel || changingEffort || modelLocked} aria-current={current || undefined}>
-            <span><strong>{row.name || row.id}</strong><small>{providerName(row.provider)}{row.role ? ` · ${row.role}` : ""}{row.overContext ? " · requires compaction" : ""}</small>
+            <span><strong>{row.name || row.id}{pool && row.id === "auto" && listed !== rows ? " (recommended)" : ""}</strong><small>{providerName(row.provider)}{row.role ? ` · ${row.role}` : ""}{row.overContext ? " · requires compaction" : ""}</small>
               {pool && <small className="omp-pool-cost">{pool.blurb}</small>}</span>
             {current && <Check size={15} />}
           </button>;
         })}
-        {rows.length < total && <p>{total - rows.length} more. Refine your search to show them.</p>}
+        {listed.length < rows.length && <Button type="button" size="sm" variant="ghost-muted" className="omp-popup-all"
+          onClick={() => { setAll(true); setCursor(0); input.current?.focus(); }}>All models</Button>}
+        {listed === rows && rows.length < total && <p>{total - rows.length} more. Refine your search to show them.</p>}
       </div>
       </div>
       {effortAvailable && selectedThinking && <div className="omp-effort-options" role="radiogroup" aria-label="Reasoning effort"

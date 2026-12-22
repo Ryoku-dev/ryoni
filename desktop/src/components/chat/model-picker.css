@@ -21,3 +21,4 @@
   & .omp-popup-footer { gap: 8px; padding-inline: 9px; }
   & .omp-popup-footer:empty { display: none; }
 }
+.omp-popup-all { margin: 4px 8px 6px; }
