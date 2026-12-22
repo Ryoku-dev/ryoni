@@ -159,7 +159,7 @@ test("on Ryoku an agent hears about a tool only while its switch is on", { timeo
   const off = await engine(t, ryoku, { native: true, machines: false, agentDesktop: false });
   const quiet = await off.told("omp", question);
   assert.doesNotMatch(quiet, /ryoni_ryoku|ryoni_ryoport/);
-  assert.match(quiet, /Ryoku desktop control is off/, "it still says why it cannot see the desktop");
+  assert.match(quiet, /Agent desktop control is off/, "it still says why it cannot see the desktop");
   const on = await engine(t, ryoku, { native: true, machines: true, agentDesktop: true });
   for (const harness of ["omp", "ryoni"]) {
     const text = await on.told(harness, question);

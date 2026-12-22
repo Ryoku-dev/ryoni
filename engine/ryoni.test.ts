@@ -1218,6 +1218,11 @@ test("a reachable desktop that was never connected reads as off", async t => {
     assert.match(note, /only screen and pointer control/, "the switch is not a blanket stop");
     assert.match(note, /read-only ryoku commands and the terminal[^.]*first/i, "the cheap ways come before saying no");
   }
+  for (const note of [ryokuDesktopOff, ryokuDesktopOffUnattended]) {
+    assert.match(note, /no shortcut or restart tip you have not verified/);
+    assert.match(note, /Doctor/, "what is wrong has a named place to look");
+    assert.doesNotMatch(note, /^Ryoku desktop control/, "the owner's word is Agent desktop control, not jargon");
+  }
   assert.match(ryokuDesktopOff, /Never describe a desktop action/);
   assert.match(ryokuDesktopOff, /only when the request needs the desktop/, "a shopping answer gets no desktop aside");
   assert.match(ryokuDesktopOff, /Otherwise do not mention it/);
