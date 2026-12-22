@@ -456,3 +456,23 @@ test("an approval frame the card cannot answer still reaches the chat", async ()
   assert.equal(cardAnswers({ ...frame, id: "x".repeat(181) }), false, "an id the card ignores is left to the chat");
   assert.equal(cardAnswers(frame), false, "and so is one with no id");
 });
+
+test("a Deny stops the unattended run: a handed task asks in the Inbox, a routine fails in plain words", timeout, async () => {
+  const { denialStop, watchBotToolApprovals } = await import("./src/bot-tool-approval");
+  const bot = botFor("ask"), thread = newThread(bot.id), halt = denialStop();
+  let listener: (frame: any) => void = () => {};
+  const client: any = { subscribe: (fn: typeof listener) => { listener = fn; return () => {}; }, send: () => {} };
+  const stop = new AbortController(), stopWatching = watchBotToolApprovals(client, bot, thread, stop.signal, false, halt.denied);
+  const turn = AbortSignal.any([stop.signal, halt.signal]);
+  assert.deepEqual(halt.outcome(true), {}, "a run with no Deny ends as it would");
+  listener({ type: "extension_ui_request", method: "select", approval: true, id: "first", title: "Allow tool: bash", message: "Arguments: rm -rf build", options: ["Approve Once", "Deny"] });
+  for (let i = 0; i < 200 && !pendingConversationApprovals().length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  answerConversationApproval(pendingConversationApprovals()[0].id, false);
+  for (let i = 0; i < 200 && !turn.aborted; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(turn.aborted, true, "the run's signal stops");
+  assert.deepEqual(halt.outcome(true), { question: "Denied by you. Tell me what to do instead." });
+  assert.deepEqual(halt.outcome(false), { error: "Denied by you, so this run stopped." });
+  assert.doesNotMatch(JSON.stringify([halt.outcome(true), halt.outcome(false)]), /bash/, "no raw tool name");
+  stopWatching();
+  stop.abort();
+});

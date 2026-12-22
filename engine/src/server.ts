@@ -33,6 +33,7 @@ import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
 import { harnessOf, sweepChatWorkdirs } from "./harness/chat-state";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
+import { denialStop } from "./bot-tool-approval";
 import { botKit, botRun } from "./bot-kit";
 import { stopBotClients, watchBotClients } from "./bot-session";
 import { openBotConnectors } from "./bot-connectors";
@@ -380,9 +381,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     let question: string | undefined;
     // A question ends the worker's turn without marking the assignment as canceled.
     const pause = handed ? new AbortController() : undefined;
-    // A Deny in a run nobody watches ends it, so the bot cannot keep asking for the same thing.
-    const halt = work ? new AbortController() : undefined;
-    let refused: string | undefined;
+    const halt = work ? denialStop() : undefined;
     const turn = pause || halt ? { ...live, signal: AbortSignal.any([live.signal, ...[pause, halt].flatMap(item => item ? [item.signal] : [])]) } : live;
     const workers = new Set<string>();
     try {
@@ -427,13 +426,14 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         ...ownTools,
       ];
       reply = await agentReply(profile, initial.workspace.preferences.sharedModel, origin, text, work?.task.action === "storage-review", tools, modelContext, turn, work?.inbound, direct, images,
-        direct ? { ownerChat, keep: true, denied: halt && (tool => { refused ??= `You said no to ${tool}. Tell me what to do instead.`; halt.abort(); }), ownerText: handed ? work?.task.flow?.ownerText : ownerChat ? text : undefined, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoku?.context ?? ""}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: ryoku?.interactive || browserPreferences().agent ||
+        direct ? { ownerChat, keep: true, denied: halt?.denied, ownerText: handed ? work?.task.flow?.ownerText : ownerChat ? text : undefined, project: handed ? work?.task.flow?.project : undefined, context: manager ? "Use only the provided team management, assignment, conversation, memory and ryoni_show tools." : `${visualContext}\n${connectorContext}\n${ryoku?.context ?? ""}${secrets ? `\n${secretContext}` : ""}${profile.permission === "read-only" || work?.inbound ? "" : rtkContext()}`, interactiveHost: ryoku?.interactive || browserPreferences().agent ||
           botApps.hasAccess(connectorTarget) || bot.id === controllerBotId, desktop: browserPreferences().desktopForBots }
-          : { context: ryoku?.context ?? "", interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, asked: !work, keep: true, denied: halt && (tool => { refused ??= `You said no to ${tool}. Tell me what to do instead.`; halt.abort(); }) });
+          : { context: ryoku?.context ?? "", interactiveHost: false, desktop: false, automation: !!work && ownTools.length > 0, asked: !work, keep: true, denied: halt?.denied });
     }
     catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
-    // The question reaches a handed task as its Inbox question. Any other run lands as a failed row.
-    if (refused) { if (handed) question ??= refused; else error = refused; }
+    const refusal = halt?.outcome(handed);
+    if (refusal?.question) question ??= refusal.question;
+    if (refusal?.error) error = refusal.error;
     // A routine that reached its bot mid-turn skips with a note; the owner's own turn still fails.
     const skipped = busySkip(work?.timed, error);
     answered = !!reply && !question;

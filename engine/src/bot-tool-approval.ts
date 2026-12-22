@@ -50,3 +50,17 @@ export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Threa
     for (const request of pending.values()) request.abort();
   };
 }
+
+/**
+ * A Deny in a run nobody watches ends it, so the bot cannot keep asking for the same thing.
+ * A handed task turns the denial into its Inbox question; any other run ends as a failed row.
+ */
+export function denialStop() {
+  const halt = new AbortController();
+  return {
+    signal: halt.signal,
+    denied: () => halt.abort(),
+    outcome: (handed: boolean): { question?: string; error?: string } => !halt.signal.aborted ? {}
+      : handed ? { question: "Denied by you. Tell me what to do instead." } : { error: "Denied by you, so this run stopped." },
+  };
+}
