@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { mkdir, stat } from "node:fs/promises";
+import { access, mkdir, readFile, stat } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { setTimeout as wait } from "node:timers/promises";
 import { handoffPath, lockPath, runHome, socketPath } from "./paths";
@@ -11,6 +12,15 @@ import type { EngineRequest } from "../../desktop/src/engine-api";
 const disconnected = (error: unknown) => ["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "");
 const serverEntry = fileURLToPath(new URL("./server.mjs", import.meta.url));
 
+// A caller inside a user service, such as the desktop shell, would keep the engine in that service:
+// its memory counts there and a restart of the service stops it. A scope of its own prevents both.
+async function ownScope() {
+  const runtime = process.env.XDG_RUNTIME_DIR;
+  if (!runtime || !await access(join(runtime, "bus")).then(() => true, () => false)) return [];
+  const cgroup = await readFile("/proc/self/cgroup", "utf8").catch(() => "");
+  return /\/user@\d+\.service\/.*\.service(\/|$)/m.test(cgroup) ? ["systemd-run", "--user", "--scope", "--collect", "--quiet"] : [];
+}
+
 // Send the actual request on the first connection. A separate readiness
 // probe can succeed on an engine that retires before the next connection.
 async function connect(action: EngineRequest = { op: "get" }) {
@@ -21,7 +31,8 @@ async function connect(action: EngineRequest = { op: "get" }) {
   const start = async () => {
     const handoff = await stat(handoffPath).catch(() => undefined);
     if (handoff && Date.now() - handoff.mtimeMs <= 30_000 || await supervisorStarting()) return;
-    const worker = spawn("flock", ["-n", "-o", lockPath, process.execPath, serverEntry], { detached: true, stdio: "ignore" });
+    const [command, ...args] = [...await ownScope(), "flock", "-n", "-o", lockPath, process.execPath, serverEntry];
+    const worker = spawn(command, args, { detached: true, stdio: "ignore" });
     worker.on("error", () => undefined);
     worker.unref();
   };
