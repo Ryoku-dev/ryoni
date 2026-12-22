@@ -221,3 +221,5 @@
 .custom-list-text { display: grid; flex: 1; min-width: 0; }
 .custom-list-text strong { font-size: 12.5px; font-weight: 600; }
 .custom-list-text small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.pool-ready { color: var(--muted); }
+.pool-ready[data-problem] { color: var(--danger); }

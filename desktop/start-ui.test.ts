@@ -6,6 +6,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { NewChatArt } from "./src/components/chat/new-chat";
 import { pickerRows } from "./src/components/chat/model-picker";
+import { poolReadiness } from "./src/components/model-pool";
+import type { PoolMemberStatus } from "./src/harness/pool-api";
 import type { OmpModelRow } from "./src/chat/chat-api";
 
 test("a first new chat explains Ryoni on every desktop, and the empty-chat heading stays plain", () => {
@@ -33,4 +35,19 @@ test("the Ryoni picker opens on Auto, Free and Paid, and All models or a search 
   const picker = readFileSync("src/components/chat/model-picker.tsx", "utf8");
   assert.match(picker, /listed\[cursor\]/u, "Enter picks from the rows on screen");
   assert.match(picker, />All models</u);
+});
+
+const member = (id: string, tier: "free" | "paid", state: PoolMemberStatus["state"], keyless?: boolean) => ({ id, name: id, tier, state, keyless } as PoolMemberStatus);
+
+test("Settings > Models says Ryoni needs nothing when a free member is live, and the real problem when none is", () => {
+  const ready = poolReadiness([member("a", "free", "ready", true), member("b", "paid", "no-key")]);
+  assert.equal(ready.ready, true);
+  assert.equal(ready.text, "Ryoni is ready. Free models are on. No key needed.");
+  assert.equal(poolReadiness([member("a", "free", "ready", false)]).text, "Ryoni is ready. Free models are on.", "no promise about keys it cannot keep");
+  assert.equal(poolReadiness([member("a", "free", "cooling")]).ready, false);
+  assert.match(poolReadiness([member("a", "free", "cooling")]).text, /resting/u);
+  assert.match(poolReadiness([member("a", "free", "rejected")]).text, /refused its key/u);
+  const none = poolReadiness([member("a", "free", "off"), member("b", "paid", "ready")]);
+  assert.equal(none.ready, false, "a live paid member does not make the free line true");
+  assert.match(none.text, /No free model is answering/u);
 });

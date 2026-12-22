@@ -38,6 +38,16 @@ const paidWords: Partial<Record<PoolMemberStatus["state"], string>> = { "no-key"
 export const poolMissing = { free: "Turn on a free provider below. Some need no key.", paid: "Turn on a paid provider below",
   auto: "Turn on a free provider and a paid provider" } as const;
 
+/** The line at the top of the page: Ryoni works with nothing added, or the real reason it does not. */
+export function poolReadiness(members: PoolMemberStatus[]): { ready: boolean; text: string } {
+  const free = members.filter(member => member.tier === "free");
+  const live = free.filter(member => member.state === "ready");
+  if (live.length) return { ready: true, text: `Ryoni is ready. Free models are on.${live.some(member => member.keyless ?? catalog.get(member.id)?.keyless) ? " No key needed." : ""}` };
+  if (free.some(member => member.state === "cooling")) return { ready: false, text: "Free models are resting after errors or a rate limit. They come back on their own." };
+  if (free.some(member => member.state === "rejected")) return { ready: false, text: "A free provider refused its key. Check the key below." };
+  return { ready: false, text: `No free model is answering. ${poolMissing.free}` };
+}
+
 export function ModelPool({ call }: { call: EngineCall }) {
   const { harnesses, request } = useHarnesses(call);
   const ryoni = harnesses.find(row => row.id === "ryoni");
@@ -126,6 +136,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
     <section className="pool-hero" aria-label="Ryoni Auto, Free and Paid">
       <div className="pool-hero-copy">
         <h2>Ryoni Auto, Free and Paid</h2>
+        {(status => <p className="pool-ready" data-problem={!status.ready || undefined} role="status">{status.text}</p>)(poolReadiness(pool.members))}
         <p><strong>Ryoni Auto</strong> tries free providers first, then the paid ones you turn on. If a provider can’t answer, Ryoni tries the next one.</p>
       </div>
       <SettingsGroup>
