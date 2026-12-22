@@ -192,7 +192,7 @@ interface Run {
   edited?: boolean;
   clip?: string;
   digits?: string[];
-  aimed?: { word?: string; label?: string };
+  aimed?: { word?: string; label?: string; window?: string };
   mayType?: boolean;
   // yeses that were not used since the screen had changed, by step
   unused?: Map<string, number>;
@@ -465,8 +465,9 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const reads = run.look!.typing === "open" && keys;
     const words = run.look!.controls.length && !reads || /^(scroll|wait|window|open|hover)$/.test(step.do) || step.do === "key" && !pressesFocus(step.keys) && !pastes(step.keys) && !/^(shift\+)?.$/u.test(step.keys) ? [] : await pictureWords(run);
     const look = words?.length && !run.look!.controls.length ? { ...run.look!, controls: words } : run.look!;
+    const here = !run.aimed?.window || run.aimed.window === look.window;
     const line = reads && words ? lastLine(words) : undefined;
-    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: run.focused, aimed: run.aimed, mayType: run.mayType, typed: run.typed, edited: run.edited, clip: run.clip, digits: run.digits }, control, label);
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: run.focused, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, edited: run.edited, clip: run.clip, digits: run.digits }, control, label);
     const about = keys ? run.focused : control;
     return { danger, about, count: about ? twins(look.controls, about) : 0, window: look.window, scene: `${scene(look, about)}${line ?? ""}`, colors: look.colors };
   };
@@ -475,7 +476,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   let first = await judge();
   if (first.danger?.ask) {
     // the owner is asked about the screen as it is now, not as it was before the last steps
-    await takeLook(run, { settle: true, colors: true, picture: proof }, signal);
+    await takeLook(run, { window: keys || places ? undefined : run.look?.window, settle: true, colors: true, picture: proof }, signal);
     first = await judge();
   }
   const { danger } = first;
@@ -516,7 +517,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   said(task, "text" in step ? `${step.do === "set" ? `set “${control?.name ?? "a field"}”` : "type"} (${step.text.length} characters)` : line.slice(0, 160));
   if (step.do === "click" || step.do === "focus") {
     run.focused = control && textual(control.role) ? control : undefined;
-    run.aimed = { word: control?.role === "screen text" ? control.name : undefined, label: "at" in step.target ? step.target.label : undefined };
+    run.aimed = { word: control?.role === "screen text" ? control.name : undefined, label: "at" in step.target ? step.target.label : undefined, window: run.look?.window };
   }
   if (step.do === "set") { run.focused = control; run.typed = step.text; run.edited = false; }
   if (step.do === "type") run.typed = `${run.typed ?? ""}${step.text}`;
@@ -525,10 +526,13 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if ("text" in step) run.digits = /^[\d\s-]+$/.test(step.text) ? [...run.digits ?? [], ...step.text.trim().split("\t")].slice(-4) : undefined;
   if (step.do === "key" && !/tab/i.test(step.keys)) run.digits = undefined;
   // what was typed is all there is only while nothing else touched the line
-  if (step.do === "key" ? !/^(shift\+)?.$|enter|return|escape/iu.test(step.keys) : run.typed && !/^(type|set|scroll|wait|hover)$/.test(step.do)) run.edited = true;
-  // a yes to type in a picture's field ends where the field may be another one
+  if (step.do === "key" ? !/enter|return/i.test(step.keys) && !pastes(step.keys) && !(/^escape$/i.test(step.keys) && !run.typed) : run.typed && !/^(type|set|scroll|wait|hover)$/.test(step.do)) run.edited = true;
+  // what is known of a picture's field, and a yes to type in it, end where it may be another one
   if (danger?.typing) run.mayType = true;
-  if (step.do === "type" ? /[\t\n\r]/.test(step.text) : step.do !== "scroll" && step.do !== "wait" && step.do !== "hover" && !(step.do === "key" && /^(shift\+)?.$|backspace|space|left|right|home|end/iu.test(step.keys))) run.mayType = false;
+  if (step.do === "type" ? /[\t\n\r]/.test(step.text) : step.do !== "scroll" && step.do !== "wait" && step.do !== "hover" && !(step.do === "key" && /^(shift\+)?.$|backspace|space|left|right|home|end/iu.test(step.keys))) {
+    run.mayType = false;
+    if (step.do !== "click" && step.do !== "focus") run.aimed = undefined;
+  }
   if (danger && !danger.typing || step.do === "key" && /enter|return/i.test(step.keys)) { run.typed = undefined; run.edited = false; }
   if (step.do === "key" && /tab/i.test(step.keys) || step.do === "type" && step.text.includes("\t")) run.focused = undefined;
   run.moved = true;

@@ -744,6 +744,8 @@ test("typing into a picture needs a reason to think it is no password field", as
   const talk = picture("discord", "whats the wifi password", "Change Password", "Message #general");
   assert.equal(type(talk, { aimed: { word: "Message #general", label: "message box" } }), undefined);
   assert.ok(type(talk)?.refuse, "where it goes is not known");
+  assert.equal(type(picture("discord", "Log in"))?.ask, "Type “hello” in x?", "its own sign-in, with the label not read");
+  assert.ok(type(picture("odd", "Send me a link", "Type it here"))?.ask);
   // a field that says it itself, however it is filled in
   for (const step of [{ do: "type", text: "x" }, { do: "set", target: { ref: "e1" }, text: "x" }] as Step[]) for (const [name, no] of [["Password", true], ["Verification code", true], ["Search passwords", false], ["Name", false]] as const) {
     const field: Control = { ref: "e1", role: "entry", name };
@@ -758,6 +760,12 @@ test("typing into a picture needs a reason to think it is no password field", as
   computerControl("yes");
   await asked("Type “three” in Test?");
   assert.equal(ran.length, 4);
+  computerControl("yes");
+  await computerSettled();
+  // a tab leaves the field that was clicked
+  const next = setup([turn(act('click 100,100 "message"\ntype one\nkey tab\ntype two'))]);
+  hands.words = async () => [{ role: "screen text", name: "Message Ana", box: [90, 95, 60, 12] }];
+  assert.equal((await computerTask("Write", { ...next, hands, wait: 2000 })).question, "Type “two” in Test?");
   computerControl("cancel");
   await computerSettled();
 });
@@ -765,6 +773,7 @@ test("typing into a picture needs a reason to think it is no password field", as
 test("what is run or sent is quoted only when it is all there is", async () => {
   const terminal = screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: { data: image.data, mimeType: image.mimeType }, typing: "open" });
   for (const [lines, question] of [["type ls\nkey enter", "Run “ls” in ~?"], ["key up\ntype x\nkey enter", "Run what is on the command line, where “x” was typed, in ~?"], ["type rm\nkey tab\nkey enter", "Run what is on the command line, where “rm” was typed, in ~?"],
+    ["type ls\nkey x\nkey enter", "Run what is on the command line, where “ls” was typed, in ~?"], ["type ls\\nrm x\\n", "Run “ls ⏎ rm x” in ~?"],
     ["key up\nkey enter", "Run what is on the command line in ~?"], ['click 5,5 "Paste"', "Paste into the terminal, which can run it, in ~?"], ['middle 5,5 "the prompt"', "Paste into the terminal, which can run it, in ~?"]] as const) {
     const options = setup([turn(act(lines))]), hands = fakeHands([], {}, [terminal]);
     hands.words = async () => [{ role: "screen text", name: "nero@pc", box: [5, 700, 60, 12] }];

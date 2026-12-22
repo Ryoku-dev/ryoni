@@ -95,7 +95,7 @@ const network = /^(4\d{12}(\d{3}){0,2}|5[1-5]\d{14}|2[2-7]\d{14}|3[47]\d{13}|3[0
 export const cardNumber = (text: string) => (text.match(/(?:\d[ -]?){13,19}/g) ?? []).map(run => run.replace(/\D/g, "")).some(run => network.test(run) && luhn(run));
 const short = (text = "", n = 60) => { const line = text.replace(/\s+/g, " ").trim(); return line.length > n ? `${line.slice(0, n - 1)}…` : line; };
 // what is run or sent, and how much of it does not fit in the question
-const whole = (text: string, n: number) => { const line = text.replace(/\s+/g, " ").trim(); return `“${short(line, n)}”${line.length > n ? ` and ${line.length - n + 1} more characters` : ""}`; };
+const whole = (text: string, n: number) => { const line = text.trim().replace(/\s*[\n\r]\s*/g, " ⏎ ").replace(/\s+/g, " "); return `“${short(line, n)}”${line.length > n ? ` and ${line.length - n + 1} more characters` : ""}`; };
 
 // every key that does what Enter does: ctrl+m and ctrl+j are Enter in a terminal
 const enters = /^(?:(?:ctrl|shift|alt)\+)*(?:enter|return|kp_enter|iso_enter|3270_enter|linefeed)$|^ctrl\+[mjo]$/;
@@ -167,7 +167,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (talks(now.aimed?.word)) return undefined;
     if (nearPassword()) return secret;
     // a field of dots has no words, so no words is no proof
-    return maySend && !now.unread || now.mayType ? undefined : unsure(text);
+    return inChat && now.look.controls.some(c => talks(c.name)) || now.mayType ? undefined : unsure(text);
   };
   const unsure = (text: string): Risk => ({ ...ask(`Type ${text || now.clip ? whole(text || now.clip!, 200) : "what is on the clipboard"}`), typing: true });
   const inField = now.focused && field(now.focused);
