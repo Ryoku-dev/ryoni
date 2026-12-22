@@ -13,7 +13,7 @@ import { SourceSeen, SourceSnippet } from "./src/components/chat/source-facts";
 import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
 import { foldTurns, labelsForActivity, stays } from "./src/lib/turn-fold";
 import { actionPhrase, toolPhrase } from "./src/lib/tool-phrase";
-import { LiveTurnStatus } from "./src/components/live-turn-status";
+import { LiveTurnStatus, describe as liveDetail } from "./src/components/live-turn-status";
 import { OmpAnswerBody, SourceList } from "./src/components/chat/transcript";
 import { ShownContext } from "./src/components/shown-media";
 import type { OmpActivity, OmpPage, OmpSource } from "./src/chat/transcript-api";
@@ -126,6 +126,15 @@ test("the browser names the host in action and live status text", () => {
   const markup = renderToStaticMarkup(createElement(LiveTurnStatus, { output: { busy: true, streamActivity: [browserStep("open · steamdb.info")] } }));
   assert.match(markup, /Opening steamdb\.info<\/span>/u);
   assert.doesNotMatch(markup, /in the browser/u);
+});
+
+test("live status says Writing over a stale reasoning row, names the tool target, and never says Between updates", () => {
+  const thinking: OmpActivity = { id: "t", kind: "reasoning", name: "thinking", state: "running" };
+  assert.equal(liveDetail({ busy: true, stream: "Here is the plan", updatedAt: 1, streamActivity: [thinking] }, 1), "Writing");
+  assert.equal(liveDetail({ busy: true, streamActivity: [thinking] }, 1), "Thinking");
+  const read: OmpActivity = { id: "r", kind: "tool", name: "read", state: "running", summary: "src/app.ts" };
+  assert.equal(liveDetail({ busy: true, stream: "text", streamActivity: [read] }, 1), "Reading a file · src/app.ts");
+  assert.equal(liveDetail({ busy: true, stream: "old text", updatedAt: 1 }, 8), "Waiting for the model");
 });
 
 test("the folded browser line counts unique sites and blocked sites, not steps", () => {

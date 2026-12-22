@@ -18,7 +18,14 @@ function activeRows(rows: readonly OmpActivity[]): OmpActivity[] {
   });
 }
 
-function describe(output: OmpLiveState, quiet: number) {
+/** A tool's own target (file, command, query) after its phrase, kept to one short line. */
+function withTarget(phrase: string, tool: OmpActivity) {
+  const target = tool.name === "ryoni_secret" ? "" : tool.summary?.replace(/\s+/g, " ").trim() ?? "";
+  return target ? `${phrase} · ${target.length > 60 ? `${target.slice(0, 59)}…` : target}` : phrase;
+}
+
+/** What the turn is doing right now, in one short line. */
+export function describe(output: OmpLiveState, quiet: number) {
   const rows = activeRows(output.streamActivity ?? []);
   const agents = rows.filter(row => row.kind === "subagent");
   if (agents.length) return `${agents.length} ${agents.length === 1 ? "subagent" : "subagents"} running`;
@@ -26,16 +33,17 @@ function describe(output: OmpLiveState, quiet: number) {
   if (tool) {
     // A step names its own action, so the line says what is happening now, not just which tool.
     const action = reportsAnAction(tool.name, tool.visual) ? actionPhrase(tool.summary, true) : "";
-    if (!action) return toolPhrase(tool.name, tool.visual);
+    if (!action) return withTarget(toolPhrase(tool.name, tool.visual), tool);
     const label = action.charAt(0).toUpperCase() + action.slice(1);
     return actionHost(tool.summary) ? label : `${label} in the ${tool.visual === "computer" ? "desktop" : "browser"}`;
   }
+  // Text on screen beats a reasoning row that is still marked running.
+  if ((output.writing || output.stream?.trim()) && quiet < 5) return "Writing";
   if (rows.some(row => row.kind === "reasoning")) return "Thinking";
-  if (output.writing && quiet < 3) return "Streaming a reply";
   if (quiet >= 15) return "Waiting for the next update";
   if (output.status) return output.status;
   if (!output.stream && !output.streamThinking && !output.streamActivity?.length) return "Waiting for model output";
-  return "Between updates";
+  return "Waiting for the model";
 }
 
 export function LiveTurnStatus({ output, waiting }: { output: OmpLiveState; waiting?: "approval" | "input" }) {
