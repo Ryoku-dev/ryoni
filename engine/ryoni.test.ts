@@ -2207,12 +2207,17 @@ test("a bot on assigned work gets a wider budget than a chat", async () => {
 });
 
 test("a research turn on web tools does not raise the keep-going ask", async () => {
-  const { createPace } = await import("./src/harness/ryoni/pace");
+  const { createPace, paceLine } = await import("./src/harness/ryoni/pace");
   let at = 0;
   const pace = createPace(false, () => at);
   for (const tool of ["web_search", "web_read", "web_read", "web_fetch", "web_search", "web_read", "web_read", "web_read", "web_search", "show_picks", "web_read", "web_read", "web_read", "web_read"]) pace.step(tool);
   at = 300_000;
   assert.equal(pace.line(), "", "fourteen web calls over five minutes are research, not probing");
+  at = 601_000;
+  assert.equal(pace.line(), paceLine, "research alone still ends: ten minutes with web calls and no reply");
+  const loop = createPace(false, () => 0);
+  for (let i = 0; i < 40; i++) loop.step("web_search");
+  assert.equal(loop.line(), paceLine, "and so does a research loop of forty calls");
 });
 
 test("the same command or read twice in a turn comes back as the first answer, a change runs again", { timeout: 30_000 }, async t => {

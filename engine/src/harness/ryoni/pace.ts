@@ -8,22 +8,28 @@ import { record } from "../adapter";
 // stopped. Once the budget is passed, the next model call carries one line that asks for an answer.
 // A bot on an assignment has nobody watching the clock, so it gets a wider budget.
 const budgets = { chat: { calls: 12, ms: 120_000 }, assigned: { calls: 40, ms: 600_000 } };
+// Research is not probing, but a looping search turn still needs an end, so it has a wider budget of its own.
+const researchBudgets = { chat: { calls: 40, ms: 600_000 }, assigned: { calls: 120, ms: 1_800_000 } };
 
 export const paceLine = "You have made many tool calls without replying. Answer with what you know so far, name the one check you would run next, and ask the owner whether to keep going.";
 
-// Reading the web is how a news or price question gets answered, not probing, so it is not counted.
+// Reading the web is how a news or price question gets answered, not probing, so it counts against its own budget.
 const research = /^(?:web_|show_)/;
 
 export function createPace(assigned: boolean, now = () => Date.now()) {
   const budget = assigned ? budgets.assigned : budgets.chat;
-  let started = now(), calls = 0, told = false;
+  const wide = assigned ? researchBudgets.assigned : researchBudgets.chat;
+  let started = now(), calls = 0, reads = 0, told = false;
   return {
     /** A new owner message: the count and the clock start again. */
-    turn() { started = now(); calls = 0; told = false; },
-    step(tool = "") { if (!research.test(tool)) calls += 1; },
+    turn() { started = now(); calls = 0; reads = 0; told = false; },
+    step(tool = "") { if (research.test(tool)) reads += 1; else calls += 1; },
     /** The line for the next model call, once per turn, or "" inside the budget. */
     line() {
-      if (told || !calls || (calls < budget.calls && now() - started < budget.ms)) return "";
+      const spent = now() - started;
+      const probing = calls > 0 && (calls >= budget.calls || spent >= budget.ms);
+      const reading = reads > 0 && (reads >= wide.calls || spent >= wide.ms);
+      if (told || !(probing || reading)) return "";
       told = true;
       return paceLine;
     },
