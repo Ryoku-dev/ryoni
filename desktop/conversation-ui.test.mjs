@@ -2435,6 +2435,12 @@ async function check(capture) {
       await wait(110);
       assert.ok(await read(() => document.querySelector('.omp-chat-toast').getBoundingClientRect().bottom <=
         document.querySelector('.omp-composer').getBoundingClientRect().top), "the notice clears the composer at " + width);
+      // The last row of the transcript (the changes card) must be able to rest above the notice, not under it.
+      assert.ok(await read(() => {
+        const toast = document.querySelector('.omp-chat-toast').getBoundingClientRect();
+        const pad = parseFloat(getComputedStyle(document.querySelector('.reading-thread')).paddingBottom);
+        return pad >= toast.height + 8 + 8;
+      }), "the transcript leaves room for the notice at " + width);
     }
     await read(() => { window.slowCatalog = false; });
     await click(".omp-chat-toast button");

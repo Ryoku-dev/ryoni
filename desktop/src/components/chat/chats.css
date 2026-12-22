@@ -118,6 +118,8 @@
 /* The labelled pill takes its own row under the transcript, so it never lies over message text. */
 .omp-jump-latest[data-labelled] { position: static; align-self: center; flex: none; margin-block: 6px; }
 .omp-transcript-viewport:has(> .omp-jump-latest[data-labelled]) .reading-thread { padding-block-end: 16px; }
+/* A notice lies over the foot of the transcript. Its room keeps the last row, such as the changes card, clear of it. */
+.omp-conversation:has(.omp-chat-toast) .omp-transcript-viewport .reading-thread { padding-block-end: 96px; }
 .omp-conversation .empty-chat { padding-block: 16px; }
 .omp-popup-search:focus-within { border-bottom-color: var(--focus); }
 .omp-result-chevron { margin-inline-start: auto; color: var(--muted); transition: rotate 100ms; }
