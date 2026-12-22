@@ -73,8 +73,8 @@ const harmless = new Set(("search find filter filters sort next previous prev ba
   "grid layout compact comfortable tree code raw blame diff files commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage customize customise configure advanced basic general appearance " +
   "header footer drawer popup dialog modal tooltip overlay banner widget sheet sheets formula function functions freeze wrap unmerge borders border fill underline superscript subscript clear-formatting insert page break spacing line paragraph style styles normal title subtitle quote bullets checklist " +
   "from until between and or of for with by on off at as up all any other others some every both " +
-  "suchen zurück schließen abbrechen speichern anzeigen mehr öffnen rechercher suivant précédent retour fermer annuler enregistrer afficher plus ouvrir buscar siguiente anterior atrás volver cerrar cancelar guardar ver mostrar más abrir cerca indietro chiudi annulla salva mostra altro apri " +
-  "próximo voltar fechar salvar mais далее назад закрыть отмена сохранить показать ещё открыть поиск 搜索 下一步 返回 关闭 取消 保存 更多 打开 検索 次へ 戻る 閉じる キャンセル もっと見る 開く 검색 다음 이전 닫기 취소 저장 더보기 열기").split(" "));
+  "suchen zurück schließen abbrechen anzeigen mehr öffnen rechercher suivant précédent retour fermer annuler afficher plus ouvrir buscar siguiente anterior atrás volver cerrar cancelar ver mostrar más abrir cerca indietro chiudi annulla mostra altro apri " +
+  "próximo voltar fechar mais далее назад закрыть отмена показать ещё открыть поиск 搜索 下一步 返回 关闭 取消 更多 打开 検索 次へ 戻る 閉じる キャンセル もっと見る 開く 검색 다음 이전 닫기 취소 더보기 열기").split(" "));
 for (const language of ["en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "fi", "pl", "cs", "ru", "uk", "tr"]) for (const style of ["long", "short"] as const) for (let i = 0; i < 12; i++)
   for (const words of [{ weekday: style }, { month: style }, { month: style, day: "numeric" }] as const) for (const word of new Intl.DateTimeFormat(language, words).format("weekday" in words ? new Date(2024, 0, i + 1) : new Date(2024, i, 1)).toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []) harmless.add(word);
 for (const word of ["am", "pm", "st", "nd", "rd", "th", "de", "of", "um", "uhr"]) harmless.add(word);
@@ -185,6 +185,8 @@ export interface Moment {
   bar?: boolean;
   /** the menu now open belongs to this, which is the owner's to press */
   menuOf?: string;
+  /** A menu that the window does not list: Qt's context menus. "maybe" after a button that can have opened one. */
+  menu?: "open" | "maybe";
   /** the numbers put in one after the other, a piece for every field, as in the four boxes of a card */
   digits?: string[];
 }
@@ -321,10 +323,10 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // Buttons of a question and lines of a menu take their letter alone.
   // With a password on the screen the next press signs in, whatever the button is called.
   const signsIn = now.look.controls.some(c => c.role === "password text" && !c.off);
-  const letters = () => !!now.menuOf || now.look.controls.some(c => c.role === "menu item" && c.box && !c.off && riskWord(c.name)) || (listed || !now.aimed) && !!riskyDialog(now.look);
+  const letters = () => !!now.menuOf || now.look.controls.some(c => c.role === "menu item" && !c.off && riskWord(c.name)) || !!now.menu || (listed || !now.aimed) && !!(riskyDialog(now.look) || listed && !page && openQuestion(now.look));
   const hidden = (into?: Control, text = ""): Risk | undefined => {
     if (named(into) || now.look.typing === "secret") return secret;
-    if (!inTerminal && !(into && takesText(into)) && letters()) return { refuse: "A question or a menu is open, and a letter can press something in it. Press the button itself, or close it with escape first." };
+    if (now.menu === "open" || !inTerminal && !(into && takesText(into)) && letters()) return { refuse: "A question or a menu is open, and a letter can press something in it. Press the button itself, or close it with escape first." };
     if (into && takesText(into) && !(into === now.focused && inTerminal)) return undefined;
     // a space presses the button that has the focus
     if (listed && !inTerminal && text.includes(" ") && pressed("Space")) return { refuse: "The keys do not go to a field here, and a space presses what has the focus. Click the field first, or use set." };
@@ -365,7 +367,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     // in vi it writes the file and leaves
     if (inTerminal && /Z[ZQ]/.test(typed.slice(-step.text.length - 1)) && !(now.look.typing === "open" && (now.line?.trim() !== "~" && emptyPrompt(now.line) || !line.edited && now.typed))) return { refuse: "In an editor ZZ writes the file at once. Leave it out, and use :w and key enter." };
     if ((page || inTerminal) && (step.text.slice(step.text.trimEnd().length).match(/[\n\r]/g)?.length ?? 0) > 1) return { refuse: "End with one line break at most: each one can press something." };
-    if (!inTerminal && now.focused && !(now.focused.role === "text" || now.focused.states?.includes("multi-line")) && !undoes.test(front?.app ?? "") && /[\n\r][^]*[\n\r]/.test(step.text)) return { refuse: "That field has one line, and each line break presses something. Type one line, then look." };
+    if (!inTerminal && now.focused && !now.focused.states?.includes("multi-line") && !undoes.test(front?.app ?? "") && /[\n\r][^]*[\n\r]/.test(step.text)) return { refuse: "That field has one line, and each line break presses something. Type one line, then look." };
     // a tab leaves the field, and a space after it presses what comes next
     const pressed = breaks.test(step.text) ? risk({ do: "key", keys: "enter" }, { ...now, typed, line: now.line === undefined ? undefined : now.line + step.text, edited: line.edited, focused: /\t[^]*[\n\r]/.test(step.text) && !inTerminal ? undefined : now.focused })
       : /\t.* /.test(step.text) ? risk({ do: "key", keys: "space" }, { ...now, typed, focused: undefined }) : undefined;
@@ -391,6 +393,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
       : { refuse: "A paste with a line break runs at once, and running this is the owner's to do. Paste it without the line break, then write key enter." };
     if (barred) return barred;
     if (inTerminal && !pastes(keys) && (!enters.test(keys) && !plainKeys.test(keys))) return hand(`Press ${step.keys}`);
+    // which line of the menu it presses is not known
+    if ((enters.test(keys) && (inTerminal || !terminalOnly.test(keys)) || /(^|\+)(kp_)?space$/.test(keys)) && (now.menu === "open" || now.menu && !inField && !inTerminal)) return hand(`Press ${step.keys} in the open menu`);
     if (sqlApp.test(front?.app ?? "") && /^(?:f5|f9|alt\+x|ctrl\+alt\+x)$/.test(keys)) return hand(`Press ${step.keys} to run the query`);
     if (/(^|\+)(delete|del|kp_delete)$/.test(keys) && !inTerminal && (keys.includes("shift") || !inField && !undoes.test(front?.app ?? ""))) return hand("Press Delete");
     if (/github|gitkraken|gittyup|git-?cola|sourcetree/i.test(front?.app ?? "") && /^ctrl\+(?:shift\+)?p$/.test(keys) || /evolution/i.test(front?.app ?? "") && keys === "ctrl+e") return hand(`Press ${step.keys}`);
@@ -401,7 +405,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (letter) {
       // a menu of the bar comes before a button that is only in the toolbar
       const menu = listed && now.look.controls.some(c => /^menu/.test(c.role) && c.name?.trim().toLowerCase().startsWith(letter));
-      const dialog = riskyDialog(now.look), button = now.look.controls.find(c => pressable(c) && (c.name ?? "").toLowerCase().includes(letter) && (riskWord(c.name) || !menu && !/menu item/.test(c.role) && (ending(c, (c.name ?? "").trim()) || reaching((c.name ?? "").trim()))));
+      const dialog = riskyDialog(now.look) || !page && openQuestion(now.look), button = now.look.controls.find(c => pressable(c) && (c.name ?? "").toLowerCase().includes(letter) && (riskWord(c.name) || !menu && !/menu item/.test(c.role) && (ending(c, (c.name ?? "").trim()) || reaching((c.name ?? "").trim()))));
       return button || dialog || page && (!/[def]/.test(letter) || keys !== `alt+${letter}`) ? hand(`Press ${keys}`) : undefined;
     }
     if (!enters.test(keys) || terminalOnly.test(keys) && !inTerminal) return undefined;
@@ -438,7 +442,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (inField && undoes.test(front?.app ?? "") && !/entry|combo/.test(now.focused!.role) && !now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role))) return undefined;
     if (inField && !fileApp.test(front?.app ?? "") && !name.trim() && (now.focused!.value?.trim() || now.typed) && !((now.focused!.box?.[3] ?? 0) > 150)) return hand(says ? `Press Enter to submit ${whole(says, 200)}` : "Press Enter");
     // in a field of several lines Enter is a new line
-    if (inField && (now.focused!.role === "text" || now.focused!.states?.includes("multi-line"))) return undefined;
+    if (inField && now.focused!.states?.includes("multi-line")) return undefined;
     return pressed("Enter");
   }
   // Enter and Space press what has the focus. In a field Enter presses the form's own button.
@@ -454,7 +458,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const unknown = question !== undefined && now.look.controls.some(c => c.role === "button" && !c.off && c.name?.trim() && !ordinary(c.name) && !backsOut.test(c.name.trim()) && !/…$|\.\.\.$/.test(c.name) && (question || !goesOn.test(c.name.trim()) && !ends.test(c.name.trim())));
     return button || unknown || page || now.menuOf ? hand(`Press ${key}${inField && now.focused!.name ? ` in “${short(now.focused!.name)}”` : ""}`, inField ? now.focused : undefined) : undefined;
   }
+  const closeFirst = { refuse: "A menu is open and can lie over that. Press key escape first, or click a line of the menu by its point in the picture." };
   if (step.do === "drag") {
+    if (now.menu === "open") return closeFirst;
     // pressed and let go on the same button is a click
     const [start, end] = [step.path[0], step.path.at(-1)!], [from, to] = [start, end].map(at => controlAt(now.look.controls, at));
     const wide = Math.abs(end[0] - start[0]), high = Math.abs(end[1] - start[1]), click = (on?: Control) => risk({ do: "click", target: { at: start } }, now, on, on?.name || "what is under it");
@@ -476,6 +482,10 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const pasted = { refuse: "That pastes what is not known, and it can run at once. Copy the text with clipboard and use key ctrl+shift+v, or type it." };
   // the middle button pastes what was last selected, line breaks and all
   if ((inTerminal || control?.role === "terminal" || terminalName(control)) && step.do === "click" && step.button === "middle") return pasted;
+  if (now.menu === "open" && control?.ref) return closeFirst;
+  // GTK 3 lists its menu but not where it is
+  if (!/^menu/.test(control?.role ?? "") && now.look.controls.some(c => c.role === "menu item" && !c.box && !c.off) && now.look.controls.some(c => c.box)) return { refuse: "A menu is open, and what it lies over is not known. Click its line by name or ref, or press key escape first." };
+  if (now.menu && !control) return hand(`Press ${label.trim() ? `what looks like “${short(label)}”` : "what is under the pointer"}, which can be a line of a menu,`);
   if (!control && !label.trim()) return { refuse: 'Say what is at that point: click 640,360 "Save button".' };
   // a box to tick or a field to type in does nothing yet; a switch works at once, and some buttons that stay down are listed as boxes
   const works = control && /check|radio|switch|toggle/.test(control.role) && (destroying(control.name?.trim() ?? "") || reaching(control.name?.trim() ?? "") || (control.name ?? "").trim().split(/\s+/).length < 3 && riskWord(control.name));
@@ -488,7 +498,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const itself = /^(?:button|menu item|link)$/.test(control?.role ?? "") && !!control!.name?.trim();
   // what lies behind an open dialog is not pressed
   const modal = control && !page ? now.look.controls.slice(0, placeOf(now.look, control) + 1).findLastIndex(c => /^(?:dialog|alert)$/.test(c.role)) : -1;
-  const around = at ? now.look.controls.filter((c, i) => i > modal && c !== control && c.role !== "screen text" && pressable(c) && c.box && !c.off && within(c.box, at)) : [];
+  // a line of a menu lies over the rest
+  const around = at && !(now.menu && !control?.ref) ? now.look.controls.filter((c, i) => i > modal && c !== control && c.role !== "screen text" && pressable(c) && c.box && !c.off && within(c.box, at)) : [];
   const name = control?.name || label, own = name.trim().toLowerCase();
   const inside = around.find(c => riskWord(c.name)) ?? around.find(c => c.name?.trim()), holder = inside && (inside.name ?? "").trim().toLowerCase() !== own ? ` ${itself ? "over" : "in"} “${short(inside.name)}”` : "";
   const which = holder && !control?.name?.trim() ? inside : control ?? inside, count = which ? twins(now.look.controls, which) : 1;
@@ -526,9 +537,11 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // what the window does not list at that point can be anything
   const bare = listed && !presses && (!control || page && !/icon|item|cell/.test(control.role)), called = /\b(icon|button|symbol|glyph|cross|x)\b/i.test(label);
   // a link that says where it goes is judged by that, on a long page as on a short one
-  if (bare && now.look.cut && !(/link/.test(control?.role ?? "") && control!.name?.trim()) || listed && !presses && (page || !control) && called || bare && !control && (page && !(now.typed ? ground : place) || now.look.controls.every(c => !c.box)))
+  if (bare && now.look.cut && !(/link/.test(control?.role ?? "") && control!.name?.trim()) || listed && !presses && (page || !control) && called || bare && !control && ((page || inChat || now.typed) && !(now.typed ? ground : place) || now.look.controls.every(c => !c.box)))
     return press(`Press ${label && label !== name ? `“${short(label)}”` : says}`);
-  if ((now.typed || filled || page && !listed) && answers.test(name.trim())) return press(`Press ${says}`);
+  const start = now.look.controls.findIndex(c => c.role === "document web"), inBrowser = browserApp.test(front?.app ?? "") && !!control && start >= 0, inPage = inBrowser && placeOf(now.look, control!) > start;
+  // a browser's own Forward sends nothing
+  if ((now.typed || filled || page && !listed) && answers.test(name.trim()) && !(inBrowser && !inPage)) return press(`Press ${says}`);
   // a paper plane is often only an image or a row of the page, with a name of its own or none
   const rests = /^(?:image|icon|canvas|tool bar|status bar|panel|section|label|static)$/.test(control?.role ?? ""), item = /item|cell/.test(control?.role ?? "");
   if ((now.typed || filled) && !presses && (rests || item) && !undoes.test(front?.app ?? "") && (!control!.name?.trim() || (rests && (page || inChat) && !/^(?:label|static|section|panel)$/.test(control!.role) || /^(?:\P{L}+|.{0,20}\b(?:arrow|plane|submit|icon)\b.{0,10})$/iu.test(control!.name.trim())) && !sendsNothing(control!.name))) return press(`Press ${says}`);
@@ -537,8 +550,6 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (presses && !control?.name?.trim() && !inside && (page || now.typed || !label.trim())) return press(`Press ${says}`);
   // What sends a form can be called anything, so on a page only a name that surely does not is left to the agent.
   const said = (control?.name?.trim() || inside?.name || name).trim(), follows = /link/.test(control?.role ?? ""), words = !listed && !place;
-  // a browser lists its own menus before the page
-  const start = now.look.controls.findIndex(c => c.role === "document web"), inPage = browserApp.test(front?.app ?? "") && !!control && start >= 0 && placeOf(now.look, control) > start;
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
   if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
@@ -578,7 +589,7 @@ function option(look: Look, control: Control) {
   while (i > 0 && /^(?:menu|menu item|separator)$/.test(look.controls[i].role)) i--;
   return i >= 0 && look.controls[i].role === "combo box" && !!look.controls[i].states?.includes("expanded");
 }
-const ordinary = (name: string) => sendsNothing(name) || /^(?:save(?: as)?|(?:create|new) folder|rename)$/i.test(name.trim());
+const ordinary = (name: string) => sendsNothing(name) || /^(?:save(?: as)?|(?:create(?: new)?|new) folder|parent (?:directory|folder)|rename|speichern(?: unter)?|enregistrer(?: sous)?|guardar(?: como)?|salva(?: con nome)?|salvar(?: como)?|сохранить(?: как)?|保存|저장)$/iu.test(name.trim());
 const saving = /\bsav(?:e|ing)\b|speicher|enregistr|guardar|salv|сохран|зберег|opsla|zapis|spara|gemme|lagre|ulož|ment[eé]s|kaydet|tallen|保存|儲存|저장/iu;
 /** What an app's own dialog asks, "" when it is one without a question, nothing when none is open. */
 function openQuestion(look: Look): string | undefined {

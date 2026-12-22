@@ -506,7 +506,7 @@ test("a name finds what an earlier line opened, and refs still mean the screen t
   const options = setup([turn(act('click e1\nclick "Export"\nclick e2')), done("Exported.")]);
   // the menu pushed every ref along by one
   await computerTask("Export it", { ...options, hands: fakeHands(ran, {}, [screen([button("e1", "File"), button("e2", "Close pane", 300)]),
-    screen([button("e1", "File"), { ref: "e2", role: "menu item", name: "Export" }, button("e3", "Close pane", 300)])]) });
+    screen([button("e1", "File"), { ref: "e2", role: "menu item", name: "Export", box: [80, 130, 100, 30] }, button("e3", "Close pane", 300)])]) });
   assert.deepEqual(ran, ['click {"ref":"e1"}', 'click {"ref":"e2"}', 'click {"ref":"e3"}']);
 });
 
@@ -1449,6 +1449,76 @@ test("what ran with an earlier line is no longer unsent", async () => {
   await asked("Run “git status” in ~?");
   computerControl("cancel");
   await computerSettled();
+});
+// Qt lists no context menu at all, and calls a field of one line "text".
+test("a menu that only the picture shows is worked by its words, and nothing else presses in it", async () => {
+  const file: Control = { ref: "e5", role: "list item", name: "report.odt", box: [300, 200, 90, 80], states: ["selected"] }, other = { ...file, ref: "e6", name: "notes.txt", box: [420, 200, 90, 80] as any, states: [] };
+  const files = screen([file, other, { ref: "e7", role: "menu item", name: "File", box: [0, 0, 40, 20] }], { windows: [{ id: "a1", app: "org.kde.dolphin", title: "Docs", focused: true }], picture: { data: image.data, mimeType: image.mimeType } });
+  const lines = [["Open", 240], ["Rename...", 270], ["Move to Trash", 300]].map(([name, y]): Control => ({ role: "screen text", name: String(name), box: [340, Number(y), 80, 14] }));
+  const play = async (steps: string) => {
+    const ran: string[] = [];
+    let told = "";
+    const hands = fakeHands(ran, {}, [files]);
+    hands.words = async () => lines;
+    const result = await computerTask("Tidy", { ...setup([turn(act(steps)), (context: any) => { told = said(context); return done("Read."); }]), hands, wait: 2000 });
+    if (result.question) computerControl("cancel");
+    await computerSettled();
+    return { ran: ran.length, question: result.question ?? "", told };
+  };
+  for (const [steps, asks] of [["right e5\nkey down 6\nkey enter", /Press enter in the open menu/], ["right e5\nkey space", /Press space in the open menu/], ["right e5\nclick 380,307 \"seventh entry\"", /Move to Trash/], ["right e5\nclick \"Move to Trash\"", /Move to Trash/],
+    ["right e5\nclick 700,600 \"seventh entry\"", /can be a line of a menu/], ["right e5\nclick 380,247 \"Open\"\nkey enter", /in the open menu/], ["right e5\nkey right\nkey escape\nkey enter", /in the open menu/]] as const) assert.match((await play(steps)).question, asks, steps);
+  for (const [steps, tells] of [["right e5\nkey m", /letter can press/], ["right e5\nclick e6", /key escape first/], ["right e5\ndrag 450,240 460,400", /key escape first/]] as const) {
+    const { ran, told } = await play(steps);
+    assert.match(told, tells, steps);
+    assert.equal(ran, 1, steps);
+  }
+  assert.equal((await play("right e5\nclick \"Rename...\"")).ran, 2);
+  assert.equal((await play("right e5\nkey escape\nclick e6")).ran, 3);
+});
+test("a menu without a place is worked by name, and what it may cover is left alone", () => {
+  const line = (ref: string, name: string): Control => ({ ref, role: "menu item", name }), file: Control = { ref: "e1", role: "button", name: "report.odt", box: [10, 10, 200, 30] };
+  const look = screen([file, line("e2", "Open"), line("e3", "Move to Trash")]), at = (steps: string, control?: Control) => risk(parseStep(steps), { look }, control, "Open");
+  assert.match(at("click 60,20", file)?.refuse ?? "", /by name or ref/);
+  assert.match(at("click 60,90")?.refuse ?? "", /by name or ref/);
+  assert.equal(at("click e2", look.controls[1]), undefined);
+  assert.ok(at("click e3", look.controls[2])?.hand);
+  assert.ok(at("key m")?.refuse && at("key enter")?.hand);
+});
+test("a button of an app can have opened a menu that is not listed", () => {
+  const rows = screen([button("e1", "More"), { ref: "e2", role: "list item", name: "one", box: [10, 200, 90, 20] }]);
+  const run = (line: string, control?: Control, more = {}) => risk(parseStep(line), { look: rows, menu: "maybe", ...more }, control, "the third line");
+  assert.ok(run("key enter")?.hand && run("key d")?.refuse && run("click 50,300")?.hand);
+  assert.equal(run("click e2", rows.controls[1]), undefined);
+  const notes: Control = { ref: "e3", role: "text", name: "", states: ["multi-line", "editable", "focused"], box: [10, 300, 300, 200] };
+  assert.equal(run("key enter", undefined, { look: screen([button("e1", "Bold"), notes]), focused: notes }), undefined);
+});
+test("Enter in a field of one line presses the button of its dialog, by whatever role it goes", () => {
+  const field: Control = { ref: "e3", role: "text", name: "Recipient:", value: "ana@example.com", states: ["editable", "focused"], box: [80, 60, 200, 30] };
+  for (const name of ["Send", "Transfer", "Pay", "Share", "Delete account"]) {
+    const look = screen([field, button("e4", "Cancel"), button("e5", name)]);
+    assert.ok(risk(parseStep("key enter"), { look, focused: field, typed: "ana" })?.hand, name);
+    assert.ok(risk(parseStep("type ana\\n"), { look, focused: field })?.refuse, name);
+  }
+});
+test("a letter answers a question of an app as much as a click does", () => {
+  const look = screen([{ role: "alert", name: "" }, { role: "label", name: "Save changes to “Letter” before closing?" }, button("e1", "Yes"), button("e2", "No"), button("e3", "Cancel")]);
+  for (const keys of ["n", "alt+n"]) { const danger = risk(parseStep(`key ${keys}`), { look }); assert.ok(danger?.hand || danger?.refuse, keys); }
+  assert.ok(risk(parseStep("click e2"), { look }, look.controls[3])?.hand);
+  // its file dialogs stay usable
+  const saves = screen([{ role: "dialog", name: "Save" }, button("e1", "Parent Directory"), button("e2", "Create New Folder"), button("e3", "Speichern")]);
+  for (const control of saves.controls.slice(1)) assert.equal(risk(parseStep("click e1"), { look: saves }, control), undefined, control.name);
+});
+test("saving on a page is the owner's in every language, and the browser's own Forward is nobody's", () => {
+  const press = (control: Control, look = web([control])) => risk(parseStep("click e1"), { look, filled: true }, control)?.hand;
+  for (const name of ["Save", "Speichern", "Guardar", "Enregistrer", "保存"]) assert.ok(press(button("e1", name)), name);
+  const forward = button("e1", "Forward", 5), page = web([]);
+  const look = { ...page, controls: [forward, ...page.controls] };
+  assert.equal(press(forward, look), undefined);
+  assert.ok(press(forward, { ...page, controls: [...page.controls, forward] }));
+});
+test("a spot in a chat that the app does not list is not taken on the model's word", () => {
+  const chat = screen([{ ref: "e1", role: "text", name: "Write a message...", value: "hi", states: ["multi-line"], box: [300, 640, 500, 40] }], { windows: [{ id: "a1", app: "org.telegram.desktop", title: "Ana", focused: true }] });
+  assert.ok(risk(parseStep("click 900,650 \"blue arrow at the right\""), { look: chat, typed: "hi" }, undefined, "blue arrow at the right")?.hand);
 });
 test("a clock in the button's name is not a press, and neither is a desktop without a window", async () => {
   let left = 60;

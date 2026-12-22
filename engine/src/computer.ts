@@ -216,6 +216,8 @@ interface Run {
   aimed?: { word?: string; label?: string; window?: string };
   // what the open menu was opened on, when pressing that is the owner's
   menuOf?: string;
+  // A menu that may be open and that the reading does not show, and what was there before it.
+  menu?: { sure: boolean; deep: number; lines: number; dialogs: number; window?: string; field?: string };
   mayType?: boolean;
   // the step waiting for the owner's yes, or for them to press it
   answer?: (said: string) => void;
@@ -351,7 +353,7 @@ const windowId = (run: Run, name: string) => run.windows?.[Number(/^w(\d+)$/.exe
 // Read the screen. A window that lists no controls comes as a picture; its
 // words are read meanwhile, so a click on bare pixels can still be checked.
 async function takeLook(run: Run, options: Parameters<ComputerHands["look"]>[0], signal?: AbortSignal): Promise<Look> {
-  const look = await run.hands.look(options, signal);
+  const look = await run.hands.look(run.menu ? { ...options, picture: true } : options, signal);
   adopt(run, look, signal);
   return look;
 }
@@ -362,10 +364,18 @@ const focusOf = (look: Look) => {
   return all.find(c => textual(c.role) && !page(c)) ?? all.find(c => !page(c)) ?? all[0];
 };
 
+const count = (look: Look, role: RegExp) => look.controls.filter(c => role.test(c.role) && !c.off).length;
+const fieldOf = (look: Look) => { const on = focusOf(look); return on && textual(on.role) && on.role !== "document web" ? fieldKey(on) : undefined; };
+// It is listed after all, or it gave way to a dialog, another window or a field to fill in.
+const menuGone = (menu: NonNullable<Run["menu"]>, look: Look) => look.window !== menu.window || count(look, /^menu/) > menu.lines || count(look, /^(?:dialog|alert)$/) > menu.dialogs
+  || !!fieldOf(look) && fieldOf(look) !== menu.field;
+const menuAt = (look: Look, sure: boolean, deep = 0): Run["menu"] => ({ sure, deep, lines: count(look, /^menu/), dialogs: count(look, /^(?:dialog|alert)$/), window: look.window, field: fieldOf(look) });
+
 function adopt(run: Run, look: Look, signal?: AbortSignal) {
   nameWindows(run, look);
   const same = !!look.picture && look.picture.data === run.look?.picture?.data && look.window === run.look.window;
   run.look = look;
+  if (run.menu && menuGone(run.menu, look)) run.menu = undefined;
   run.readAt = Date.now();
   run.moved = false;
   if (look.window && look.window !== run.draft) {
@@ -376,7 +386,7 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
   }
   // the words of the same picture are the same words
   if (!same || !run.words) {
-    const words: Run["words"] = look.picture && (!look.controls.length || look.typing) ? run.hands.words?.(signal).catch(() => { if (run.words === words) run.words = undefined; return undefined; }) : undefined;
+    const words: Run["words"] = look.picture && (!look.controls.length || look.typing || run.menu) ? run.hands.words?.(signal).catch(() => { if (run.words === words) run.words = undefined; return undefined; }) : undefined;
     run.words = words;
   }
   run.focused = focusOf(look);
@@ -408,6 +418,8 @@ const still = (name = "") => name.replace(/\d+/g, "0");
 // reading the model saw; when the screen was read again since, the same
 // control is looked up in the newer one.
 async function aim(run: Run, target: Target, signal?: AbortSignal): Promise<[Target, Control | undefined]> {
+  // a line of a menu that only the picture shows
+  const lines = run.menu && run.look?.controls.length ? (await pictureWords(run) ?? []).map((w): Control => ({ role: "menu item", name: w.name, box: w.box })) : [];
   if ("ref" in target) {
     const seen = run.seen?.controls.find(c => c.ref === target.ref);
     if (!seen) throw new Error(`${target.ref} is not on the screen you were shown.`);
@@ -422,13 +434,16 @@ async function aim(run: Run, target: Target, signal?: AbortSignal): Promise<[Tar
     for (let tries = 0; ; tries++) {
       const found = run.look && findControl(run.look.controls, target.name);
       if (found?.ref) return [{ ref: found.ref }, found];
-      const word = run.look?.controls.length ? undefined : findControl(await run.words ?? [], target.name);
+      const word = run.look?.controls.length ? findControl(lines, target.name) : findControl(await run.words ?? [], target.name);
       if (word?.box) return [{ at: [Math.round(word.box[0] + word.box[2] / 2), Math.round(word.box[1] + word.box[3] / 2)], label: word.name }, word];
       if (tries === 2 || signal?.aborted) throw new Error(`Nothing on screen is called "${target.name}", or several things are.`);
       await takeLook(run, { settle: true }, signal); // an earlier line may just have opened it
     }
   }
-  if (run.look?.controls.length) return [target, controlAt(run.look.controls, target.at)];
+  if (run.look?.controls.length) {
+    const line = controlAt(lines.map(w => w.box ? { ...w, box: [w.box[0] - 60, w.box[1] - 4, w.box[2] + 120, w.box[3] + 8] } : w), target.at), on = controlAt(run.look.controls, target.at);
+    return [target, run.menu?.sure ? line : on ?? line];
+  }
   // the word on a button is smaller than the button
   const words = await pictureWords(run) ?? [];
   return [target, controlAt(words.map(w => w.box ? { ...w, box: [w.box[0] - 24, w.box[1] - 12, w.box[2] + 48, w.box[3] + 24] } : w), target.at)];
@@ -535,7 +550,9 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
     else if (run.typed) { run.typed = " "; run.edited = true; }
   }
   run.focused = focusOf(run.look!);
-  run.aimed = run.menuOf = undefined;
+  run.aimed = undefined;
+  // after a no the menu is still there
+  if (said === "yes" || said === "pressed") { run.menuOf = undefined; if (run.menu) run.menu.sure = false; }
   run.mayType = false;
   throw new Handed(`This step is the owner's own, so you did not do it. They were told: "${hand}". `
     + (said === "no" ? "They said no. Leave it undone, and do not try it another way."
@@ -588,7 +605,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const left = run.focused && textual(run.focused.role) && run.focused.role !== "document web" && fieldKey(run.focused) !== run.barFrom && !searching(run.focused);
     const bar = run.bar && !left ? addressBar(look) : undefined;
     const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed?.trim() && bar.value?.includes(run.typed.trim()) && !run.focused?.value?.includes(run.typed.trim())) ? bar : run.focused;
-    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, bar: !!bar, prompt: run.prompt }, control, label);
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, menu: run.menu && (run.menu.sure ? "open" : "maybe"), bar: !!bar, prompt: run.prompt }, control, label);
     return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };
   let first = await judge();
@@ -651,6 +668,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   } else if (step.do === "key" && /^(?:menu|shift\+f10)$/.test(chord(step.keys))) {
     run.menuOf = run.focused && risk({ do: "click", target: { name: run.focused.name ?? "" } }, { look: run.look!, typed: run.typed, filled: task.filled }, run.focused)?.hand && (run.focused.name || "this");
   } else if (step.do === "click" || step.do === "window" || step.do === "open" || step.do === "key" && /enter|return|escape|space/i.test(step.keys)) run.menuOf = undefined;
+  nextMenu(run, step, control);
   if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d)$/.test(chord(step.keys)) && run.look && addressBar(run.look)) { run.bar = true; run.barFrom = run.focused && fieldKey(run.focused); run.typed = undefined; run.edited = false; }
   else if (!/^(?:type|wait|hover)$/.test(step.do)) run.bar = false;
   // it fills the field and leaves the keys where they were
@@ -682,6 +700,19 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (step.do === "key" && /tab/i.test(step.keys) || step.do === "type" && step.text.includes("\t")) run.focused = undefined;
   run.moved = true;
   if (step.do === "window" || step.do === "open") run.look = run.focused = run.aimed = undefined;
+}
+
+// A right click opens a menu for sure, and in an app of its own so can a button.
+function nextMenu(run: Run, step: Step, control?: Control) {
+  const look = run.look!, keys = step.do === "key" ? chord(step.keys) : "", own = look.controls.length > 0 && !look.controls.some(c => c.role === "document web");
+  if (step.do === "click" && step.button === "right" || /^(?:menu|shift\+f10)$/.test(keys)) run.menu = menuAt(look, true);
+  else if (step.do === "click" && run.menu && !control?.ref) run.menu = look.controls.length ? { ...run.menu, sure: false, deep: run.menu.deep + 1 } : undefined;
+  else if (step.do === "click") run.menu = own && !look.typing && (!control || /(?<!spin )button|^menu/.test(control.role)) ? menuAt(look, false) : undefined;
+  else if (own && !look.typing && /^(?:f10|alt\+.)$/.test(keys)) run.menu = menuAt(look, false);
+  else if (step.do === "window" || step.do === "open") run.menu = undefined;
+  else if (run.menu && keys === "right") run.menu.deep++;
+  else if (run.menu && keys === "left") run.menu.deep = Math.max(0, run.menu.deep - 1);
+  else if (run.menu && keys === "escape" && --run.menu.deep < 0) run.menu = undefined;
 }
 
 // Their answer is often a click, which leaves the owner's hand on the mouse and Ryoni in
