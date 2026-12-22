@@ -746,12 +746,13 @@ test("on a page with a filled form only names that surely send nothing are press
     assert.ok(press(name, { filled: true }, ""), `${name}, filled in a moment ago`);
   }
   for (const name of ["Next", "Save draft", "Add to cart", "Show more", "Bold (Ctrl+B)", "Zoom in", "3", "×", "Suchen", "Fermer", "取消", "Search"]) assert.equal(press(name), undefined, name);
-  for (const name of ["Go", "Quick look", "Let's do it", "Create", "Explore"]) assert.equal(press(name, {}, ""), undefined, `${name}, with nothing filled in`);
-  for (const name of ["Continue", "OK", "Yes", "Follow", "Like", "Join", "RSVP"]) assert.ok(press(name, {}, ""), `${name}, with nothing filled in`);
+  for (const name of ["Explore", "Show all 40", "Play track 3", "Add Green tea and lemon to cart", "Add to cart · $20", "Open menu", "25 December 2026", "Next month"]) assert.equal(press(name, {}, ""), undefined, `${name}, with nothing filled in`);
+  // a button of a page can do it all by itself, in words no list has
+  for (const name of ["Continue", "OK", "Yes", "Follow", "Like", "Join", "RSVP", "Go", "Let's do it", "Create", "Adopt and Sign", "Refund", "Passer la commande", "Kupuję i płacę", "Close position", "Open a trade", "Select the yearly plan", "Switch to Pro", "Choose $20"]) assert.ok(press(name, {}, ""), `${name}, with nothing filled in`);
   for (const name of ["Go", "Continue", "Done"]) assert.ok(press(name, {}, "Ada", "link"), `${name}, as a link`);
   assert.equal(press("Ada's photos", {}, "Ada", "link"), undefined);
   assert.equal(press("Accept all cookies"), undefined, "a cookie banner over the form");
-  const shop = web([{ ref: "e1", role: "search box", name: "", value: "tea" }, { ref: "e4", role: "entry", name: "Search products", value: "tea" }, button("e2", "Green tea")]);
+  const shop = web([{ ref: "e1", role: "search box", name: "", value: "tea" }, { ref: "e4", role: "entry", name: "Search products", value: "tea" }, { ref: "e2", role: "link", name: "Finish", box: [80, 100, 100, 30] }]);
   assert.equal(risk(parseStep("click e2"), { look: shop }, shop.controls[3]), undefined, "a search is no form");
   // a page that is only a picture
   const words = ["Name", "Email", "Go"].map((name): Control => ({ role: "screen text", name })), drawn = screen(words, { windows: [{ id: "a1", app: "firefox", title: "Shop" }] });
@@ -760,7 +761,7 @@ test("on a page with a filled form only names that surely send nothing are press
 });
 
 test("what was filled in is remembered for the whole task", async () => {
-  const page = (...more: Control[]) => web([{ ref: "e1", role: "entry", name: "Name", box: [80, 100, 90, 20] }, { ref: "e2", role: "check box", name: "Everything", box: [80, 140, 20, 20] }, button("e3", "Let's do it", 300), { ref: "e4", role: "search box", name: "Search", box: [80, 200, 90, 20] }, ...more]);
+  const page = (...more: Control[]) => web([{ ref: "e1", role: "entry", name: "Name", box: [80, 100, 90, 20] }, { ref: "e2", role: "check box", name: "Everything", box: [80, 140, 20, 20] }, { ref: "e3", role: "link", name: "Finish", box: [80, 300, 100, 30] }, { ref: "e4", role: "search box", name: "Search", box: [80, 200, 90, 20] }, ...more]);
   for (const [lines, stops] of [["set e1 Ada\nclick e3", true], ["click e2\nclick e3", true], ["click e1\ntype Ada\nclick e3", true], ["set e4 tea\nclick e3", false], ["click e3", false]] as const) {
     const ran: string[] = [], options = setup([turn(act(lines)), done("Done.")]);
     const task = await computerTask("Fill it in", { ...options, hands: fakeHands(ran, {}, [page()]), wait: 2000 });
@@ -1037,7 +1038,7 @@ test("no other spelling of a step gets past the rules", async () => {
   for (const name of ["Follow @jack", "like this video along with 12,345 other people", "Join server", "Add friend", "Place bet", "Pledge", "Commit & Push", "Run workflow", "Create release", "PayPal"]) stops(name, click(name));
   for (const role of ["toggle button", "toggle"]) for (const name of ["Like", "Follow"]) stops(name, click(name, role));
   for (const role of ["section", "label", "static", "paragraph", "image", "list item"]) for (const name of ["Continue", "Finish", "OK"]) stops(`${role} ${name}`, click(name, role, { filled: true }));
-  for (const name of ["Play", "Next", "Bold", "Reviews", "Size M", "Subtitles", "Likes", "Joined"]) assert.equal(click(name), undefined, name);
+  for (const name of ["Play", "Next", "Bold", "Reviews", "Size M", "Subtitles"]) assert.equal(click(name), undefined, name);
   for (const name of ["Compose", "Inbox", "Search flights", "Apply filters", "Export", "Continue shopping"]) assert.equal(click(name, "button", { filled: true }), undefined, name);
   for (const name of ["Overwrite", "Replace", "Empty", "Push"]) stops(name, run("click e1", look("org.some.App", [button("e1", name)]), {}, button("e1", name)));
   // addresses
@@ -1049,7 +1050,101 @@ test("no other spelling of a step gets past the rules", async () => {
   // chat apps by another name, and a low field without one
   for (const app of ["org.gnome.Polari", "hexchat", "im.nheko.Nheko", "org.kde.neochat", "some.new.App"]) stops(app, run("key enter", look(app, [button("e2", "Emoji")]), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 600, 900, 40] } }));
   assert.equal(run("key enter", look("org.gnome.TextEditor", []), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 40, 900, 640] } }), undefined);
+  // a link's first words, and a shortcut a page gave to a button
+  for (const name of ["Close my account permanently and lose everything in it", "Delete everything I ever wrote on this site"]) stops(name, click(name, "link"));
+  assert.equal(click("How to delete a branch without losing your work", "link"), undefined);
+  for (const keys of ["alt+shift+s", "ctrl+alt+p", "shift+alt+1"]) stops(keys, run(`key ${keys}`, look("firefox", [page])));
+  stops("no search", run("key enter", look("firefox", [page]), { focused: field("Search and transfer to") }));
+  // pressed and let go where it was is a click, a hair's breadth or not
+  const yes = look("firefox", [page, { ...button("e1", "Yes"), box: [80, 100, 90, 30] }]);
+  for (const line of ["drag 90,110 91,110", "drag 85,105 160,125"]) stops(line, run(line, yes));
   stops("a second line break", run("type a\\n\\n", look("org.some.App", [field("Name")]), { focused: field("Name") }));
+});
+
+// The next reviewer's.
+test("text at a button, a quoted option and a chord a terminal takes for Enter are stopped too", () => {
+  const look = (app: string, controls: Control[], more: Partial<Look> = {}) => screen(controls, { windows: [{ id: "a1", app, title: "x", focused: true }], ...more });
+  const page: Control = { ref: "e9", role: "document web", name: "Shop", box: [0, 80, 1280, 640] }, run = (line: string, look: Look, more = {}, control?: Control) => risk(parseStep(line), { look, ...more }, control);
+  const stops = (why: string, danger: ReturnType<typeof risk>) => assert.ok(danger?.hand || danger?.refuse, why);
+  const order = button("e1", "Place order"), field = (name: string): Control => ({ ref: "e3", role: "entry", name, box: [80, 200, 200, 30], states: ["focused"] });
+  stops("set", run("set e1 I agree", look("firefox", [page, order]), {}, order));
+  stops("set at nothing", run("set 5,5 I agree", look("firefox", [page, order])));
+  stops("typed at Delete", run("type all good", look("notes", [button("e1", "Delete")]), { focused: button("e1", "Delete") }));
+  stops("typed at nobody knows", run("type all good", look("notes", [button("e1", "Delete")])));
+  assert.equal(run("type all good", look("notes", [button("e1", "Open")])), undefined);
+  for (const line of ['find . "-delete"', "find . \\-delete", "find . {-delete,-print}", "find .$IFS-delete", 'fd x "-x" rm', 'git log "--output=/home/a/.bashrc"', 'sort "-o" b a', 'rg "--pre=./x" y', "sort *", "find . *", "cat 'a", "ls $(x)", "ls $'x'"]) assert.ok(!onlyReads(line), line);
+  for (const line of ["grep -rn 'foo bar' src | head -5", 'grep "a|b" x', "find . -name '*.ts'", "ls $HOME/x", "cat *.md", "rg 'a\\.b' src", 'echo "a; b"', "ls 'my files'"]) assert.ok(onlyReads(line), line);
+  const shell = look("foot", [], { typing: "open" });
+  for (const keys of ["ctrl+shift+j", "shift+ctrl+m", "ctrl+alt+j"]) stops(keys, run(`key ${keys}`, shell, { typed: "make x", line: "~ $ make x" }));
+  stops("Enter presses Format", run("key enter", look("disks", [field("Volume name"), button("e1", "Format")]), { focused: field("Volume name") }));
+  // everyday work goes on
+  for (const name of ["Mit Google suchen oder Adresse eingeben", "Adress- und Suchleiste", "Rechercher avec Google ou saisir une adresse", "Barra de direcciones y de búsqueda", "Адресная строка и строка поиска", "地址和搜索栏", "Google で検索、または URL を入力します"]) {
+    const at = { ...field(name), value: "x.de/shop" };
+    assert.equal(run("key enter", look("firefox", [page, at]), { focused: at, typed: "x.de/shop" }), undefined, name);
+    assert.equal(run("click e1", look("firefox", [page, at, button("e1", "Size M")]), {}, button("e1", "Size M")), undefined, `a button beside ${name}`);
+  }
+  for (const name of ["Friday, 14 August 2026", "December 24", "10:30", "10:30 PM", "14", "Next month", "Freitag, 14. August 2026", "vendredi 14 août 2026"]) assert.equal(run("click e1", look("firefox", [page, button("e1", name)]), { filled: true }, button("e1", name)), undefined, name);
+  for (const name of ["Refund", "Issue refund", "Charge card", "Cash out", "Make offer", "Turn in", "End subscription", "Akzeptieren", "Réserver", "Reservar", "予約", "Принять"]) stops(name, run("click e1", look("firefox", [page, button("e1", name)]), {}, button("e1", name)));
+  assert.equal(run("click e1", look("firefox", [page, button("e1", "Alle akzeptieren"), { role: "static", name: "Diese Seite nutzt Cookies" }]), {}, button("e1", "Alle akzeptieren")), undefined, "a cookie banner");
+  const word: Control = { role: "screen text", name: "Next", box: [500, 340, 40, 12] };
+  stops("a double click on a word", risk({ do: "click", target: { at: [510, 345], label: "Next" }, count: 2 }, { look: look("notes", [word]) }, word, "Next"));
+  stops("a code field that is only labelled", run("set e3 493021", look("firefox", [page, { role: "static", name: "Enter the 6-digit code" }]), {}, field("")));
+  assert.equal(run("type 12", look("libreoffice-calc", [{ role: "table cell", name: "A1", states: ["focused"] }], { cut: true } as any), { focused: { role: "table cell", name: "A1" } }), undefined, "a large sheet");
+  for (const at of ["https://x.de/verify?t=1", "https://x.de/refund/4", "https://x.de/%75nsubscribe?x=%zz"]) stops(at, run(`open ${at}`, look("firefox", [page])));
+});
+
+test("a key is judged by the menu or question that the last key opened", async () => {
+  const files = [{ ref: "e1", role: "list item", name: "a.txt", box: [80, 100, 90, 20] }], menu = { ref: "e4", role: "menu item", name: "Move to Trash", box: [90, 110, 90, 20] };
+  for (const [lines, after] of [["right e1\nkey t", [...files, menu]], ["click e1\nkey down\ntype t", [...files, menu]]] as [string, Control[]][]) {
+    const ran: string[] = [], hands = fakeHands(ran);
+    hands.look = async () => screen(structuredClone(ran.length ? after : files) as Control[]);
+    await computerTask("Tidy up", { ...setup([turn(act(lines)), done("Stopped.")]), hands, wait: 2000 });
+    await computerSettled();
+    assert.equal(ran.length, lines.split("\n").length - 1, lines);
+  }
+});
+
+test("an address goes to the browser's own bar, and nowhere it could press something", async () => {
+  const go = async (lines: string, value: (typed: string) => string, focus?: Control) => {
+    let typed = "";
+    const ran: string[] = [], hands = fakeHands(ran, { type: step => { typed += step.text; } });
+    hands.look = async () => web([{ ref: "e1", role: "entry", name: "Address and search bar", value: value(typed), box: [80, 5, 400, 20] }, { ref: "e8", role: "document web", name: "Shop" }, button("e2", "Send"), ...focus ? [focus] : []]);
+    // web() puts its document first; the bar stands before it
+    const look = hands.look;
+    hands.look = async (...args) => { const seen = await look(...args); seen.controls.sort((a, b) => Number(b.ref === "e1") - Number(a.ref === "e1")); return seen; };
+    const task = await computerTask("Go there", { ...setup([turn(act(lines)), done("There.")]), hands, wait: 2000 });
+    computerControl("cancel");
+    await computerSettled();
+    return { ran: ran.length, hand: !!task.hand };
+  };
+  const all = "key ctrl+l\ntype shop.example\nkey enter";
+  assert.deepEqual(await go(all, typed => typed), { ran: 3, hand: false });
+  assert.deepEqual(await go(all.replace("ctrl+l", "ctrl+t"), typed => typed), { ran: 3, hand: false });
+  // the page kept the shortcut, so the text is not in the bar
+  assert.deepEqual(await go(all, () => "https://shop.example/pay"), { ran: 2, hand: true });
+  assert.deepEqual(await go("key ctrl+l\nkey enter", () => ""), { ran: 1, hand: true });
+  // the browser finished the word, or the address is a program
+  assert.deepEqual(await go(all, typed => typed && `${typed}/unsubscribe?u=1`), { ran: 2, hand: true });
+  assert.deepEqual(await go("key ctrl+l\ntype javascript:pay()\nkey enter", typed => typed), { ran: 2, hand: true });
+});
+test("a line break is judged by where the keys go now", async () => {
+  const ran: string[] = [], hands = fakeHands(ran), box = (name: string, focused: boolean): Control => ({ ref: name === "Search" ? "e1" : "e2", role: name === "Search" ? "search box" : "entry", name, box: [80, name === "Search" ? 100 : 200, 200, 20], states: focused ? ["focused"] : [] });
+  let reads = 0;
+  hands.look = async () => { const moved = ran.length > 0 && reads++ > 0; return web([box("Search", !moved), box("Message", moved)]); };
+  await computerTask("Look for tea", { ...setup([turn(act("click e1")), turn(act("type hello Ana\\n")), done("Stopped.")]), hands, wait: 2000 });
+  computerControl("cancel");
+  await computerSettled();
+  assert.equal(ran.length, 1);
+});
+test("a letter written in one window is no part of the command in another", async () => {
+  let front = "n";
+  const windows = () => [{ id: "n", app: "notes", title: "Notes", focused: front === "n" }, { id: "k", app: "kitty", title: "~", focused: front === "k" }], hands = fakeHands([], { window: step => { front = step.id; } });
+  hands.look = async () => front === "n" ? screen([{ ref: "e1", role: "text", name: "Body", states: ["focused", "multi-line"] }], { windows: windows(), window: "n" }) : screen([], { windows: windows(), window: "k", picture: image as any, typing: "open" });
+  hands.words = async () => [{ role: "screen text", name: "~ $", box: [5, 700, 60, 12] }];
+  const task = await computerTask("Write, then list", { ...setup([turn(act("type Dear Ana\nwindow w2\ntype ls\nkey enter"))]), hands, wait: 2000 });
+  assert.equal(task.question, "Run “ls” in ~?");
+  computerControl("cancel");
+  await computerSettled();
 });
 
 test("a point is judged by what is there now, not by what the model was shown", async () => {

@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { breaks, cardNumber, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, risk, searching, yesOrNo, type Risk } from "./computer-safety";
+import { addressBar, breaks, cardNumber, chord, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, risk, searching, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -194,8 +194,15 @@ interface Run {
   words?: Promise<Control[] | undefined>;
   read?: string[];
   focused?: Control;
+  // the last steps only clicked, set or typed in this field, so the keys still go there
+  sure?: boolean;
+  // ctrl+l or a new tab put the keys in the browser's address bar
+  bar?: boolean;
   typed?: string;
   edited?: boolean;
+  // the same for the windows that are not in front
+  drafts?: Map<string, Pick<Run, "typed" | "edited">>;
+  draft?: string;
   clip?: string;
   digits?: string[];
   aimed?: { word?: string; label?: string; window?: string };
@@ -350,6 +357,12 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
   const same = !!look.picture && look.picture.data === run.look?.picture?.data && look.window === run.look.window;
   run.look = look;
   run.moved = false;
+  if (look.window && look.window !== run.draft) {
+    const drafts = run.drafts ??= new Map();
+    if (run.draft) drafts.set(run.draft, { typed: run.typed, edited: run.edited });
+    if (run.draft) ({ typed: run.typed, edited: run.edited } = drafts.get(look.window) ?? {});
+    run.draft = look.window;
+  }
   // the words of the same picture are the same words
   if (!same || !run.words) {
     const words: Run["words"] = look.picture && (!look.controls.length || look.typing) ? run.hands.words?.(signal).catch(() => { if (run.words === words) run.words = undefined; return undefined; }) : undefined;
@@ -522,7 +535,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
   const front = run.look?.windows.find(w => w.focused)?.id, clipboard = step.do === "key" && pastes(step.keys) || undefined;
   if (!run.look || clipboard || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
-    || places || "target" in step && !run.look.controls.length || run.moved && step.do === "type" && (!run.focused || breaks.test(step.text)) || step.do === "type" && run.look.typing)
+    || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || step.do === "type" && run.look.typing)
     await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
   const asked = step;
   const judge = async () => {
@@ -541,8 +554,11 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const line = reads && words ? lastLine(words) : undefined;
     // a page's Copy button or the owner may have put something else there since
     const clip = run.clip !== undefined && look.clip === createHash("sha256").update(run.clip).digest("hex") ? run.clip : undefined;
-    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: run.focused, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits }, control, label);
-    return { danger, about: danger?.on ?? (keys ? run.focused : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
+    // No browser says that its address bar has the keys. After ctrl+l it does, and what was typed stands in it.
+    const bar = run.bar ? addressBar(look) : undefined;
+    const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed && bar.value?.includes(run.typed.trim())) ? bar : run.focused;
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits }, control, label);
+    return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };
   let first = await judge();
   // the owner is told about the screen as it is now, not as it was before the last steps
@@ -587,10 +603,14 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   said(task, "text" in step ? `${step.do === "set" ? `set “${control?.name ?? "a field"}”` : "type"} (${step.text.length} characters)` : line.slice(0, 160));
   if (step.do === "click" || step.do === "focus") {
     run.focused = control && textual(control.role) ? control : undefined;
+    run.sure = !!run.focused;
     run.aimed = { word: control?.role === "screen text" ? control.name : undefined, label: "at" in step.target ? step.target.label : undefined, window: run.look?.window };
   }
-  const into = step.do === "type" ? run.focused ?? { role: "", name: run.aimed?.word } : control;
-  if (step.do === "set" || step.do === "type" ? !run.look?.typing && !searching(into!) : step.do === "click" && /check|radio|combo|option|switch/.test(control?.role ?? "")) task.filled = true;
+  const into = step.do === "type" ? run.bar && run.look && addressBar(run.look) || run.focused || { role: "", name: run.aimed?.word } : control;
+  if (step.do === "set" || step.do === "type" ? !run.look?.typing && !searching(into!) : clipboard && !run.look?.typing && !(run.focused && searching(run.focused)) || step.do === "click" && /check|radio|combo|option|switch/.test(control?.role ?? "")) task.filled = true;
+  if (step.do === "set" ? true : !/^(?:click|focus|type)$/.test(step.do) || step.do === "type" && step.text.includes("\t")) run.sure = step.do === "set";
+  if (step.do === "key" && /^(?:ctrl\+[lt]|alt\+d|f6)$/.test(chord(step.keys))) { run.bar = true; run.typed = undefined; run.edited = false; }
+  else if (!/^(?:type|wait|hover)$/.test(step.do)) run.bar = false;
   if (step.do === "set") { run.focused = control; run.typed = step.text; run.edited = false; }
   const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");
   // a command line may hold something already, and a pasted text that is not known is only called that
