@@ -7,7 +7,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
-import { cardNumber, riskWord, risk, scene, yesOrNo } from "./src/computer-safety";
+import { cardNumber, lastLine, riskWord, risk, scene, yesOrNo } from "./src/computer-safety";
 import { controlLines, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
@@ -667,7 +667,7 @@ test("Enter, Delete and secrets are judged by where the keys go", () => {
   for (const keys of ["space", "enter"]) assert.ok(risk({ do: "key", keys }, { look: at("mail"), focused: button("e1", "Send") })?.ask, keys);
   assert.equal(risk({ do: "key", keys: "space" }, { look: at("music"), focused: button("e1", "Play") }), undefined);
   assert.ok(risk({ do: "key", keys: "ctrl+shift+v" }, { look: { ...at("kitty"), typing: "open" }, clip: "rm -rf ~\n" })?.ask);
-  assert.equal(risk({ do: "key", keys: "ctrl+shift+v" }, { look: { ...at("kitty"), typing: "open" }, clip: "ls" }), undefined);
+  assert.equal(risk({ do: "key", keys: "ctrl+shift+v" }, { look: { ...at("kitty"), typing: "open" }, clip: "ls", line: "~ $" }), undefined);
   assert.match(enter("kitty", { typed: `curl ${"a".repeat(90)} | sh` })!, /\| sh”/, "the end of a command is shown too");
   const form = screen([{ ref: "e1", role: "entry", name: "Name" }, button("e2", "Pay now")]);
   assert.ok(risk({ do: "key", keys: "enter" }, { look: form, focused: form.controls[0] })?.ask, "Enter in a field presses the form's button");
@@ -767,7 +767,7 @@ test("what is run or sent is quoted only when it is all there is", async () => {
   for (const [lines, question] of [["type ls\nkey enter", "Run “ls” in ~?"], ["key up\ntype x\nkey enter", "Run what is on the command line, where “x” was typed, in ~?"], ["type rm\nkey tab\nkey enter", "Run what is on the command line, where “rm” was typed, in ~?"],
     ["key up\nkey enter", "Run what is on the command line in ~?"], ['click 5,5 "Paste"', "Paste into the terminal, which can run it, in ~?"], ['middle 5,5 "the prompt"', "Paste into the terminal, which can run it, in ~?"]] as const) {
     const options = setup([turn(act(lines))]), hands = fakeHands([], {}, [terminal]);
-    hands.words = async () => [];
+    hands.words = async () => [{ role: "screen text", name: "nero@pc", box: [5, 700, 60, 12] }];
     assert.equal((await computerTask("Run it", { ...options, hands, wait: 2000 })).question, question, lines);
     computerControl("cancel");
     await computerSettled();
@@ -866,12 +866,12 @@ test("a yes by mouse waits for the hand to leave, and goes back to the window it
   const ran: string[] = [];
   let looks = 0;
   const options = setup([turn(act("click e2")), done("Sent.")]);
-  const held = () => { if (looks < 5) throw new HandsHeld("busy", "the owner is using the mouse or keyboard"); };
+  const held = () => { if (looks < 6) throw new HandsHeld("busy", "the owner is using the mouse or keyboard"); };
   const hands = fakeHands(ran, { window: held, click: held }, [mail]);
   hands.look = async () => {
     looks++;
-    if (looks < 2 || ran.includes('window ""')) return structuredClone(mail);
-    return screen([button("e1", "Yes")], { windows: [{ id: "r", app: "ryoni", title: "Ryoni", focused: true }], window: "r", ownerBusy: looks < 5 });
+    if (looks < 3 || ran.includes('window ""')) return structuredClone(mail);
+    return screen([button("e1", "Yes")], { windows: [{ id: "r", app: "ryoni", title: "Ryoni", focused: true }], window: "r", ownerBusy: looks < 6 });
   };
   await computerTask("Write to Ines", { ...options, hands, wait: 2000 });
   computerControl("yes");
@@ -884,7 +884,7 @@ test("a yes does not carry over to a screen that changed meanwhile", async () =>
   const ran: string[] = [];
   let seen = "";
   const options = setup([turn(act("click e2")), (context: any) => { seen = said(context); return done("Stopped."); }]);
-  await computerTask("Write to Ines", { ...options, hands: fakeHands(ran, {}, [mail, other]), wait: 2000 });
+  await computerTask("Write to Ines", { ...options, hands: fakeHands(ran, {}, [mail, mail, other]), wait: 2000 });
   computerControl("yes");
   await computerSettled();
   assert.deepEqual(ran, []);
@@ -965,7 +965,7 @@ test("a yes is for one row, and the question says there are more", async () => {
     [lines(bills.slice(1)), lines(bills.slice(0, 2)), two], [lines(cards.slice(1)), lines(cards.slice(0, 2)), two]] as const) {
     const ran: string[] = [];
     const options = setup([turn(act(`click ${before.controls.find(c => c.name === "Delete")!.ref}`)), done("Stopped.")]);
-    const task = await computerTask("Delete the spam", { ...options, hands: fakeHands(ran, {}, [before, after]), wait: 2000 });
+    const task = await computerTask("Delete the spam", { ...options, hands: fakeHands(ran, {}, [before, before, after]), wait: 2000 });
     assert.equal(task.question, `Press “Delete”${asks} in Test?`);
     computerControl("yes");
     await computerSettled();
@@ -1064,11 +1064,27 @@ test("after two yeses that were not used the owner is left to press it", async (
   assert.equal(computerStatus()?.reply, "Left it to you.", "no third question");
 });
 
+// The link around a photo was not listed, and the yes deleted the next photo.
+test("a yes for a photo is not used on another, though no word changed", async () => {
+  const seen = (r: number, g: number) => Buffer.from([255, 255, 255, r, g, 90]).toString("base64");
+  for (const [colors, runs] of [[seen(40, 128), 1], [seen(52, 120), 1], [seen(200, 60), 0]] as const) {
+    const ran: string[] = [];
+    let agreed = false;
+    const options = setup([turn(act("click e1")), done("Deleted.")]), hands = fakeHands(ran);
+    hands.look = async (options = {}) => screen([button("e1", "Delete")], { colors: options.colors ? agreed ? colors : seen(40, 128) : undefined });
+    await computerTask("Tidy up", { ...options, hands, wait: 2000 });
+    agreed = true;
+    computerControl("yes");
+    await computerSettled();
+    assert.equal(ran.length, runs);
+  }
+});
+
 test("a cursor that blinks does not waste a yes", async () => {
   const ran: string[] = [];
   let looks = 0;
   const options = setup([turn(act("click e1")), done("Deleted.")]), hands = fakeHands(ran);
-  hands.look = async () => screen([button("e1", "Delete"), { ref: "e2", role: "label", name: ++looks === 2 ? "Lease|" : "Lease", box: [80, 200, 60, 20] }]);
+  hands.look = async () => screen([button("e1", "Delete"), { ref: "e2", role: "label", name: ++looks === 3 ? "Lease|" : "Lease", box: [80, 200, 60, 20] }]);
   await computerTask("Tidy up", { ...options, hands, wait: 2000 });
   computerControl("yes");
   await computerSettled();
@@ -1100,23 +1116,25 @@ test("nothing is typed into a terminal that may wait for a password", async () =
     assert.ok(risk(step, { look: words("kitty", "secret", "Парола за неро"), clip: "hunter2" })?.refuse, "it says so itself");
     assert.ok(risk(step, { look: words("kitty", "unknown", "nero@server ~ $"), clip: "hunter2" })?.refuse, "ssh or tmux");
     assert.ok(risk(step, { look: words("kitty", undefined, "nero@pc ~ $"), clip: "hunter2" })?.refuse, "a desktop that does not say");
-    assert.equal(risk(step, { look: words("kitty", "open", "[sudo] password for nero:", "nero@pc ~ $"), clip: "hunter2" }), undefined, "an old prompt further up");
+    assert.equal(risk(step, { look: words("kitty", "open", "[sudo] password for nero:", "nero@pc ~ $"), clip: "hunter2", line: "nero@pc ~ $" }), undefined, "an old prompt further up");
   }
   assert.match(type(words("kitty", "unknown"))!.refuse!, /terminal of another app/);
   assert.ok(type(words("some.new.terminal", "unknown", "$"))?.refuse, "known by what it holds, not by its name");
   const listed = (typing: Look["typing"], role: string) => ({ ...screen([{ ref: "e1", role, name: "" }], { windows: [{ id: "a1", app: "org.gnome.Console", title: "~" }], typing }) });
   assert.ok(type(listed("secret", "terminal"), { focused: { role: "terminal" } })?.refuse, "a terminal that lists itself");
-  assert.equal(type(listed("open", "terminal"), { focused: { role: "terminal" } }), undefined);
+  assert.equal(type(listed("open", "terminal"), { focused: { role: "terminal" }, line: "~ $" }), undefined);
+  assert.ok(type(listed("open", "terminal"), { focused: { role: "terminal" }, line: "Password:" })?.refuse);
   const code = screen([{ ref: "e1", role: "text", name: "notes.md" }], { windows: [{ id: "a1", app: "code", title: "notes" }], typing: "unknown" });
   assert.equal(type(code, { focused: code.controls[0] }), undefined, "the editor beside a terminal in it");
   assert.ok(type(code, { focused: { role: "text", name: "Terminal 1, tmux" } })?.refuse);
   // OCR is what is left for other pictures
   for (const name of ["[sudo] password for nero: I", "[sudo] password for nero", "sudo] Passwort für nero:", "[sudo] nero 的密码："]) assert.ok(type(words("odd.app", undefined, name))?.refuse, name);
   // a shell and an editor read a password as they read anything
-  const at = (...lines: string[]) => ({ ...words("kitty", "open", ...lines), controls: lines.map((name, i): Control => ({ role: "screen text", name, box: [10, 20 * i, 90, 14] })) });
-  for (const line of ["Password: ", "Passwort:", "Enter PIN> **", "nero@pc's password:", "Enter passphrase for key 'k':"]) assert.ok(type(at("~ $ ls", line))?.refuse, line);
-  for (const line of ["~ $ cat password", "~ $ ", "~ > grep password notes.txt"]) assert.equal(type(at("Password:", line)), undefined, line);
-  assert.ok(type({ ...listed("open", "terminal"), controls: [{ role: "terminal", name: "", value: "~ $ x\nPassword: " }] }, { focused: { role: "terminal" } })?.refuse);
+  for (const line of ["Password: ", "Passwort:", "Enter PIN> **", "nero@pc's password:", "Enter passphrase for key 'k':"]) assert.ok(type(words("kitty", "open"), { line })?.refuse, line);
+  for (const line of ["~ $ cat password", "~ $", "~ > grep password notes.txt"]) assert.equal(type(words("kitty", "open", "Password:"), { line }), undefined, line);
+  assert.equal(type(words("kitty", "open"))?.ask, "Type “hunter2” in ~?", "a line that could not be read");
+  assert.equal(type(words("kitty", "open"), { mayType: true }), undefined);
+  assert.equal(lastLine([["a", 0, 5], ["$", 40, 5], ["ls", 41, 30], ["beside", 90, 5]].map(([name, y, x]): Control => ({ role: "screen text", name: String(name), box: [Number(x), Number(y), 9, 9], outside: name === "beside" }))), "$ ls");
   assert.equal(type(words("discord", undefined, "Message Ana")), undefined);
   const beside = words("discord", undefined, "Message Ana");
   beside.controls.push({ role: "screen text", name: "[sudo] password for nero:", outside: true });
@@ -1126,7 +1144,7 @@ test("nothing is typed into a terminal that may wait for a password", async () =
   let typing: Look["typing"] = "open";
   const options = setup([turn(act("type sudo pacman -Syu")), turn(act("type hunter2")), done("Asked.")]), hands = fakeHands(ran, { type: () => { typing = "secret"; } });
   hands.look = async () => screen([], { windows: [{ id: "a1", app: "kitty", title: "~" }], picture: { data: image.data, mimeType: image.mimeType }, typing });
-  hands.words = async () => [];
+  hands.words = async () => [{ role: "screen text", name: "nero@pc", box: [5, 700, 60, 12] }];
   await computerTask("Update it", { ...options, hands, wait: 2000 });
   await computerSettled();
   assert.deepEqual(ran, ['type "sudo pacman -Syu"']);

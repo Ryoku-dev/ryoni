@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { breaks, cardNumber, pastes, pressesFocus, risk, scene, twins, yesOrNo, type Risk } from "./computer-safety";
+import { breaks, cardNumber, pastes, pressesFocus, lastLine, risk, sameColors, scene, twins, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -345,7 +345,7 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
   nameWindows(run, look);
   run.look = look;
   run.moved = false;
-  run.words = look.picture && !look.controls.length ? run.hands.words?.(signal).catch(() => undefined) : undefined;
+  run.words = look.picture && (!look.controls.length || look.typing) ? run.hands.words?.(signal).catch(() => undefined) : undefined;
   run.focused = focusOf(look);
 }
 
@@ -451,7 +451,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const front = run.look?.windows.find(w => w.focused)?.id;
   if (!run.look || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
     || run.moved && (places || step.do === "key" && pastes(step.keys) || step.do === "type" && (!run.focused || breaks.test(step.text))) || step.do === "type" && run.look.typing)
-    await takeLook(run, { settle: !!run.moved }, signal);
+    await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined }, signal);
   const asked = step;
   const judge = async () => {
     step = asked;
@@ -462,29 +462,33 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
       control = found;
     }
     const label = "target" in step && "at" in step.target ? step.target.label : undefined;
-    const words = run.look!.controls.length || /^(scroll|wait|window|open|hover)$/.test(step.do) || step.do === "key" && !pressesFocus(step.keys) && !pastes(step.keys) && !/^(shift\+)?.$/u.test(step.keys) ? [] : await pictureWords(run);
-    const look = words?.length ? { ...run.look!, controls: words } : run.look!;
-    const danger = risk(step, { look, unread: !words, focused: run.focused, aimed: run.aimed, mayType: run.mayType, typed: run.typed, edited: run.edited, clip: run.clip, digits: run.digits }, control, label);
+    const reads = run.look!.typing === "open" && keys;
+    const words = run.look!.controls.length && !reads || /^(scroll|wait|window|open|hover)$/.test(step.do) || step.do === "key" && !pressesFocus(step.keys) && !pastes(step.keys) && !/^(shift\+)?.$/u.test(step.keys) ? [] : await pictureWords(run);
+    const look = words?.length && !run.look!.controls.length ? { ...run.look!, controls: words } : run.look!;
+    const line = reads && words ? lastLine(words) : undefined;
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: run.focused, aimed: run.aimed, mayType: run.mayType, typed: run.typed, edited: run.edited, clip: run.clip, digits: run.digits }, control, label);
     const about = keys ? run.focused : control;
-    return { danger, about, count: about ? twins(look.controls, about) : 0, window: look.window, scene: scene(look, about) };
+    return { danger, about, count: about ? twins(look.controls, about) : 0, window: look.window, scene: `${scene(look, about)}${line ?? ""}`, colors: look.colors };
   };
+  // a terminal that lists its buttons does not list its text
+  const proof = keys && !!run.look?.typing || undefined;
   let first = await judge();
-  if (first.danger?.ask && run.moved) {
+  if (first.danger?.ask) {
     // the owner is asked about the screen as it is now, not as it was before the last steps
-    await takeLook(run, { settle: true }, signal);
+    await takeLook(run, { settle: true, colors: true, picture: proof }, signal);
     first = await judge();
   }
   const { danger } = first;
   // The yes is for this step on this screen. If anything it was about changed, the
   // model reads the screen again and the owner is asked again.
   const agreed = async () => {
-    await afterYes(run, first.window, signal);
+    await afterYes(run, first.window, proof, signal);
     // a cursor that blinks or a button that was pointed at is back in a moment
     for (let tries = 0; ; tries++) {
       const now = await judge(), moved = [0, 1].some(i => Math.abs((now.about?.box?.[i] ?? 0) - (first.about?.box?.[i] ?? 0)) > 12);
-      if (now.danger?.act === danger!.act && now.window === first.window && now.scene === first.scene
+      if (now.danger?.act === danger!.act && now.window === first.window && now.scene === first.scene && sameColors(now.colors, first.colors)
         && now.about?.name === first.about?.name && now.about?.role === first.about?.role && !(first.count > 1 && moved)) break;
-      if (tries < 2) { await sleep(350, signal); await takeLook(run, {}, signal); continue; }
+      if (tries < 2) { await sleep(350, signal); await takeLook(run, { colors: true, picture: proof }, signal); continue; }
       const unused = (run.unused?.get(danger!.act!) ?? 0) + 1;
       (run.unused ??= new Map()).set(danger!.act!, unused);
       throw new Error(unused > 1 ? pressThemselves : "The screen changed while the owner was deciding, so this was not run. Read it again; if it is still right, do it again and they are asked once more.");
@@ -533,16 +537,15 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
 
 // Yes is often a click, which leaves the owner's hand on the mouse and Ryoni in
 // front. Wait for the one and go back to the window the question was about.
-async function afterYes(run: Run, window: string | undefined, signal?: AbortSignal) {
+async function afterYes(run: Run, window: string | undefined, picture?: boolean, signal?: AbortSignal) {
   let look = await takeLook(run, {}, signal);
   while (look.ownerBusy && run.task.state === "working" && !signal?.aborted) {
     await sleep(200, signal);
     look = await takeLook(run, {}, signal);
   }
   if (run.task.state !== "working") throw new Error("The task is paused.");
-  if (!window || look.window === window) return;
-  await run.hands.act({ do: "window", id: window }, signal);
-  await takeLook(run, { settle: true }, signal);
+  if (window && look.window !== window) await run.hands.act({ do: "window", id: window }, signal);
+  await takeLook(run, { settle: true, colors: true, picture }, signal);
 }
 
 // The owner's hands come first: wait until they stop. Their stop pauses the task.

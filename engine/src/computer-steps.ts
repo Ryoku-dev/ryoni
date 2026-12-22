@@ -20,6 +20,8 @@ export interface Look {
   ownerBusy?: boolean;
   /** What typed text reaches in this window's terminal, as the terminal itself says: `secret` waits for a password, `unknown` cannot be seen into. */
   typing?: "open" | "secret" | "unknown";
+  /** the mean colour of each patch of the window, three bytes each in base64; only when asked for */
+  colors?: string;
 }
 
 export type Target = { ref: string } | { name: string } | { at: Point; label?: string };
@@ -50,7 +52,7 @@ export type HandTool = AgentTool<any> & { asks?: (params: any) => string | undef
 export interface ComputerHands {
   /** What the model should know about this desktop, in a few lines. */
   guide(): Promise<string>;
-  look(options: { window?: string; picture?: boolean; settle?: boolean; zoom?: number[] }, signal?: AbortSignal): Promise<Look>;
+  look(options: { window?: string; picture?: boolean; settle?: boolean; colors?: boolean; zoom?: number[] }, signal?: AbortSignal): Promise<Look>;
   /** Run one step; names were already turned into refs. Throws when it could not, HandsHeld when the owner holds it back. */
   act(step: Step, signal?: AbortSignal): Promise<string>;
   /** The words in the newest picture, for windows that list no controls. */

@@ -72,6 +72,8 @@ export interface Moment {
   look: Look;
   /** the window is only a picture, and its words could not be read */
   unread?: boolean;
+  /** the last line of a terminal, as read from its picture */
+  line?: string;
   /** the control the keys go to, as far as is known: one to press as much as one to type in */
   focused?: Control;
   /** what the last click was on: its word in the picture, and what the model called it */
@@ -124,6 +126,13 @@ export function scene(look: Look, about?: Control): string {
   return JSON.stringify([look.windows.find(w => w.id === look.window)?.title, ...lines, !controls.length && look.picture?.data]);
 }
 
+/** Whether two readings look alike. A photo or an icon can change with no word of it on screen; a caret or a hovered button is less than this. */
+export function sameColors(a?: string, b?: string): boolean {
+  if (!a || !b) return a === b;
+  const [one, two] = [a, b].map(colors => Buffer.from(colors, "base64"));
+  return one.length === two.length && one.every((value, i) => Math.abs(value - two[i]) <= 24);
+}
+
 /** How many of the same role and name there are: the owner is told, and shown which. */
 export const twins = (controls: Control[], control: Control) => controls.filter(c => c.role === control.role && c.name === control.name).length;
 export const chord = (keys: string) => keys.toLowerCase().replaceAll(" ", "").replace(/\bcontrol\b/g, "ctrl");
@@ -151,15 +160,16 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (named(into) || now.look.typing === "secret") return secret;
     if (into && into.role !== "terminal" && !/terminal/i.test(into.name ?? "")) return undefined;
     // a shell and an editor read a password the way they read anything, so their last line has a say too
-    if (inTerminal && now.look.typing === "open") return secretPrompt.test(lastLine(now.look)) ? secret : undefined;
+    if (inTerminal && now.look.typing === "open") return secretPrompt.test(now.line ?? "") ? secret : now.line || now.mayType ? undefined : unsure(text);
     if (inTerminal || now.look.typing === "unknown") return nearPassword() ? secret : { refuse: "What runs in this terminal cannot be seen from here (ssh, tmux, a program that hides its keys), so it could be a password prompt. Open a terminal of another app for your own commands, or call ask so the owner types it." };
     if (listed) return nearPassword() ? secret : undefined;
     if (secretField.test(now.aimed?.label ?? "") || secretField.test(now.aimed?.word ?? "")) return secret;
     if (talks(now.aimed?.word)) return undefined;
     if (nearPassword()) return secret;
     // a field of dots has no words, so no words is no proof
-    return maySend && !now.unread || now.mayType ? undefined : { ...ask(`Type ${whole(text || now.clip || "what is on the clipboard", 200)}`), typing: true };
+    return maySend && !now.unread || now.mayType ? undefined : unsure(text);
   };
+  const unsure = (text: string): Risk => ({ ...ask(`Type ${text || now.clip ? whole(text || now.clip!, 200) : "what is on the clipboard"}`), typing: true });
   const inField = now.focused && field(now.focused);
   if (step.do === "type" || step.do === "set") {
     const into = step.do === "set" ? control : now.focused;
@@ -243,12 +253,10 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   return dialog ? ask(`Press ${says} on “${short(dialog)}”`) : undefined;
 }
 
-/** The last line of a terminal: read from its picture, or its own text. */
-function lastLine(look: Look): string {
-  const own = look.controls.find(c => c.role === "terminal");
-  if (own) return (own.value ?? "").trimEnd().split("\n").at(-1) ?? "";
-  const words = look.controls.filter(c => c.role === "screen text" && c.box), low = Math.max(...words.map(c => c.box![1]));
-  return words.filter(c => c.box![1] > low - 10).sort((a, b) => a.box![0] - b.box![0]).map(c => c.name).join(" ");
+/** The lowest line of the words in a picture: in a terminal, where it waits. */
+export function lastLine(words: Control[]): string {
+  const inside = words.filter(c => !c.outside && c.box), low = Math.max(...inside.map(c => c.box![1]));
+  return inside.filter(c => c.box![1] > low - 10).sort((a, b) => a.box![0] - b.box![0]).map(c => c.name).join(" ");
 }
 
 // a page counts as textual, but a click on it can land on anything
