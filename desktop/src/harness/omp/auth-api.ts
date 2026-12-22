@@ -27,7 +27,7 @@ export interface OmpAuthFlow {
 }
 
 export type OmpAuthRequest =
-  | { op: "omp-auth-catalog" }
+  | { op: "omp-auth-catalog" | "omp-auth-import" }
   | { op: "omp-auth-start" | "omp-auth-accounts"; providerId: string }
   | { op: "omp-auth-status" | "omp-auth-cancel"; flowId: string }
   | { op: "omp-auth-answer"; flowId: string; promptId: string; value: string }

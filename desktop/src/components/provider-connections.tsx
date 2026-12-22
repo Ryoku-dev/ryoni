@@ -248,6 +248,7 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
   const [notice, setNotice] = useState("");
   const [setup, setSetup] = useState<Setup>();
   const [accountsFor, setAccountsFor] = useState("");
+  const [importing, setImporting] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading("pending");
@@ -272,6 +273,14 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
   const matches = methods?.filter(item => `${item.name} ${item.id}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) ?? [];
   const onConnected = useCallback(() => { credentialsChanged?.(); void refresh(); }, [credentialsChanged, refresh]);
   function onChanged(message: string) { setNotice(message); onConnected(); }
+  async function importTerminal() {
+    setNotice("");
+    setImporting(true);
+    try {
+      const result = await call({ op: "omp-auth-import" });
+      if (result?.ompAuthNotice) onChanged(result.ompAuthNotice);
+    } finally { setImporting(false); }
+  }
 
   return (
     <>
@@ -319,6 +328,12 @@ export function ProviderConnections({ call, credentialsChanged }: { call: Engine
           <span><strong>{cloud.name}</strong><small>Use an Ollama Cloud API key.</small></span>
           <Button size="sm" variant="outline" onClick={() => { setNotice(""); setSetup({ kind: "key", id: cloud.credentialProvider, name: cloud.name }); }}>Connect Ollama Cloud</Button>
         </div>}
+      </SettingsGroup>}
+      {!setup && !browse && <SettingsGroup>
+        <div className="credential-row settings-row field">
+          <span><strong>Import from terminal OMP</strong><small>Copies the providers and logins Ryoni does not have yet. A provider may later ask you to sign in again in one of the two.</small></span>
+          <Button size="sm" variant="outline" disabled={importing || busy} onClick={() => void importTerminal()}>{importing ? "Importing…" : "Import"}</Button>
+        </div>
       </SettingsGroup>}
     </>
   );

@@ -1,9 +1,10 @@
 import { ompEnvironment } from "../environment";
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { promisify } from "node:util";
 import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpAuthReply, OmpAuthRequest } from "../../../../../desktop/src/harness/omp/auth-api";
 import { ompModels, openOmpCatalog, OmpError, type OmpClient, type OmpFrame } from "../client";
-import { addOmpProvider } from "./provider-definition";
+import { addOmpProvider, importOmpProviders, terminalEnvironment } from "./provider-definition";
 
 const loginTimeout = 600_000;
 const flows = new Map<string, { state: OmpAuthFlow; client?: OmpClient; timer: NodeJS.Timeout }>();
@@ -143,17 +144,43 @@ function startFlow(cwd: string, provider: string): OmpAuthFlow {
   return state;
 }
 
-async function writeKey(cwd: string, provider: string, apiKey: string) {
-  if (typeof apiKey !== "string" || !apiKey.trim() || apiKey.length > 32_768 || /[\r\n\u0000]/.test(apiKey)) throw new OmpError("Enter a valid API key.");
+type StoredCredential = { provider: string; credential: unknown };
+
+async function writeCredentials(cwd: string, credentials: StoredCredential[]) {
   const child = spawn("omp", ["auth", "import", "-"], { cwd, env: ompEnvironment(cwd), stdio: ["pipe", "ignore", "ignore"] });
-  const saved = await new Promise<boolean>(resolve => {
+  return await new Promise<boolean>(resolve => {
     const timer = setTimeout(() => { child.kill("SIGKILL"); resolve(false); }, 10_000);
     function finish(ok: boolean) { clearTimeout(timer); resolve(ok); }
     child.once("error", () => finish(false));
     child.once("close", code => finish(code === 0));
     child.stdin.on("error", () => finish(false));
-    child.stdin.end(JSON.stringify({ version: 1, credentials: [{ provider, credential: { type: "api_key", key: apiKey.trim(), source: "login" } }] }));
+    child.stdin.end(JSON.stringify({ version: 1, credentials }));
   });
+}
+
+async function readCredentials(cwd: string, env: NodeJS.ProcessEnv) {
+  const { stdout } = await promisify(execFile)("omp", ["auth", "export"], { cwd, env, timeout: 10_000, maxBuffer: 4_194_304 });
+  const { credentials } = JSON.parse(stdout) as { credentials: StoredCredential[] };
+  return credentials.filter(item => typeof item.provider === "string");
+}
+
+// `omp auth import` replaces a login even with an older one, so only providers Ryoni has no login for go in
+async function importTerminal(cwd: string) {
+  const providers = await importOmpProviders(cwd);
+  let logins: StoredCredential[];
+  try {
+    const [terminal, own] = await Promise.all([readCredentials(cwd, terminalEnvironment(cwd)), readCredentials(cwd, ompEnvironment(cwd))]);
+    const have = new Set(own.map(item => item.provider));
+    logins = terminal.filter(item => !have.has(item.provider));
+  } catch { throw new OmpError("OMP could not read the stored logins. Update OMP and try again."); }
+  if (logins.length && !await writeCredentials(cwd, logins)) throw new OmpError("OMP could not save the logins in Ryoni’s profile. The profile may use a managed credential store.");
+  const count = new Set([...providers, ...logins.map(item => item.provider)]).size;
+  return count ? `Imported ${count} ${count === 1 ? "provider" : "providers"} from terminal OMP.` : "Ryoni already has everything from terminal OMP.";
+}
+
+async function writeKey(cwd: string, provider: string, apiKey: string) {
+  if (typeof apiKey !== "string" || !apiKey.trim() || apiKey.length > 32_768 || /[\r\n\u0000]/.test(apiKey)) throw new OmpError("Enter a valid API key.");
+  const saved = await writeCredentials(cwd, [{ provider, credential: { type: "api_key", key: apiKey.trim(), source: "login" } }]);
   if (!saved) throw new OmpError("OMP could not save the API key in the active profile. The profile may use a managed credential store.");
 }
 
@@ -208,6 +235,8 @@ export async function ompAuth(cwd: string, request: OmpAuthRequest): Promise<Omp
       await addOmpProvider(cwd, request);
       return { ompAuthNotice: "Custom provider added." };
     }
+    case "omp-auth-import":
+      return { ompAuthNotice: await importTerminal(cwd) };
     case "omp-auth-accounts":
       return { ompAuthAccounts: await withClient(cwd, client => listAccounts(client, providerId(request.providerId))) };
     case "omp-auth-remove": {

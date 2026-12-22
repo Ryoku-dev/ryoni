@@ -1,6 +1,6 @@
 import { ompEnvironment } from "../environment";
 import { execFile } from "node:child_process";
-import { lstat, link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { copyFile, constants, lstat, link, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
 import { isMap, parseDocument } from "yaml";
@@ -17,16 +17,28 @@ async function metadata(path: string) {
   });
 }
 
-async function modelsPath(cwd: string) {
-  const { stdout } = await exec("omp", ["config", "path"], { cwd, env: ompEnvironment(cwd), timeout: 7_500, maxBuffer: 8192 });
+// what `omp` typed in a terminal uses: the default profile, not the one Ryoni's chats run in
+export function terminalEnvironment(cwd: string) {
+  const env = ompEnvironment(cwd);
+  delete env.OMP_PROFILE;
+  delete env.PI_PROFILE;
+  return env;
+}
+
+async function profileRoot(cwd: string, env = ompEnvironment(cwd)) {
+  const { stdout } = await exec("omp", ["config", "path"], { cwd, env, timeout: 7_500, maxBuffer: 8192 });
   const root = stdout.trim();
   if (!isAbsolute(root) || root.includes("\n")) throw new OmpError("OMP could not locate the active profile.");
+  return root;
+}
+
+async function modelsPath(root: string) {
   const primary = join(root, "models.yml");
   const alternative = join(root, "models.yaml");
-  if (await metadata(primary)) return { root, path: primary };
-  if (await metadata(alternative)) return { root, path: alternative };
+  if (await metadata(primary)) return { path: primary };
+  if (await metadata(alternative)) return { path: alternative };
   if (await metadata(join(root, "models.json"))) throw new OmpError("OMP has not migrated the profile’s legacy models file yet.");
-  return { root, path: primary };
+  return { path: primary };
 }
 
 function definition(request: OmpProviderAddRequest) {
@@ -45,35 +57,66 @@ function definition(request: OmpProviderAddRequest) {
   return { baseUrl: url.href.replace(/\/$/, ""), api: request.api, auth: "none", models: [{ id: modelId }] };
 }
 
+async function readModels(root: string) {
+  const { path } = await modelsPath(root);
+  const original = await metadata(path);
+  if (original && (!original.isFile() || original.size > 4_194_304n)) throw new OmpError("The OMP models file cannot be edited safely.");
+  const doc = parseDocument(original ? await readFile(path, "utf8") || "{}" : "{}");
+  const providers = doc.get("providers", true);
+  if (doc.errors.length || !isMap(doc.contents) || (providers !== undefined && !isMap(providers))) {
+    throw new OmpError("The OMP models file must contain a valid provider mapping.");
+  }
+  return { path, original, doc };
+}
+
+async function saveModels(root: string, { path, original, doc }: Awaited<ReturnType<typeof readModels>>) {
+  await mkdir(root, { recursive: true, mode: 0o700 });
+  const stage = await mkdtemp(join(root, ".ryoni-models-"));
+  try {
+    const temporary = join(stage, "models.yml");
+    await writeFile(temporary, doc.toString(), { mode: 0o600 });
+    if (original) {
+      const current = await metadata(path);
+      if (!current || current.ino !== original.ino || current.dev !== original.dev || current.mtimeNs !== original.mtimeNs || current.size !== original.size) {
+        throw new OmpError("The OMP models file changed while you were editing. Try again.");
+      }
+      await rename(temporary, path);
+    } else await link(temporary, path);
+  } finally { await rm(stage, { recursive: true, force: true }); }
+}
+
 export async function addOmpProvider(cwd: string, request: OmpProviderAddRequest) {
   const provider = definition(request);
   try {
-    const { root, path } = await modelsPath(cwd);
-    const original = await metadata(path);
-    if (original && (!original.isFile() || original.size > 4_194_304n)) throw new OmpError("The OMP models file cannot be edited safely.");
-    const source = original ? await readFile(path, "utf8") : "";
-    const doc = parseDocument(source || "{}");
-    const providers = doc.get("providers", true);
-    if (doc.errors.length || !isMap(doc.contents) || (providers !== undefined && !isMap(providers))) {
-      throw new OmpError("The OMP models file must contain a valid provider mapping.");
-    }
-    if (doc.hasIn(["providers", request.providerId])) throw new OmpError("A provider with this ID already exists in the active OMP profile.");
-    doc.setIn(["providers", request.providerId], provider);
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    const stage = await mkdtemp(join(root, ".ryoni-models-"));
-    try {
-      const temporary = join(stage, "models.yml");
-      await writeFile(temporary, doc.toString(), { mode: 0o600 });
-      if (original) {
-        const current = await metadata(path);
-        if (!current || current.ino !== original.ino || current.dev !== original.dev || current.mtimeNs !== original.mtimeNs || current.size !== original.size) {
-          throw new OmpError("The OMP models file changed while you were editing. Try again.");
-        }
-        await rename(temporary, path);
-      } else await link(temporary, path);
-    } finally { await rm(stage, { recursive: true, force: true }); }
+    const root = await profileRoot(cwd);
+    const models = await readModels(root);
+    if (models.doc.hasIn(["providers", request.providerId])) throw new OmpError("A provider with this ID already exists in the active OMP profile.");
+    models.doc.setIn(["providers", request.providerId], provider);
+    await saveModels(root, models);
   } catch (error) {
     if (error instanceof OmpError) throw error;
     throw new OmpError("OMP could not update the active profile’s models file.");
+  }
+}
+
+// Adds the providers terminal OMP defines and Ryoni's profile does not. Returns their ids.
+export async function importOmpProviders(cwd: string) {
+  try {
+    const [from, root] = await Promise.all([profileRoot(cwd, terminalEnvironment(cwd)), profileRoot(cwd)]);
+    if (from === root) throw new OmpError("Ryoni already uses the same OMP profile as the terminal.");
+    const [source, models] = await Promise.all([readModels(from), readModels(root)]);
+    const added = Object.entries((source.doc.toJS() as { providers?: Record<string, unknown> }).providers ?? {})
+      .filter(([id]) => !models.doc.hasIn(["providers", id]));
+    for (const [id, provider] of added) models.doc.setIn(["providers", id], provider);
+    if (added.length) await saveModels(root, models);
+    // Kimi ties a login to this id, so the copied login needs it too
+    await mkdir(root, { recursive: true, mode: 0o700 });
+    await copyFile(join(from, "kimi-device-id"), join(root, "kimi-device-id"), constants.COPYFILE_EXCL).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT" && error.code !== "EEXIST") throw error;
+    });
+    return added.map(([id]) => id);
+  } catch (error) {
+    if (error instanceof OmpError) throw error;
+    throw new OmpError("Ryoni could not copy the providers from terminal OMP.");
   }
 }

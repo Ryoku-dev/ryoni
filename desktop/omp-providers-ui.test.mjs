@@ -21,6 +21,7 @@ const fixture = `
       connected = true;
       return { ompAuthNotice: "API key saved." };
     }
+    if (action.op === "omp-auth-import") return { ompAuthNotice: "Imported 2 providers from terminal OMP." };
     const cloud = { id: "ollama-cloud", name: "Ollama Cloud" };
     return {
       providers: [{ ...cloud, connected, modelCount: connected ? 3 : 0 }],
@@ -71,7 +72,9 @@ test("empty OMP accounts goes straight to a private Ollama Cloud key form and di
         input.dispatchEvent(new Event("input", {bubbles:true}));
         (await until(() => !button("Save key").disabled && button("Save key"))).click();
         await until(() => document.body.innerText.includes("3 available models"));
-        return {clear, focus, submitted: !input.value && !document.body.innerText.includes("fixture-only"), connected: !button("Connect Ollama Cloud")};
+        (await until(() => !button("Import").disabled && button("Import"))).click();
+        const imported = !!await until(() => document.querySelector('[role="status"]')?.textContent.includes("Imported 2 providers"));
+        return {imported, clear, focus, submitted: !input.value && !document.body.innerText.includes("fixture-only"), connected: !button("Connect Ollama Cloud")};
       })));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
@@ -79,5 +82,5 @@ test("empty OMP accounts goes straight to a private Ollama Cloud key form and di
   const output = execFileSync("xvfb-run", ["-a", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, timeout: 20_000, encoding: "utf8", stdio: "pipe",
   });
-  assert.deepEqual(JSON.parse(output.trim()), { clear: true, focus: true, submitted: true, connected: true });
+  assert.deepEqual(JSON.parse(output.trim()), { imported: true, clear: true, focus: true, submitted: true, connected: true });
 });

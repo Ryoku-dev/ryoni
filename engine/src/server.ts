@@ -965,7 +965,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-model-picker": case "omp-chat-model": case "omp-chat-thinking": case "omp-dialog-answer": case "omp-dialog-link":
     case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents": return nativeChat(request);
     case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
-    case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
+    case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-import": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
     case "harnesses": case "harness-catalog": case "harness-fetch-models": case "acp-agents": case "acp-add": case "acp-remove": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install":
     case "harness-signin": case "harness-signin-status": case "harness-signin-code": case "harness-signout": case "harness-setup": return result(await harnessRequest(request));
     case "pool": case "pool-set": case "pool-order": case "pool-test": {

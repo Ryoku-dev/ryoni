@@ -1,7 +1,7 @@
 // Imported by harness.test.ts after it has isolated the engine state.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
@@ -117,4 +117,42 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line 
   assert.doesNotMatch(calls.trim().split("\n").at(-1)!, /--model/);
   await writeFile(join(home, "omp"), '#!/bin/sh\necho "unexpected error" >&2\nexit 1\n');
   await assert.rejects(providerCatalog(), /closed the connection/);
+});
+
+test("importing from terminal OMP adds what Ryoni lacks and never replaces a login it has", async t => {
+  const home = await profile(t);
+  const terminal = join(home, "terminal"), own = join(home, "own");
+  await mkdir(terminal); await mkdir(own);
+  await writeFile(join(home, "omp"), `#!${process.execPath}
+const fs = require("node:fs");
+const dir = __dirname + (process.env.OMP_PROFILE ? "/own" : "/terminal"), store = dir + "/logins";
+const args = process.argv.slice(2).join(" ");
+fs.appendFileSync(__dirname + "/calls", args + "\\n");
+const read = () => fs.existsSync(store) ? JSON.parse(fs.readFileSync(store, "utf8")) : [];
+if (args === "config path") console.log(dir);
+else if (args === "auth export") console.log(JSON.stringify({ version: 1, credentials: read() }));
+else if (args === "auth import -") fs.writeFileSync(store, JSON.stringify([...read(), ...JSON.parse(fs.readFileSync(0, "utf8")).credentials]));
+else process.exit(2);`, { mode: 0o755 });
+  const login = (provider: string, refresh: string) => ({ provider, credential: { type: "oauth", refresh } });
+  await writeFile(join(terminal, "logins"), JSON.stringify([login("kimi-code", "fixture-kimi"), login("anthropic", "fixture-old")]));
+  await writeFile(join(own, "logins"), JSON.stringify([login("anthropic", "fixture-new")]));
+  await writeFile(join(terminal, "kimi-device-id"), "device");
+  await writeFile(join(terminal, "models.yml"), "providers:\n  one: &g\n    baseUrl: http://one\n  twin: *g\n  mine:\n    baseUrl: http://terminal\n");
+  await writeFile(join(own, "models.yml"), "# kept\nproviders:\n  mine:\n    baseUrl: http://ryoni\n");
+  const before = await readFile(join(terminal, "logins"), "utf8");
+
+  assert.match((await ompAuth(home, { op: "omp-auth-import" })).ompAuthNotice!, /Imported 3 providers/);
+  const models = await readFile(join(own, "models.yml"), "utf8");
+  assert.match(models, /# kept/);
+  assert.match(models, /http:\/\/ryoni/);
+  assert.doesNotMatch(models, /http:\/\/terminal/);
+  assert.equal(models.match(/http:\/\/one/g)?.length, 2);
+  assert.deepEqual(JSON.parse(await readFile(join(own, "logins"), "utf8")), [login("anthropic", "fixture-new"), login("kimi-code", "fixture-kimi")]);
+  assert.equal(await readFile(join(own, "kimi-device-id"), "utf8"), "device");
+
+  assert.match((await ompAuth(home, { op: "omp-auth-import" })).ompAuthNotice!, /already has everything/);
+  assert.equal(await readFile(join(terminal, "logins"), "utf8"), before);
+  assert.doesNotMatch(await readFile(join(home, "calls"), "utf8"), /fixture-/);
+  delete process.env.OMP_PROFILE;
+  await assert.rejects(ompAuth(home, { op: "omp-auth-import" }), /same OMP profile/);
 });
