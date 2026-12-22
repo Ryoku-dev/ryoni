@@ -1230,7 +1230,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   });
   const tracked = workspaceStatus?.git?.changes;
   const changes = tracked?.count ? tracked : undefined;
-  // The card after a turn counts that turn's files, the header every file this chat wrote.
+  // The card after a turn that wrote files and the header both count every file this chat wrote.
   // The rest of the project's diff is the owner's and stays out of both.
   const turnChanges = changes && workspaceStatus ? cardChanges(changes, messages, workspaceStatus.cwd) : undefined;
   const chatChanges = changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "all") : undefined;
