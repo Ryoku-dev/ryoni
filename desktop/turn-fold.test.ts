@@ -302,9 +302,11 @@ test("a denied step is a row that says Denied by you", () => {
   assert.equal(stays(tool("ran")), false);
 });
 
-test("a failed Doctor row hides the sandbox and raw paths", () => {
+test("a failed Doctor or workspace row hides the sandbox and tool names", () => {
   assert.equal(failureReason("ryoni_doctor", "this sandbox may only read /home"), "Doctor could not run here");
   assert.equal(failureReason("ryoni_doctor", "ENOENT: no such file or directory, open '/x/y'"), "Doctor could not run here");
   assert.equal(failureReason("ryoni_doctor", "This chat has read-only access, so nothing can be repaired here."), undefined);
+  assert.equal(failureReason("ryoni_workspace", 'Validation failed for tool "ryoni_workspace": - topic: must be'), "Could not read the workspace");
+  assert.equal(failureReason("bash", "Validation failed for tool bash"), "Could not run that step");
   assert.equal(failureReason("bash", "exit 1"), undefined);
 });

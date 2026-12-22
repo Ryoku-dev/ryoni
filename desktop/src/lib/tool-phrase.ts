@@ -118,5 +118,7 @@ export const doctorTarget = (summary?: string) => summary?.split(" ").slice(1).j
 export function failureReason(name: string, error?: string) {
   if (!error) return undefined;
   if (name === "ryoni_doctor" && /sandbox|may only read|ENOENT|EACCES|EPERM|no such file/i.test(error)) return "Doctor could not run here";
+  const invalid = /^Validation failed for tool "?([\w-]+)"?/i.exec(error);
+  if (invalid) return invalid[1] === "ryoni_workspace" ? "Could not read the workspace" : "Could not run that step";
   return undefined;
 }
