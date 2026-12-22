@@ -250,6 +250,8 @@ test("Settings keeps navigation light and opens search results and legacy links"
       await read(() => [...document.querySelectorAll('.omp-trash button')].find(b => b.textContent === 'Show files')?.click());
       const shown = await read(() => window.trashActions.find(request => request.op === 'omp-chat-show-trash')?.chatId);
       const restoreVariants = await read(() => [...document.querySelectorAll('.omp-trash .row-actions button')].filter(b => b.textContent === 'Restore').map(b => b.dataset.variant));
+      const deleteVariants = await read(() => [...document.querySelectorAll('.omp-trash .row-actions button')].filter(b => b.textContent === 'Delete now' || b.textContent === 'Remove').map(b => b.dataset.variant));
+      const subtitles = await read(() => [...document.querySelectorAll('.settings-subtitle')].map(h => h.textContent));
       const multi = await read(() => {
         const boxes = [...document.querySelectorAll('.omp-trash input[type=checkbox]')];
         boxes.slice(0, 2).forEach(box => box.click());
@@ -285,13 +287,13 @@ test("Settings keeps navigation light and opens search results and legacy links"
           await wait(400);
           if (!await read(() => document.querySelector('.omp-trash')?.innerText.includes('Needs attention'))) throw Error('Attention row is missing');
           writeFileSync(capture + '/attention-' + name + '.png', (await web.capturePage()).toPNG());
-          await read(() => [...document.querySelectorAll('.omp-trash li')].at(-1).querySelector('[data-variant=destructive-outline]').click());
+          await read(() => [...[...document.querySelectorAll('.omp-trash li')].at(-1).querySelectorAll('.row-actions button')].find(b => b.textContent === 'Delete now' || b.textContent === 'Remove').click());
           await wait(350);
           if (!await read(() => document.querySelector('[role=alertdialog]')?.innerText.includes('Recover this chat'))) throw Error('Purge confirm is missing');
           writeFileSync(capture + '/purge-confirm-' + name + '.png', (await web.capturePage()).toPNG());
         }
       }
-      console.log(JSON.stringify({ jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged, restoreVariants }));
+      console.log(JSON.stringify({ jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter, cancelledFocus, shown, purged, restoreVariants, deleteVariants, subtitles }));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
@@ -301,9 +303,11 @@ test("Settings keeps navigation light and opens search results and legacy links"
   // Assert the cost drivers directly. Wall-clock frame timings vary with machine load.
   const wide = { hovered: true, label: true, tooltip: null, backdrop: "none" };
   const { jumped, samples, result, row, loading, links, omp, viewport, privacy, focused, notes, trash, prompt, disabled, failedPurge, trashAfter,
-    cancelledFocus, shown, purged, restoreVariants } = JSON.parse(output.trim());
+    cancelledFocus, shown, purged, restoreVariants, deleteVariants, subtitles } = JSON.parse(output.trim());
   assert.deepEqual(samples, [wide, { tabsHidden: true, select: true }, wide]);
-  assert.ok(restoreVariants.length && restoreVariants.every(variant => variant === "default"), "Restore is the row's one solid action: " + restoreVariants);
+  assert.ok(restoreVariants.length > 1 && restoreVariants.every(variant => variant === "outline"), "a list of chats shows no column of solid Restore buttons: " + restoreVariants);
+  assert.ok(deleteVariants.length && deleteVariants.every(variant => variant === "ghost-muted"), "Delete now is plain: " + deleteVariants);
+  assert.ok(subtitles.includes("Chat history") && !subtitles.includes("Project history"), "the chat settings heading reads Chat history: " + subtitles);
   assert.equal(result, "Settle inactive chats");
   assert.deepEqual(row, { visible: true, title: "Chat", grid: "grid", rightAligned: true, contentWidth: true });
   assert.deepEqual(loading, { label: "Loading settings", bars: 6, animations: 0 });

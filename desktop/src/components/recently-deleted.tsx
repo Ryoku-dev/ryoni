@@ -113,12 +113,13 @@ export function RecentlyDeleted({ call, hiddenProjects }: { call: EngineCall; hi
           </label>
           <span className="row-actions">
             {row.attention && <Button size="compact" variant="ghost-muted" disabled={busy} onClick={() => void showFiles(row.id)}>Show files</Button>}
-            {(!row.attention || row.canPurge) && <Button size="compact" variant="destructive-outline" disabled={busy}
+            {(!row.attention || row.canPurge) && <Button size="compact" variant="ghost-muted" disabled={busy}
               ref={button => { if (button) purgeButtons.current.set(row.id, button); else purgeButtons.current.delete(row.id); }}
               onClick={() => { setError(""); afterPurge.current = () => purgeButtons.current.get(row.id)?.focus(); setConfirm(row); }}>
               {row.own ? "Delete now" : "Remove"}
             </Button>}
-            <Button size="compact" disabled={busy} onClick={() => void restore([row.id])}
+            {/* One solid action per screen: a longer list keeps its solid Restore for the footer's choice. */}
+            <Button size="compact" variant={rows.length > 1 ? "outline" : "default"} disabled={busy} onClick={() => void restore([row.id])}
               ref={button => { if (button) restoreButtons.current.set(row.id, button); else restoreButtons.current.delete(row.id); }}>Restore</Button>
           </span>
           {row.attention && <small className="omp-trash-reason">{row.attentionReason ?? "An earlier change did not finish. Check this chat’s files."}</small>}
