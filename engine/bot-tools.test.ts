@@ -427,3 +427,11 @@ test("one shell command asks once, through the approval card and not a chat dial
   assert.equal(cards.length, 1, "the owner sees one card");
   assert.deepEqual(dialogs, [], "the live chat gets no second dialog for the same command");
 });
+
+test("an approval frame the card cannot answer still reaches the chat", async () => {
+  const { cardAnswers } = await import("./src/bot-tool-approval");
+  const frame = { type: "extension_ui_request", method: "select", approval: true };
+  assert.equal(cardAnswers({ ...frame, id: "ask-1" }), true, "the card answers an ordinary ask, so the chat skips it");
+  assert.equal(cardAnswers({ ...frame, id: "x".repeat(181) }), false, "an id the card ignores is left to the chat");
+  assert.equal(cardAnswers(frame), false, "and so is one with no id");
+});

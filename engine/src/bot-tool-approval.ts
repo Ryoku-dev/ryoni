@@ -3,6 +3,11 @@ import { approveConversationAction } from "./conversation-approvals";
 import type { OmpClient, OmpFrame } from "./harness/omp/client";
 import { approveOwnTool } from "./chat/host-tools";
 
+/** The approval frames the card answers. The live chat skips exactly these, so none goes unasked. */
+export const cardAnswers = (frame: { type?: unknown; id?: unknown; method?: unknown; approval?: unknown }) =>
+  frame.type === "extension_ui_request" && typeof frame.id === "string" && !!frame.id && frame.id.length <= 180
+  && frame.method === "select" && frame.approval === true;
+
 export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Thread, signal: AbortSignal, memory = false) {
   const pending = new Map<string, AbortController>();
   // A denied call comes back denied while the bot keeps the same access, so a retry does not ask the owner again.
@@ -13,8 +18,8 @@ export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Threa
       pending.get(frame.targetId)?.abort();
       return;
     }
-    if (!frame.id || frame.id.length > 180 || frame.method !== "select" || frame.approval !== true) return;
-    const id = frame.id;
+    if (!cardAnswers(frame)) return;
+    const id = frame.id as string;
     if (pending.has(id)) return;
     const options = Array.isArray(frame.options) ? frame.options : [];
     const allow = options.includes("Approve Once") ? "Approve Once" : options.includes("Approve") ? "Approve" : undefined;

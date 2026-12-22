@@ -13,7 +13,7 @@ import { readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botModelSelection, openBotSession } from "./harness/omp/models/connections";
 import { runBotHarness, ryoniOpensWith } from "./harness/registry";
-import { watchBotToolApprovals } from "./bot-tool-approval";
+import { cardAnswers, watchBotToolApprovals } from "./bot-tool-approval";
 import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
@@ -77,8 +77,9 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const desktopKey = `bot:${thread.id}`;
   const unsubscribe = client.subscribe(frame => {
     if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") forgetDesktop(desktopKey);
-    // The approval card answers this command, so the chat gets no dialog for it too.
-    if (!(kit.approvalUi && frame.type === "extension_ui_request" && frame.method === "select" && frame.approval === true)) live?.frame(frame);
+    // The approval card answers this command, so the chat gets no dialog for it too. A frame the card
+    // watcher ignores (no usable id) still reaches the chat, or the bot would wait with no prompt.
+    if (!(kit.approvalUi && cardAnswers(frame))) live?.frame(frame);
   });
   const stopApprovals = kit.approvalUi ? watchBotToolApprovals(client, bot, thread, stop, tools.some(tool => tool.name === "ryoni_remember")) : undefined;
   const abortClient = () => { void closeBotClient(warm); };
