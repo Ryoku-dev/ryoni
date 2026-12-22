@@ -1348,6 +1348,28 @@ test("a click after a long thought is judged on the screen as it is by then, and
   assert.match(told, /Click it first/);
   assert.equal(ran.length, 1);
 });
+test("a push, an answer to an invitation and an address in one word are the owner's", () => {
+  const press = (app: string, role: string, name: string, beside: Control[] = []) => { const control = { ...button("e9", name, 400), role }; return risk(parseStep("click e9"), { look: screen([...(app === "firefox" ? [{ role: "document web", name: "Calendar" }] : []), ...beside, control], { windows: [{ id: "a1", app, title: "x", focused: true }] }) }, control)?.hand; };
+  for (const name of ["Git: Push", "Git: Push, recently used", "Git: Push (Force)", "Git: Sync", "Git: Commit & Push"]) for (const role of ["list item", "menu item", "button"]) assert.ok(press("code", role, name), `${role} ${name}`);
+  for (const name of ["Push…", "Push Branch", "Git Push", "Sync Changes 2↑"]) for (const role of ["menu item", "button"]) assert.ok(press("org.gnome.Builder", role, name), `${role} ${name}`);
+  for (const name of ["Clear Undo History", "Overwrite File", "Format storage volume", "Restore this snapshot now!", "Free Up Disk Space", "Clean up project", "Run Executable", "Install updates"]) for (const role of ["menu item", "button"]) assert.ok(press("org.some.App", role, name), `${role} ${name}`);
+  for (const [role, name] of [["list item", "Push It"], ["list item", "Git: Show Output"], ["button", "Push notifications"], ["list item", "Trash"]]) assert.equal(press("code", role, name), undefined, name);
+  const yes = button("e1", "Yes");
+  for (const role of ["button", "link"]) { assert.ok(press("firefox", role, "No", [yes])); assert.ok(press("firefox", role, "Maybe", [yes])); assert.ok(press("firefox", role, "Yes, cancel")); }
+  assert.equal(press("firefox", "button", "Maybe later"), undefined);
+  assert.equal(press("firefox", "button", "No"), undefined);
+  for (const path of ["deleteaccount", "deletepost.php?id=4", "sendmoney", "makepayment", "placeorder", "buynow", "x?action=del", "a/b/pull/4/merge"]) assert.ok(risk(parseStep(`open https://x.org/${path}`), { look: screen([]) })?.refuse, path);
+  for (const what of ["mailto:a@b.org?subject=delete", "file:///home/x/delete.txt", "https://x.org/noticias-del-dia"]) assert.equal(risk(parseStep(`open ${what}`), { look: screen([]) }), undefined, what);
+});
+test("what moved since the last reading is looked up again before it is clicked", async () => {
+  const ran: string[] = [];
+  let looks = 0;
+  const look = async () => { looks++; return screen([button("e1", "Open"), { ...button("e2", "file 2", 300), role: "list item" }]); };
+  await computerTask("Open it", { ...setup([turn(act("click e1\nscroll down 5\ndouble e2")), done("Opened.")]), hands: { ...fakeHands(ran, { double: undefined } as any), look }, wait: 3000 });
+  await computerSettled();
+  assert.equal(ran.length, 3);
+  assert.ok(looks >= 3, String(looks));
+});
 test("a clock in the button's name is not a press, and neither is a desktop without a window", async () => {
   let left = 60;
   const look = async () => { left = left > 10 ? left - 1 : 60; return screen([button("e1", `Complete purchase (0:${String(left).padStart(2, "0")})`)], { windows: [{ id: "a1", app: "firefox", title: "Shop", focused: true }] }); };

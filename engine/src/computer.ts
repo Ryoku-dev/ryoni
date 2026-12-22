@@ -526,7 +526,7 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   await ownerDone(run, window, hold);
   if (said === "yes" || said === "pressed") {
     // Their word is not proof: what was typed is forgotten once its field is seen without it. A command line is read anew each time.
-    const now = run.look!, sent = typing || field && now.window === window && !now.controls.some(c => c.role === field.role && c.name === field.name && c.value?.includes(typed!));
+    const now = run.look!, sent = typing && !field || field && now.window === window && !now.controls.some(c => c.role === field.role && c.name === field.name && c.value?.includes(typed!));
     if (sent) { run.typed = undefined; run.edited = task.filled = false; }
     else if (run.typed) { run.typed = " "; run.edited = true; }
   }
@@ -557,8 +557,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   // is whatever lies under it by now. None of these is judged on an old reading.
   const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
   const front = run.look?.windows.find(w => w.focused)?.id, clipboard = step.do === "key" && pastes(step.keys) || undefined;
-  // the owner may have filled something in while the model was thinking
-  const old = "target" in step && step.do !== "hover" && Date.now() - run.readAt! > 1000;
+  // the owner may have filled something in while the model was thinking, and a step before can have moved what is clicked
+  const old = "target" in step && step.do !== "hover" && (Date.now() - run.readAt! > 1000 || run.moved && step.do !== "set");
   if (!run.look || clipboard || old || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
     || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure && Date.now() - run.readAt! < 600) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || step.do === "type" && run.look.typing)
     await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
