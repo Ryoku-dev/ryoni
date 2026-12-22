@@ -180,7 +180,7 @@ test("a tool line from the installer never reaches the owner", () => {
     assert.equal(oniSetupFailure("install", `noise\n${raw}\n`),
       "Oni Helper did not finish installing. Press Install Oni Helper again, or restart Ryoni.");
   assert.equal(oniSetupFailure("remove", "OSError: [Errno 13] Permission denied: '/home/some/x'"),
-    "Oni Helper was not removed. Press Remove again, or restart Ryoni.");
+    "Oni Helper was not uninstalled. Press Uninstall again, or restart Ryoni.");
   // Every sentence ends in a control the owner can press on this page.
   assert.equal(oniSetupFailure("start", "boom"), "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.");
   assert.equal(oniSetupFailure("update", "boom"), "Oni Helper did not update. Press Update Helper, or restart Ryoni to try again.");

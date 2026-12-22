@@ -56,7 +56,7 @@ const oniFailures: Record<OniSetup, string> = {
   install: "Oni Helper did not finish installing. Press Install Oni Helper again, or restart Ryoni.",
   update: "Oni Helper did not update. Press Update Helper, or restart Ryoni to try again.",
   start: "Oni Helper did not start. Press Start Oni Helper again, or restart Ryoni.",
-  remove: "Oni Helper was not removed. Press Remove again, or restart Ryoni.",
+  remove: "Oni Helper was not uninstalled. Press Uninstall again, or restart Ryoni.",
 };
 
 export function oniSetupFailure(action: OniSetup, stderr: string) {
