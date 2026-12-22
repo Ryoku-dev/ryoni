@@ -106,6 +106,7 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         const page = document.querySelector(".settings-page-scroll");
         const fits = page.scrollWidth <= page.clientWidth;
         (await find('.ryoni-connections [data-variant="ghost-destructive"]:enabled')).click();
+        (await find('.settings-confirm-popup [data-variant="destructive"]')).click();
         await until(() => draft.missingModel);
         (await find('[role="tab"][aria-label="Other agents"]')).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
         const addAgent = (await find('.acp-agents .settings-section-heading p')).textContent;

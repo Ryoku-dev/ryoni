@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import type { EngineCall } from "../engine-api";
 import { Button } from "../ui/button";
+import { SettingsDialog } from "../ui/settings-dialog";
 import { emberPlanPage, signInProviders, type CatalogEntry, type HarnessRequest, type HarnessStatus, type SignIn } from "./harness-api";
 
 /** Connect one provider from Settings › Models: a key, a sign-in, Ember or a local server. */
@@ -12,6 +13,7 @@ export function RyoniConnections({ entry, row, busy, change, call, refresh, mode
 }) {
   const provider = entry.id, name = entry.name;
   const [notice, setNotice] = useState("");
+  const [deleting, setDeleting] = useState(false);
   const saved = entry.connected || row.connections?.includes(provider);
   const local = provider === "local";
   const localModel = row.models.find(item => item.provider === "local");
@@ -89,8 +91,13 @@ export function RyoniConnections({ entry, row, busy, change, call, refresh, mode
       {ember && !saved && <Button size="sm" variant="ghost" onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>What Ryoku Ember gives you</Button>}
       {!keyless && !ember && <Button type="submit" size="sm" variant={signInLabel ? "ghost" : undefined} disabled={busy}>{local ? "Save" : saved ? "Replace key" : "Save key"}</Button>}
       {entry.signup && !saved && !ember && !local && mode !== "plan" && <Button size="sm" variant="ghost-muted" onClick={() => void window.ryoni?.openDocumentLink(entry.signup!)}>Get a key</Button>}
-      {saved && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={disconnect}>Delete</Button>}
+      {saved && <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={() => setDeleting(true)}>Delete</Button>}
     </div>
+    {deleting && <SettingsDialog open title={`Delete the ${name} key?`} description="This deletes the saved API key for good. It cannot be undone."
+      close={() => setDeleting(false)} footer={<>
+        <Button size="sm" variant="ghost-muted" onClick={() => setDeleting(false)}>Cancel</Button>
+        <Button size="sm" variant="destructive" onClick={() => { setDeleting(false); void disconnect(); }}>Delete key</Button>
+      </>}>{null}</SettingsDialog>}
     {waiting && <div className="ryoni-signin" role="status">
       {signin.userCode ? <p>Enter <strong className="ryoni-signin-code">{signin.userCode}</strong> on the page that opened. If it did not open, go to <code>{signin.url}</code></p>
         : <p>Finish signing in in your browser. If it did not open, copy this link: <code>{signin.url}</code></p>}

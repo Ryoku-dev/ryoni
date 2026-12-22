@@ -37,18 +37,21 @@ test("Disconnect on its removal dialog is a destructive button, not the accent o
   assert.match(read("components/bot-connectors.tsx"), /<Button size="sm" variant="destructive"[^\n]*>Disconnect<\/Button>/);
 });
 
-// A saved key, login or custom provider is gone for good, so each Delete asks once first.
+// A saved key, sign-in or custom provider is gone for good, so each Delete asks once first.
 const fixture = `
   import { createRoot } from "react-dom/client";
   import { SearchSettings } from "./src/components/browser-native-settings";
   import { CloudVoiceSettings } from "./src/components/cloud-voice-settings";
   import { ModelPool } from "./src/components/model-pool";
   import { CustomProviders } from "./src/harness/custom-providers";
+  import { RyoniConnections } from "./src/harness/ryoni-connections";
   import "./src/styles.css";
   window.actions = [];
   const member = { id: "groq", name: "Groq", tier: "free", on: true, direct: false, gateway: true, keyed: true, models: [], available: [],
     state: "ready", today: { requests: 0, input: 0, output: 0, failures: 0, served: 0 } };
-  const pool = { running: true, order: ["groq"], members: [member], log: [], totals: { requests: 0, rescued: 0, input: 0, output: 0, since: 0 } };
+  // a paid member's Remove deletes its saved key too
+  const paid = { ...member, id: "acme", name: "Acme", tier: "paid" };
+  const pool = { running: true, order: ["groq", "acme"], members: [member, paid], log: [], totals: { requests: 0, rescued: 0, input: 0, output: 0, since: 0 } };
   const call = async action => {
     window.actions.push(action);
     if (action.op === "pool" || action.op === "pool-set") return { pool };
@@ -69,6 +72,9 @@ const fixture = `
   mount("voice", <CloudVoiceSettings provider="openai" selectModel={() => {}} onReady={() => {}} />);
   mount("pool", <ModelPool call={call} />);
   mount("custom", <CustomProviders entries={entries} row={row} busy={false} change={async action => { window.actions.push(action); return true; }} call={call} refresh={() => {}} />);
+  const keyEntry = { id: "acmekey", name: "Acme Key", key: true, models: 1, source: "ryoni", connected: true };
+  mount("ryoni", <RyoniConnections entry={keyEntry} row={{ ...row, connections: ["acmekey"] }} busy={false}
+    change={async action => { window.actions.push(action); return true; }} call={call} refresh={() => {}} />);
 `;
 
 test("each saved key, login and custom provider deletes only after a confirm", async t => {
@@ -81,7 +87,7 @@ test("each saved key, login and custom provider deletes only after a confirm", a
     build: { outDir: home, lib: { entry, name: "DeleteTest", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
   });
   await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css">'
-    + '<div id="search"></div><div id="voice"></div><div id="pool"></div><div id="custom"></div><script src="render.js"></script>');
+    + '<div id="search"></div><div id="voice"></div><div id="pool"></div><div id="custom"></div><div id="ryoni"></div><script src="render.js"></script>');
   await writeFile(join(home, "test.cjs"), `
     const { app, BrowserWindow } = require("electron");
     app.whenReady().then(async () => {
@@ -104,10 +110,12 @@ test("each saved key, login and custom provider deletes only after a confirm", a
           voice: { open: ["Delete"], done: a => a.op === "voice-key" && a.key === null, name: "OpenAI" },
           pool: { open: ["Open Groq", "Delete key"], done: a => a.op === "pool-set" && a.forget, name: "Groq" },
           custom: { open: ["Delete"], done: a => a.op === "harness-disconnect" && a.provider === "custom.old", name: "Old server" },
+          paid: { root: "pool", open: ["Open Acme", "Remove"], close: "Close Acme", done: a => a.op === "harness-disconnect" && a.provider === "acme", name: "Acme" },
+          ryoni: { open: ["Delete"], done: a => a.op === "harness-disconnect" && a.provider === "acmekey", name: "Acme Key" },
         };
         const results = {};
         for (const [id, item] of Object.entries(cases)) {
-          const root = document.getElementById(id);
+          const root = document.getElementById(item.root ?? id);
           const ask = async () => { for (const label of item.open) (await until(() => button(root, label) && !button(root, label).disabled && button(root, label), id + ": " + label)).click(); return until(popup); };
           let dialog = await ask();
           const early = window.actions.some(item.done);
@@ -116,6 +124,7 @@ test("each saved key, login and custom provider deletes only after a confirm", a
           await until(() => !popup());
           const afterEscape = window.actions.some(item.done);
           if (id === "pool") button(root, "Close Groq")?.click();
+          if (item.close) button(root, item.close)?.click();
           dialog = await ask();
           const text = dialog.textContent;
           const confirm = [...dialog.querySelectorAll("button")].find(b => b.dataset.variant === "destructive");
@@ -133,7 +142,7 @@ test("each saved key, login and custom provider deletes only after a confirm", a
   });
   const results = JSON.parse(output.trim().split("\n").at(-1));
   const expected = { early: false, afterEscape: false, named: true, final: true, destructive: true };
-  assert.deepEqual(results, { search: expected, voice: expected, pool: expected, custom: expected });
+  assert.deepEqual(results, { search: expected, voice: expected, pool: expected, custom: expected, paid: expected, ryoni: expected });
 });
 
 test("Oni Helper removal says Uninstall, since it takes software off the computer", () => {

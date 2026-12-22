@@ -239,6 +239,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
   const [over, setOver] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const paid = provider.tier === "paid";
   const usable = member.keyed;
   const offeredHere = member.available.length ? member.available : provider.models;
@@ -322,12 +323,19 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
         <Button size="sm" variant="ghost-muted" disabled={first} onClick={up} aria-label="Move up"><ArrowUpIcon /></Button>
         <Button size="sm" variant="ghost-muted" disabled={last} onClick={down} aria-label="Move down"><ArrowDownIcon /></Button>
         {!paid && member.keyed && <Button size="sm" variant="ghost-destructive" onClick={() => setDeleting(true)}>Delete key</Button>}
-        {remove && <Button size="sm" variant="ghost-destructive" onClick={remove}>{member.subscription ? "Sign out" : "Remove"}</Button>}
+        {remove && <Button size="sm" variant="ghost-destructive" onClick={() => setRemoving(true)}>{member.subscription ? "Sign out" : "Remove"}</Button>}
       </div>
       {deleting && <SettingsDialog open title={`Delete the ${provider.name} key?`} description="This deletes the saved API key for good. It cannot be undone."
         close={() => setDeleting(false)} footer={<>
           <Button size="sm" variant="ghost-muted" onClick={() => setDeleting(false)}>Cancel</Button>
           <Button size="sm" variant="destructive" onClick={() => { setDeleting(false); void change({ forget: true }); }}>Delete key</Button>
+        </>}>{null}</SettingsDialog>}
+      {/* a paid member's Remove or Sign out also deletes its saved key or sign-in */}
+      {removing && remove && <SettingsDialog open title={member.subscription ? `Sign out of ${provider.name}?` : `Remove ${provider.name}?`}
+        description={member.subscription ? "This deletes the saved sign-in. It cannot be undone; sign in again to use it." : "This deletes the saved API key for good. It cannot be undone."}
+        close={() => setRemoving(false)} footer={<>
+          <Button size="sm" variant="ghost-muted" onClick={() => setRemoving(false)}>Cancel</Button>
+          <Button size="sm" variant="destructive" onClick={() => { setRemoving(false); remove(); }}>{member.subscription ? "Sign out" : "Remove"}</Button>
         </>}>{null}</SettingsDialog>}
       {result && result !== "running" && <TestResult result={result} />}
     </div>}
