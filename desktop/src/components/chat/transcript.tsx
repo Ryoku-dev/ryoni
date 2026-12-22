@@ -16,7 +16,7 @@ import { MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
-import { actionPhrase, commandExit, commandPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, reportsAnAction, toolPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -49,6 +49,7 @@ function stepAction(row: OmpActivity, live: boolean) {
 
 function name(row: OmpActivity) {
   const live = row.state === "running";
+  if (row.kind === "tool" && row.denied) return deniedPhrase(row.name);
   if (row.kind === "reasoning") return live ? "Thinking" : "Reasoning";
   if (row.kind === "subagent") return agentLabel(row.name);
   if (stepAction(row, live)) return surfaces.get(row.name)
@@ -623,7 +624,7 @@ function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }:
       <summary><ChevronRight size={13} /><span>{part.items.length ? labelsForActivity(part.items) : "Reasoning"}</span></summary>
       <div className="turn-fold-body">{part.parts.map(step => step.kind === "activity"
         ? <OmpTranscriptActivity key={step.id} items={[step.activity]} chatId={chatId} />
-        : <div key={step.id} className="omp-live-thoughts">{step.text}</div>)}</div>
+        : <LiveReasoning key={step.id} text={step.text} thinking={false} />)}</div>
     </details>;
     if (part.kind === "text") previousReasoning = undefined;
     if (part.kind === "thinking") {

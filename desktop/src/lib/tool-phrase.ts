@@ -86,3 +86,9 @@ export function toolPhrase(name: string, visual?: string, live = true) {
   if (visual && surfaces[visual]) return surfaces[visual][step];
   return tools[name]?.[step] ?? `${live ? "Using" : "Used"} ${name.replaceAll("_", " ")}`;
 }
+
+const verbs: Record<string, string> = { bash: "run", write: "write", edit: "edit" };
+const verbFor = (name: string) => verbs[name] ?? `use ${name.replaceAll("_", " ")}`;
+
+/** A step the owner said no to never happened, so it must not read in the past tense. */
+export const deniedPhrase = (name: string) => `Did not ${verbFor(name)}${name === "write" || name === "edit" ? " a file" : name === "bash" ? " a command" : ""}`;
