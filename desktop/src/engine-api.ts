@@ -136,6 +136,8 @@ export interface ComputerResult {
   question?: string;
   // the question is whether one step may run: yes or no answers it
   approve?: boolean;
+  // the last press is the owner's own: they make it, then the task goes on
+  hand?: boolean;
   // showing the owner how instead of doing it
   mode?: "show";
   // the last steps in plain words, newest last

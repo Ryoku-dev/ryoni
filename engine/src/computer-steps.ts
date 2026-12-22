@@ -24,8 +24,6 @@ export interface Look {
   cut?: boolean;
   /** the SHA-256 of the clipboard's text; only when asked for */
   clip?: string;
-  /** the mean colour of each patch of the window, three bytes each in base64; only when asked for */
-  colors?: string;
 }
 
 export type Target = { ref: string } | { name: string } | { at: Point; label?: string };
@@ -46,8 +44,8 @@ export class HandsHeld extends Error {
   constructor(readonly by: "busy" | "stopped", message: string) { super(message); }
 }
 
-/** A tool only one desktop has. `asks` returns the question the owner must answer yes to first. */
-export type HandTool = AgentTool<any> & { asks?: (params: any) => string | undefined };
+/** A tool only one desktop has. `asks` returns the question the owner must answer yes to first, `refuses` why this is theirs to do. */
+export type HandTool = AgentTool<any> & { asks?: (params: any) => string | undefined; refuses?: (params: any) => string | undefined };
 
 /**
  * The hands on one kind of desktop. The loop, the safety rules and the UI are
@@ -56,15 +54,15 @@ export type HandTool = AgentTool<any> & { asks?: (params: any) => string | undef
 export interface ComputerHands {
   /** What the model should know about this desktop, in a few lines. */
   guide(): Promise<string>;
-  look(options: { window?: string; picture?: boolean; settle?: boolean; colors?: boolean; clipboard?: boolean; zoom?: number[] }, signal?: AbortSignal): Promise<Look>;
+  look(options: { window?: string; picture?: boolean; settle?: boolean; clipboard?: boolean; zoom?: number[] }, signal?: AbortSignal): Promise<Look>;
   /** Run one step; names were already turned into refs. Throws when it could not, HandsHeld when the owner holds it back. */
   act(step: Step, signal?: AbortSignal): Promise<string>;
   /** The words in the newest picture, for windows that list no controls. */
   words?(signal?: AbortSignal): Promise<Control[]>;
   tools(): Promise<HandTool[]>;
   /** Show the owner what is going on, outside Ryoni's own window. */
-  status?(status: { id: string; state: string; pill: string; title: string; goal: string; detail: string; say?: string; approve?: boolean; updated: number }): Promise<unknown> | void;
-  /** Point the owner at a control they are asked about, touching nothing. */
+  status?(status: { id: string; state: string; pill: string; title: string; goal: string; detail: string; say?: string; approve?: boolean; hand?: boolean; updated: number }): Promise<unknown> | void;
+  /** Point the owner at a control they are to press, after bringing it into view. */
   point?(target: Target): Promise<unknown>;
   /** What the desktop's own model calls used since then, for the usage log. */
   spent?(since: number): Promise<{ calls: number; inputTokens: number }>;

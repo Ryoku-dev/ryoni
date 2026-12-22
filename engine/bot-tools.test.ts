@@ -197,6 +197,7 @@ const bash = { name: "bash", args: { command: "df -h /" } };
 const reason = "Only the screen shows the rendered result.";
 for (const [name, kind, first, refusal] of [
   ["reason is required", "chat", screenCall("screen.capture"), /reason/],
+  ["a click from a chat is the owner's", "chat", screenCall("pointer.click", reason), /the owner makes it/],
   ["unattended screen is blocked", "unattended", screenCall("pointer.click", reason), /nobody is watching/],
   ["reference IDs are not operations", "chat", screenCall("ryoku.ryoku-volume.down"), /Super\+K/],
 ] as const) {

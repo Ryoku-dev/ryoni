@@ -6,6 +6,8 @@ import { OmpError } from "../../harness/omp/client";
 import type { HostTool } from "../../chat/host-tools";
 import type { ScreenUse } from "../../bot-kit";
 import { localCommand } from "../../commands";
+import { onlyReads } from "../../computer-safety";
+import { ownersOwn } from "./computer";
 import { ryokuHere, ryokuNative } from "./ryoku-native";
 
 export function toolLadder(kit: { shell: boolean; web: boolean; screen: ScreenUse }): string {
@@ -14,7 +16,7 @@ export function toolLadder(kit: { shell: boolean; web: boolean; screen: ScreenUs
     kit.shell && "When search finds no operation, use bash or read a file. Super+K reference commands run with bash. Never type commands into a terminal window.",
     kit.web && "For the web: use web_search and read pages headless when possible.",
     kit.screen === "off" ? "Screen, pointer, ui and keyboard operations are off in runs nobody is watching. Report what you cannot do."
-      : "Last: use screen, pointer, ui or keyboard only if nothing above works. First write one line saying why and pass it as reason." + (kit.screen === "ask" ? " Screen control asks the owner first." : ""),
+      : "Last: use screen, pointer, ui or keyboard only if nothing above works. First pass one line saying why as reason. Clicks and keys are the owner's." + (kit.screen === "ask" ? " Screen control asks the owner first." : ""),
   ].filter(Boolean).map((step, i) => `${i + 1}. ${step}`);
   return ["Pick the most direct way to do a task, in this order:", ...steps,
     "State gives exact window and workspace IDs. Preview desktop settings changes. Tell the user before requesting a desktop change and wait for their decision. If a change is denied or refused, explain why and do not try it another way. Only do the user's requested work."].join("\n");
@@ -58,6 +60,17 @@ const command = (args: string[], signal?: AbortSignal) => localCommand("ryoku", 
 
 export function isScreenControl(id: string) {
   return /^(pointer|ui|screen)\./.test(id) || ["keyboard.key", "keyboard.type", "terminal.type"].includes(id);
+}
+
+/**
+ * A chat's click names a place or a number and its keys go wherever the focus is, so none can be told
+ * from the press that sends, pays or deletes. That one is the owner's; a desktop task checks each step.
+ */
+export function leftToOwner(operation: string, args: string[]): string | undefined {
+  if (/^(?:pointer\.(?:click|double-click|triple-click|middle-click|drag)|ui\.(?:click|action)|keyboard\.(?:key|type))$/.test(operation)) return "A click or a key from a chat can be the one that sends, pays or deletes, so the owner makes it. Fill fields with ui.set, then say what is ready and which button to press. For more than that, tell them to start a task under Desktop in the side panel. Do not retry it.";
+  if (operation !== "terminal.type") return ownersOwn({ operation, args });
+  const [, text = "", then] = args;
+  return text.trim().length < 2 || then === "enter" && !onlyReads(text) ? "What that runs or answers is the owner's to press. Type the command with nothing as the last argument, then ask them to read it and press Enter." : undefined;
 }
 
 const screenApps = "use apps on screen, last resort";
@@ -341,9 +354,11 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
       if (manifest && !manifest.operations.some(op => op?.id === operation)) {
         throw new OmpError(`That is not a Ryoku operation. A Super+K command from search runs with bash${options.shell ? "." : ", which this run does not have."} Use an operation ID from search. Do not retry it.`);
       }
+      const theirs = input.action === "run" ? leftToOwner(operation, args as string[]) : undefined;
       if (isScreenControl(operation)) {
         const screen = options.screen();
         if (screen === "off") throw new OmpError("Screen control is off in runs nobody is watching. Use an operation, a command or a web tool, or report what you could not do. Do not retry it.");
+        if (theirs) throw new OmpError(theirs);
         const reason = typeof input.reason === "string" ? input.reason.trim() : "";
         if (!reason || reason.length > 200 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(reason)) {
           throw new OmpError("Say in reason, in one line under 200 characters, why no Ryoku operation, shell command or web tool can do this, then call again.");
@@ -359,6 +374,7 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
           catch (error) { if (signal.aborted) screenGrant = undefined; throw error; }
         }
       }
+      if (theirs) throw new OmpError(theirs);
       checkEnabled();
       signal.throwIfAborted();
       const request = await preview(operation, args, signal);

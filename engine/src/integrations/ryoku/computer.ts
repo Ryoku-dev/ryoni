@@ -33,6 +33,14 @@ export async function jevSince(began: number) {
 
 type Content = { type: string; text?: string; data?: string; mimeType?: string }[];
 
+// An operation is another way to do what a click or a key does, so what is the owner's to press is not run here either.
+export function ownersOwn(params: { operation?: unknown; args?: unknown }): string | undefined {
+  const operation = String(params?.operation ?? ""), [first] = Array.isArray(params?.args) ? params.args.map(String) : [];
+  if (operation === "terminal.type") return "Bring that terminal to the front with a window line and use type and key there: only then is what it runs checked.";
+  if (operation === "store.remove" || operation === "manager.app" && first === "remove") return "Removing something is the owner's to do. Open it in Ryostore or RyoManager, then write the click on its Remove button: they are shown what to press.";
+  return undefined;
+}
+
 let hands: ComputerHands | undefined;
 export function ryokuHands(): ComputerHands {
   if (hands) return hands;
@@ -113,12 +121,13 @@ export function ryokuHands(): ComputerHands {
       name: tool.name, label: tool.title ?? tool.name, description: tool.description ?? tool.name,
       parameters: { ...tool.inputSchema, type: "object", properties: tool.inputSchema.properties ?? {} } as any,
       execute: async (_id, params: any, signal) => ({ content: await call(tool.name, params, signal) as any, details: undefined }),
+      ...(/^run/.test(tool.name) ? { refuses: ownersOwn } : {}),
       ...(tool.name === "run_confirmed" ? { asks: (params: any) => `Run ${[params?.operation, ...(params?.args ?? [])].join(" ").slice(0, 400)}?` } : {}),
     })),
     // The pill and the shared task file follow every change; neither is needed
     // for the task to work, so a missing shell is quiet.
-    async status({ id, state, pill, title, goal, detail, say, approve, updated }) {
-      presence.status(JSON.stringify({ state: pill, title, detail, say, approve }));
+    async status({ id, state, pill, title, goal, detail, say, approve, hand, updated }) {
+      presence.status(JSON.stringify({ state: pill, title, detail, say, approve, hand }));
       const runtime = process.env.XDG_RUNTIME_DIR;
       if (!runtime) return;
       const path = join(runtime, "ryoku-agent", "task.json"), temp = `${path}.${process.pid}.tmp`;
