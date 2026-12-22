@@ -718,7 +718,7 @@ test("a yes to a command runs that command, on the line as it was", async () => 
     const options = setup([turn(act("type ls\nkey enter")), done("Listed.")]);
     // their hand on the mouse for a moment does not waste the yes
     const hands = fakeHands(ran, { type: () => { line = "~ $ ls"; }, key: () => { if (!tries++) throw new HandsHeld("busy", "the owner is using the mouse or keyboard"); } });
-    hands.look = async () => screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: image as any, typing: "open" });
+    hands.look = async () => screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: { ...image, data: line } as any, typing: "open" });
     hands.words = async () => [{ role: "screen text", name: line, box: [5, 700, 60, 12] }];
     const task = await computerTask("List it", { ...options, hands, wait: 2000 });
     assert.deepEqual([task.question, task.approve, task.hand], ["Run “ls” in ~?", true, undefined]);
@@ -827,7 +827,7 @@ test("steps that send, pay, delete or sign in are caught by name, in the words o
     assert.ok(asks(button("e1", name)), name);
   for (const name of ["Save member", "Play", "Postcards", "Settings", "Spending", "Forward", "Cancel", "Open"]) assert.equal(asks(button("e1", name)), undefined, name);
   for (const name of ["Repost", "Share now", "Order", "Complete order", "Sell", "Withdraw", "Allow", "Always allow", "Accept", "Merge pull request", "Finish and sign"]) assert.ok(asks(button("e1", name)), name);
-  for (const name of ["My orders", "Order by date", "Merge cells", "Replace all"]) assert.equal(asks(button("e1", name)), undefined, name);
+  for (const name of ["My orders", "Order by date", "Merge cells", "Start"]) assert.equal(asks(button("e1", name)), undefined, name);
   assert.equal(risk({ do: "key", keys: "enter" }, { look: screen([{ ref: "e1", role: "entry", name: "Cell" }, button("e2", "Accept")], { windows: [{ id: "a1", app: "libreoffice-calc", title: "Costs" }] }), focused: { role: "entry", name: "Cell" } }), undefined, "the formula bar of a spreadsheet");
   assert.equal(asks(button("e1", "Accept all"), { look: screen([{ ref: "e9", role: "label", name: "We use cookies" }]) }), undefined, "a cookie banner is no reason to ask");
   for (const name of ["Accept and pay", "Accept & place order", "Allow and send"]) {
@@ -1009,6 +1009,75 @@ test("buttons that delete, pay or send are known in more languages", () => {
   for (const name of ["Reset zoom", "Schedules", "Silver", "Kirimase"]) assert.equal(risk({ do: "click", target: { ref: "e1" } }, { look: screen([]) }, button("e1", name)), undefined, name);
 });
 
+// Found by a reviewer who wrote each of these and saw it run.
+test("no other spelling of a step gets past the rules", async () => {
+  const look = (app: string, controls: Control[], more: Partial<Look> = {}) => screen(controls, { windows: [{ id: "a1", app, title: "x", focused: true }], ...more });
+  const page: Control = { ref: "e9", role: "document web", name: "Shop" }, run = (line: string, look: Look, more = {}, control?: Control) => risk(parseStep(line), { look, ...more }, control);
+  const stops = (why: string, danger: ReturnType<typeof risk>) => assert.ok(danger?.hand || danger?.refuse, why);
+  const question = look("dolphin", [{ role: "dialog", name: "Delete" }, { role: "label", name: "Do you really want to delete 3 files?" }, button("e1", "Delete"), button("e2", "Cancel")]);
+  for (const line of ["key option+d", "key option+enter", "key hyper+d", "key d", "key y", "type y", "key enter 2", "key space 2"]) stops(line, run(line, question));
+  stops("a menu takes a letter", run("key t", look("dolphin", [{ role: "menu item", name: "Move to Trash", box: [5, 5, 90, 20] }])));
+  stops("two presses", run("double e1", look("notes", [button("e1", "Next")]), {}, button("e1", "Next")));
+  assert.equal(run("double e1", look("nautilus", []), {}, { ref: "e1", role: "list item", name: "a.txt" }), undefined);
+  // codes and cards
+  const field = (name: string): Control => ({ ref: "e1", role: "entry", name, box: [80, 200, 200, 30] });
+  for (const name of ["Authentication code", "6-digit code", "Enter code", "Code", "SMS code", "CVV2", "Sicherheitscode", "Código de verificación", "验证码", "API key", "Seed phrase", "Card number", "Пин-код"]) stops(name, run("set e1 493021", look("firefox", [page]), {}, field(name)));
+  for (const name of ["Postal code", "Zip code", "ZIP", "Promo code", "Country code", "Code postal", "Código postal", "Code editor", "Source code", "Search code", "Barcode", "City", "Decode", "Key", "Company"]) assert.equal(run("set e1 0150", look("firefox", [page]), {}, field(name)), undefined, name);
+  // a terminal is not set, and editing keys are not typed
+  const shell = look("org.gnome.Console", [], { typing: "open" });
+  stops("set", run("set e1 ls", shell, { line: "~ $" }, { ref: "e1", role: "terminal" }));
+  stops("backspace", risk({ do: "type", text: "ls\b\brm x" }, { look: shell, line: "~ $" }));
+  stops("delete", risk({ do: "type", text: "\u007f" }, { look: look("nautilus", []) }));
+  for (const line of ["echo !!", "find . -dele\t", "rg --hostname-bin ./x y", "yay -Qs a --pacman ./x", "bat cache --clear", "file -C", "tree -R -H .", "journalctl --cursor-file=/x", "find . -fprintf x y"]) assert.ok(!onlyReads(line), line);
+  for (const line of ["find . -mtime -5 -name '*.ts'", "sort my-notes.txt", "less notes-old.txt", "git log --oneline --since=yesterday", "du -h --max-depth=1", "journalctl -u sshd --no-pager"]) assert.ok(onlyReads(line), line);
+  for (const line of ["sudo rm x #", "echo $", "/usr/bin/evil", "~/bin/deploy"]) assert.ok(!emptyPrompt(line), line);
+  for (const line of ["nero@pc:~/src$", "[nero@pc ~]$", "bash-5.3$", "~ $", "nero@pc /v/t> ", "❯", "➜  src", "root@pc:/#"]) assert.ok(emptyPrompt(line), line);
+  // names
+  const click = (name: string, role = "button", more = {}) => { const control: Control = { ref: "e1", role, name, box: [80, 100, 90, 30] }; return run("click e1", look("firefox", [page, control]), more, control); };
+  for (const name of ["Follow @jack", "like this video along with 12,345 other people", "Join server", "Add friend", "Place bet", "Pledge", "Commit & Push", "Run workflow", "Create release", "PayPal"]) stops(name, click(name));
+  for (const role of ["toggle button", "toggle"]) for (const name of ["Like", "Follow"]) stops(name, click(name, role));
+  for (const role of ["section", "label", "static", "paragraph", "image", "list item"]) for (const name of ["Continue", "Finish", "OK"]) stops(`${role} ${name}`, click(name, role, { filled: true }));
+  for (const name of ["Play", "Next", "Bold", "Reviews", "Size M", "Subtitles", "Likes", "Joined"]) assert.equal(click(name), undefined, name);
+  for (const name of ["Compose", "Inbox", "Search flights", "Apply filters", "Export", "Continue shopping"]) assert.equal(click(name, "button", { filled: true }), undefined, name);
+  for (const name of ["Overwrite", "Replace", "Empty", "Push"]) stops(name, run("click e1", look("org.some.App", [button("e1", name)]), {}, button("e1", name)));
+  // addresses
+  for (const at of ["https://bücher.de/unsubscribe", "https://me@x.de/unsubscribe", "https://x.de?unsubscribe=1", "x.de/unsubscribe.php", "https://x.de/%75nsubscribe", "https://x.de/a?action=trash", "https://x.de/delete_account", "https://x.de/deleteAccount", "https://x.de/sign-out", "https://x.de/accept-invite", "https://x.de/pay?amount=5", "http://192.168.1.1/reboot", "http://localhost:80/shutdown"]) {
+    stops(at, run(`open ${at}`, look("firefox", [page])));
+    stops(at, run("key enter", look("firefox", [page]), { focused: { role: "entry", name: "Search with Google or enter address", value: at, states: ["focused"] } }));
+  }
+  for (const at of ["https://x.de/blog/how-to-delete-a-git-branch-safely", "https://www.google.com/search?q=delete+file", "https://github.com/a/b", "firefox", "/home/a/cancel me.txt", "https://x.de/products?sort=price", "https://en.wikipedia.org/wiki/Payment_card"]) assert.equal(run(`open ${at}`, look("firefox", [page])), undefined, at);
+  // chat apps by another name, and a low field without one
+  for (const app of ["org.gnome.Polari", "hexchat", "im.nheko.Nheko", "org.kde.neochat", "some.new.App"]) stops(app, run("key enter", look(app, [button("e2", "Emoji")]), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 600, 900, 40] } }));
+  assert.equal(run("key enter", look("org.gnome.TextEditor", []), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 40, 900, 640] } }), undefined);
+  stops("a second line break", run("type a\\n\\n", look("org.some.App", [field("Name")]), { focused: field("Name") }));
+});
+
+test("a point is judged by what is there now, not by what the model was shown", async () => {
+  // the page changed while the model was thinking; a window that is a picture changed after the first click
+  let clicks = 0;
+  const next = (name: string) => screen([button("e1", name)]), picture = fakeHands([], { click: () => { clicks++; } });
+  assert.match((await computerTask("Go on", { ...setup([turn(act('click 130,115 "Next"'))]), hands: fakeHands([], {}, [next("Next"), next("Pay now")]), wait: 2000 })).question!, /“Pay now”/);
+  computerControl("cancel");
+  await computerSettled();
+  picture.look = async () => screen([], { picture: { ...image, data: String(clicks) } as any });
+  picture.words = async () => [{ role: "screen text", name: clicks ? "Pay now" : "Next", box: [490, 340, 50, 18] }];
+  await computerTask("Go on", { ...setup([turn(act('click "Next"\nclick "Next"')), done("Stopped.")]), hands: picture, wait: 2000 });
+  await computerSettled();
+  assert.equal(clicks, 1);
+});
+
+test("changing the text before sending it is not sending it", async () => {
+  let value = "Hello Ana, see you", hands = fakeHands([]);
+  hands.look = async () => screen([{ ref: "e1", role: "entry", name: "Message", value, states: ["focused"] }, button("e2", "Send")]);
+  assert.equal((await computerTask("Tell Ana", { ...setup([turn(act(`set e1 ${value}\nclick e2`)), done("Sent.")]), hands, wait: 2000 })).hand, true);
+  value = "Hi Ana, see you";
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.equal(computerStatus()?.hand, true);
+  value = "";
+  await computerSettled();
+  assert.equal(computerStatus()?.reply, "Sent.");
+});
+
 test("only a plain yes is a yes", () => {
   for (const yes of ["yes", "Yes, run it.", "ok go ahead", "sí", "ja, bitte", "はい"]) assert.equal(yesOrNo(yes.replace("run it", "do it"), "Run “ls” in ~?"), "yes", yes);
   for (const no of ["no", "No thanks", "don't send it", "nein"]) assert.equal(yesOrNo(no), "no", no);
@@ -1041,8 +1110,8 @@ test("saying to do it all by itself changes nothing, and desktop operations that
   for (const [operation, ...args] of [["manager.app", "remove", "x"], ["store.remove", "themes", "x"]]) assert.ok(ownersOwn({ operation, args }), operation);
   for (const [operation, ...args] of [["manager.app", "install", "remove"], ["window.close", "w"]]) assert.equal(ownersOwn({ operation, args }), undefined, operation);
   // a chat's own clicks name nothing
-  for (const [operation, ...args] of [["ui.click", "e4"], ["ui.action", "e4", "press"], ["pointer.click", "5", "5"], ["pointer.drag", "1", "1", "2", "2"], ["keyboard.key", "enter"], ["keyboard.type", "y"], ["terminal.type", "1-1", "rm x", "enter"], ["terminal.type", "1-1", "y", "nothing"], ["store.remove", "themes", "x"]]) assert.ok(leftToOwner(operation, args), operation);
-  for (const [operation, ...args] of [["ui.set", "e4", "Ada"], ["pointer.scroll", "5", "5"], ["screen.capture"], ["terminal.type", "1-1", "ls", "enter"], ["terminal.type", "1-1", "rm x", "nothing"], ["audio.volume", "40"]]) assert.equal(leftToOwner(operation, args), undefined, operation);
+  for (const [operation, ...args] of [["ui.click", "e4"], ["ui.action", "e4", "press"], ["pointer.click", "5", "5"], ["pointer.drag", "1", "1", "2", "2"], ["keyboard.key", "enter"], ["keyboard.type", "y"], ["terminal.type", "1-1", "ls", "enter"], ["terminal.type", "1-1", "y", "nothing"], ["store.remove", "themes", "x"]]) assert.ok(leftToOwner(operation, args), operation);
+  for (const [operation, ...args] of [["ui.set", "e4", "Ada"], ["pointer.scroll", "5", "5"], ["screen.capture"], ["terminal.type", "1-1", "rm x", "nothing"], ["audio.volume", "40"]]) assert.equal(leftToOwner(operation, args), undefined, operation);
 });
 
 test("a click on a picture is judged by the words under it", async () => {

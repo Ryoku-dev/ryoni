@@ -6,7 +6,6 @@ import { OmpError } from "../../harness/omp/client";
 import type { HostTool } from "../../chat/host-tools";
 import type { ScreenUse } from "../../bot-kit";
 import { localCommand } from "../../commands";
-import { onlyReads } from "../../computer-safety";
 import { ownersOwn } from "./computer";
 import { ryokuHere, ryokuNative } from "./ryoku-native";
 
@@ -70,7 +69,7 @@ export function leftToOwner(operation: string, args: string[]): string | undefin
   if (/^(?:pointer\.(?:click|double-click|triple-click|middle-click|drag)|ui\.(?:click|action)|keyboard\.(?:key|type))$/.test(operation)) return "A click or a key from a chat can be the one that sends, pays or deletes, so the owner makes it. Fill fields with ui.set, then say what is ready and which button to press. For more than that, tell them to start a task under Desktop in the side panel. Do not retry it.";
   if (operation !== "terminal.type") return ownersOwn({ operation, args });
   const [, text = "", then] = args;
-  return text.trim().length < 2 || then === "enter" && !onlyReads(text) ? "What that runs or answers is the owner's to press. Type the command with nothing as the last argument, then ask them to read it and press Enter." : undefined;
+  return text.trim().length < 2 || then !== "nothing" ? "What that runs or answers is the owner's to press, since what already stands on that line is not known. Type the command with nothing as the last argument, then ask them to read it and press Enter." : undefined;
 }
 
 const screenApps = "use apps on screen, last resort";

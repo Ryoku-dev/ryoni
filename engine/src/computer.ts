@@ -347,9 +347,14 @@ const focusOf = (look: Look) => {
 
 function adopt(run: Run, look: Look, signal?: AbortSignal) {
   nameWindows(run, look);
+  const same = !!look.picture && look.picture.data === run.look?.picture?.data && look.window === run.look.window;
   run.look = look;
   run.moved = false;
-  run.words = look.picture && (!look.controls.length || look.typing) ? run.hands.words?.(signal).catch(() => undefined) : undefined;
+  // the words of the same picture are the same words
+  if (!same || !run.words) {
+    const words: Run["words"] = look.picture && (!look.controls.length || look.typing) ? run.hands.words?.(signal).catch(() => { if (run.words === words) run.words = undefined; return undefined; }) : undefined;
+    run.words = words;
+  }
   run.focused = focusOf(look);
 }
 
@@ -447,9 +452,11 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   // It was pressed once what there was to press is gone, or what was typed left its field.
   const typed = run.typed?.trim().split(/[\n\r\t]/)[0].slice(0, 40), tab = (controls: Control[]) => controls.find(c => /tab$/.test(c.role) && c.states?.includes("selected"))?.name;
   const count = (controls: Control[]) => on ? controls.filter(c => c.role === on.role && c.name === on.name).length : 0;
-  // the picture of a terminal is read letter by letter, so its longest word has to do
-  const known = typing ? typed?.split(/\s+/).sort((a, b) => b.length - a.length)[0] : typed;
-  const holds = (controls: Control[]) => !!known && controls.some(c => (c.role === "screen text" ? c.name : c.value)?.includes(known));
+  // They may still change it, so all of it has to be gone; a picture is read badly, so there a word of it counts.
+  const parts = typed?.split(/\s+/).filter((word, _i, all) => word.length > 2 || all.length < 2) ?? [];
+  const field = typed ? before.find(c => c.role !== "screen text" && c.value?.includes(typed)) : undefined;
+  const holds = (controls: Control[]) => field ? controls.some(c => c.role === field.role && c.name === field.name && c.value?.trim())
+    : parts.some(word => controls.some(c => c.role === "screen text" && c.name?.includes(word)));
   // Delete takes what was selected
   const picked = before.filter(c => c.name && c.states?.includes("selected") && !/tab$/.test(c.role));
   const gone = (look: Look, controls: Control[]) => {
@@ -486,7 +493,7 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   if (!said) throw new Error("The owner paused the task.");
   (task.trail ??= []).push(on?.name ? `Left “${on.name.slice(0, 40)}” to you` : "Left this one to you");
   task.log.push(`left to the owner: ${line.split(" ")[0]}${on?.name ? ` “${on.name.slice(0, 60)}”` : ""}`);
-  if (said === "yes" || said === "pressed") { run.typed = undefined; run.edited = false; }
+  if (said === "yes" || said === "pressed") { run.typed = undefined; run.edited = task.filled = false; }
   run.focused = run.aimed = undefined;
   run.mayType = false;
   await ownerDone(run, window);
@@ -515,7 +522,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
   const front = run.look?.windows.find(w => w.focused)?.id, clipboard = step.do === "key" && pastes(step.keys) || undefined;
   if (!run.look || clipboard || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
-    || run.moved && (places || step.do === "type" && (!run.focused || breaks.test(step.text))) || step.do === "type" && run.look.typing)
+    || places || "target" in step && !run.look.controls.length || run.moved && step.do === "type" && (!run.focused || breaks.test(step.text)) || step.do === "type" && run.look.typing)
     await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
   const asked = step;
   const judge = async () => {
@@ -587,7 +594,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (step.do === "set") { run.focused = control; run.typed = step.text; run.edited = false; }
   const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");
   // a command line may hold something already, and a pasted text that is not known is only called that
-  if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || clipboard && first.clip === undefined)) run.edited = true;
+  if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || run.look?.typing && adds.includes("\t") || clipboard && first.clip === undefined)) run.edited = true;
   if (adds) run.typed = `${run.typed ?? ""}${adds}`;
   if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
   if ("text" in step) run.digits = /^[\d\s-]+$/.test(step.text) ? [...run.digits ?? [], ...step.text.trim().split("\t")].slice(-4) : undefined;
@@ -1036,7 +1043,7 @@ export async function computerTask(text: string, options: Options & { wait?: num
     }
     task.heard.push(text);
     if (running.answer) {
-      answerStep(running, (task.hand ? pressedOrNot(text) : yesOrNo(text, task.question)) ?? text);
+      answerStep(running, (task.hand ? pressedOrNot(text) : yesOrNo(text)) ?? text);
       await publish(task, "Got it");
       await waitFor(running, options.wait ?? 0);
       return view(task, { steered: true });

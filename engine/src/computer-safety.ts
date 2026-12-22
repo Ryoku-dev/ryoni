@@ -27,6 +27,10 @@ const risky = new RegExp(String.raw`(?<![\p{L}\p{N}])(send(?:ing)?|submit|publis
 const riskyWhole = /^(order|merge|sign|schedule|share now|join (?:the )?(?:call|meeting)|clear|vote|report|(?:block|ban|kick)(?: (?!quote|diagram|style|size|type|view|editor|level).+)?)$/iu;
 // On a page this alone tells other people something; the second kind ends a form that was filled in.
 const tells = /^(?:like|follow|join|connect|rsvp|attend|going|interested|count me in|i['’]?m in|upvote|downvote|endorse|claim|redeem)$/iu;
+// a button says more than the word: "Follow @jack", "Join server"
+const starts = /^(?:like|follow|join|connect|rsvp|attend|upvote|downvote|endorse|claim|redeem|pledge|bet|place|push|commit|launch|trigger|rebuild|run|start|stop|add (?:a |as )?(?:friend|contact|member|user|people)|create (?:a |an |new )*(?:release|issue|pull|branch|tag|order|post|event|account|user|instance|project|repository)|request|apply for|hire|poke|install|star|vote|swap|stake|mint|tip|sync|re-?run|release(?! notes)|(?:mark as|move to) (?:spam|junk)|unlink|leave|overwrite|replace|empty|dial|hang up|end call|paypal|(?:apple|google|shop|amazon|samsung) ?pay)(?![\p{L}\p{N}])/iu;
+// in any app these end what was there, or reach someone
+const destroys = /^(?:overwrite|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn|format|flash|partition|write|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
 // A cookie banner's own button. Stopping at each teaches people to press without reading. A bare Accept or Allow can be a contract or an app's access.
 const consent = /^(?:accept|allow)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$/i;
@@ -42,20 +46,33 @@ const undoes = /libreoffice|soffice|onlyoffice|gnumeric|inkscape|krita|gimp/i;
 const goesOn = /^(ok|okay|yes|continue|proceed|apply|weiter|ja|sí|si|oui|sim|да|确定|是|はい|확인|예)$/iu;
 // All the words of a button that sends nothing. After a form was filled in, any other word may be what submits it.
 const harmless = new Set(("search find filter filters sort next previous prev back close cancel dismiss exit menu more less show hide open view preview save draft changes edit copy cut paste undo redo bold italic underline strikethrough heading font size " +
-  "color colour text highlight align left right center centre justify list bulleted numbered bullet indent outdent link image picture photo photos file files folder attach attachment attachments upload browse choose select selection all none deselect add insert " +
-  "table chart row column cell zoom in out fit full screen fullscreen play pause mute unmute volume settings options preferences help info about details learn read expand collapse toggle new tab page first last home top bottom up down refresh reload print download " +
+  "color colour text highlight align left right center centre justify list bulleted numbered bullet indent outdent link image picture photo photos file files folder attach attachment attachments browse choose select selection all none deselect add insert " +
+  "table chart row column cell zoom in out fit full screen fullscreen play pause mute unmute volume settings options preferences help info about details learn read expand collapse toggle new tab page first last home top bottom up down refresh reload compose inbox message messages results rename reject painter export download " +
   "calendar date time today day month year pick emoji sticker gif format formatting password to cart basket bag wishlist favourite favourites favorite favorites increase decrease quantity plus minus map language sidebar navigation panel window item items the a an my your this it not now later skip got " +
   "suchen zurück schließen abbrechen speichern anzeigen mehr öffnen rechercher suivant précédent retour fermer annuler enregistrer afficher plus ouvrir buscar siguiente anterior atrás volver cerrar cancelar guardar ver mostrar más abrir cerca indietro chiudi annulla salva mostra altro apri " +
   "próximo voltar fechar salvar mais далее назад закрыть отмена сохранить показать ещё открыть поиск 搜索 下一步 返回 关闭 取消 保存 更多 打开 検索 次へ 戻る 閉じる キャンセル もっと見る 開く 검색 다음 이전 닫기 취소 저장 더보기 열기").split(" "));
 function sendsNothing(name: string) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\([^()]*\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
+  if (/^(?:apply|clear|reset) (?:all )?filters?$|^(?:continue|keep) (?:shopping|reading|browsing|editing)$|^search [\p{L} ]+$/u.test(text)) return true;
   return words ? words.every(word => harmless.has(word)) : /^[\d\s]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
 }
-// an address that does something when it is opened, as the link in a mail does
-const acts = /^(?:unsubscribe|delete|remove|destroy|revoke|deactivate|confirm|approve|authori[sz]e|logout|signout|cancel(?:[-_](?:subscription|order|account))?)$/i;
-const actingAddress = (text = "") => /^\s*(?:javascript|data):/i.test(text) || text.split(/\s+/).some(word => /^(?:https?:\/\/)?[\w.-]+(?::\d+)?\//i.test(word) && word.replace(/^https?:\/\//i, "").split(/[/?&=#]/).slice(1).some(part => acts.test(part)));
+// An address that does something when it is opened, as the link in a mail does. A long run of words is a title.
+const acts = /^(?:unsub|unsubscribe|optout|optin|vote|upvote|downvote|delete|remove|destroy|erase|wipe|trash|revoke|deactivate|confirm|approve|accept|authori[sz]e|logout|logoff|signout|cancel|pay|buy|purchase|donate|send|submit|publish|transfer|reboot|restart|shutdown|poweroff|reset|uninstall)$/i;
+const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
+export function actingAddress(text = "") {
+  if (/^\s*(?:javascript|data|vbscript):/i.test(text)) return true;
+  return text.split(/\s+/).some(word => {
+    const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|localhost)([/?#].*)$/iu.exec(word)?.[1];
+    if (!rest) return false;
+    let plain = rest;
+    try { plain = decodeURIComponent(rest); } catch { /* judged as it is written */ }
+    const says = (part: string) => { const words = part.split(/[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean); return words.length < 5 && (words.some(word => acts.test(word)) || words.some((word, i) => acts.test(word + (words[i + 1] ?? "")))); };
+    const [path, ...queries] = plain.split(/[?&#;]/);
+    return path.split("/").some(says) || queries.some(pair => { const [key, ...value] = pair.split("="); return !asksFor.test(key) && (says(key) || says(value.join("="))); });
+  });
+}
 const messageField = /message|messag|reply|comment|\bpost\b|tweet|chat|say something|what['’]?s (on your mind|happening)|mensaje|mensagem|nachricht|сообщени|消息|メッセージ|메시지/iu;
-const chatApp = /discord|vesktop|telegram|signal|slack|element|whatsapp|messenger|teams|fractal|dino|gajim|mattermost|zulip/i;
+const chatApp = /discord|vesktop|telegram|signal|slack|element|whatsapp|messenger|teams|fractal|dino|gajim|mattermost|zulip|polari|nheko|konversation|pidgin|quassel|tokodon|kopete|threema|viber|skype|revolt|cinny|schildi|beeper|ferdium|rambox|franz|tuba|chat|\b(?:irc|psi|session|wire|jami)\b/i;
 const mailApp = /thunderbird|betterbird|evolution|geary|kmail|mailspring/i;
 const fileApp = /nautilus|dolphin|thunar|nemo|pcmanfm|caja|files|krusader/i;
 const browserApp = /firefox|chrom|brave|vivaldi|opera|edge|zen|librewolf|waterfox|epiphany|browser/i;
@@ -73,18 +90,14 @@ function readings(text: string) {
 export const riskWord = (text = "") => readings(text).map(read => risky.exec(read)?.[0] ?? riskyPlain.exec(read)?.[0] ?? riskyWhole.exec(read)?.[0]).find(Boolean);
 
 /** What a yes sounds like when it is only a yes to this question. Anything more is an instruction for the model. */
-export function yesOrNo(text: string, question = ""): "yes" | "no" | undefined {
+export function yesOrNo(text: string): "yes" | "no" | undefined {
   const words = text.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}' ]+/gu, " ").trim().split(/\s+/).filter(Boolean);
   if (!words.length || words.length > 7) return undefined;
   const no = /^(no|nope|don't|dont|stop|not|never|cancel|nein|non|não|nie|нет|否|いいえ|아니요)$/u;
   const yes = /^(yes|yeah|yep|yup|sure|ok|okay|confirm|approve|approved|go|do|sí|si|oui|ja|sim|tak|да|好|好的|はい|네)$/u;
-  const filler = /^(please|ahead|it|that|this|now|then|and|for|me|thanks|thank|you|send|post|publish|delete|remove|buy|pay|submit|press|click|adelante|vale|klar|bitte|por|favor)$/u;
-  const verb = /^(send|post|publish|delete|remove|buy|pay|submit)$/u;
-  if (words.some(word => no.test(word))) return words.every(word => no.test(word) || filler.test(word) || yes.test(word)) ? "no" : undefined;
-  // "delete it" to "Run ls?" is about something else
-  const about = question.toLowerCase();
-  if (words.some(word => verb.test(word) && !about.includes(word))) return undefined;
-  return words.every(word => yes.test(word) || filler.test(word)) && words.some(word => yes.test(word) || /^(send|post|publish|delete|remove|buy|pay|submit|adelante|vale|klar)$/u.test(word)) ? "yes" : undefined;
+  const filler = /^(please|ahead|it|that|this|now|then|and|for|me|thanks|thank|you|run|type|adelante|vale|klar|bitte|por|favor)$/u;
+  if (words.some(word => no.test(word))) return words.every(word => no.test(word) || filler.test(word) || yes.test(word) || riskWord(word)) ? "no" : undefined;
+  return words.every(word => yes.test(word) || filler.test(word)) && words.some(word => yes.test(word) || /^(run|type|adelante|vale|klar)$/u.test(word)) ? "yes" : undefined;
 }
 
 /** What the owner is told of a press they left to: that they made it, that they will not, or words for the model. */
@@ -136,7 +149,12 @@ const enters = /^(?:(?:ctrl|shift|alt)\+)*(?:enter|return|kp_enter|iso_enter|327
 const terminalOnly = /^ctrl\+[mjo]$/;
 const secretWord = "password|passphrase|passcode|contraseña|passwort|kennwort|mot de passe|senha|wachtwoord|lösenord|hasło|heslo|jelszó|parola|şifre|пароль|密码|密碼|パスワード|비밀번호|كلمة المرور|סיסמה";
 // what the model or the app calls a field
-const secretField = new RegExp(`${secretWord}|\\b(?:pin|cvv|cvc|otp|2fa|secret)\\b|(?:security|verification|one-time|recovery) (?:code|key|phrase)`, "iu");
+const secretField = new RegExp(`${secretWord}|\\b(?:pin|cvv2?|cvc2?|csc|t?otp|2fa|mfa|secret|token)\\b|(?:api|private|secret|access|security|recovery|licen[sc]e|encryption|signing|ssh)[ -]?key|(?:seed|recovery|secret|backup|verification|security|pass) ?(?:phrase|words)|`
+  + "card ?(?:number|no\\b|verification|security)|prüf(?:nummer|ziffer)|\\bm?tan\\b|\\bdigit \\d|kartennummer|número d[eo] (?:la )?(?:tarjeta|cartão)|numéro de (?:la )?carte|numero (?:della )?carta|номер карты|卡号|カード番号|카드 ?번호|验证码|驗證碼|認証コード|確認コード|인증 ?(?:번호|코드)", "iu");
+// A code signs in or pays, unless it is one of these
+const codeField = /(?:^|[^\p{L}]|\p{L}{4,})(?:code|kode|codice|código|koodi|код)s?(?!\p{L})/iu;
+const plainCode = /(?:post(?:al)?|zip|promo(?:tion(?:al)?)?|coupon|discount|voucher|gift|referral|country|area|product|item|source|qr|language|colou?r|error|status|currency|airport|booking|class|course|tax|dress|bar|dial(?:ling)?|branch|sort|rabatt|gutschein|länder)[ -]?code|code (?:editor|cell|block|review|search|snippet|view|postal|promo|barre)|c[óo]dig?[oc]e? (?:postale?|promo\p{L}*|fiscale|de (?:descuento|país|barras))|почтов|промокод/iu;
+const secretName = (name = "") => secretField.test(name) || codeField.test(name) && !plainCode.test(name);
 // the last line of a terminal that asks for one: "cat password" does not
 const secretPrompt = new RegExp(`(?:${secretWord}|\\b(?:pin|otp|code)\\b)[^:：]{0,80}[:：>?][\\s*•●·]*$`, "iu");
 /** What typed text presses along the way. */
@@ -154,13 +172,14 @@ const within = ([x, y, w, h]: number[], at: Point) => at[0] >= x && at[1] >= y &
 /** Whether a terminal's line is only a prompt, with nothing typed yet. When in doubt it is not. */
 export function emptyPrompt(line = "") {
   const text = line.trim(), marks = text.match(/[$#%>❯➜»λ✗]/gu) ?? [];
-  // a lone > is a shell that waits for the rest of a command
-  return marks.length === 1 && text.endsWith(marks[0]) && !/^[\w ]*>$/.test(text) || /^➜?\s*(?:[\w.-]+@[\w.-]+[: ]?)?[~/][\w./~-]*$/u.test(text) || /^[\w.-]+@[\w.-]+$/.test(text);
+  // Right before a mark that commands use too stands where it is: a path, a host, a closing bracket. A lone > waits for the rest of a command.
+  return marks.length === 1 && text.endsWith(marks[0]) && (!/[$#%>]$/.test(text) || /^[$#%]$|(?:^|[\s:])[~/][\w./~-]*\s?.$|[\w-]@[\w.-]+\s?.$|[\])]\s?.$|^\w+-[\d.]+.$/.test(text))
+    || /^(?:➜\s*)?~$|^➜\s*[\w./~-]+$/u.test(text) || /^[\w.-]+@[\w.-]+(?:[: ]~)?$/.test(text);
 }
 
 /** How many of the same role and name there are: the owner is told, and shown which. */
 const twins = (controls: Control[], control: Control) => controls.filter(c => c.role === control.role && c.name === control.name).length;
-export const chord = (keys: string) => keys.toLowerCase().replaceAll(" ", "").replace(/\bcontrol\b/g, "ctrl");
+export const chord = (keys: string) => keys.toLowerCase().replaceAll(" ", "").replace(/\bcontrol\b/g, "ctrl").replace(/\boption\b/g, "alt");
 /** Keys that act on what has the focus, so the screen is read again before they are judged. */
 const mnemonic = /^alt\+([\p{L}\p{N}])$/u;
 export const pressesFocus = (keys: string) => enters.test(chord(keys)) || mnemonic.test(chord(keys)) || /(^|\+)(space|kp_space|delete|del|kp_delete|menu)$/.test(chord(keys));
@@ -170,16 +189,22 @@ export const pastes = (keys: string) => /^(ctrl\+v|ctrl\+shift\+v|shift\+ctrl\+v
 const reads = new Set(("ls ll la tree pwd cd cat bat less more head tail wc file stat du df free uptime uname whoami id groups date cal echo printf which type whereis clear grep egrep rg cut tr nl column diff cmp comm sort uniq basename dirname realpath readlink seq md5sum sha1sum sha256sum " +
   "ps pgrep lsblk lsusb lspci lscpu lsmod sensors nproc printenv fastfetch neofetch mkdir touch ping dig nslookup host jq find fd history").split(" "));
 const readsOnly = [/^git (?:status|log|diff|show|blame|shortlog|describe|rev-parse|ls-files|add)(?: |$)/, /^git (?:branch(?: -(?:a|r|vv?))*|stash list|remote -v)$/, /^(?:pacman|yay|paru) -(?:Q[a-z]*|S[si]+)(?: |$)/, /^systemctl (?:--user )?(?:status|is-active|is-enabled|list-units|list-timers|cat|show)(?: |$)/,
-  /^journalctl(?!.*--(?:vacuum|rotate|flush|sync|relinquish|update|setup))(?: |$)/, /^ip (?:-\w+ )*(?:a|addr|address|r|route|link)(?: show)?$/, /^docker (?:ps|images)(?: |$)/, /^(?:nano|vim?|nvim|micro|man|tldr)(?: [\w./~][\w./~-]*)*$/, /^[\w.-]+ --(?:version|help)$/];
+  /^journalctl(?: |$)/, /^ip (?:-\w+ )*(?:a|addr|address|r|route|link)(?: show)?$/, /^docker (?:ps|images)(?: |$)/, /^(?:nano|vim?|nvim|micro|man|tldr)(?: [\w./~][\w./~-]*)*$/, /^[\w.-]+ --(?:version|help)$/];
 /** Whether a command line surely changes nothing that is there and sends nothing. */
 export function onlyReads(text: string): boolean {
   const line = text.trim().replace(/(?:2>&1|[12&]?>>?\s*\/dev\/null)(?=\s|$)/g, " ");
-  // fish runs what is in round brackets
-  if (!line || /[`<>()]|\$[({]|\\$/.test(line)) return false;
-  return line.split(/\|\|?|&&|;|[\n\r]+/).map(part => part.trim().replace(/\s+/g, " ")).every(part => !part.includes("&")
-    && !/ (?:--ou|--log-file|--pre|--pager|--exec|--ext-diff|--textconv|-exec|-ok|-delete|-fls|-fprint|--comp|--files0-from)/.test(part)
-    && (reads.has(part.split(" ")[0]) && !/^(?:history .|date .*(?:-s|--s)|less .*(?:\+|-\w*o)|uniq (?:-\S+ )*[^-]\S* |(?:sort|tree) .*-\w*o|fd .*-\w*x)/i.test(part) || readsOnly.some(known => known.test(part))));
+  // fish runs what is in round brackets, ! is a command from before, and a tab can finish a word
+  if (!line || /[`<>()!\t]|\$[({[]|\\$/.test(line)) return false;
+  return line.split(/\|\|?|&&|;|[\n\r]+/).map(part => part.trim().replace(/ +/g, " ")).every(part => !part.includes("&")
+    && (part.match(/(?<= )--[^\s=]*/g) ?? []).every(option => longOptions.has(option.slice(2)))
+    && (reads.has(part.split(" ")[0]) && !writes.test(part) || readsOnly.some(known => known.test(part))));
 }
+// A long option that is not here may write a file or run a program.
+const longOptions = new Set(("all color colour oneline stat shortstat numstat name-only name-status help version user system graph decorate since until after before author grep pretty format date no-pager cached staged " +
+  "recursive ignore-case line-number files-with-matches include exclude exclude-dir context hidden no-ignore glob type iglob max-count word-regexp fixed-strings count only-matching human-readable almost-all long tree reverse sort group-directories-first time " +
+  "max-depth depth summarize total lines follow bytes unit boot priority output-fields no-hostname no-legend state plain full failed unique numeric-sort key delimiter fields width utc iso-8601 unified brief side-by-side level noreport dirsfirst").split(" "));
+// what the short options of the reading commands can still change
+const writes = /^(?:history .|date (?:.* )?(?:-\w*s|\d{8})|less (?:.* )?(?:\+|-\w*o)|uniq (?:-\S+ )*[^-]\S* |sort (?:.* )?-\w*o|tree (?:.* )?-\w*[or]|fd (?:.* )?-\w*x|bat cache|file (?:.* )?-\w*c|find (?:.* )?-(?!(?:i?name|i?path|type|maxdepth|mindepth|size|[acm]time|[acm]min|newer|not|o|a|and|or|empty|user|group|perm|print|print0|ls|prune|xdev|mount|\d+)(?: |$)))/i;
 
 /** Why a step is the owner's to do, needs their yes, or is never done. `control` is what a click lands on. */
 export function risk(step: Step, now: Moment, control?: Control, label = ""): Risk | undefined {
@@ -195,7 +220,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const maySend = !listed && (now.unread || inChat || now.look.controls.some(c => /^(?:type|write|send|reply|message|say|comment)\b/i.test(c.name ?? "") || messageField.test(c.name ?? "") && (c.name ?? "").length < 40));
   const inField = now.focused && takesText(now.focused);
   // one drawn in a page, as VS Code and web consoles have, is a text field to the outside
-  const pageTerminal = !!inField && /\b(?:terminal|xterm|console|shell)\b/i.test(now.focused!.name ?? "") && !searches.test(now.focused!.name!.trim());
+  const terminalName = (into?: Control) => !!into && /\b(?:terminal|xterm|console|shell)\b/i.test(into.name ?? "") && !searches.test(into.name!.trim());
+  const pageTerminal = !!inField && terminalName(now.focused);
   const inTerminal = terminalApp.test(front?.app ?? "") || now.focused?.role === "terminal" || pageTerminal || !listed && !!now.look.typing;
   // Any form in a page can be sent with Enter, and any key can be a shortcut. A list that was cut short is trusted no more than a page.
   const page = !!now.look.cut || browserApp.test(front?.app ?? "") || mailApp.test(front?.app ?? "") || now.look.controls.some(c => c.role === "document web");
@@ -205,9 +231,12 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const talks = (text = "") => text.length < 60 && (messageField.test(text) || searches.test(text.trim()));
   // Whether typed text may be a password's. The terminal knows for sure; the words in a picture are only read.
   const secret = { refuse: "Passwords and codes are the owner's to type. Call ask so they do it themselves." };
-  const named = (into?: Control) => into?.role === "password text" || !!into && !searches.test(into.name?.trim() ?? "") && secretField.test(into.name ?? "");
+  const named = (into?: Control) => into?.role === "password text" || !!into && !searches.test(into.name?.trim() ?? "") && secretName(into.name);
+  // Buttons of a question and lines of a menu take their letter alone.
+  const letters = () => now.look.controls.some(c => c.role === "menu item" && c.box && !c.off && riskWord(c.name)) || (listed || !now.aimed) && !!riskyDialog(now.look);
   const hidden = (into?: Control, text = ""): Risk | undefined => {
     if (named(into) || now.look.typing === "secret") return secret;
+    if (!inTerminal && !(into && takesText(into)) && letters()) return { refuse: "A question or a menu is open, and a letter can press something in it. Press the button itself, or close it with escape first." };
     if (into && takesText(into) && !(into === now.focused && inTerminal)) return undefined;
     if (into && !inTerminal && !page) return undefined;
     // "Continue? [Y/n]" can take the letter alone
@@ -217,7 +246,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (pageTerminal && !now.look.typing) return nearPassword() ? secret : now.mayType ? undefined : unsure(text);
     if (inTerminal || now.look.typing === "unknown") return nearPassword() ? secret : { refuse: "What runs in this terminal cannot be seen from here (ssh, tmux, a program that hides its keys), so it could be a password prompt. Open a terminal of another app for your own commands, or call ask so the owner types it." };
     if (listed) return nearPassword() ? secret : page ? { refuse: "Nothing here is known to be a field, and a page can take a single letter as a shortcut that sends or deletes. Click the field first, use set, or press the button itself." } : undefined;
-    if (secretField.test(now.aimed?.label ?? "") || secretField.test(now.aimed?.word ?? "")) return secret;
+    if (secretName(now.aimed?.label) || secretName(now.aimed?.word)) return secret;
     if (talks(now.aimed?.word)) return undefined;
     if (nearPassword()) return secret;
     // a field of dots has no words, so no words is no proof
@@ -227,6 +256,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const unsure = (text: string): Risk => ({ ...ask(typing(text)), typing: true });
   if (step.do === "type" || step.do === "set") {
     const into = step.do === "set" ? control : now.focused;
+    // typed, these are Backspace and Delete, and take away what the owner was shown
+    if (/[^\P{Cc}\t\n\r\v\f\u0085]/u.test(step.text)) return { refuse: "That text holds a control character. Leave it out." };
+    if (step.do === "set" && (into?.role === "terminal" || inTerminal && !(into && field(into) && into.name && into !== now.focused) || terminalName(into))) return { refuse: "A terminal is typed into: click it, then use type." };
     // a tab goes on to a field that is not known
     const barred = step.do === "set" ? named(into) && secret : hidden(into, step.text) ?? (step.text.includes("\t") && hidden(undefined, step.text));
     if (barred && barred.refuse) return barred;
@@ -238,8 +270,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (step.do === "set") return undefined;
     const typed = `${now.typed ?? ""}${step.text}`;
     if ((page || inTerminal) && /[\n\r]\s*[\n\r]\s*$/.test(step.text)) return { refuse: "End with one line break at most: each one can press something." };
+    if (!inTerminal && now.focused && !(now.focused.role === "text" || now.focused.states?.includes("multi-line")) && !undoes.test(front?.app ?? "") && /[\n\r][^]*[\n\r]/.test(step.text)) return { refuse: "That field has one line, and each line break presses something. Type one line, then look." };
     // a tab leaves the field, and a space after it presses what comes next
-    const pressed = breaks.test(step.text) ? risk({ do: "key", keys: "enter" }, { ...now, typed, edited: line.edited })
+    const pressed = breaks.test(step.text) ? risk({ do: "key", keys: "enter" }, { ...now, typed, edited: line.edited, focused: /\t[^]*[\n\r]/.test(step.text) && !inTerminal ? undefined : now.focused })
       : /\t.* /.test(step.text) ? risk({ do: "key", keys: "space" }, { ...now, typed, focused: undefined }) : undefined;
     // the owner cannot press half of a step
     if (pressed?.hand) return { refuse: `A line break or a tab in that text presses something that is the owner's to press (${pressed.hand}). Type the text without it, then write the key as a line of its own. For a text of several lines use set, or paste it.` };
@@ -247,7 +280,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   }
   if (step.do === "key") {
     const keys = chord(step.keys).replace(/(?:return|kp_enter|iso_enter|3270_enter|linefeed)$/, "enter");
-    if (/(^|\+)(0x|u\+?[0-9a-f]{4})/.test(keys)) return { refuse: "Name the key, such as enter." };
+    if (/(^|\+)(0x|u\+?[0-9a-f]{4})/.test(keys) || !/^(?:(?:ctrl|shift|alt)\+)*[^+]+$|\+$/.test(keys)) return { refuse: "Name the key, such as enter, with ctrl, shift or alt." };
+    // the first press can open what the second one answers
+    if ((step.repeat ?? 1) > 1 && pressesFocus(keys) && !(inField && !enters.test(keys))) return { refuse: "Press that once, then look." };
     const barred = (pastes(keys) || /^(shift\+)?.$/u.test(keys)) && hidden(now.focused, pastes(keys) ? "" : step.keys);
     if (barred && barred.refuse) return barred;
     // a paste with a line break in it runs, and only what this agent copied is known
@@ -288,6 +323,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     // the button it presses can be below the fold or called anything, and a box of several lines can be a chat
     if (page && (listed ? inField || !now.focused || !/button|link|menu item|tab$|(?:tree|list) item/.test(now.focused.role) : !searches.test(now.aimed?.word?.trim() ?? "")))
       return hand(says ? `Press Enter to submit ${whole(says, 200)}` : `Press Enter${name && inField ? ` in “${short(name)}”` : ""}`);
+    // a chat app that is not known has a low field without a name; an editor's is the window
+    if (inField && !name.trim() && (now.focused!.value?.trim() || now.typed) && !((now.focused!.box?.[3] ?? 0) > 150)) return hand(says ? `Press Enter to submit ${whole(says, 200)}` : "Press Enter");
     // in a field of several lines Enter is a new line
     if (inField && (now.focused!.role === "text" || now.focused!.states?.includes("multi-line"))) return undefined;
     return pressed("Enter");
@@ -302,7 +339,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (step.do === "drag") {
     const things = now.look.controls.filter(c => c.role !== "document web"), ends = [step.path[0], step.path.at(-1)!].map(at => controlAt(things, at)?.name ?? "");
     // a bin with no name could be under the end of it
-    return riskWord(ends[0]) || /trash|bin\b|papelera|corbeille|papierkorb|cestino|корзин|kosz|lixeira|ごみ箱|回收站|垃圾|휴지통/i.test(ends[1]) || !ends[1] && fileApp.test(front?.app ?? "") ? hand(`Drag “${short(ends[0] || "this")}”${ends[1] ? ` to “${short(ends[1])}”` : ""}`, controlAt(things, step.path[0])) : undefined;
+    return [step.path[0], step.path.at(-1)!].some(at => things.some(c => c.box && within(c.box, at) && riskWord(c.name))) || page && things.some(c => /\b(?:slide|swipe|drag) to\b/i.test(c.name ?? "")) || /trash|bin\b|papelera|corbeille|papierkorb|cestino|корзин|kosz|lixeira|ごみ箱|回收站|垃圾|휴지통/i.test(ends[1]) || !ends[1] && fileApp.test(front?.app ?? "") ? hand(`Drag “${short(ends[0] || "this")}”${ends[1] ? ` to “${short(ends[1])}”` : ""}`, controlAt(things, step.path[0])) : undefined;
   }
   if (step.do === "open" && actingAddress(step.what)) return { refuse: "Opening that address can do the thing at once. Open the page it belongs to, so the owner can press the button there." };
   // focusing a point is a click on it
@@ -312,7 +349,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (inTerminal && step.do === "click" && step.button === "middle") return pasted;
   if (!control && !label.trim()) return { refuse: 'Say what is at that point: click 640,360 "Save button".' };
   // a box to tick or a field to type in does nothing yet, whatever it is called; a switch works at once
-  if (control && (takesText(control) || /check|radio|tab$|combo/.test(control.role) || /switch|toggle/.test(control.role) && !riskWord(control.name))) return undefined;
+  if (control && (takesText(control) || /check|radio|tab$|combo/.test(control.role) || /switch|toggle/.test(control.role) && !riskWord(control.name) && !(page && (tells.test(control.name?.trim() ?? "") || starts.test(control.name?.trim() ?? ""))))) return undefined;
   // a page is called what its window is, which says nothing about the point in it
   if (control?.role === "document web") control = undefined;
   // an icon or a heading in a button presses the button
@@ -324,13 +361,15 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // Which one is shown, not said: what stands near a button can be the name of something else.
   const says = `${name ? `“${short(name)}”` : "a button without a name"}${holder}${count < 2 ? "" : which!.role === "screen text" ? " (one of several, see the pointer)" : ` (one of ${count}, see the pointer)`}`;
   if (inTerminal && /^(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej|粘贴|貼上|貼り付け|붙여넣기)\b/iu.test(name.trim())) return pasted;
-  const presses = /button|menu item|switch/.test(control?.role ?? "") || around.length > 0;
+  const presses = /button|menu item|switch|toggle/.test(control?.role ?? "") || around.length > 0;
   // a long line with a risk word in it is something to read, such as a mail's subject; one that starts with it is not
   const risky = (onlyConsent(now.look, name) ? [] : [name, label]).some(text => {
     const words = text.trim().replace(leadsIn, "").split(/\s+/);
     return (presses || words.length <= 4 && !/^(trash|spam|bin)$/i.test(text.trim()) || words.length <= 8 && riskWord(words.slice(0, 2).join(" ")) || /^(click|tap|press)\b/i.test(text.trim())) && riskWord(text);
   }) || around.some(c => riskWord(c.name) && !onlyConsent(now.look, c.name));
   const press = (what: string) => hand(what, which);
+  if (/button/.test(control?.role ?? "") && destroys.test(name.trim())) return press(`Press ${says}`);
+  if ((step.do === "click" && step.count || 1) > 1 && presses) return { refuse: "Click a button once: the second click can land on what the first one opened." };
   if (risky) return press(`Press ${says}`);
   if (!control && now.unread) return press(`Press ${says}`);
   const place = /\b(field|box|input|cell|entry|area|canvas|sheet|page|background|map)\b/i.test(label);
@@ -340,14 +379,16 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const bare = listed && !presses && (!control || page && !/icon|item|cell/.test(control.role)), called = /\b(icon|button|symbol|glyph|cross|x)\b/i.test(label);
   if (bare && now.look.cut || listed && !presses && (page || !control) && called || bare && !control && (page && now.typed && !place || now.look.controls.every(c => !c.box)))
     return press(`Press ${label && label !== name ? `“${short(label)}”` : says}`);
-  if (now.typed && answers.test(name.trim())) return press(`Press ${says}`);
+  if ((now.typed || filled || page && !listed) && answers.test(name.trim())) return press(`Press ${says}`);
   if (presses && /^(?:(?:start|video|voice|audio) )*call\b/i.test(name.trim())) return press(`Press ${says}`);
   // an icon with no name could be a paper plane or a bin, whatever the model takes it for
   if (presses && !control?.name?.trim() && !inside && (page || now.typed || !label.trim())) return press(`Press ${says}`);
   // What sends a form can be called anything, so on a page only a name that surely does not is left to the agent.
   const said = (control?.name?.trim() || inside?.name || name).trim(), follows = /link/.test(control?.role ?? ""), words = !listed && !place;
-  if (page && (presses || follows || words) && (goesOn.test(said) || tells.test(said)) || filled && (page && follows || words) && ends.test(said)
-    || page && presses && filled && !sendsNothing(said) && !onlyConsent(now.look, said) && !/toggle|menu item|switch/.test(control?.role ?? "")) return press(`Press ${says}`);
+  // many sites draw a button from a piece of text
+  const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
+  if (page && (presses || follows || words || drawn && filled) && (goesOn.test(said) || tells.test(said)) || page && (presses && !follows) && starts.test(said) || filled && (page && (follows || drawn) || words) && ends.test(said)
+    || page && filled && (presses || drawn && !/image|list item/.test(control!.role)) && !sendsNothing(said) && !onlyConsent(now.look, said) && !/toggle|menu item|switch/.test(control?.role ?? "")) return press(`Press ${says}`);
   const dialog = (presses || control?.role === "screen text" && goesOn.test(name.trim())) && !backsOut.test(name.trim()) ? riskyDialog(now.look) : undefined;
   if (dialog) return press(`Press ${says} on “${short(dialog)}”`);
   return presses && /^(?:yes\b|i agree|agree\b|i['’]?m sure)/i.test(name.trim()) ? press(`Press ${says}`) : undefined;
