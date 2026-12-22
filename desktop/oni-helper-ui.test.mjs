@@ -349,6 +349,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         const el = async sel => { for (let i = 0; i < 200; i++) { const e = document.querySelector(sel); if (e) return e; await wait(25); } throw Error("timeout " + sel); };
         const button = () => [...document.querySelectorAll(".oni-setup button")].find(b => /Install Oni Helper|Installing/.test(b.textContent));
         await el(".oni-setup");
+        const firstPage = document.querySelector(".oni-setup").innerText;
         if (button().dataset.variant !== "default") throw Error("Install is not the primary button");
         button().click();
         await el(".oni-setup button[disabled]");
@@ -417,7 +418,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         await wait(250);
         const stray = { rows: [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent),
           button: !!document.querySelector('[aria-label="Take the Ryoku extension out of Zen"]') };
-        return { busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps, ...emptyRow, leftRows, again, stray };
+        return { firstPage, busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps, ...emptyRow, leftRows, again, stray };
       })()\`);
       console.log(JSON.stringify(result));
       app.exit();
@@ -426,8 +427,12 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
-  const { busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps,
+  const { firstPage, busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps,
     emptyText, emptyRole, emptyInk, emptyWeight, leftRows, again, stray } = JSON.parse(output.trim());
+  // Before install the page says what the shortcut is, which browsers work and what Uninstall does.
+  assert.match(firstPage, /Super \+ Alt \+ Space/, "the page does not name the shortcut");
+  assert.match(firstPage, /Firefox.*Chromium|Chromium.*Firefox/s, "the page does not name the browsers");
+  assert.match(firstPage, /Uninstall/, "the page does not say what Uninstall does");
   assert.match(busyText, /Installing/);
   assert.ok(spinner, "no spinner while installing");
   assert.equal(calls, 1, "install ran twice");

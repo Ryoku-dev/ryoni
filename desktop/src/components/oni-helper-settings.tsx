@@ -252,6 +252,10 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       <small>{setup === "stopped" ? "Start it to ask about any text you select."
         : setup === "outdated" ? "Ryoni carries a newer version."
         : "Select text in any app and press Super + Alt + Space to ask about it."}</small>
+      {setup === "missing" && <>
+        <small>Works in Firefox, Zen, LibreWolf, Chromium, Chrome, Brave, Edge and Vivaldi.</small>
+        <small>Uninstall removes its service, shortcut and browser connections. Your settings stay.</small>
+      </>}
       {error && !installing && <p className="oni-setup-note" data-tone="error" role="alert">{error}</p>}
       {!installing && note}
     </div>
