@@ -54,8 +54,10 @@ export function parseBingImages(html: string, limit = mostResults): BingPicture[
   for (const { tag } of tags(html, "a")) {
     if (results.length >= cap) break;
     const picture = bingPicture(tag);
-    if (!picture || seen.has(picture.original)) continue;
-    seen.add(picture.original);
+    // The same page and title can list one picture under several files.
+    const key = `${picture?.page}\n${picture?.title}`;
+    if (!picture || seen.has(picture.original) || seen.has(key)) continue;
+    seen.add(picture.original).add(key);
     results.push(picture);
   }
   return results;
@@ -64,7 +66,8 @@ export function parseBingImages(html: string, limit = mostResults): BingPicture[
 const unavailable = (reason: string) => new Error(`Image search is unavailable right now (${reason}). Say so in one sentence; do not open the browser.`);
 
 const queryFiller = new Set("a an and at in for from me my of on some the to real find show image images picture pictures photo photos screenshot screenshots game wallpaper wallpapers".split(" "));
-const terms = (value: string) => value.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? [];
+// A lone digit is kept: "GTA 6" must not pass a picture of "GTA 5".
+const terms = (value: string) => value.normalize("NFKC").toLowerCase().match(/[\p{L}\p{N}]{2,}|\p{N}/gu) ?? [];
 
 // Bing can return an ordinary results page for a different query. Check the named subject before
 // downloading any picture, rather than filling the gallery with unrelated but valid images.

@@ -286,3 +286,10 @@ test("a long product query keeps a picture titled with the product's name", asyn
   const result = await run(webImagesTool(request), { query: "Sony WH-1000XM5 black headphones product photo" });
   assert.deepEqual(result.details.images.map(pic => pic.page), [source(93)]);
 });
+
+test("a numbered title is kept apart from its neighbours, and one page and title gives one picture", async () => {
+  const { request } = fixture(row(95, { t: "GTA 5 Online" }) + row(96, { t: "GTA 6 screenshot leak" })
+    + row(97, { t: "GTA 6 screenshot leak", purl: source(96), murl: origin(197) }));
+  const result = await run(webImagesTool(request), { query: "GTA 6 screenshots" });
+  assert.deepEqual(result.details.images.map(pic => pic.page), [source(96)], "GTA 5 is dropped and the repeat is not shown twice");
+});
