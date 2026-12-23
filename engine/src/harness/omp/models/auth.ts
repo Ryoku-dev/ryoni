@@ -3,7 +3,7 @@ import { execFile, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promisify } from "node:util";
 import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpAuthReply, OmpAuthRequest } from "../../../../../desktop/src/harness/omp/auth-api";
-import { ompModels, openOmpCatalog, OmpError, type OmpClient, type OmpFrame } from "../client";
+import { forgetEmptyProfile, ompModels, openOmpCatalog, OmpError, type OmpClient, type OmpFrame } from "../client";
 import { addOmpProvider, importOmpProviders, terminalEnvironment } from "./provider-definition";
 
 const loginTimeout = 600_000;
@@ -136,6 +136,7 @@ function startFlow(cwd: string, provider: string): OmpAuthFlow {
       flow.client = client;
       client.subscribe(frame => receiveAuth(flow, frame));
       await client.request("login", { providerId: provider }, loginTimeout);
+      forgetEmptyProfile();
       if (isPending(state)) finishFlow(flow, "connected");
     } catch {
       if (isPending(state)) finishFlow(flow, "error", "OMP could not finish this sign-in. Try again or choose another connection method.");
@@ -150,7 +151,7 @@ async function writeCredentials(cwd: string, credentials: StoredCredential[]) {
   const child = spawn("omp", ["auth", "import", "-"], { cwd, env: ompEnvironment(cwd), stdio: ["pipe", "ignore", "ignore"] });
   return await new Promise<boolean>(resolve => {
     const timer = setTimeout(() => { child.kill("SIGKILL"); resolve(false); }, 10_000);
-    function finish(ok: boolean) { clearTimeout(timer); resolve(ok); }
+    function finish(ok: boolean) { clearTimeout(timer); if (ok) forgetEmptyProfile(); resolve(ok); }
     child.once("error", () => finish(false));
     child.once("close", code => finish(code === 0));
     child.stdin.on("error", () => finish(false));

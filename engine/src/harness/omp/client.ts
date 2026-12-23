@@ -161,7 +161,9 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
   }
 
   try {
-    const ready = await expect(frame => frame.type === "ready");
+    // The first start on a fresh profile sets OMP up and took 2.5-10 s here; later starts take
+    // under a second. 10 s turned a slow first visit to OMP settings into an error.
+    const ready = await expect(frame => frame.type === "ready", 30_000);
     if (Array.isArray(ready.supportedProtocolVersions) && ready.supportedProtocolVersions.includes(2)) {
       await request("negotiate_protocol", { protocolVersion: 2 });
     }
@@ -175,11 +177,19 @@ export async function openOmp(cwd: string, flags: string[] = [], mode: "restrict
 
 // OMP needs a model to start RPC, even for /login. An explicit catalog entry can
 // start an unsaved lookup without credentials. Never use this client for a turn.
+// An empty profile only says it has no model after OMP has fully started, so every catalog open
+// paid for two starts. Remember it until a sign-in is saved (forgetEmptyProfile).
+let emptyProfile = false;
+export function forgetEmptyProfile() { emptyProfile = false; }
+
 export async function openOmpCatalog(cwd: string) {
+  const fallback = ["--no-session", "--model", "ollama-cloud/gpt-oss:120b"];
+  if (emptyProfile) return openOmp(cwd, fallback);
   try { return await openOmp(cwd, ["--no-session"]); }
   catch (error) {
     if (!(error instanceof OmpModelUnavailable)) throw error;
-    return openOmp(cwd, ["--no-session", "--model", "ollama-cloud/gpt-oss:120b"]);
+    emptyProfile = true;
+    return openOmp(cwd, fallback);
   }
 }
 

@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { ompEnvironment, shellEnvironment } from "./src/harness/omp/environment";
 import { harnessEnvironment } from "./src/harness/process";
-import { openOmp } from "./src/harness/omp/client";
+import { forgetEmptyProfile, openOmp } from "./src/harness/omp/client";
 import { ompAuth } from "./src/harness/omp/models/auth";
 
 test("only OMP receives the separate Ollama Cloud credential", async t => {
@@ -62,6 +62,44 @@ process.stdin.resume();`, { mode: 0o700 });
 });
 
 const runtime = join(import.meta.dirname, "../../../out/runtime");
+// A fake OMP that logs each start, waits `delay` ms before it is ready, and has no default model.
+async function emptyOmp(home: string, delay = 0) {
+  await writeFile(join(home, "omp"), `#!${process.execPath}
+const fs = require("node:fs"), args = process.argv.slice(2);
+fs.appendFileSync(__dirname + "/starts", args.includes("--model") ? "model\\n" : "plain\\n");
+setTimeout(() => {
+  if (!args.includes("--model")) { console.error("No default model selected. Use /login, set an API key environment variable, or select a local model with /model or --model."); process.exit(1); }
+  console.log(JSON.stringify({ type: "ready" }));
+  require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+    const { id, type } = JSON.parse(line);
+    const data = { get_login_providers: { providers: [{ id: "ollama-cloud", name: "Ollama Cloud", available: true }] }, get_available_models: { models: [] } }[type];
+    console.log(JSON.stringify({ type: "response", id, success: !!data, data }));
+  });
+}, ${delay});`, { mode: 0o755 });
+}
+
+test("an empty OMP profile starts OMP once per catalog open after the first", async t => {
+  const home = await profile(t);
+  t.after(forgetEmptyProfile);
+  await emptyOmp(home);
+  const { providerCatalog } = await import("./src/harness/omp/models/connections");
+  await providerCatalog();
+  await providerCatalog();
+  await ompAuth(home, { op: "omp-auth-catalog" });
+  // The first open learns the profile is empty; the next two go straight to a start that works.
+  assert.deepEqual((await readFile(join(home, "starts"), "utf8")).trim().split("\n"), ["plain", "model", "model", "model"]);
+});
+
+test("a slow first OMP start still opens the provider list", async t => {
+  const home = await profile(t);
+  t.after(forgetEmptyProfile);
+  forgetEmptyProfile();
+  // A cold first-run start measured up to 10 s; 11 s per start must still list, not fail.
+  await emptyOmp(home, 11_000);
+  const { providerCatalog } = await import("./src/harness/omp/models/connections");
+  assert.equal((await providerCatalog()).find(p => p.id === "ollama-cloud")?.connected, false);
+});
+
 test("bundled OMP lists Ollama Cloud on a fresh profile without storing a key", { skip: !existsSync(join(runtime, "omp")) }, async t => {
   const home = await profile(t, runtime);
   const { providerCatalog } = await import("./src/harness/omp/models/connections");
