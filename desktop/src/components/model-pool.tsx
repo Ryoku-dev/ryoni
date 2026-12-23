@@ -8,6 +8,7 @@ import { SettingsDialog } from "../ui/settings-dialog";
 import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { emberPlanPage, ryoniProviders, type HarnessRequest } from "../harness/harness-api";
+import { poolMemberLine, timeLeft } from "../lib/pool-line";
 import { ProviderCatalog } from "./provider-catalog";
 import { useHarnesses } from "../harness/use-harnesses";
 import "./model-pool.css";
@@ -22,7 +23,7 @@ const providerOf = (member: PoolMemberStatus): PoolCatalogProvider => catalog.ge
   ?? { id: member.id, name: member.name, tier: member.tier, baseUrl: member.gateway ? "gateway" : "", models: member.available, ryoni: member.id, subscription: member.subscription, keyless: member.keyless };
 const modelName = (provider: string, id?: string) => (offered.get(provider) ?? catalog.get(provider)?.models)?.find(model => model.id === id)?.name ?? id ?? "";
 const ago = (at: number) => { const s = Math.round((Date.now() - at) / 1000); return s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)}m ago` : `${Math.round(s / 3600)}h ago`; };
-const until = (at: number) => { const s = Math.max(1, Math.round((at - Date.now()) / 1000)); return s < 90 ? `${s}s` : s < 5400 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`; };
+const until = (at: number) => timeLeft(at);
 const stateWords: Record<PoolMemberStatus["state"], string> = { ready: "Ready", cooling: "Resting", off: "Off", "no-key": "Add a key", rejected: "Key refused" };
 // The diamond only carries the state's colour, so the row says in words what that colour means.
 const stateReason: Record<PoolMemberStatus["state"], string> = {
@@ -312,8 +313,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
       <div className="pool-card-copy"><DotsSixVerticalIcon className="pool-grip" size={16} aria-hidden="true" />
       <button type="button" className="pool-card-name" aria-expanded={open} onClick={toggle}>
         <strong>{provider.name}</strong>
-        <small>{member.state === "cooling" && member.until ? `Resting ${until(member.until)}: ${member.reason ?? "busy"}`
-          : member.state === "rejected" ? member.reason ?? "The provider refused this key."
+        <small>{member.state === "cooling" || member.state === "rejected" ? poolMemberLine(provider.name, member)
           : usable && member.models.length ? member.models.map(id => modelName(member.id, id)).join(" → ") : provider.allowance ?? ""}</small>
       </button></div>
       <div className="pool-card-controls"><div className="pool-card-status">
@@ -325,6 +325,7 @@ function PoolCard({ member, provider, open, toggle, first, last, served, up, dow
       </div>
     </div>
     {open && <div className="pool-card-body">
+      {(member.state === "cooling" || member.state === "rejected") && member.reason && <p className="pool-note" role="status">{member.reason}</p>}
       {/* The two chips say how you pay and how Ryoni reaches it. They belong to the details, not the row. */}
       {paid && <span className="pool-badges">
         <span className="provider-badge" title={member.subscription ? "You pay a monthly plan for this provider"
