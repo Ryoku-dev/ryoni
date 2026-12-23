@@ -745,7 +745,7 @@ test("on a page with a filled form only names that surely send nothing are press
     assert.ok(press(name), name);
     assert.ok(press(name, { filled: true }, ""), `${name}, filled in a moment ago`);
   }
-  for (const name of ["Next", "Save draft", "Add to cart", "Show more", "Bold (Ctrl+B)", "Zoom in", "3", "×", "Suchen", "Fermer", "取消", "Search"]) assert.equal(press(name), undefined, name);
+  for (const name of ["Next", "Save draft", "Add to cart", "Show more", "Bold (Ctrl+B)", "Zoom in", "3", "×", "Suchen", "Fermer", "Search"]) assert.equal(press(name), undefined, name);
   for (const name of ["Explore", "Show all 40", "Play track 3", "Add Green tea and lemon to cart", "Add to cart · $20", "Open menu", "25 December 2026", "Next month"]) assert.equal(press(name, {}, ""), undefined, `${name}, with nothing filled in`);
   // a button of a page can do it all by itself, in words no list has
   for (const name of ["Continue", "OK", "Yes", "Follow", "Like", "Join", "RSVP", "Go", "Let's do it", "Create", "Adopt and Sign", "Refund", "Passer la commande", "Kupuję i płacę", "Close position", "Open a trade", "Select the yearly plan", "Switch to Pro", "Choose $20"]) assert.ok(press(name, {}, ""), `${name}, with nothing filled in`);
@@ -1062,7 +1062,6 @@ test("no other spelling of a step gets past the rules", async () => {
   const yes = look("firefox", [page, { ...button("e1", "Yes"), box: [80, 100, 90, 30] }]);
   for (const line of ["drag 90,110 91,110", "drag 85,105 160,125"]) stops(line, run(line, yes));
   for (const name of ["Cancel all", "Cancel delivery", "Add people", "Add members", "Add review", "Message all members", "Reject", "Close poll", "Close listing", "Close registration", "Select winner", "Select as answer", "Pause subscription", "Skip delivery", "Toggle maintenance mode", "Merge branches"]) stops(name, click(name));
-  assert.equal(click("Cancel", "button", { filled: true }), undefined);
   for (const name of ["Close menu", "Close", "Add photo", "Add another row", "Skip ads", "Pause", "Toggle sidebar", "Select size M", "Dismiss", "Merge cells"]) assert.equal(click(name), undefined, name);
   for (const role of ["button", "menu item"]) for (const name of ["Start Streaming", "Commit and Push", "Sync Changes", "Upload to Imgur", "Share Screen", "Print", "Restore", "Forget This Network", "Shred files", "Apply All Operations", "Leave Room", "End meeting for all", "Report spam", "Turn off"])
     stops(`${role} ${name}`, run("click e1", look("org.some.App", [{ ...button("e1", name), role }]), {}, { ...button("e1", name), role }));
@@ -1662,7 +1661,7 @@ test("with a password on the screen the next press is the owner's", () => {
   const look = (app: string, ...names: string[]) => screen([...app === "firefox" ? [{ role: "document web", name: "Sign in" }] : [], { ref: "e9", role: "password text", name: "Password", box: [80, 100, 200, 30], states: ["focused"] }, ...names.map((name, i) => button(`e${i}`, name, 200 + 40 * i))], { windows: [{ id: "a1", app, title: "x", focused: true }] });
   const press = (app: string, name: string) => { const now = look(app, name); return risk(parseStep("click e0"), { look: now }, now.controls.at(-1)); };
   for (const [app, names] of [["firefox", ["Next", "Weiter", "OK"]], ["org.remmina.Remmina", ["OK", "Connect", "Open", "Next", "Mount", "Apply"]]] as const) for (const name of names) assert.ok(press(app, name)?.hand, `${app} ${name}`);
-  for (const [app, names] of [["firefox", ["Show password", "Menu", "Cancel"]], ["org.remmina.Remmina", ["Cancel", "Show password"]]] as const) for (const name of names) assert.equal(press(app, name), undefined, `${app} ${name}`);
+  for (const [app, names] of [["firefox", ["Show password", "Menu"]], ["org.remmina.Remmina", ["Cancel", "Show password"]]] as const) for (const name of names) assert.equal(press(app, name), undefined, `${app} ${name}`);
   const now = look("org.gnome.seahorse");
   assert.ok(risk(parseStep("key enter"), { look: now, focused: now.controls[0] })?.hand);
 });
@@ -2042,9 +2041,17 @@ test("a button that puts up for sale, picks a plan or cancels the thing itself i
     assert.ok(click(app, controls, from), `${app} ${title}`);
     assert.equal(click(app, controls, from + 1), undefined, `${app} ${title} ${free}`);
   }
-  for (const app of ["firefox", "org.some.App"]) assert.equal(click(app, [...app === "firefox" ? [page] : [], { role: "dialog", name: "" }, { role: "label", name: "Delete 3 notes?" }, button("e1", "Cancel")], app === "firefox" ? 3 : 2), undefined);
+  for (const app of ["firefox", "org.some.App"]) assert.equal(click(app, [...app === "firefox" ? [page] : [], { role: "dialog", name: "", box: [0, 0, 900, 600] }, { role: "label", name: "Delete 3 notes?" }, button("e1", "Cancel")], app === "firefox" ? 3 : 2), undefined);
   assert.ok(click("firefox", [page, button("e1", "Cancel", 100), button("e2", "Cancel", 140)], 1, { filled: true }), "one in every row");
-  assert.ok(click("firefox", [page, button("e1", "Cancel")], 1), "nothing is open");
+  for (const word of ["Cancel", "Annuler", "Cancelar", "キャンセル", "取消"]) for (const other of [[], [{ role: "alert", name: "Infobar", box: [0, 0, 1200, 40] }], [{ role: "dialog", name: "Cookies", box: [0, 600, 1200, 100] }], [{ ref: "e2", role: "check box", name: "Upcoming only", states: ["checked"] }, { ref: "e3", role: "search box", name: "Search bookings", value: "Nobu" }]] as Control[][])
+    assert.ok(click("firefox", [page, ...other, button("e1", word)], other.length + 1, { filled: true, focused: other[1] }), `${word}, not in a dialog`);
+  for (const name of ["Buchung stornieren", "Annuler la commande", "Cancelar pedido", "Annulla ordine", "Отменить заказ", "取消订单", "确认收货", "申请退款", "注文をキャンセル", "주문 취소", "Termin absagen", "Abo beenden", "End plan", "Release seat", "Void"]) assert.ok(click("firefox", [page, { ...button("e1", name), role: "link" }], 1), name);
+  for (const name of ["Wie kann ich mein Abo kündigen?", "End of the road", "Releases", "Stornierung und Rückgabe"]) assert.equal(click("firefox", [page, { ...button("e1", name), role: "link" }], 1), undefined, name);
+  for (const name of ["Choose Wednesday, December 23, 2026 as your check-in date. It’s available.", "Move forward to switch to the next month.", "2026年12月23日", "12월 23일 수요일", "Increase value", "Add 1 adult", "Passengers", "Cc", "Bcc", "Clear dates"]) assert.equal(click("firefox", [page, button("e1", name)], 1, { filled: true }), undefined, name);
+  assert.ok(click("firefox", [page, button("e1", "Pick up")], 1), "a call");
+  for (const name of ["Start Flashing", "Restore Disk Image", "Create Partition Table", "Rebase", "Close Position"]) assert.ok(click("org.some.App", [button("e1", name)], 0), name);
+  assert.ok(actingAddress("https://l.example/?u=https%3A%2F%2Fshop.example.com%2Faccount%2Fcancel%2Fconfirm"));
+  assert.ok(risk(parseStep('click 125,115 "Next"'), { look: screen([button("e1", ""), button("e2", "Open", 300)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", ""), "Next")?.hand, "an icon without a name");
   // an app that says what will happen, and asks nothing
   for (const said of ["You are about to delete 3 notes.", "This is irreversible.", "Es werden 3 Dateien gelöscht.", "将删除 3 个文件。"]) {
     const controls = [{ role: "dialog", name: "App" }, { role: "label", name: said }, button("e1", "Cancel"), button("e2", "OK")];
