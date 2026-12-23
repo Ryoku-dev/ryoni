@@ -127,14 +127,16 @@ async function start(options: HarnessStart, events: HarnessEvents) {
   const replies = new Set<string>(), counted = new Set<string>(), given = new Map<string, Record<string, unknown>>();
   let session = options.resume ?? "", active = false, failure: string | undefined, aborted = false;
 
-  const answer = (path: string, body: unknown) => void server.api(path, body).catch(() => events.status(`${name} did not take the answer.`));
+  // A refused permission cancels the request, so its own reply can find it gone. That is not a failure to show.
+  const answer = (path: string, body: unknown, gone = false) => void server.api(path, body).catch(() => gone || events.status(`${name} did not take the answer.`));
+  let denied: string | undefined;
   async function permit(request: Record<string, unknown>) {
     const meta = record(request.metadata), tool = String(request.permission), call = String(record(request.tool).callID);
     let detail = string(meta.command) ?? string(meta.filepath);
     // For a connected tool it asks just before it tells what the tool was given.
     for (let tries = 0; !detail && request.tool && tries < 20 && !(detail = JSON.stringify(given.get(call))); tries++) await wait(50);
     const decision = await events.approve({ title: names[tool] ?? tool, detail: detail ?? list(request.patterns).join("\n") });
-    answer(`/permission/${request.id}/reply`, { reply: decision === "deny" ? "reject" : decision });
+    answer(`/permission/${request.id}/reply`, { reply: decision === "deny" ? "reject" : decision }, decision === "deny");
   }
   async function question(request: Record<string, unknown>) {
     const asked = list(request.questions).map(record).map((row, index) => ({ id: String(index), question: String(row.question), multi: row.multiple === true,
@@ -199,7 +201,8 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     const action = String(request.action);
     const detail = string(record(request.metadata).command) ?? list(request.resources).map(String).join("\n");
     const decision = await events.approve({ title: names[action] ?? action, detail });
-    answer(`/session/${session}/permission/${request.id}/reply`, { decision: decision === "deny" ? "reject" : decision });
+    if (decision === "deny") denied = names[action] ?? action;
+    answer(`/session/${session}/permission/${request.id}/reply`, { decision: decision === "deny" ? "reject" : decision }, decision === "deny");
   }
   async function form2(form: Record<string, unknown>) {
     const fields = list(form.fields).map(record).filter(field => !field.hidden);
@@ -245,7 +248,9 @@ async function start(options: HarnessStart, events: HarnessEvents) {
       case "session.retry.scheduled": events.status(retrying(name, string(record(data.error).message))); return;
       case "session.compaction.started": events.status("OpenCode shortened its memory of this chat."); return;
       case "session.execution.interrupted":
-        if (data.reason === "user") aborted = true; else failure = "OpenCode stopped.";
+        if (data.reason === "user") aborted = true;
+        else if (denied) { aborted = true; events.status(`Stopped because you denied ${denied}.`); } else failure = "OpenCode stopped.";
+        denied = undefined;
         if (active) { active = false; events.end(aborted ? { aborted } : { error: failure }); failure = undefined; aborted = false; }
         return;
       case "session.execution.failed":
@@ -280,7 +285,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
 
   async function post(said: string, images: { mimeType: string; data: string }[]) {
     const command = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(said.trim());
-    active = true;
+    active = true; denied = undefined;
     if (server.v2) {
       // 2.x takes the model on the session, not on each prompt
       if (options.model) await server.api(`/session/${session}/model`, { model: modelRef(options.model, options.effort) }).catch(() => undefined);

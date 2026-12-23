@@ -19,7 +19,7 @@ const http = require("http"), fs = require("fs");
 const mode = () => fs.readFileSync(${JSON.stringify(modeFile)}, "utf8").trim();
 const auth = "Basic " + Buffer.from("opencode:" + process.env.OPENCODE_SERVER_PASSWORD).toString("base64");
 if (process.argv[2] === "--version") { console.log(mode() === "v2" ? "2.6.3" : "1.19.6"); process.exit(0); }
-const clients = new Set();
+const clients = new Set(); let denyRun = false;
 const emit = event => { for (const res of clients) res.write("data: " + JSON.stringify(event) + "\\n\\n"); };
 const server = http.createServer((req, res) => {
   let body = ""; req.on("data", d => body += d).on("end", () => {
@@ -58,8 +58,22 @@ const server = http.createServer((req, res) => {
     if (url === "/api/provider") return send({ data: [{ id: "acme" }] });
     if (url === "/api/session" && req.method === "POST") return send({ data: { id: "s2" } });
     if (url === "/api/command") return send({ data: [{ name: "review", description: "Review" }] });
+    if (url === "/api/session/s2/permission/perm1/reply" && denyRun) {
+      // a refused permission ends the run, so its own reply finds the request gone
+      emit({ type: "session.execution.interrupted", data: { sessionID: "s2", reason: "permission" } });
+      res.writeHead(404, { "content-type": "application/json" }); return res.end(JSON.stringify({ error: { message: "Permission not found" } }));
+    }
     if (url === "/api/session/s2/prompt") {
       const text = JSON.parse(body).text ?? "";
+      denyRun = /deny please/.test(text);
+      if (/shell please/.test(text)) {
+        setTimeout(() => {
+          emit({ type: "session.tool.input.started", data: { sessionID: "s2", assistantMessageID: "a1", id: "c9", name: "shell" } });
+          emit({ type: "session.tool.called", data: { sessionID: "s2", assistantMessageID: "a1", id: "c9", input: { command: "pwd" }, executed: true } });
+          emit({ type: "session.execution.succeeded", data: { sessionID: "s2" } });
+        }, 60);
+        return send({ data: {} });
+      }
       const fail = /fail please/.test(text), stepFail = /step fail/.test(text);
       setTimeout(() => emit({ type: "permission.asked", data: { id: "perm1", sessionID: "s2", action: "bash", resources: ["ls"], metadata: { command: "ls" } } }), 30);
       setTimeout(() => {
@@ -92,8 +106,8 @@ after(() => rm(bin, { recursive: true, force: true }));
 const { opencode } = await import("./src/harness/opencode/opencode");
 const lines = async () => (await readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as [string, string, string]);
 
-function collector() {
-  const seen = { deltas: [] as string[], blocks: [] as string[], tools: [] as string[], toolEnds: [] as string[], usage: [] as Record<string, unknown>, ends: [] as Record<string, unknown>, approvals: [] as string[], asks: [] as string[], commands: [] as string[] };
+function collector(decision: "once" | "deny" = "once") {
+  const seen = { deltas: [] as string[], blocks: [] as string[], tools: [] as string[], toolEnds: [] as string[], usage: [] as Record<string, unknown>, ends: [] as Record<string, unknown>, approvals: [] as string[], statuses: [] as string[], asks: [] as string[], commands: [] as string[] };
   let finish: () => void;
   const ended = new Promise<void>(resolve => { finish = resolve; });
   const events: HarnessEvents = {
@@ -104,8 +118,8 @@ function collector() {
     toolUpdate: () => {},
     toolEnd: (id, result) => { seen.toolEnds.push(`${id}:${JSON.stringify(result.content)}:${result.isError ?? false}`); },
     usage: value => { seen.usage.push(value); },
-    subagent: () => {}, commands: value => { seen.commands.push(...value.map(item => item.name)); }, todos: () => {}, status: () => {},
-    approve: async request => { seen.approvals.push(request.title); return "once"; },
+    subagent: () => {}, commands: value => { seen.commands.push(...value.map(item => item.name)); }, todos: () => {}, status: text => { if (text) seen.statuses.push(text); },
+    approve: async request => { seen.approvals.push(request.title); return decision; },
     ask: async (_title, questions) => { seen.asks.push(questions.map(q => q.question).join(",")); return [{ id: "0", selectedOptions: ["Alpha"] }]; },
     end: result => { seen.ends.push(result); finish(); },
     closed: () => {},
@@ -174,4 +188,16 @@ test("OpenCode 1 and 2 both list their models and run a chat to the end", async 
       await run3.close();
     }
   }
+});
+
+test("a denied permission stops the turn with a plain note and no failed-answer error", { timeout: 15000 }, async () => {
+  await writeFile(modeFile, "v2");
+  const { seen, ended, events } = collector("deny");
+  const run = await opencode.start(start, events);
+  await run.send("deny please", []);
+  await ended;
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.deepEqual(seen.ends, [{ aborted: true }]);
+  assert.deepEqual(seen.statuses, ["Stopped because you denied bash."]);
+  await run.close();
 });
