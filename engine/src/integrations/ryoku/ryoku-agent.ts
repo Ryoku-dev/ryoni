@@ -311,7 +311,7 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
       section: { type: "string", enum: sections },
       operation: { type: "string", description: "Operation ID from manifest." },
       args: { type: "array", maxItems: 8, items: { type: "string" }, description: "Ordered arguments. Use exact IDs from state." },
-      reason: { type: "string", maxLength: 200, description: "Required for screen, pointer, ui and keyboard operations: one line on why no Ryoku operation, shell command or web tool can do this." },
+      reason: { type: "string", maxLength: 200, description: "One line on why, for the owner. Required for screen, pointer, ui and keyboard operations: why no operation, command or web tool can do it." },
     } },
     async run(input, signal) {
       signal.throwIfAborted();
@@ -356,12 +356,12 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
         throw new OmpError(`That is not a Ryoku operation. A Super+K command from search runs with bash${options.shell ? "." : ", which this run does not have."} Use an operation ID from search. Do not retry it.`);
       }
       const theirs = input.action === "run" ? leftToOwner(operation, args as string[]) : undefined;
+      const reason = typeof input.reason === "string" ? input.reason.trim() : "", plainReason = !!reason && reason.length <= 200 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(reason);
       if (isScreenControl(operation)) {
         const screen = options.screen();
         if (screen === "off") throw new OmpError("Screen control is off in runs nobody is watching. Use an operation, a command or a web tool, or report what you could not do. Do not retry it.");
         if (theirs) throw new OmpError(theirs);
-        const reason = typeof input.reason === "string" ? input.reason.trim() : "";
-        if (!reason || reason.length > 200 || /[\p{Cc}\p{Cf}\u2028\u2029]/u.test(reason)) {
+        if (!plainReason) {
           throw new OmpError("Say in reason, in one line under 200 characters, why no Ryoku operation, shell command or web tool can do this, then call again.");
         }
         if (screen === "ask") {
@@ -387,7 +387,7 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
       checkAccess();
       if (request.access !== "read") {
         await approveConversationAction({ action: "ryoku-desktop", origin: origin(), target: request.target,
-          detail: [request.label, request.detail].filter(Boolean).join("\n") }, signal);
+          detail: [request.label, request.detail, plainReason && `Why, says the agent: ${reason}`].filter(Boolean).join("\n") }, signal);
         checkAccess();
         const current = await preview(operation, args, signal);
         if (JSON.stringify(current) !== JSON.stringify(request)) throw new OmpError("The desktop target changed during approval. Inspect the current state and request again.");

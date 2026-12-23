@@ -1306,11 +1306,11 @@ esac
   const args = { operation: "dock.size", args: ["smaller"] };
   const signal = AbortSignal.timeout(3000);
   assert.deepEqual(JSON.parse(String(await tool.run({ ...args, action: "preview" }, signal))), preview);
-  const refusal = assert.rejects(tool.run({ ...args, action: "run" }, signal), /sandbox cannot apply desktop changes/);
+  const refusal = assert.rejects(tool.run({ ...args, action: "run", reason: "The icons cover the page" }, signal), /sandbox cannot apply desktop changes/);
   for (let i = 0; !pendingConversationApprovals().length && i < 100; i++) await new Promise(resolve => setTimeout(resolve, 10));
   const [approval] = pendingConversationApprovals();
   assert.equal(approval?.target, "Dock");
-  assert.equal(approval?.detail, "Set dock icon size\nSmaller");
+  assert.equal(approval?.detail, "Set dock icon size\nSmaller\nWhy, says the agent: The icons cover the page");
   answerConversationApproval(approval.id, true);
   await refusal;
 });
