@@ -18,7 +18,7 @@ function PickCard({ pick, well, modelNote }: { pick: OmpPick; well: boolean; mod
   const badge = pick.badge && <b className="omp-pick-badge">{pick.badge}</b>;
   const checked = !remembered && pick.priceSource ? `Listed on ${pick.priceSource}` : "";
   const dated = pageDated(pick.pageDate);
-  const since = pick.article ? `From the article, no price${dated ? `, updated ${dated}` : ""}` : dated ? `Page updated ${dated}` : readWhen(pick.readAt);
+  const since = pick.article ? `From the article${dated ? `, updated ${dated}` : ""}` : dated ? `Page updated ${dated}` : readWhen(pick.readAt);
   const listed = [checked, since].filter(Boolean).join(" · ");
   const describedBy = [`${id}-facts`, remembered && modelNote, listed && `${id}-listed`, `${id}-why`].filter(Boolean).join(" ");
   const site = host && <><SourceMark image={pick.favicon} letter={sourceLetter(host)} /><small>{host}</small></>;
