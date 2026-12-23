@@ -523,3 +523,10 @@ test("a shoe page with one size out of stock keeps its pick", async () => {
     showPicksTool(route, new Map(), listed("https://93.184.216.34/board", "https://93.184.216.35/board", "https://93.184.216.36/shoe")));
   assert.deepEqual(shown(result).picks.map(card => card.url), ["https://93.184.216.34/board", "https://93.184.216.35/board", "https://93.184.216.36/shoe"]);
 });
+
+test("a round-up's banner is not the picture of a pick it names", async () => {
+  const url = "https://93.184.216.60/article";
+  const result = await run({ title: "Boards", items: [pick({ url }), pick({ url: "https://93.184.216.36/plain", name: "Plain board" })] },
+    showPicksTool(shop, new Map(), listed(url, "https://93.184.216.36/plain")));
+  assert.equal(shown(result).picks[0].image, undefined, "a page that lists several products shows its own banner, not this product");
+});

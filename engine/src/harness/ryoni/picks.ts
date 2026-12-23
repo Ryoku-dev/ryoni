@@ -59,6 +59,8 @@ const matchesProduct = (pick: ListedPick, facts: PageFact) => facts.products ===
 
 const isProduct = (facts: PageFact) => facts.price !== undefined || (facts.products ?? 0) > 0;
 const usePage = (pick: ListedPick, facts: PageFact) => (facts.products ?? 0) <= 1 || matchesProduct(pick, facts);
+// A page that lists several products shows its own banner, which belongs to none of them.
+const usePicture = (facts: PageFact) => (facts.products ?? 0) <= 1;
 const usePrice = (pick: ListedPick, facts: PageFact) => pick.price === undefined || matchesProduct(pick, facts);
 
 /** Move a price the page itself listed onto the card, and say which host listed it. */
@@ -134,7 +136,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           if (isProduct(known)) pick.product = true;
           nameFromPage(pick, known);
           if (known.pageDate) pick.pageDate = known.pageDate;
-          if (known.image) {
+          if (known.image && usePicture(known)) {
             pick.image = known.image;
             if (known.imageUrl) used.originals.add(listingKey(known.imageUrl));
           }
@@ -158,7 +160,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
             if (isProduct(known)) pick.product = true;
             nameFromPage(pick, known);
             if (known.pageDate) pick.pageDate = known.pageDate;
-            const image = await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
+            const image = !usePicture(known) ? undefined : await listingImage(request, facts.image, page.url, `Pick image for ${page.url.hostname}`, per).catch(() => undefined);
             if (image) {
               pick.image = image;
               known.image = image;
