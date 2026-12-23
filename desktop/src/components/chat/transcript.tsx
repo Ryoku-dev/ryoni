@@ -16,7 +16,7 @@ import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureReason, reportsAnAction, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureReason, reportsAnAction, stepPath, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -62,10 +62,10 @@ function name(row: OmpActivity, waiting = false) {
 }
 
 /** The muted part of a step line: the action in the tense it reads in, or what it acted on. */
-function target(row: OmpActivity) {
+function target(row: OmpActivity, cwd?: string) {
   if (row.kind === "tool" && row.denied) return deniedPhrase(row.name);
   if (row.name === "ryoni_doctor") return doctorTarget(row.summary);
-  return stepAction(row, row.state === "running") || row.summary || "";
+  return stepAction(row, row.state === "running") || stepPath(row.name, row.summary, cwd);
 }
 
 function ProwlMark() {
@@ -288,7 +288,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const waiting = row.kind === "tool" && row.state === "running" && !!context?.approval;
   const Status = waiting ? Waiting : row.state === "running" ? LoaderCircle : row.state === "error" ? CircleAlert : row.state === "cancelled" ? CircleStop : row.denied ? Prohibit : Check;
   const statusText = row.denied ? "Denied by you" : waiting ? "Waiting" : statusLabels[row.state];
-  const label = name(row, waiting), count = row.sources?.length ?? 0, step = target(row);
+  const label = name(row, waiting), count = row.sources?.length ?? 0, step = target(row, context?.project?.cwd);
   const cards = row.name === "web_search" ? listingSources(row.sources) : [];
   const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
@@ -299,7 +299,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>
-    {step && <span className="omp-activity-summary" title={step}>{step}</span>}
+    {step && <span className="omp-activity-summary" title={row.summary || step}>{step}</span>}
     {exit && <small className="omp-activity-exit">{exit}</small>}
     {reason && <span className="omp-activity-reason" title={reason}>{reason}</span>}
     {!!count && row.name === "web_search" && <span className="omp-source-marks" aria-hidden="true">

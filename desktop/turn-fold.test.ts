@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, stays, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureReason, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureReason, stepPath, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -311,4 +311,14 @@ test("a failed Doctor or workspace row hides the sandbox and tool names", () => 
   assert.equal(failureReason("ryoni_workspace", 'Validation failed for tool "ryoni_workspace": - topic: must be'), "Could not read the workspace");
   assert.equal(failureReason("bash", "Validation failed for tool bash"), "Could not run that step");
   assert.equal(failureReason("bash", "exit 1"), undefined);
+});
+
+test("a file step shows its path inside the project and keeps the file name whole", () => {
+  const cwd = "/home/nero/ryoku-dev/public/apps/ryoni";
+  assert.equal(stepPath("edit", `${cwd}/desktop/src/app.tsx`, cwd), "desktop/src/app.tsx");
+  const long = `${cwd}/desktop/src/components/chat/settings-panel-with-a-long-name.tsx`;
+  const shown = stepPath("write", long, cwd);
+  assert.ok(shown.length <= 44 && shown.startsWith("…/") && shown.endsWith("/settings-panel-with-a-long-name.tsx"), shown);
+  assert.equal(stepPath("read", "/etc/hosts", cwd), "/etc/hosts", "outside the project it stays as it is when short");
+  assert.equal(stepPath("bash", "npm run a very long command line that is not a path at all", cwd), "npm run a very long command line that is not a path at all");
 });

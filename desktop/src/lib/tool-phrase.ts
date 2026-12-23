@@ -128,3 +128,20 @@ export function failureReason(name: string, error?: string) {
   if (invalid) return invalid[1] === "ryoni_workspace" ? "Could not read the workspace" : "Could not run that step";
   return undefined;
 }
+
+const fileSteps = new Set(["read", "edit", "write"]);
+
+/**
+ * A file step's path for its row: relative to the project, and when still long, cut from the front
+ * so the folder next to the file name survives. The row's title keeps the full path.
+ */
+export function stepPath(name: string, summary: string | undefined, cwd?: string, room = 44) {
+  if (!summary || !fileSteps.has(name) || /\s/.test(summary)) return summary ?? "";
+  const root = cwd?.replace(/\/+$/, "");
+  const path = root && summary.startsWith(`${root}/`) ? summary.slice(root.length + 1) : summary;
+  if (path.length <= room) return path;
+  const parts = path.split("/");
+  let tail = parts.pop() ?? path;
+  while (parts.length && tail.length + parts.at(-1)!.length + 1 <= room - 2) tail = `${parts.pop()}/${tail}`;
+  return parts.length ? `…/${tail}` : tail;
+}
