@@ -292,7 +292,9 @@ test("a Doctor row names what it did, not 'Checked Ryoku check'", () => {
   assert.equal(doctorTitle("findings", false), "Read the last check");
   assert.equal(doctorTitle("settings updates", false), "Opened Settings");
   assert.equal(doctorTitle("nonsense", false), "Checked Ryoku");
-  assert.equal(doctorTarget("check boot-images"), "boot-images");
+  assert.equal(doctorTarget("check boot-images"), "boot images");
+  assert.equal(doctorTarget("settings system-check"), "System check");
+  assert.equal(doctorTarget("settings wallpaper-colours"), "Wallpaper & colours");
   assert.equal(doctorTarget("findings"), "");
 });
 

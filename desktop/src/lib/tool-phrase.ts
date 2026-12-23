@@ -1,4 +1,5 @@
 import type { OmpActivityState } from "../chat/transcript-api";
+import { isRyokuPage, ryokuPages } from "../integrations/ryoku/ryoku-native-api";
 
 type Phrase = [live: string, done: string];
 
@@ -111,8 +112,13 @@ export function doctorTitle(summary: string | undefined, live: boolean) {
   return Object.hasOwn(doctorSteps, word) ? doctorSteps[word][live ? 0 : 1] : toolPhrase("ryoni_doctor", undefined, live);
 }
 
-/** What a Doctor step acted on: the finding, unit or page after the action word. */
-export const doctorTarget = (summary?: string) => summary?.split(" ").slice(1).join(" ") ?? "";
+/** What a Doctor step acted on, in words: a Settings page by its name, a finding id like boot-images as "boot images". */
+export function doctorTarget(summary?: string) {
+  const [action, ...rest] = summary?.split(" ") ?? [];
+  const target = rest.join(" ");
+  if (action === "settings" && isRyokuPage(target)) return ryokuPages[target];
+  return target.replaceAll("-", " ");
+}
 
 /** A refusal from the sandbox or a missing path says nothing to the owner. The raw text stays behind the row's chevron. */
 export function failureReason(name: string, error?: string) {
