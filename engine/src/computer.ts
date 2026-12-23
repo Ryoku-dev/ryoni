@@ -504,6 +504,10 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   // It was pressed once what there was to press is gone, or what was typed left its field.
   const typed = run.typed?.trim().split(/[\n\r\t]/)[0].slice(0, 40), tab = (controls: Control[]) => controls.find(c => /tab$/.test(c.role) && c.states?.includes("selected"))?.name;
   const count = (controls: Control[]) => on ? controls.filter(c => c.role === on.role && still(c.name) === still(on.name)).length : 0;
+  // of several with one name, the words beside it say which
+  const beside = (controls: Control[], c: Control) => c.box ? controls.filter(o => o !== c && o.box && o.name?.trim() && o.name !== c.name && Math.abs(middle(o.box)[1] - middle(c.box!)[1]) < 7).map(o => o.name!.trim()).join(", ") : "";
+  const like = (controls: Control[]) => controls.filter(c => c.role === on?.role && still(c.name) === still(on?.name)), beforehand = on ? like(before).map(c => beside(before, c)) : [];
+  const where = on ? beside(before, on) : "", row = beforehand.length > 1 && beforehand.filter(one => one === where).length === 1 ? where : "";
   // They may still change it, so all of it has to be gone; a picture is read badly, so there a word of it counts.
   const parts = typed?.split(/\s+/).filter((word, _i, all) => word.length > 2 || all.length < 2) ?? [];
   const field = typed ? before.find(c => c.role !== "screen text" && c.value?.includes(typed)) : undefined;
@@ -558,8 +562,10 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   // after a no the menu is still there
   if (said === "yes" || said === "pressed") { run.menuOf = undefined; if (run.menu) run.menu.sure = false; }
   run.mayType = false;
+  const another = said === "pressed" && row && like(run.look!.controls).length < beforehand.length && like(run.look!.controls).some(c => beside(run.look!.controls, c) === row);
   throw new Handed(`This step is the owner's own, so you did not do it. They were told: "${hand}". `
     + (said === "no" ? "They said no. Leave it undone, and do not try it another way."
+      : another ? `One “${on!.name}” left the screen since, but not this one: the one beside “${row.slice(0, 120)}” is still there, so they may have pressed another. Tell them, and do not call it done.`
       : said === "pressed" ? "What it was about left the screen since, so they seem to have done it. They may also have taken it back: say that it went through only if you see that below."
       : said === "yes" ? "They say it is done. See below whether it went through, then go on. If it did not, tell them what is still to be pressed."
       : `They said: "${said}". It may not have been pressed; do what they say.`));

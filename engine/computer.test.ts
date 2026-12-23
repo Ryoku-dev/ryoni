@@ -621,6 +621,19 @@ test("what the owner is to press is brought to them", async () => {
   await computerSettled();
 });
 
+test("of several rows the agent hears when another one was deleted than the one it was about", async () => {
+  const rows = (names: string[]) => screen(names.flatMap((name, i): Control[] => [{ ref: `e${name.length * 10}`, role: "label", name: `Report ${name}`, box: [20, 40 * i, 90, 20] }, { ref: `e${name.length * 10 + 1}`, role: "button", name: "Delete", box: [200, 40 * i, 60, 20] }]));
+  for (const [left, heard] of [[["March", "April"], /One “Delete” left the screen since, but not this one: the one beside “Report April”/], [["March", "May"], /What it was about left the screen since/]] as const) {
+    let look = rows(["March", "April", "May"]), told = "";
+    const hands = fakeHands([]);
+    hands.look = async () => structuredClone(look);
+    assert.equal((await computerTask("Delete April", { ...setup([turn(act('click 230,50 "Delete beside April"')), (context: any) => { told = said(context); return done("Looked."); }]), hands, wait: 2000 })).hand, true);
+    look = rows([...left]);
+    await computerSettled();
+    assert.match(told, heard);
+  }
+});
+
 test("what the owner sent is not taken for unsent text, and a command they had typed is seen to go", async () => {
   const chat = fakeHands([], {}, [screen([], { windows: [{ id: "a1", app: "discord", title: "Ana", focused: true }], picture: image as any })]);
   chat.words = async () => [{ role: "screen text", name: "Message Ana", box: [90, 95, 60, 12] }];
