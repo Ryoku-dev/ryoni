@@ -778,8 +778,9 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     if (!response?.ompNewChat) { setError("Could not change this conversation."); return undefined; }
     // A chat the engine opened untitled is still "New conversation" in its session, while the list
     // titled it from the first message. Keep that title, or Try again shows the placeholder all run.
+    // Only for navigate: a rename to "New conversation" is the owner's own name.
     const entry = response.ompNewChat;
-    show(entry.title === "New conversation" && current?.id === entry.id ? { ...entry, title: current.title } : entry);
+    show(name === "navigate" && entry.title === "New conversation" && current?.id === entry.id ? { ...entry, title: current.title } : entry);
     if (response.ompChat) setDetail(response.ompChat);
     setDialog(undefined);
     return response;

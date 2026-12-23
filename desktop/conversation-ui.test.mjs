@@ -293,6 +293,7 @@ const fixture = String.raw`
       return { ...result, ompChat: { ...result.ompChat, ...window.replaced }, ompNewChat: { ...chat, title: "New conversation" } };
     }
     if (window.replaced && result.ompChat) result.ompChat = { ...result.ompChat, ...window.replaced };
+    if (request.op === "omp-chat-action" && request.action === "rename") return { ...result, ompNewChat: { ...chat, title: request.value } };
     if (request.op === "omp-chat-action") return { ...result, ompNewChat: chat };
     if (request.op === "omp-chat-new") {
       window.created = true;
@@ -1673,6 +1674,17 @@ async function check(capture) {
     assert.deepEqual([edit.action, edit.value], ["navigate", "follow"], "Edit and resend rewinds to that message");
     assert.equal(await read(() => document.querySelector(".omp-session-title")?.innerText.split("\n")[0]), "Keyboard navigation", "and after Edit and resend");
     assert.ok(await read(() => !window.actions.some(a => a.op === "omp-send")), "nothing is sent until the owner sends it");
+    // Renaming to the placeholder text is a real name, not the engine's untitled session.
+    await load("omp,ryoku-dark");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "/rename New conversation");
+    });
+    await until(() => !!document.querySelector('.composer-tools button[type=submit]:enabled'));
+    await click('.composer-tools button[type=submit]');
+    await until(() => window.actions.some(a => a.op === "omp-chat-action" && a.action === "rename"));
+    await wait(300);
+    assert.equal(await read(() => document.querySelector(".omp-session-title")?.innerText.split("\n")[0]), "New conversation", "a rename to New conversation shows the new name");
   }
 
   async function stoppedNote() {
