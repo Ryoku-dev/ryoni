@@ -62,7 +62,7 @@ import { ompWorkspaceStatus } from "./projects/workspace-status";
 import { openStore } from "./store";
 import { installed } from "./commands";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
-import { busySkip, nextOccurrence, runOrigin, runnableTask, syncSchedule, unattended } from "./schedule";
+import { busySkip, freshThread, nextOccurrence, runOrigin, runnableTask, syncSchedule, unattended } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
 import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
@@ -465,7 +465,8 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const next = updateThread(workspace, { ...thread, messages: [...thread.messages, response] }, false);
       const stopped = live.signal.aborted;
       if (work && task) {
-        const run: Run = { at, botId: bot.id, taskId: task.id, threadId: thread.id, id: messageId, routineId: work.routine?.id, failed: response.failed };
+        const run: Run = { at, botId: bot.id, taskId: task.id, threadId: thread.id, id: messageId, routineId: work.routine?.id, failed: response.failed,
+          inbox: work.routine?.destination === "inbox" && !response.failed || undefined };
         if (schedule) {
           const nextAt = nextOccurrence(schedule, at);
           next.routines = replaceById(next.routines, { ...schedule, nextAt, completed: !nextAt });
@@ -639,7 +640,7 @@ async function runTask(taskId: string, { routine, timed = false, quiet = timed, 
         if (timed) return { result: undefined };
         return { result: { busy: "automation" } };
       }
-      const fresh = routine?.destination === "new";
+      const fresh = freshThread(routine);
       const own = workspace.threads.find(item => item.id === task.threadId && item.botId === bot.id);
       const thread = fresh || !own && !routine ? { ...newThread(bot.id), title: task.title } : own ?? currentThread(workspace, bot.id);
       if (active.has(thread.id)) {

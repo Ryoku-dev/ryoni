@@ -477,3 +477,24 @@ test("a Deny stops the unattended run: a handed task asks in the Inbox, a routin
   stopWatching();
   stop.abort();
 });
+
+test("a routine set to Inbox runs in a conversation of its own and its tool schema accepts it", timeout, async () => {
+  const { freshThread } = await import("./src/schedule");
+  const { botAutomationTools, saveAutomation } = await import("./src/bot-automation");
+  const { openStore } = await import("./src/store");
+  const { newRoutine } = await import("../desktop/src/model");
+  assert.equal(freshThread({ destination: "inbox" }), true, "an Inbox run does not write into Home chat");
+  assert.equal(freshThread({ destination: "thread" }), false);
+  assert.equal(freshThread({}), false, "Home chat stays the default");
+  const store = await openStore();
+  const owner = { ...newBot(), name: "Inbox reader" };
+  await store.write(({ workspace }) => ({ workspace: { ...workspace, bots: [...workspace.bots, owner] }, result: undefined }));
+  const make = (destination: any) => saveAutomation(store, { op: "automation-save", title: "Digest", prompt: "Read it.",
+    automation: { ...newRoutine(owner.id), cadence: "Weekdays", time: "07:00", destination } });
+  const id = await make("inbox");
+  assert.equal(store.read().workspace.routines.find(row => row.id === id)?.destination, "inbox");
+  const other = await make("anything else");
+  assert.equal(store.read().workspace.routines.find(row => row.id === other)?.destination, "thread", "an unknown choice is Home chat");
+  const tool = botAutomationTools(store, () => ({ id: "t", kind: "bot", title: "Chat", botId: owner.id, fullAccess: true })).find(row => row.name === "ryoni_automations")!;
+  assert.deepEqual((tool.parameters as any).properties.destination.enum, ["thread", "new", "inbox"]);
+});

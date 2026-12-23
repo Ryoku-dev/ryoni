@@ -69,3 +69,13 @@ test("a good Retry of a routine's task gets the routine's result line on the bot
   assert.equal(fromRoutine(run("old", 1_000), []), true);
   assert.equal(fromRoutine(other, [routine]), false);
 });
+
+test("an Inbox routine's good run is one result row, and Done removes it", async () => {
+  const { inboxItems } = await import("./src/lib/inbox");
+  const base = { bots: [], threads: [], teams: [], goals: [], routines: [], tasks: [{ id: "t1", botId: "b", title: "Digest", detail: "", status: "review" }] };
+  const rows = (runs: Run[]) => inboxItems({ ...base, runs } as never, []).map(item => item.kind);
+  assert.deepEqual(rows([run("a", 5, { inbox: true })]), ["result"], "no second review row for the same task");
+  assert.deepEqual(rows([run("a", 5, { inbox: true, seen: true })]), [], "Done leaves nothing behind");
+  assert.deepEqual(rows([run("a", 5, { inbox: true, failed: true })]), ["failed"], "a failed run keeps the Retry row");
+  assert.deepEqual(rows([run("a", 5)]), ["review"], "Home chat routines are unchanged");
+});

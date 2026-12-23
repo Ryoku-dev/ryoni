@@ -1,7 +1,10 @@
 import { nextRoutineOccurrence } from "../../desktop/src/lib/automation-timing";
-import { controllerBotId, type Task, type Workspace } from "../../desktop/src/model";
+import { controllerBotId, type Routine, type Task, type Workspace } from "../../desktop/src/model";
 
 export const nextOccurrence = nextRoutineOccurrence;
+
+/** A routine that is not set to Home chat starts each run in a conversation of its own. */
+export const freshThread = (routine?: Pick<Routine, "destination">) => routine?.destination === "new" || routine?.destination === "inbox";
 
 /**
  * Work nobody watches: a task run, a routine or a timer. A step the owner handed over keeps the

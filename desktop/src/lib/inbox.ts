@@ -13,6 +13,7 @@ export type InboxItem =
   | { kind: "question"; id: string; at: number; task: FlowTask }
   | { kind: "interrupted"; id: string; at: number; task: FlowTask }
   | { kind: "review"; id: string; at: number; task: Task; run?: Run }
+  | { kind: "result"; id: string; at: number; task: Task; run: Run }
   | { kind: "goal"; id: string; at: number; goal: TeamGoal };
 
 /** Everything that waits for the owner, most urgent first. Team assignments are reviewed by Controller, so they stay out. */
@@ -27,6 +28,8 @@ export function inboxItems(workspace: Workspace, approvals: ConversationApproval
     if (task.assignment || task.status === "done" || task.status === "canceled" || task.status === "working") return [];
     const run = latest.get(task.id);
     if (run?.failed && !run.seen) return [{ kind: "failed", id: run.id, at: run.at, task, run }];
+    // An Inbox routine's good run is its own row; the task behind it is not a second "review" row.
+    if (run?.inbox) return run.seen ? [] : [{ kind: "result", id: run.id, at: run.at, task, run }];
     return task.status === "review" ? [{ kind: "review", id: task.id, at: run?.at ?? 0, task, run }] : [];
   });
   const goals = (workspace.goals ?? []).flatMap((goal): InboxItem[] =>
@@ -37,7 +40,7 @@ export function inboxItems(workspace: Workspace, approvals: ConversationApproval
   const newest = (items: InboxItem[]) => items.sort((a, b) => b.at - a.at);
   return [...approvals.map((approval): InboxItem => ({ kind: "approval", id: approval.id, at: Date.now(), approval })), ...stopped,
     ...newest(work.filter(item => item.kind === "question")), ...newest(work.filter(item => item.kind === "failed" || item.kind === "interrupted")),
-    ...goals, ...newest(work.filter(item => item.kind === "review"))];
+    ...goals, ...newest(work.filter(item => item.kind === "result" || item.kind === "review"))];
 }
 
 export type FocusAfter = { id: string; index: number };

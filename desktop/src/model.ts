@@ -187,10 +187,13 @@ export interface Routine {
   paused: boolean;
   startsOn?: string;
   expression?: string;
-  destination?: "thread" | "new";
+  /** "inbox" runs in its own conversation like "new" and leaves a result row in the Inbox. */
+  destination?: "thread" | "new" | "inbox";
   nextAt?: number;
   completed?: boolean;
 }
+
+export const routineDestination = (value: unknown): NonNullable<Routine["destination"]> => value === "new" || value === "inbox" ? value : "thread";
 
 export interface Run {
   id: string;
@@ -200,6 +203,8 @@ export interface Run {
   at: number;
   routineId?: string;
   failed?: boolean;
+  /** A good run of an Inbox routine: its result waits in the Inbox until the owner dismisses it. */
+  inbox?: boolean;
   /** The owner dismissed this result from the inbox. */
   seen?: boolean;
 }

@@ -21,7 +21,7 @@ import "./inbox.css";
 const groups = [
   { title: "Waiting for your answer", kinds: ["approval", "chat", "question"] },
   { title: "Needs attention", kinds: ["failed", "interrupted", "goal"] },
-  { title: "New results", kinds: ["review"] },
+  { title: "New results", kinds: ["result", "review"] },
 ] as const;
 
 function lastReply(workspace: Workspace, run?: Run) {
@@ -140,6 +140,14 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
           try { await call({ op: "task-resume", taskId: task.id }); }
           finally { setAnswering(""); }
         }}>Retry</Button>
+      </Row>;
+    }
+    if (item.kind === "result") {
+      const { task, run } = item, owner = bot(task.botId);
+      return <Row key={item.id} icon={face(owner)} title={task.title} meta={[owner?.name, "Result", ago(item.at, now)].filter(Boolean).join(" · ")}
+        detail={lastReply(workspace, run)} open={() => openThread(run.threadId)}>
+        <Button size="compact" variant="ghost-muted" onClick={() => dismiss(run)}>Done</Button>
+        <Button size="compact" onClick={() => openThread(run.threadId)}>Open</Button>
       </Row>;
     }
     const { task, run } = item, owner = bot(task.botId), failed = item.kind === "failed";

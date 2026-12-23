@@ -1,7 +1,7 @@
 import { botCharacters, characterIds, characterOf, nextCharacters } from "../../desktop/src/bot-characters";
 import { startNoticeText, type BotAutomationRequest } from "../../desktop/src/bot-automation-api";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
-import { cadences, capabilityLabels, controllerBotId, icons, newBot, newRoutine, newTask, newThread, replaceById, weekdays, type Bot, type Routine, type Workspace } from "../../desktop/src/model";
+import { cadences, capabilityLabels, controllerBotId, icons, newBot, newRoutine, newTask, newThread, replaceById, routineDestination, weekdays, type Bot, type Routine, type Workspace } from "../../desktop/src/model";
 import { harnessIds } from "../../desktop/src/harness/harness-api";
 import { dayKey } from "../../desktop/src/lib/calendar";
 import { scheduleError } from "../../desktop/src/lib/automation-timing";
@@ -55,7 +55,7 @@ export async function saveAutomation(store: Store, request: Save, sourceChatId?:
     }
     const updated: Routine = { sourceChatId: prior?.sourceChatId ?? sourceChatId, id: automation.id, botId: bot.id, taskId: task.id, cadence: automation.cadence,
       time: text(automation.time, 5), day: text(automation.day, 10), startsOn: text(automation.startsOn, 10) || dayKey(new Date()),
-      expression: text(automation.expression, 240) || undefined, destination: automation.destination === "new" ? "new" : "thread",
+      expression: text(automation.expression, 240) || undefined, destination: routineDestination(automation.destination),
       paused: automation.paused === true };
     const changed = !prior || prior.cadence !== updated.cadence || prior.startsOn !== updated.startsOn || prior.time !== updated.time
       || prior.day !== updated.day || prior.expression !== updated.expression;
@@ -275,7 +275,7 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
       action: oneOf("list", "create", "pause", "resume"), botId: param("Exact Ryoni bot ID"), id: param("Exact automation ID"),
       title: param("Automation name", 100), prompt: param("The job the bot should do each run", 12000), cadence: oneOf(...cadences),
       time: param("Requested local time in HH:MM", 5), day: oneOf(...weekdays), startsOn: param("YYYY-MM-DD", 10),
-      expression: param("Five-field cron or RRULE if selected", 240), destination: oneOf("thread", "new"),
+      expression: param("Five-field cron or RRULE if selected", 240), destination: oneOf("thread", "new", "inbox"),
     } },
     run: async (input, signal) => {
       const workspace = state();
@@ -287,7 +287,7 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
         const title = text(input.title, 100), prompt = text(input.prompt, 12000), cadence = input.cadence as Routine["cadence"];
         if (!title || !prompt || !cadences.includes(cadence)) throw new OmpError("Provide an automation name, prompt, and schedule.");
         const automation: Routine = { ...newRoutine(bot.id), cadence, time: text(input.time, 5), day: text(input.day, 10),
-          startsOn: text(input.startsOn, 10) || dayKey(new Date()), expression: text(input.expression, 240), destination: input.destination === "new" ? "new" : "thread" };
+          startsOn: text(input.startsOn, 10) || dayKey(new Date()), expression: text(input.expression, 240), destination: routineDestination(input.destination) };
         const error = scheduleError(automation);
         if (error) throw new OmpError(error);
         const label = automation.expression || [automation.cadence, automation.day, automation.time].filter(Boolean).join(" ");

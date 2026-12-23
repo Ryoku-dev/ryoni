@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeftIcon, PlayIcon } from "@phosphor-icons/react";
-import { cadences, weekdays, type Bot, type Cadence, type Routine, type Task } from "../model";
+import { cadences, routineDestination, weekdays, type Bot, type Cadence, type Routine, type Task } from "../model";
 import { nextRoutineOccurrence, scheduleError } from "../lib/automation-timing";
 import { pausedRunWords, routineLimit } from "../lib/bot-runs";
 import { unsavedRoutine } from "../lib/bot-routines";
@@ -133,8 +133,9 @@ export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "
             <input type="date" required={draft.cadence === "Once" || draft.cadence === "RRULE"} value={draft.startsOn ?? ""} onChange={event => update({ startsOn: event.target.value || undefined })} />
           </label>
           <label className="field"><span>Results</span><ChoiceSelect aria-label="Results" value={draft.destination ?? "thread"}
-            onValueChange={selectedValue => update({ destination: selectedValue === "new" ? "new" : "thread" })}>
+            onValueChange={selectedValue => update({ destination: routineDestination(selectedValue) })}>
             <option value="thread">Task conversation or bot Home Chat</option><option value="new">New conversation for each run</option>
+            <option value="inbox">Inbox, with each run in its own conversation</option>
           </ChoiceSelect></label>
         </div>
         <label className="check-field"><input type="checkbox" checked={draft.paused} onChange={event => update({ paused: event.target.checked })} /> Save as paused</label>

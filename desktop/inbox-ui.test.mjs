@@ -35,6 +35,42 @@ test("an inbox row asks for one decision: only the answer is accent, and no acti
   assert.ok(buttons.some(button => button.text === "Done") && buttons.some(button => button.text === "Retry"));
 });
 
+test("an Inbox routine result is one row: Open is solid, Done is quiet and clears it", async t => {
+  const result = await runFixture(t, { name: "inbox-result", fixture: `
+    import { createRoot } from "react-dom/client";
+    import { useState } from "react";
+    import { Inbox } from "./src/components/inbox";
+    import { TooltipProvider } from "./src/ui/tooltip";
+    import "./src/styles.css";
+    window.log = [];
+    const thread = { id: "run-thread", botId: "bot", title: "Digest", messages: [{ id: "m", role: "bot", text: "Three things changed overnight.", at: 2 }] };
+    function App() {
+      const [runs, setRuns] = useState([{ id: "m", botId: "bot", taskId: "t", threadId: "run-thread", at: 2, inbox: true }]);
+      const workspace = { bots: [], threads: [thread], teams: [], goals: [], routines: [], runs,
+        tasks: [{ id: "t", botId: "bot", title: "Morning digest", detail: "", status: "review" }] };
+      return <TooltipProvider delay={0}><Inbox workspace={workspace} active={[]} approvals={[]} chats={[]} call={async () => undefined}
+        approved={() => {}} openTask={() => {}} openGoal={() => {}} openThread={id => window.log.push("open " + id)} start={() => {}} finish={() => {}}
+        dismiss={run => setRuns(rows => rows.map(row => row.id === run.id ? { ...row, seen: true } : row))} /></TooltipProvider>;
+    }
+    createRoot(document.getElementById("root")).render(<App />);
+  `, script: `
+    await wait(400);
+    const rows = () => read(() => [...document.querySelectorAll("li.inbox-row")].map(li => ({ title: li.querySelector("strong").textContent, text: li.textContent,
+      buttons: [...li.querySelectorAll(".inbox-actions button")].map(b => ({ variant: b.dataset.variant, text: b.textContent.trim() })) })));
+    const before = await rows();
+    await read(() => [...document.querySelectorAll(".inbox-actions button")].find(b => b.textContent.trim() === "Open").click());
+    const log = await read(() => window.log);
+    await read(() => [...document.querySelectorAll(".inbox-actions button")].find(b => b.textContent.trim() === "Done").click());
+    await wait(200);
+    done({ before, log, after: await rows() });` });
+  assert.equal(result.before.length, 1);
+  assert.equal(result.before[0].title, "Morning digest");
+  assert.match(result.before[0].text, /Three things changed overnight/);
+  assert.deepEqual(result.before[0].buttons.map(b => [b.text, b.variant === "default"]), [["Done", false], ["Open", true]]);
+  assert.deepEqual(result.log, ["open run-thread"], "Open goes to the run's own conversation");
+  assert.deepEqual(result.after, [], "Done removes the row");
+});
+
 test("the sign-in card keeps one solid button", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("./src/components/provider-connections.tsx", import.meta.url), "utf8");
