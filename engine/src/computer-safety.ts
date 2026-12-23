@@ -88,11 +88,11 @@ const harmless = new Set(("search find filter filters sort next previous prev ba
   "from until between and or of for with by on off at as up all any other others some every both " +
   "suchen zurück schließen abbrechen anzeigen mehr öffnen rechercher suivant précédent retour fermer annuler afficher pesquisar zoeken szukaj sök søg haku hledat keresés căutare пошук بحث खोजें cari tìm kiếm ค้นหา αναζήτηση 搜尋 חיפוש plus ouvrir buscar siguiente anterior atrás volver cerrar cancelar ver mostrar más abrir cerca indietro chiudi annulla mostra altro apri " +
   "próximo voltar fechar mais далее назад закрыть отмена показать ещё открыть поиск 搜索 下一步 返回 关闭 取消 更多 打开 検索 次へ 戻る 閉じる キャンセル もっと見る 開く 검색 다음 이전 닫기 취소 더보기 열기").split(" "));
+// A short name of a day or month can say something else: "Sat" sells in Turkish, "Do" and "Ara" (to call) act. It counts in a date only.
+const dates = new Set<string>();
 for (const language of ["en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "fi", "pl", "cs", "ru", "uk", "tr"]) for (const style of ["long", "short"] as const) for (let i = 0; i < 12; i++)
-  for (const words of [{ weekday: style }, { month: style }, { month: style, day: "numeric" }] as const) for (const word of new Intl.DateTimeFormat(language, words).format("weekday" in words ? new Date(2024, 0, i + 1) : new Date(2024, i, 1)).toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []) harmless.add(word);
-// Days and months elsewhere that say something else: "Do", "Ara" (to call), "Choose Pro", "Set price"
-for (const word of ["do", "ara", "pro", "set"]) harmless.delete(word);
-for (const word of ["am", "pm", "st", "nd", "rd", "th", "de", "of", "um", "uhr"]) harmless.add(word);
+  for (const words of [{ weekday: style }, { month: style }, { month: style, day: "numeric" }] as const) for (const word of new Intl.DateTimeFormat(language, words).format("weekday" in words ? new Date(2024, 0, i + 1) : new Date(2024, i, 1)).toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []) { dates.add(word); if (word.length > 3) harmless.add(word); }
+for (const word of ["am", "pm", "st", "nd", "rd", "th", "de", "of", "um", "uhr"]) { dates.add(word); harmless.add(word); }
 // "Play track 47", "Show 12 results": the first word says it, whatever follows. To open or close a position is to trade.
 const looksOnly = /^(?:(?:play|show|view|search|select|choose|pick|expand|collapse|see|hide|sort|filter|next|previous|jump to|learn|read|listen|watch|preview|zoom|scroll|go (?:to|back)|back to|more|size|colou?r|copy|switch to (?:the )?(?:dark|light|list|grid|desktop|mobile)|edit|open)(?![\p{L}\p{N}])|(?:apply|clear|reset) (?:all )?filters?$|(?:continue|keep) (?:shopping|reading|browsing|editing)$)/u;
 // These end or change something as soon as more is said than what is on the screen: "Cancel delivery", "Add members", "Pause subscription"
@@ -109,13 +109,14 @@ const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|e
 // Parts of a site and what it offers. On the button of a form that was filled in they are what the form is for: "Queue", "Support us", "Export".
 const sections = new Set(("download export library history collection collections categories category topics topic label labels board library discover explore feed home activity notifications profile user channel channels thread threads replies comments " +
   "video videos music song songs audio tracks album playlist queue shuffle repeat loop play lyrics transcript subtitles gallery slideshow carousel theater theatre recommended featured trending popular related " +
-  "diff commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage help info learn read inbox messages results load rename freeze it").split(" "));
+  "diff commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage help info learn read inbox messages results load rename freeze it reload quote text increase decrease insert compact fill").split(" "));
 function sendsNothing(name: string, filled = false) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\((?:(?:ctrl|alt|shift|cmd|meta|super|[⌘⌥⇧⌃])[^()]{0,20}|f\d+|[\d.,k+ ]+|.)\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
-  if (/^(?:all[ -]in|pick up|on|off|freeze|(?:open|go) (?:long|short))$/.test(text)) return false;
+  if (/^(?:all[ -]in|pick up|on|off|freeze|time (?:in|out)|(?:open|go) (?:long|short))$/.test(text) || filled && text === "open") return false;
   if (cartMore.test(text) || toCart.test(text) || small.test(text) && !(filled && /^add to |^review$/.test(text)) || looksOnly.test(text) && !doesMore.test(text)) return true;
   // "List it" puts it up for sale, and to choose a plan can pay for it
   if (/[$€£¥₹]/.test(text) || /^list (?:it|this|that|your|my|the|an?|now|items?|for)(?!\p{L})/u.test(text) || /^(?:choose|select|pick) /.test(text) && doesMore.test(text)) return false;
+  if (words?.every(word => dates.has(word)) && /(?<![\d.,])(?:[0-3]?\d|\d{4}|\d{1,2}:\d\d)(?!\d|[.,]\d)/.test(text)) return true;
   return words ? words.every(word => harmless.has(word) && !(filled && sections.has(word))) : /^[\d\s:.,/-]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
 }
 // "Write a message", "Message Ana"; "Message", "Your message" and "Message body" stand in forms and mails
@@ -154,7 +155,7 @@ export function actingAddress(text = ""): boolean {
 }
 const messageField = /^aa$|write (?:something|a )|message|messag|reply|comment|\bpost\b|tweet|chat|say something|what['’]?s (on your mind|happening)|mensaje|mensagem|nachricht|сообщени|消息|メッセージ|메시지/iu;
 const chatApp = /discord|vesktop|telegram|signal|slack|element|whatsapp|messenger|teams|fractal|dino|gajim|mattermost|zulip|polari|nheko|konversation|pidgin|quassel|tokodon|kopete|threema|viber|skype|revolt|cinny|schildi|beeper|ferdium|rambox|franz|tuba|chat|\b(?:irc|psi|session|wire|jami)\b/i;
-const mailApp = /thunderbird|betterbird|evolution|geary|kmail|mailspring/i;
+const mailApp = /claws|sylpheed|thunderbird|betterbird|evolution|geary|kmail|mailspring/i;
 const fileApp = /nautilus|dolphin|thunar|nemo|pcmanfm|caja|files|krusader/i;
 const browserApp = /firefox|chrom|brave|vivaldi|opera|edge|zen(?!ity)|librewolf|waterfox|epiphany|floorp|helium|falkon|konqueror|thorium|mullvad|palemoon|seamonkey|nyxt|browser/i;
 // The product stands last in the title: a post about Excel is no Excel. The address has to agree when it can be read.
@@ -589,6 +590,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if ((inTerminal || terminalName(control)) && (!control || /^(?:screen text|terminal)$/.test(control.role) || terminalName(control)) && !(now.look.typing === "open" && emptyPrompt(now.line)) && !(terminalName(control) && !inTerminal && !agrees.test(label.trim()) && !riskWord(label))) return hand(`Press ${control?.name?.trim() && control.role === "screen text" ? `“${short(control.name)}”` : `what looks like “${short(label || "the terminal")}”`} in the terminal`, control);
   // a box to tick or a field to type in does nothing yet; a switch works at once, and some buttons that stay down are listed as boxes
   const works = control && /check|radio|switch|toggle/.test(control.role) && (destroying(control.name?.trim() ?? "") || reaching(control.name?.trim() ?? "") || (control.name ?? "").trim().split(/\s+/).length < 3 && riskWord(control.name));
+  // the picture would show it
+  if (signsIn && /^(?:show|reveal|display|view|toggle|unmask|anzeigen|afficher|mostrar|mostra)\b.*(?:pass|kennwort|mot de|contrase|senha|visib)|(?:pass|kenn)wort (?:an)?zeigen/i.test((control?.name || label).trim())) return hand(`Press “${short(control?.name || label)}”, which shows the password,`, control);
   // the choices of a poll count at once
   if (page && /^radio/.test(control?.role ?? "") && (/^(?:rate\b|[1-5](?:\.\d)? (?:stars?|out of)\b)/i.test(control?.name?.trim() ?? "") || now.look.controls.some(c => (c.name ?? "").length < 60 && /\d\s+votes?\b|\bpoll\b/i.test(c.name ?? "")))) return hand(`Choose “${short(control!.name)}”`, control);
   const pageAt = now.look.controls.findIndex(c => c.role === "document web");

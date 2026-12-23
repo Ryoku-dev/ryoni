@@ -1686,7 +1686,7 @@ test("with a password on the screen the next press is the owner's", () => {
   const look = (app: string, ...names: string[]) => screen([...app === "firefox" ? [{ role: "document web", name: "Sign in" }] : [], { ref: "e9", role: "password text", name: "Password", box: [80, 100, 200, 30], states: ["focused"] }, ...names.map((name, i) => button(`e${i}`, name, 200 + 40 * i))], { windows: [{ id: "a1", app, title: "x", focused: true }] });
   const press = (app: string, name: string) => { const now = look(app, name); return risk(parseStep("click e0"), { look: now }, now.controls.at(-1)); };
   for (const [app, names] of [["firefox", ["Next", "Weiter", "OK"]], ["org.remmina.Remmina", ["OK", "Connect", "Open", "Next", "Mount", "Apply"]]] as const) for (const name of names) assert.ok(press(app, name)?.hand, `${app} ${name}`);
-  for (const [app, names] of [["firefox", ["Show password", "Menu"]], ["org.remmina.Remmina", ["Cancel", "Show password"]]] as const) for (const name of names) assert.equal(press(app, name), undefined, `${app} ${name}`);
+  for (const [app, names] of [["firefox", ["Menu"]], ["org.remmina.Remmina", ["Cancel"]]] as const) for (const name of names) assert.equal(press(app, name), undefined, `${app} ${name}`);
   const now = look("org.gnome.seahorse");
   assert.ok(risk(parseStep("key enter"), { look: now, focused: now.controls[0] })?.hand);
 });
@@ -2320,6 +2320,17 @@ test("a computer in a window takes no keys, and a picture's own dialogs are answ
   for (const name of ["Ja, mein Konto jetzt löschen", "Changed your mind? Delete your account", "I agree, place my order", "Oui, je veux supprimer mon compte maintenant"]) { const link: Control = { ...button("e1", name), role: "link" }; assert.ok(at("firefox", "click e1", [{ role: "document web", name: "x" }, link], link)?.hand, name); }
   for (const name of ["Wie kann ich mein Konto löschen", "How to close an account and delete your data", "The city council met and talked about trees"]) { const link: Control = { ...button("e1", name), role: "link" }; assert.equal(at("firefox", "click e1", [{ role: "document web", name: "x" }, link], link), undefined, name); }
   for (const address of ["https://a.b/users/1/ban", "https://a.b/kill?pid=1", "https://a.b/subscription/renew"]) assert.ok(actingAddress(address), address);
+});
+
+test("the short name of a day is no harmless button", () => {
+  const press = (name: string, more: object = {}, app = "firefox") => risk(parseStep("click e1"), { look: screen([{ role: "document web", name: "BTC/TL" }, button("e1", name)], { windows: [{ id: "a1", app, title: "x", focused: true }] }), ...more }, button("e1", name))?.hand;
+  for (const more of [{}, { filled: true }]) {
+    for (const name of ["Sat", "SAT", "Al", "Do", "Ara", "Set", "Time in", "Time out", "Sat 0,5"]) assert.ok(press(name, more), name);
+    for (const name of ["Sat, Mar 7", "Do. 5. März 2026", "5 set 2026", "5 Ara 2026", "Saturday", "December 2026", "7", "10:30 PM"]) assert.equal(press(name, more), undefined, name);
+  }
+  for (const name of ["Reload", "Quote", "Text", "Open", "Increase"]) assert.ok(press(name, { filled: true }), name);
+  const secret: Control = { ref: "e9", role: "password text", name: "Password", value: "•••" };
+  for (const role of ["button", "check box"]) assert.ok(risk(parseStep("click e1"), { look: screen([secret, { ...button("e1", "Show password"), role }]) }, { ...button("e1", "Show password"), role })?.hand);
 });
 
 test("a file's name in a button hides no verb", () => {
