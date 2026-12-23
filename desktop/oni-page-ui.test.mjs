@@ -122,3 +122,27 @@ test("a browser sentence sits under the browser it is about", async t => {
   assert.ok(r.belowRow && r.near, "the sentence is not under its own row");
 });
 
+test("Connect, Disconnect and the model picker leave the scroll where it was", async t => {
+  const r = await inPage(t, `async ({ wait, el, press, byLabel }) => {
+    const pane = document.querySelector(".settings-page-scroll");
+    const at = [];
+    const hold = async (name, act) => {
+      pane.scrollTop = 220; await wait(150);
+      const before = pane.scrollTop;
+      await act(); await wait(900);
+      at.push({ name, before, after: pane.scrollTop, max: pane.scrollHeight - pane.clientHeight });
+    };
+    await hold("connect", () => press("Connect Firefox"));
+    await hold("disconnect", async () => { await press("Disconnect Chromium"); await wait(200);
+      [...document.querySelectorAll(".oni-browser button")].find(b => b.textContent === "Disconnect" && b.closest(".oni-browser").textContent.startsWith("Chromium")).click(); });
+    await hold("picker", async () => {
+      const open = [...document.querySelectorAll("button")].find(b => b.textContent === "Choose model");
+      open.click(); await wait(500);
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    return at;
+  }`);
+  for (const row of r) assert.equal(row.after, row.before, `${row.name} moved the page from ${row.before} to ${row.after} (max ${row.max})`);
+});
+
