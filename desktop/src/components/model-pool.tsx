@@ -140,6 +140,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
         {(status => <p className="pool-ready" data-problem={!status.ready || undefined} role="status">{status.text}</p>)(poolReadiness(pool.members))}
         <p><strong>Ryoni Auto</strong> tries free providers first, then the paid ones you turn on. If a provider can’t answer, Ryoni tries the next one.</p>
       </div>
+      <SettingsGroup className="pool-flow-panel"><PoolFlow key={pulse?.id} members={live} latest={pool.log[0]} fresh={!!pulse && pulse.id === pool.log[0]?.id} /></SettingsGroup>
       <SettingsGroup>
         {(["auto", "free", "paid"] as const).map(id => {
           const item = poolModels[id];
@@ -170,14 +171,13 @@ export function ModelPool({ call }: { call: EngineCall }) {
     </>)}
 
     <SettingsGroup><details className="pool-activity">
-      <summary>Provider activity</summary>
+      <summary>Provider activity{pool.totals.requests > 0 && <small>{whole.format(pool.totals.requests)} requests</small>}</summary>
       {pool.totals.requests > 0 && <dl className="pool-stats">
         <div><dt>Requests</dt><dd>{whole.format(pool.totals.requests)}</dd></div>
         <div><dt>Rescued</dt><dd>{whole.format(pool.totals.rescued)}</dd></div>
         <div><dt>Tokens</dt><dd>{number.format(pool.totals.input + pool.totals.output)}</dd></div>
         <div><dt>First reply</dt><dd>{typical === undefined ? "–" : `${whole.format(typical)} ms`}</dd></div>
       </dl>}
-      <PoolFlow members={live} pulse={pulse} />
       {pool.log.length > 0 && <ol className="pool-log" aria-label="Recent requests">{pool.log.slice(0, 14).map(entry => <PoolLogRow key={entry.id} entry={entry} />)}</ol>}
     </details></SettingsGroup>
 
@@ -207,32 +207,39 @@ export function EmberRow({ on, problem, busy, change }: { on: boolean; problem?:
 
 // Ryoni on the left, the providers on the right, one wire each: the wire of the provider that
 // answered the newest request draws itself once, the ones it skipped flash. At rest nothing moves.
-function PoolFlow({ members, pulse }: { members: PoolMemberStatus[]; pulse?: PoolLogEntry }) {
+/** One wire from Ryoni to each provider it tries; the newest request's wire is the served one. */
+function PoolFlow({ members, latest, fresh }: { members: PoolMemberStatus[]; latest?: PoolLogEntry; fresh: boolean }) {
   const rows = members.slice(0, 7), row = 34, height = Math.max(1, rows.length) * row;
-  const failed = new Set(pulse?.attempts.filter(item => typeof item.status !== "number" || item.status >= 300).map(item => item.provider));
-  const source = <span className="pool-node" data-you><span className="pool-initial" aria-hidden="true">R</span>{pulse ? poolModels[pulse.model]?.name ?? "Ryoni" : "Ryoni"}</span>;
-  if (!rows.length) return <div className="pool-flow" data-empty aria-hidden="true">{source}<span className="pool-wire" /><span className="pool-node" data-ghost>No providers yet</span></div>;
-  return <div className="pool-flow" aria-label="Providers in the order Ryoni tries them" style={{ "--rows": rows.length } as React.CSSProperties}>
+  const failed = new Set(latest?.attempts.filter(item => typeof item.status !== "number" || item.status >= 300).map(item => item.provider));
+  const answered = latest?.ok ? latest.attempts.at(-1) : undefined;
+  const source = <span className="pool-node" data-you><span className="pool-initial" aria-hidden="true">R</span>{latest ? poolModels[latest.model]?.name ?? "Ryoni" : "Ryoni"}</span>;
+  const caption = <p className="pool-flow-caption">{!latest ? "Each request goes to the first provider that can take it."
+    : answered ? <><strong>{nameOf(answered.provider)}</strong> answered the last request in {whole.format(answered.ms)} ms
+      {failed.size > 0 && `, after skipping ${failed.size}`} · {ago(latest.at)}</>
+    : <>No provider could answer the last request · {ago(latest.at)}</>}
+    {members.length > rows.length && <span className="pool-more">+{members.length - rows.length} more</span>}</p>;
+  if (!rows.length) return <>{caption}<div className="pool-flow" data-empty aria-hidden="true">{source}<span className="pool-wire" /><span className="pool-node" data-ghost>No providers yet</span></div></>;
+  // The flow remounts for each new request (its key), so the draw plays once and then holds still.
+  return <>{caption}<div className="pool-flow" data-fresh={fresh || undefined} aria-label="Providers in the order Ryoni tries them" style={{ "--rows": rows.length } as React.CSSProperties}>
     <div className="pool-flow-source">{source}</div>
-    <svg className="pool-flow-wires" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true" key={pulse?.id}>
+    <svg className="pool-flow-wires" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
       {rows.map((member, index) => {
         const y = index * row + row / 2, mid = height / 2;
-        const state = pulse?.provider === member.id ? "served" : failed.has(member.id) ? "skipped" : member.state;
-        return <path key={member.id} d={`M0 ${mid} C 55 ${mid}, 45 ${y}, 100 ${y}`} data-state={state} data-direct={member.direct || undefined}
+        const state = latest?.provider === member.id ? "served" : failed.has(member.id) ? "skipped" : member.state;
+        return <path key={member.id} d={`M0 ${mid} C 55 ${mid}, 45 ${y}, 100 ${y}`} data-state={state} data-provider={member.id} data-direct={member.direct || undefined}
           vectorEffect="non-scaling-stroke" style={{ "--hop": index } as React.CSSProperties} />;
       })}
     </svg>
     <ol className="pool-flow-targets">
       {rows.map(member => <li key={member.id}>
-        <span className="pool-node" data-state={member.state} data-served={pulse?.provider === member.id || undefined} data-skipped={failed.has(member.id) || undefined}>
-          <Initial id={member.id} />{member.name}
+        <span className="pool-node" data-state={member.state} data-served={latest?.provider === member.id || undefined} data-skipped={failed.has(member.id) || undefined}>
+          <Initial id={member.id} /><span className="pool-node-name">{member.name}</span>
           {member.direct && <em className="pool-direct-tag">direct</em>}
           <small>{member.state === "cooling" && member.until ? `back in ${until(member.until)}` : member.latency !== undefined ? `${whole.format(member.latency)} ms` : ""}</small>
         </span>
       </li>)}
-      {members.length > rows.length && <li className="pool-more">+{members.length - rows.length} more</li>}
     </ol>
-  </div>;
+  </div></>;
 }
 
 const Initial = ({ id }: { id: string }) => <span className="pool-initial" aria-hidden="true">{nameOf(id).slice(0, 1)}</span>;

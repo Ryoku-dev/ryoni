@@ -14,6 +14,7 @@
 .pool-hero { display: grid; gap: 9px; }
 .pool-activity { padding: 11px 15px; }
 .pool-activity summary { font-size: 13px; font-weight: 600; cursor: pointer; }
+.pool-activity summary small { margin-inline-start: 8px; color: var(--muted); font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .pool-activity[open] > :not(summary) { margin-block-start: 13px; }
 .pool-hero-copy h2 { font-size: 18px; font-weight: 660; letter-spacing: -.01em; }
 .pool-hero-copy p { margin-top: 5px; max-width: 62ch; color: var(--muted); font-size: 12.5px; line-height: 1.5; }
@@ -27,18 +28,39 @@
 .pool-stats dt { color: var(--muted); font-size: 11px; }
 .pool-stats dd { font-size: 20px; font-weight: 640; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 
-.pool-flow { display: grid; grid-template-columns: auto minmax(60px, 1fr) minmax(0, max-content); align-items: center; min-height: 34px; }
-.pool-flow[data-empty] { display: flex; }
-.pool-flow-source { align-self: center; }
+/* the routing diagram under the ready line: a faint glow where requests leave Ryoni */
+.pool-flow-panel {
+  display: grid; gap: 12px; padding: 13px 16px 15px; container-type: inline-size;
+  background: radial-gradient(70% 120% at 0% 60%, color-mix(in srgb, var(--signal-wash) 70%, transparent), transparent 70%);
+}
+.pool-flow-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; color: var(--muted); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.pool-flow-caption strong { color: var(--ink); font-weight: 600; }
+.pool-flow-caption .pool-more { margin-inline-start: auto; }
+.pool-flow { display: grid; grid-template-columns: auto minmax(48px, 1fr) minmax(0, max-content); align-items: center; min-height: 34px; }
+.pool-flow[data-empty] { display: flex; align-items: center; }
 .pool-flow-wires { inline-size: 100%; block-size: calc(var(--rows) * 34px); overflow: visible; }
-.pool-flow-wires path { fill: none; stroke: var(--line); stroke-width: 1.5; }
-.pool-flow-wires path[data-state=ready] { stroke: color-mix(in srgb, var(--success) 45%, var(--line)); }
-.pool-flow-wires path:is([data-state=cooling], [data-state=rejected]) { stroke-dasharray: 4 5; stroke: color-mix(in srgb, var(--warning) 50%, var(--line)); }
-.pool-flow-wires path[data-state=served] { stroke: var(--signal); stroke-width: 2.25; }
-.pool-flow-wires path[data-state=skipped] { stroke: var(--danger); stroke-dasharray: 3 4; }
-.pool-flow-targets { display: grid; grid-auto-rows: 34px; align-items: center; }
+.pool-flow-wires path { fill: none; stroke: color-mix(in srgb, var(--muted) 45%, transparent); stroke-width: 1.25; stroke-linecap: round; }
+.pool-flow-wires path:is([data-state=cooling], [data-state=rejected]) { stroke-dasharray: 3 4; stroke: color-mix(in srgb, var(--warning) 55%, transparent); }
+.pool-flow-wires path[data-state=skipped] { stroke: var(--danger); stroke-dasharray: 3 4; opacity: .55; }
+.pool-flow-wires path[data-state=served] { stroke: var(--signal); stroke-width: 2; }
+.pool-flow-targets { display: grid; grid-auto-rows: 34px; align-items: center; min-width: 0; }
+.pool-flow-targets > li { display: flex; min-width: 0; }
+.pool-flow-targets .pool-node { position: relative; max-inline-size: 100%; }
 .pool-flow-targets .pool-node small { margin-inline-start: 2px; color: var(--muted); font-size: 10.5px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.pool-node-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* ports: each wire ends in a dot on the node's edge, so the joint reads as one */
+.pool-flow-source .pool-node, .pool-flow-targets .pool-node { position: relative; }
+.pool-flow-source .pool-node::after, .pool-flow-targets .pool-node::before {
+  content: ""; position: absolute; inset-block-start: calc(50% - 3px); inline-size: 6px; block-size: 6px; border-radius: 999px;
+  background: var(--surface); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--muted) 60%, transparent);
+}
+.pool-flow-source .pool-node::after { inset-inline-end: -3px; background: var(--signal); box-shadow: 0 0 0 2px var(--surface); }
+.pool-flow-targets .pool-node::before { inset-inline-start: -3px; }
+.pool-flow-targets .pool-node[data-served]::before { background: var(--signal); box-shadow: 0 0 0 2px var(--surface); }
 .pool-wire { inline-size: 26px; block-size: 1.5px; background: var(--line); }
+@container (max-width: 520px) {
+  .pool-flow-targets .pool-node small, .pool-flow-targets .pool-direct-tag { display: none; }
+}
 .pool-node {
   display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 3px; border: 1px solid var(--line); border-radius: 999px;
   background: var(--surface); font-size: 12px; font-weight: 560; white-space: nowrap;
@@ -48,7 +70,7 @@
 .pool-node[data-ghost] { color: var(--muted); border-style: dashed; padding-inline: 10px; }
 .pool-node[data-state=cooling] { color: var(--muted); border-style: dashed; }
 .pool-node[data-skipped] { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--danger); }
-.pool-node[data-served] { border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-wash); }
+.pool-node[data-served] { border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-wash); color: var(--ink); }
 .pool-more { margin-inline-start: 6px; color: var(--muted); font-size: 12px; }
 .pool-initial {
   display: inline-grid; place-items: center; flex: none; inline-size: 20px; block-size: 20px; border-radius: 999px;
@@ -144,20 +166,21 @@
   .pool-log-model, .pool-log-tokens { display: none; }
 }
 
-/* a request runs along the wires once; nothing moves at rest */
+/* a new request runs along the wires once; nothing moves at rest, and reduced motion shows where it ends */
 @media (prefers-reduced-motion: no-preference) {
   :root:not([data-ryoku-reduced-motion]) .pool {
-    /* a reveal, not a dash: non-scaling strokes ignore pathLength and would stay dashed */
-    & .pool-flow-wires path[data-state=served] { animation: pool-draw 620ms cubic-bezier(.2,0,0,1) both; }
-    & .pool-flow-wires path[data-state=skipped] { animation: pool-flash 520ms ease-out both; animation-delay: calc(var(--hop, 0) * 70ms); }
-    & .pool-node[data-served] { animation: pool-land 520ms ease-out both; }
+    /* a reveal, not a dash: non-scaling strokes ignore pathLength. Backwards fill drops the clip at the end,
+       because a straight middle wire has a zero-height box that a held inset(0) would hide */
+    & .pool-flow[data-fresh] path[data-state=served] { animation: pool-draw 620ms cubic-bezier(.2,0,0,1) backwards; }
+    & .pool-flow[data-fresh] path[data-state=skipped] { animation: pool-flash 520ms ease-out backwards; animation-delay: calc(var(--hop, 0) * 70ms); }
+    & .pool-flow[data-fresh] .pool-node[data-served] { animation: pool-land 520ms ease-out 360ms backwards; }
     & .pool-meter-bar > span { transition: inline-size var(--move), background-color var(--wash); }
     & .pool-caret { transition: rotate var(--move); }
     & .pool-card-body, & .pool-test { animation: pool-open var(--wash) both; }
     & .pool-log-row:first-child { animation: pool-open var(--move) both; }
   }
 }
-@keyframes pool-draw { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
+@keyframes pool-draw { from { clip-path: inset(-4px 100% -4px -4px); } to { clip-path: inset(-4px -4px -4px -4px); } }
 @keyframes pool-flash { from { opacity: 0; } 30% { opacity: 1; } to { opacity: .55; } }
 @keyframes pool-land { from { box-shadow: 0 0 0 0 var(--signal-wash); } 40% { box-shadow: 0 0 0 7px var(--signal-wash); } to { box-shadow: 0 0 0 3px var(--signal-wash); } }
 @keyframes pool-open { from { opacity: 0; translate: 0 -3px; } to { opacity: 1; translate: 0 0; } }
@@ -171,7 +194,7 @@
 .provider-badge[data-direct] { color: var(--signal); border-color: color-mix(in srgb, var(--signal) 40%, var(--line)); background: var(--signal-wash); }
 .provider-badge[data-on] { color: var(--success); border-color: color-mix(in srgb, var(--success) 40%, var(--line)); }
 .pool-direct-tag { padding: 0 5px; border-radius: 999px; background: var(--signal-wash); color: var(--signal); font-size: 9.5px; font-style: normal; font-weight: 650; }
-.pool-flow-wires path[data-direct][data-state=ready] { stroke: color-mix(in srgb, var(--signal) 55%, var(--line)); }
+.pool-flow-wires path[data-direct][data-state=ready] { stroke: color-mix(in srgb, var(--signal) 45%, transparent); }
 .pool-route label { display: flex; align-items: flex-start; gap: 10px; font-size: 12px; }
 .pool-route label span { display: grid; gap: 2px; color: var(--muted); }
 .pool-route strong { color: var(--ink); font-weight: 610; }
