@@ -201,3 +201,13 @@ test("a denied permission stops the turn with a plain note and no failed-answer 
   assert.deepEqual(seen.statuses, ["Stopped because you denied bash."]);
   await run.close();
 });
+
+test("OpenCode's shell tool shows as bash with its command", { timeout: 15000 }, async () => {
+  await writeFile(modeFile, "v2");
+  const { seen, ended, events } = collector();
+  const run = await opencode.start(start, events);
+  await run.send("shell please", []);
+  await ended;
+  assert.deepEqual(seen.tools, [`bash:${JSON.stringify({ command: "pwd" })}`]);
+  await run.close();
+});

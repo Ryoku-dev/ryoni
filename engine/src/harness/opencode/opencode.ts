@@ -108,7 +108,7 @@ async function probe(): Promise<HarnessProbe> {
   } catch { return { installed: true, version, models: [], problem: "OpenCode did not answer." }; }
 }
 
-const names: Record<string, string> = { patch: "edit", apply_patch: "edit", multiedit: "edit", glob: "find", list: "ls", websearch: "web_search", webfetch: "fetch", todowrite: "todo", todoread: "todo" };
+const names: Record<string, string> = { patch: "edit", apply_patch: "edit", multiedit: "edit", glob: "find", list: "ls", shell: "bash", websearch: "web_search", webfetch: "fetch", todowrite: "todo", todoread: "todo" };
 const args = (input: Record<string, unknown>) => input.filePath ? { ...input, path: input.filePath } : input.description && input.prompt ? { ...input, task: input.description } : input;
 const modelRef = (model: { provider: string; id: string }, effort?: string) => ({ providerID: model.provider, id: model.id, ...(effort ? { variant: effort } : {}) });
 // OpenCode 2 reports tool output as typed content parts instead of one string
