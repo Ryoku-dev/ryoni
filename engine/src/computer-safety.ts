@@ -309,7 +309,12 @@ function standsAlone(line = "", typed: string, prompt?: string) {
 const twins = (controls: Control[], control: Control) => controls.filter(c => c.role === control.role && c.name === control.name).length;
 // Every key there is by name. Another spelling, or a character nobody sees behind the name, is Enter to the desktop and nothing to these rules.
 const keyNames = /^(?:enter|return|kp_enter|iso_enter|3270_enter|linefeed|esc|escape|tab|backspace|delete|del|kp_delete|insert|space|kp_space|up|down|left|right|arrow(?:up|down|left|right)|home|end|page_?up|page_?down|prior|next|menu|plus|minus|comma|period|slash|print|printscreen|f\d{1,2}|[\p{L}\p{N}\p{P}\p{S}])$/u;
-export const chord = (keys: string) => keys.toLowerCase().replaceAll(" ", "").replace(/\bcontrol\b/g, "ctrl").replace(/\boption\b/g, "alt");
+// "shift+ctrl+d" and "ctrl+ctrl+d" press what these rules know as another name, so there is one spelling: ctrl, shift, alt, the rest.
+export const chord = (keys: string) => {
+  const [, held, key] = /^((?:[^+]+\+)*)(.*)$/s.exec(keys.toLowerCase().replaceAll(" ", "").replace(/\bcontrol\b/g, "ctrl").replace(/\boption\b/g, "alt"))!;
+  const order = ["ctrl", "shift", "alt"], place = (name: string) => (order.indexOf(name) + 4) % 4;
+  return [...new Set(held.split("+").filter(Boolean))].sort((a, b) => place(a) - place(b)).map(name => `${name}+`).join("") + key;
+};
 /** Keys that act on what has the focus, so the screen is read again before they are judged. */
 const mnemonic = /^(?:(?:ctrl|shift)\+)*alt\+(?:(?:ctrl|shift)\+)*([\p{L}\p{N}])$/u;
 export const pressesFocus = (keys: string) => enters.test(chord(keys)) || mnemonic.test(chord(keys)) || /(^|\+)(space|kp_space|delete|del|kp_delete|menu)$/.test(chord(keys));
@@ -473,7 +478,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (/(^|\+)(delete|del|kp_delete)$/.test(keys) && !inTerminal && (keys.includes("shift") || !inField && !undone)) return hand("Press Delete");
     if (/github|gitkraken|gittyup|git-?cola|sourcetree/i.test(front?.app ?? "") && /^ctrl\+(?:shift\+)?p$/.test(keys) || /evolution/i.test(front?.app ?? "") && keys === "ctrl+e") return hand(`Press ${step.keys}`);
     // some mail apps bin a mail with these
-    if (/^(ctrl\+(shift\+)?)?backspace$/.test(keys) && !inField && !inTerminal && !undone || /^ctrl\+(shift\+)?d$/.test(keys) && !inTerminal && !(keys === "ctrl+d" && browserApp.test(front?.app ?? "") && !/mail|outlook|inbox/i.test(front?.title ?? ""))) return hand(`Press ${step.keys}`);
+    if (/^(ctrl\+)?(shift\+)?backspace$/.test(keys) && !inField && !inTerminal && !undone || /^ctrl\+(shift\+)?d$/.test(keys) && !inTerminal && !(keys === "ctrl+d" && browserApp.test(front?.app ?? "") && !/mail|outlook|inbox/i.test(front?.title ?? ""))) return hand(`Press ${step.keys}`);
     if (/(^|\+)(kp_)?space$/.test(keys)) return inTerminal && now.look.typing !== "open" ? hand("Press Space") : inField || inTerminal || now.focused?.role === "document web" ? undefined : pressed("Space");
     const letter = !inTerminal && mnemonic.exec(keys)?.[1];
     if (letter) {
@@ -603,7 +608,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // these only open an empty mail, or put one away
   const drafts = mailApp.test(front?.app ?? "") && !now.typed && /^(?:write|new message|reply(?: (?:all|to all|list))?|forward|archive|get messages)$/i.test(name.trim());
   if (signsIn && (presses || control?.role === "screen text") && !backsOut.test(name.trim()) && !/^(?:show|hide|reveal|toggle|minimi[sz]e|maximi[sz]e|help)\b/i.test(name.trim()) && (!page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|open|weiter|suivant|siguiente|avanti|próximo|dalej|volgende|nästa|далее|下一步|次へ|다음)$/iu.test(name.trim()))) return press(`Press ${says} to sign in`);
-  if (works || presses && bins.test(name) && !cartMore.test(name.trim()) && !toCart.test(name.trim().toLowerCase()) || !drafts && ending(control, name.trim()) || pushes(control, name.trim()) || (presses || control?.role === "screen text") && reaching(name.trim())) return press(`Press ${says}`);
+  if (works || presses && sqlApp.test(front?.app ?? "") && /^commit(?! mode)/i.test(name.trim()) || presses && bins.test(name) && !cartMore.test(name.trim()) && !toCart.test(name.trim().toLowerCase()) || !drafts && ending(control, name.trim()) || pushes(control, name.trim()) || (presses || control?.role === "screen text") && reaching(name.trim())) return press(`Press ${says}`);
   // "Open link in new tab" opens what the menu belongs to
   if (now.menuOf && !/^(?:copy|inspect|cancel|save|bookmark)/i.test(name.trim())) return press(`Press ${says} for “${short(now.menuOf)}”`);
   if ((step.do === "click" && step.count || 1) > 1 && fileApp.test(front?.app ?? "") && programs.test(name.trim())) return press(`Open ${says}, which is a program,`);
@@ -703,7 +708,9 @@ function openQuestion(look: Look): string | undefined {
   const picture = look.controls.every(c => c.role === "screen text"), open = look.controls.some(c => /^(?:dialog|alert)$/.test(c.role) && !c.off);
   if (!open && look.controls.length > (picture ? 12 : 8)) return undefined;
   const text = look.controls.find(c => /^(dialog|alert|label|static|heading|screen text)$/.test(c.role) && /[?？؟;]\s*$/.test(c.name ?? "") && (c.name ?? "").trim().split(/\s+/).length > (picture ? 2 : 0))?.name;
-  return text ?? riskyNews(look) ?? (open ? riskyDialog(look) ?? "" : undefined);
+  // "Send money" with an OK asks nothing either. A document takes back what "Delete Cells" does.
+  const front = look.windows.find(w => w.id === look.window), titled = undoes.test(front?.app ?? "") ? undefined : [look.controls.find(c => /^(?:dialog|alert)$/.test(c.role) && !c.off)?.name, front?.title].find(name => riskWord(name) || destroying(name?.split(/\s[-–—]\s/)[0].trim() ?? ""));
+  return text ?? riskyNews(look) ?? (open ? riskyDialog(look) ?? titled ?? "" : undefined);
 }
 /** "You are about to delete 3 notes." asks as much as a question does. Where there is something to fill in, only with such a word in it. */
 function riskyNews(look: Look): string | undefined {

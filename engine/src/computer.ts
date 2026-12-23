@@ -556,7 +556,7 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   run.mayType = false;
   throw new Handed(`This step is the owner's own, so you did not do it. They were told: "${hand}". `
     + (said === "no" ? "They said no. Leave it undone, and do not try it another way."
-      : said === "pressed" ? "What it was about left the screen since, so they seem to have done it. See below whether it went through, then go on."
+      : said === "pressed" ? "What it was about left the screen since, so they seem to have done it. They may also have taken it back: say that it went through only if you see that below."
       : said === "yes" ? "They say it is done. See below whether it went through, then go on. If it did not, tell them what is still to be pressed."
       : `They said: "${said}". It may not have been pressed; do what they say.`));
 }

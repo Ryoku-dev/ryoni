@@ -9,7 +9,7 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
-import { actingAddress, cardNumber, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
+import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
 import { controlLines, findControl, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
@@ -2205,6 +2205,21 @@ test("a link or a piece of text that sends a form is the owner's in any language
   for (const name of ["发表于 2026-12-01", "充值记录", "About us", "Neuigkeiten"]) assert.equal(click("link", name), undefined, name);
   assert.equal(click("link", "The history of tea in the west of England", "hello"), undefined);
   for (const role of ["label", "static", "section", "list item"]) for (const name of ["确认收货", "取消订单", "申请退款", "Buchung stornieren", "Cancelar pedido", "Empty cart", "Cancel order"]) assert.ok(click(role, name), `${role} ${name}`);
+});
+
+test("a dialog says in its title what OK does, and a shortcut has one spelling", () => {
+  const dialog = (app: string, title: string): Look => screen([{ role: "dialog", name: title, box: [0, 0, 600, 400] }, { ref: "e3", role: "entry", name: "Amount", value: "20", states: ["focused", "editable"] }, button("e1", "OK"), button("e2", "Cancel")], { windows: [{ id: "a1", app, title, focused: true }] });
+  for (const title of ["Send money", "Delete files", "Send Bitcoin", "Überweisung senden", "Push - /home/x"]) {
+    const look = dialog("zenity", title);
+    assert.ok(risk(parseStep("click e1"), { look }, look.controls[2])?.hand, title);
+    assert.ok(risk(parseStep("key enter"), { look, focused: look.controls[1] })?.hand, `${title}, Enter`);
+    assert.equal(risk(parseStep("click e2"), { look }, look.controls[3]), undefined, title);
+  }
+  for (const [app, title] of [["zenity", "Page setup"], ["libreoffice-calc", "Delete Cells"]] as const) { const look = dialog(app, title); assert.equal(risk(parseStep("click e1"), { look }, look.controls[2]), undefined, title); }
+  for (const [said, meant] of [["shift+ctrl+d", "ctrl+shift+d"], ["ctrl+ctrl+d", "ctrl+d"], ["Alt+Shift+Control+x", "ctrl+shift+alt+x"], ["ctrl++", "ctrl++"], ["super+shift+s", "shift+super+s"], ["+", "+"], ["enter", "enter"]]) assert.equal(chord(said), meant);
+  const list = (app: string, keys: string) => risk({ do: "key", keys }, { look: screen([{ role: "table row", name: "Lease" }], { windows: [{ id: "a1", app, title: "Inbox - Gmail", focused: true }] }), focused: { role: "table row", name: "Lease" } })?.hand;
+  for (const app of ["firefox", "thunderbird", "org.gnome.Nautilus"]) for (const keys of ["shift+ctrl+d", "ctrl+ctrl+d", "ctrl+ctrl+backspace", "shift+ctrl+backspace", "shift+backspace"]) assert.ok(list(app, keys), `${app} ${keys}`);
+  for (const role of ["button", "menu item"]) assert.ok(risk(parseStep("click e1"), { look: screen([{ ...button("e1", "Commit"), role }], { windows: [{ id: "a1", app: "DBeaver", title: "x", focused: true }] }) }, { ...button("e1", "Commit"), role })?.hand);
 });
 
 test("a file's name in a button hides no verb", () => {
