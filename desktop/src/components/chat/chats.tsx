@@ -776,7 +776,10 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   async function action(name: "fork" | "rename" | "navigate" | "clear", value?: string) {
     const response = await call({ op: "omp-chat-action", chatId: selected, action: name, value });
     if (!response?.ompNewChat) { setError("Could not change this conversation."); return undefined; }
-    show(response.ompNewChat);
+    // A chat the engine opened untitled is still "New conversation" in its session, while the list
+    // titled it from the first message. Keep that title, or Try again shows the placeholder all run.
+    const entry = response.ompNewChat;
+    show(entry.title === "New conversation" && current?.id === entry.id ? { ...entry, title: current.title } : entry);
     if (response.ompChat) setDetail(response.ompChat);
     setDialog(undefined);
     return response;

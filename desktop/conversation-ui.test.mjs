@@ -289,7 +289,8 @@ const fixture = String.raw`
     if (request.op === "omp-chat-action" && request.action === "navigate") {
       // Like the engine, navigate hands the question back as a draft replacement that every poll repeats.
       window.replaced = { replacement: messages.find(row => row.id === request.value)?.text, replacementVersion: (window.replaced?.replacementVersion ?? 0) + 1 };
-      return { ...result, ompChat: { ...result.ompChat, ...window.replaced }, ompNewChat: chat };
+      // A chat the engine opened untitled keeps that name in its session after the list titled it from the first message.
+      return { ...result, ompChat: { ...result.ompChat, ...window.replaced }, ompNewChat: { ...chat, title: "New conversation" } };
     }
     if (window.replaced && result.ompChat) result.ompChat = { ...result.ompChat, ...window.replaced };
     if (request.op === "omp-chat-action") return { ...result, ompNewChat: chat };
@@ -1655,6 +1656,7 @@ async function check(capture) {
     const retry = await read(() => ({ nav: window.actions.find(a => a.op === "omp-chat-action"), send: window.actions.find(a => a.op === "omp-send") }));
     assert.deepEqual([retry.nav.action, retry.nav.value], ["navigate", "question"], "Try again rewinds to the question the reply answered");
     assert.equal(retry.send.text, "Could you check the focus order in the new menu? Show me how to fix it.", "and asks it again word for word");
+    assert.equal(await read(() => document.querySelector(".omp-session-title")?.innerText.split("\n")[0]), "Keyboard navigation", "the chat keeps its title while it runs again");
     await wait(1500);
     assert.equal(await read(() => document.querySelector(".ProseMirror")?.textContent), "", "the resent question does not come back into the composer");
     await load("omp,ryoku-dark");
@@ -1669,6 +1671,7 @@ async function check(capture) {
     assert.ok(await read(() => document.querySelector(".ProseMirror")?.textContent.includes("Keep this draft")), "the owner's draft stays below the question");
     const edit = await read(() => window.actions.find(a => a.op === "omp-chat-action"));
     assert.deepEqual([edit.action, edit.value], ["navigate", "follow"], "Edit and resend rewinds to that message");
+    assert.equal(await read(() => document.querySelector(".omp-session-title")?.innerText.split("\n")[0]), "Keyboard navigation", "and after Edit and resend");
     assert.ok(await read(() => !window.actions.some(a => a.op === "omp-send")), "nothing is sent until the owner sends it");
   }
 
