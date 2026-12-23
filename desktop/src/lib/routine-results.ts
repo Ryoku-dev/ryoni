@@ -7,9 +7,10 @@ export const resultChoices: { value: NonNullable<Routine["destination"]>; label:
   { value: "inbox", label: "Inbox, a new chat each run" },
 ];
 
-/** The first line of what a run answered, without markdown marks; failures read from the event the run left. */
-export function runResultLine(run: Pick<Run, "threadId">, threads: readonly Pick<Thread, "id" | "messages">[]) {
-  const reply = [...threads.find(thread => thread.id === run.threadId)?.messages ?? []].reverse().find(message => message.role !== "user" && message.text.trim());
+/** The first line of what a run answered, without markdown marks; failures read from the event the run left.
+ *  A run's id is the id of the message it left, so runs that share "One chat for all runs" each find their own. */
+export function runResultLine(run: Pick<Run, "id" | "threadId">, threads: readonly Pick<Thread, "id" | "messages">[]) {
+  const reply = threads.find(thread => thread.id === run.threadId)?.messages.find(message => message.id === run.id && message.role !== "user");
   const line = reply?.text.split("\n").map(part => part.replace(/^[\s#>*\-`]+|[*`]+/g, "").trim()).find(Boolean) ?? "";
   return line.length > 90 ? line.slice(0, 89).trimEnd() + "…" : line;
 }

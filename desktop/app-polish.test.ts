@@ -49,15 +49,24 @@ test("the Results choices say what each does, in plain words", () => {
 
 test("a recent run shows Done or Failed and the first line of what came back", () => {
   const threads = [{ id: "t1", messages: [
-    { role: "user", text: "Check the build" },
-    { role: "bot", text: "## Build is green\n\nAll 42 checks passed." },
-  ] }, { id: "t2", messages: [{ role: "user", text: "Backup" }, { role: "event", failed: true, text: "The backup folder is full.\nFree some space." }] },
+    { id: "u1", role: "user", text: "Check the build" },
+    { id: "a", role: "bot", text: "## Build is green\n\nAll 42 checks passed." },
+  ] }, { id: "t2", messages: [{ id: "u2", role: "user", text: "Backup" }, { id: "b", role: "event", failed: true, text: "The backup folder is full.\nFree some space." }] },
   { id: "t3", messages: [{ role: "user", text: "Nothing yet" }] }] as unknown as Thread[];
   const run = (id: string, threadId: string, failed?: boolean) => ({ id, botId: "b", taskId: "k", threadId, at: Date.now(), failed }) as Run;
   assert.equal(runResultLine(run("a", "t1"), threads), "Build is green");
   assert.equal(runResultLine(run("b", "t2", true), threads), "The backup folder is full.");
   assert.equal(runResultLine(run("c", "t3"), threads), "");
   assert.equal(runResultLine(run("d", "missing"), threads), "");
+  // "One chat for all runs": each run reads its own reply, and a failure never borrows an earlier success.
+  const shared = [{ id: "t4", messages: [
+    { id: "u4", role: "user", text: "Check the build" }, { id: "r1", role: "bot", text: "Monday is green" },
+    { id: "r2", role: "event", failed: true, text: "Tuesday failed to start" }, { id: "r3", role: "bot", text: "Wednesday is green" },
+  ] }] as unknown as Thread[];
+  assert.equal(runResultLine(run("r1", "t4"), shared), "Monday is green");
+  assert.equal(runResultLine(run("r2", "t4", true), shared), "Tuesday failed to start");
+  assert.equal(runResultLine(run("r3", "t4"), shared), "Wednesday is green");
+  assert.equal(runResultLine(run("r9", "t4"), shared), "");
   const html = renderToStaticMarkup(createElement(RoutineAgenda, { entries: [], dayEntries: [], selected: new Date(), today: new Date(), view: "Upcoming",
     changeView() {}, chooseDay() {}, timerPending: false, actions: {} as never,
     recent: [{ run: run("a", "t1"), botName: "Scout", title: "Nightly build", result: "Build is green" }, { run: run("b", "t2", true), botName: "Scout", title: "Backup", result: "The backup folder is full." }] }));
