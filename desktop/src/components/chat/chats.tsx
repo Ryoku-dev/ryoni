@@ -74,6 +74,7 @@ import { fileDrop } from "../../lib/context-drag";
 import { ChatUsageBadge } from "../chat-usage";
 import { draftForPreview, readRecovery, writeRecovery, readSideDraft, saveSideDraft, useRecoverableDraft, type GoalDraft } from "../../chat-recovery";
 import { OmpQueueList, OmpQueueSend, type OmpQueueMode } from "./composer-queue";
+import type { OmpTranscriptMessage } from "../../chat/transcript-api";
 import { LiveTurnStatus } from "../live-turn-status";
 import { agentBrowserTab, useVisualAutoOpen, VisualSurface } from "../visual-workspace";
 import type { ConversationApproval } from "../../conversation-tools-api";
@@ -1138,7 +1139,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     }
   }
 
-  async function continueTurn() {
+  async function sendPlain(text: string) {
     if (busy || sendLock.current || composing) return;
     sendLock.current = true;
     setSending(true);
@@ -1146,13 +1147,24 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     setStopped(undefined);
     follow.current = true;
     try {
-      const response = await call({ op: "omp-send", chatId: selected, text: "Continue" });
+      const response = await call({ op: "omp-send", chatId: selected, text });
       if (response?.ompChat && selectedId.current === selected) setDetail(response.ompChat);
       else if (selectedId.current === selected) setError(`${harnessName} did not start this turn. Try again.`);
     } finally {
       sendLock.current = false;
       setSending(false);
     }
+  }
+
+  // Both move the chat back to just before the message, so the old turn is replaced and not stacked.
+  async function editAndResend(message: OmpTranscriptMessage) {
+    if (!await action("navigate", message.id)) return;
+    updateDraft(draft.trim() ? `${message.text}\n\n${draft}` : message.text);
+    requestAnimationFrame(() => input.current?.focus());
+  }
+
+  async function tryAgain(message: OmpTranscriptMessage) {
+    if (await action("navigate", message.id)) await sendPlain(message.text);
   }
 
   async function stopCurrentTurn() {
@@ -1233,6 +1245,12 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   }), [call, selected, browseUrl, panel.show, current?.cwd, openFile, waiting]);
   const forkDivider = origin ? <OmpForkOrigin key="fork-origin" origin={origin} open={sourceChat ? () => show(sourceChat) : undefined} /> : null;
   const messages = historyRows ?? detail?.messages ?? [];
+  // A saved entry carries the harness's own id. A live or rebuilt row has a colon in it and cannot be rewound to.
+  const rewindable = (message: OmpTranscriptMessage) => !busy && !waiting && !historyRows && message.role === "user" && !!message.text
+    && !message.images?.length && !message.id.includes(":");
+  const lastReply = [...messages].reverse().find(message => message.role === "bot" && message.text);
+  const askedFirst = lastReply ? messages.slice(0, messages.indexOf(lastReply)).reverse().find(message => message.role === "user") : undefined;
+  const retryFrom = askedFirst && rewindable(askedFirst) ? askedFirst : undefined;
   const queuedUser = !!(detail?.queued || detail?.queuedImages?.length) && !liveOutput?.streamParts?.some(part => part.kind === "prompt");
   const turns = useMemo(() => {
     const forkIndex = origin?.createdAt === undefined ? -1 : messages.findIndex(message => message.at >= origin.createdAt!);
@@ -1399,7 +1417,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 const { message } = row;
                 if (message.role === "user") return <div className="user-message" data-prompt-target={!!focusedPrompt && focusedPrompt === message.promptId || undefined} id={`message-${message.id}`} key={row.key}><div className="user-bubble" id={message.promptId ? `prompt-${message.promptId}` : undefined}>
                   {message.skill && <SentSkill {...message.skill} />}<SentReferences references={message.references} /><SentChatImages images={message.images} chatId={selected} />{message.text && <PromptText text={message.text} />}
-                </div><PromptActions at={message.at} text={message.text} reuse={appendToDraft} reference={message.promptId ? { kind: "omp", id: selected, prompt: message.promptId } : undefined} /></div>;
+                </div><PromptActions at={message.at} text={message.text} reuse={appendToDraft} edit={rewindable(message) ? () => void editAndResend(message) : undefined}
+                  reference={message.promptId ? { kind: "omp", id: selected, prompt: message.promptId } : undefined} /></div>;
                 if (message.role === "event") return <details className="omp-command-result" key={row.key} open={message.text.length < 300 || undefined}>
                     <summary><HarnessMark harness={harness} size={12} /><span>{message.text.split("\n")[0].slice(0, 110)}</span>
                       {message.text.includes("\n") && <ChevronDown size={12} className="omp-result-chevron" />}
@@ -1408,7 +1427,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                   </details>;
                 return <article className="bot-message omp-saved-response" key={row.key} aria-label="Reply">
                   <div className="message-body"><OmpSavedResponse message={message} chatId={selected} />
-                    {message.text && <ReplyActions id={message.id} text={message.text} quote={appendToDraft} discuss={discuss}>
+                    {message.text && <ReplyActions id={message.id} text={message.text} quote={appendToDraft} discuss={discuss}
+                      retry={message.id === lastReply?.id && retryFrom ? () => void tryAgain(retryFrom) : undefined}>
                       {message.at > 0 && <time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>}
                       {revealFolder && wroteHere.has(row.key) && <Button type="button" size="icon-xs" variant="ghost-muted" title="Open the chat folder"
                         aria-label="Open the chat folder" onClick={revealFolder}><FolderOpen /></Button>}
@@ -1420,7 +1440,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
               {queuedUser && <div className="user-message" aria-live="polite"><div className="user-bubble">
                 <SentChatImages images={detail?.queuedImages} chatId={selected} />{detail?.queued && <PromptText text={detail.queued} />}
               </div></div>}
-              {!historyRows && !busy && !waiting && stopped === selected && <StoppedTurn onContinue={() => void continueTurn()} />}
+              {!historyRows && !busy && !waiting && stopped === selected && <StoppedTurn onContinue={() => void sendPlain("Continue")} />}
               {!historyRows && showLive && <OmpLiveResponse output={liveOutput} name={harnessName} chatId={selected} />}
               {!historyRows && (busy || waiting) && <div className="omp-live-footer">{(busy || waiting) && <LiveTurnStatus key={selected} waiting={waiting}
               output={stopping ? { busy: true, status: `Stopping ${harnessName}` } : liveOutput ?? { busy: true, status: sending ? "Sending message" : "Waiting for model output" }} />}</div>}

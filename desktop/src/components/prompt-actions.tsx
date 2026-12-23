@@ -1,4 +1,4 @@
-import { ArrowBendUpLeftIcon, BrainIcon, QuotesIcon, RobotIcon } from "@phosphor-icons/react";
+import { ArrowBendUpLeftIcon, ArrowClockwiseIcon, BrainIcon, PencilSimpleIcon, QuotesIcon, RobotIcon } from "@phosphor-icons/react";
 import { Fragment, memo, type ReactNode } from "react";
 import { ryoniChatLink, type RyoniChatLink } from "../chat-links-api";
 import { formatTime } from "../model";
@@ -62,13 +62,15 @@ function Remember({ remember, text }: { remember: MessageAction; text: string })
     onClick={() => remember(text)}><BrainIcon /></Button>;
 }
 
-export function PromptActions({ at, text, reference, children, reuse, remember }: {
-  at: number; text: string; reference?: RyoniChatLink; children?: ReactNode; reuse?: MessageAction; remember?: MessageAction;
+export function PromptActions({ at, text, reference, children, reuse, remember, edit }: {
+  at: number; text: string; reference?: RyoniChatLink; children?: ReactNode; reuse?: MessageAction; remember?: MessageAction; edit?: MessageAction;
 }) {
   return <div className="user-meta">
     {at > 0 && <time dateTime={new Date(at).toISOString()}>{formatTime(at)}</time>}
     {text && reuse && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Reuse prompt" title="Add text to draft"
       onClick={() => reuse(text)}><ArrowBendUpLeftIcon /></Button>}
+    {text && edit && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Edit and resend" title="Edit and resend"
+      onClick={() => edit(text)}><PencilSimpleIcon /></Button>}
     {text && <CopyControl value={text} label="Copy prompt" className="message-copy" />}
     {reference && <CopyControl value={ryoniChatLink(reference)} label="Copy prompt link" className="message-copy" link />}
     {text && remember && <Remember remember={remember} text={text} />}
@@ -76,8 +78,8 @@ export function PromptActions({ at, text, reference, children, reuse, remember }
   </div>;
 }
 
-export function ReplyActions({ id, text, quote, remember, discuss, children }: {
-  id: string; text: string; quote: MessageAction; remember?: MessageAction; discuss?: MessageAction; children?: ReactNode;
+export function ReplyActions({ id, text, quote, remember, discuss, retry, children }: {
+  id: string; text: string; quote: MessageAction; remember?: MessageAction; discuss?: MessageAction; retry?: () => void; children?: ReactNode;
 }) {
   return <footer className="reply-meta">
     <CopyControl value={text} label="Copy reply" className="message-copy" />
@@ -86,6 +88,7 @@ export function ReplyActions({ id, text, quote, remember, discuss, children }: {
     {discuss && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Discuss with a bot" title="Discuss with a bot or assign a task"
       onClick={() => discuss(text)}><RobotIcon /></Button>}
     {remember && <Remember remember={remember} text={text} />}
+    {retry && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Try again" title="Try again" onClick={retry}><ArrowClockwiseIcon /></Button>}
     <ReadReply id={id} text={text} />
     {children}
   </footer>;

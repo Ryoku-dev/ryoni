@@ -285,6 +285,7 @@ const fixture = String.raw`
       window.gone = (window.gone ?? []).filter(id => !request.chatIds.includes(id));
       return { ...result, ompChats: shown(), ompRestored: request.chatIds.map(id => ({ id, title: id, cwd: chat.cwd, deletedAt: now, own: true })) };
     }
+    if (request.op === "omp-chat-action") return { ...result, ompNewChat: chat };
     if (request.op === "omp-chat-new") {
       window.created = true;
       window.state = { ...window.state, ompChatAccess: { [chat.id]: request.permission } };
@@ -1631,6 +1632,22 @@ async function check(capture) {
     await until(() => !document.querySelector(".ProseMirror .composer-inline-image"));
   }
 
+  async function resendAndRetry() {
+    win.setContentSize(1380, 930);
+    await load("omp,ryoku-dark");
+    await click('[aria-label="Try again"]');
+    await until(() => window.actions.some(a => a.op === "omp-send"));
+    const retry = await read(() => ({ nav: window.actions.find(a => a.op === "omp-chat-action"), send: window.actions.find(a => a.op === "omp-send") }));
+    assert.deepEqual([retry.nav.action, retry.nav.value], ["navigate", "question"], "Try again rewinds to the question the reply answered");
+    assert.equal(retry.send.text, "Could you check the focus order in the new menu? Show me how to fix it.", "and asks it again word for word");
+    await load("omp,ryoku-dark");
+    await read(() => [...document.querySelectorAll('[aria-label="Edit and resend"]')].at(-1).click());
+    await until(() => document.querySelector(".ProseMirror")?.textContent.startsWith("What about this case?"));
+    const edit = await read(() => window.actions.find(a => a.op === "omp-chat-action"));
+    assert.deepEqual([edit.action, edit.value], ["navigate", "follow"], "Edit and resend rewinds to that message");
+    assert.ok(await read(() => !window.actions.some(a => a.op === "omp-send")), "nothing is sent until the owner sends it");
+  }
+
   async function stoppedNote() {
     win.setContentSize(1440, 900);
     await load("approval");
@@ -2645,6 +2662,7 @@ async function check(capture) {
 
   if (want("table")) await tableHeaders();
   if (want("attach")) await attachmentRemove();
+  if (want("resend")) await resendAndRetry();
   if (process.env.RYONI_ONLY && want("stopped")) await stoppedNote();
   if (process.env.RYONI_ONLY) { app.exit(); return; }
   await firstDraft();
