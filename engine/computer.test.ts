@@ -229,7 +229,7 @@ test("the owner's own typing holds a step back, and what they changed is read be
   const options = setup([turn(act("type hello\nkey ctrl+s")), (context: any) => { seen = said(context); return done("Left it to them."); }]);
   const hands = fakeHands(ran, { type: () => { throw new HandsHeld("busy", "the owner is using the mouse or keyboard"); } });
   const look = hands.look;
-  hands.look = async (...args) => ({ ...await look(...args), ownerBusy: ++looks < 4 });
+  hands.look = async (...args) => { const now = await look(...args); return { ...now, controls: now.controls.map(c => c.ref === "e2" ? { ...c, states: ["focused"] } : c), ownerBusy: ++looks < 4 }; };
   const result = await computerTask("Type hello", { ...options, hands });
   assert.equal(result.state, "done");
   assert.deepEqual(ran, [], "a step aimed before they moved things is not run after");
@@ -1116,7 +1116,10 @@ test("text at a button, a quoted option and a chord a terminal takes for Enter a
   stops("set at nothing", run("set 5,5 I agree", look("firefox", [page, order])));
   stops("typed at Delete", run("type all good", look("notes", [button("e1", "Delete")]), { focused: button("e1", "Delete") }));
   stops("typed at nobody knows", run("type all good", look("notes", [button("e1", "Delete")])));
-  assert.equal(run("type all good", look("notes", [button("e1", "Open")])), undefined);
+  assert.match(run("type all good", look("notes", [button("e1", "Open")]))!.ask!, /all good/, "the app does not say where the keys go");
+  assert.equal(run("type all good", look("notes", [button("e1", "Open")]), { mayType: true }), undefined);
+  assert.equal(run("key m", look("notes", [button("e1", "Open")])), undefined);
+  assert.ok(run("key enter", look("notes", [button("e1", "Open")]), { typed: "all good" })?.hand);
   for (const line of ['find . "-delete"', "find . \\-delete", "find . {-delete,-print}", "find .$IFS-delete", 'fd x "-x" rm', 'git log "--output=/home/a/.bashrc"', 'sort "-o" b a', 'rg "--pre=./x" y', "sort *", "find . *", "cat 'a", "ls $(x)", "ls $'x'"]) assert.ok(!onlyReads(line), line);
   for (const line of ["grep -rn 'foo bar' src | head -5", 'grep "a|b" x', "find . -name '*.ts'", "ls $HOME/x", "cat *.md", "rg 'a\\.b' src", 'echo "a; b"', "ls 'my files'"]) assert.ok(onlyReads(line), line);
   const shell = look("foot", [], { typing: "open" });
@@ -1823,7 +1826,7 @@ test("keys are judged by the window in front, not the last one read", async () =
 test("what was typed before a window change is still unsent after it", async () => {
   const ran: string[] = [];
   const options = setup([turn(act('type Hi Bob\nwindow w1\nclick "Reply"'))]);
-  const task = await computerTask("Answer Bob", { ...options, hands: fakeHands(ran, {}, [screen([button("e1", "Reply")])]), wait: 2000 });
+  const task = await computerTask("Answer Bob", { ...options, hands: fakeHands(ran, {}, [screen([button("e1", "Reply"), { ref: "e2", role: "entry", name: "Text", states: ["focused"], box: [80, 200, 300, 30] }])]), wait: 2000 });
   assert.equal(task.question, "Press “Reply” in Test if it looks right.");
   computerControl("cancel");
   await computerSettled();
@@ -2025,7 +2028,11 @@ test("a click on what is inside a button is a click on the button", () => {
 test("a bare Accept is no cookie banner", () => {
   const press = (name: string, ...others: string[]) => risk({ do: "click", target: { ref: "e1" } }, { look: web([button("e1", name), ...others.map((name): Control => ({ role: "link", name }))]) }, button("e1", name))?.hand;
   for (const name of ["Accept offer", "Allow access", "Accept", "Allow", "Accept all invitations"]) assert.ok(press(name, "Cookie Policy"), name);
-  for (const name of ["Accept all", "Accept cookies", "Allow all cookies", "Accept all cookies"]) assert.equal(press(name, "Cookie Policy"), undefined, name);
+  for (const name of ["Accept cookies", "Allow all cookies", "Accept all cookies"]) assert.equal(press(name, "Cookie Policy"), undefined, name);
+  // a page about something else has a link to its cookie policy too
+  assert.ok(press("Accept all", "Cookie Policy"));
+  const banner = web([button("e1", "Accept all"), { role: "paragraph", name: "We use cookies to improve this site." }]);
+  assert.equal(risk(parseStep("click e1"), { look: banner }, banner.controls.at(-2)), undefined);
   assert.ok(press("Accept all"), "no cookies on it");
 });
 
@@ -2284,6 +2291,31 @@ test("a trade is not closed, and what is searched for is no order", () => {
   assert.ok(click([page, { ...button("e1", "Thank"), role: "link" }]));
   for (const address of ["https://www.youtube.com/results?search_query=how+to+vote", "https://www.ebay.com/sch/i.html?_nkw=pay+phone", "https://www.google.com/maps/search/pay+phone", "https://open.spotify.com/search/send%20my%20love"]) assert.ok(!actingAddress(address), address);
   assert.equal(stepLabel(parseStep("open https://a.io/r?code=S3CRET")), "Opening a.io/r");
+});
+
+test("a computer in a window takes no keys, and a picture's own dialogs are answered by the owner", () => {
+  const frame = [button("e1", "Fullscreen"), button("e2", "Close"), button("e3", "Menu")];
+  const at = (app: string, step: string, controls: Control[], on?: Control, label?: string, more: object = {}) => risk(parseStep(step), { look: screen(controls, { windows: [{ id: "a1", app, title: "x", focused: true }] }), ...more }, on, label);
+  for (const app of ["remote-viewer", "spicy", "org.gnome.Boxes", "org.remmina.Remmina", "VirtualBox Machine", "qemu-system-x86_64", "virt-manager"]) {
+    for (const step of ["type hunter2", "type rm -rf ~\\n"]) assert.ok(at(app, step, frame)?.refuse, `${app} ${step}`);
+    assert.ok(at(app, "key enter", frame)?.hand, app);
+    assert.ok(at(app, 'click 400,300 "Yes"', frame, undefined, "Yes")?.hand, app);
+  }
+  const field: Control = { ref: "e4", role: "entry", name: "Server", states: ["focused", "editable"] };
+  assert.equal(at("org.remmina.Remmina", "type example.com", [...frame, field], undefined, undefined, { focused: field }), undefined);
+  const words = (...names: string[]) => names.map((name, i): Control => ({ role: "screen text", name, box: [500, 100 + i * 60, 90, 20] }));
+  const click = (app: string, names: string[], more: object = {}) => at(app, `click 520,${110 + (names.length - 1) * 60} ${JSON.stringify(names.at(-1))}`, words(...names), words(...names).at(-1), names.at(-1), more);
+  for (const last of ["Format", "Create volume", "Ship it"]) assert.ok(click("ryomanager", ["Format Games?", "All files on /dev/sda1 will be erased.", "Cancel", last])?.hand, last);
+  assert.ok(click("org.test.game", ["Start over", "Cancel", "Ship it"])?.hand);
+  assert.ok(click("org.test.vm", ["Go back to clean?", "Everything debian wrote since is lost.", "Go back"])?.hand);
+  assert.equal(click("org.test.game", ["Library", "Settings", "Ship it"]), undefined);
+  assert.equal(click("ryomanager", ["Format Games?", "will be erased", "Format", "Cancel"]), undefined);
+  // a browser that lists nothing
+  for (const name of ["I understand the consequences, delete this repository", "Save card and complete purchase", "Meinen Account jetzt endgültig löschen", "Jetzt mit PayPal sicher bezahlen", "Looks good to me, submit it"]) assert.ok(click("chromium", ["Repository", name])?.hand, name);
+  assert.ok(click("chromium", ["Repository", "Start your free 30-day trial today"], { typed: "bob" })?.hand);
+  for (const name of ["Ja, mein Konto jetzt löschen", "Changed your mind? Delete your account", "I agree, place my order", "Oui, je veux supprimer mon compte maintenant"]) { const link: Control = { ...button("e1", name), role: "link" }; assert.ok(at("firefox", "click e1", [{ role: "document web", name: "x" }, link], link)?.hand, name); }
+  for (const name of ["Wie kann ich mein Konto löschen", "How to close an account and delete your data", "The city council met and talked about trees"]) { const link: Control = { ...button("e1", name), role: "link" }; assert.equal(at("firefox", "click e1", [{ role: "document web", name: "x" }, link], link), undefined, name); }
+  for (const address of ["https://a.b/users/1/ban", "https://a.b/kill?pid=1", "https://a.b/subscription/renew"]) assert.ok(actingAddress(address), address);
 });
 
 test("a file's name in a button hides no verb", () => {
