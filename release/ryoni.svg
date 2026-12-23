@@ -1,9 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
   <title>Ryoni</title>
-  <defs>
-    <linearGradient id="tide" x2=".28" y2="1"><stop stop-color="#287584"/><stop offset="1" stop-color="#103b44"/></linearGradient>
-  </defs>
-  <rect x="4" y="4" width="120" height="120" rx="32" fill="url(#tide)"/>
-  <path d="M23 103V43l19-19h44l19 19v13L86 75H64l28 28H69L41 75v28H23Zm18-45h38l9-9-9-9H49l-8 8v10Z" fill="#e3fff5" fill-rule="evenodd"/>
-  <path d="M83 83h22v22Z" fill="#ffbc53"/>
+  <defs><linearGradient id="s" x2=".95" y2="1"><stop stop-color="#efe6dc"/><stop offset="1" stop-color="#e2d7ca"/></linearGradient><linearGradient id="f" x2="1" y2="1"><stop stop-color="#e2d7ca"/><stop offset="1" stop-color="#cfc2b3"/></linearGradient><clipPath id="t"><rect x="4" y="4" width="120" height="120" rx="32"/></clipPath></defs>
+  <g clip-path="url(#t)"><path d="M4 4h120v120H4Z" fill="url(#s)"/><path d="M124 76v48H72Z" fill="url(#f)"/></g>
+  <rect x="4.4" y="4.4" width="119.2" height="119.2" rx="31.6" fill="none" stroke="#171310" stroke-opacity=".14" stroke-width=".8"/>
+  <path d="M23 103V43l19-19h44l19 19v13L86 75H64l28 28H69L41 75v28H23Zm18-45h38l9-9-9-9H49l-8 8v10Z" fill="#171310" fill-rule="evenodd"/>
+  <path d="M83 83h22v22Z" fill="#f25623"/>
 </svg>
