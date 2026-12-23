@@ -1124,6 +1124,7 @@ const server = createServer(async (request, response) => {
 await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), result: undefined }));
 const ryoku = await desktop();
 if (ryoku) await store.write(({ workspace }) => ({ workspace: ryoku.withDoctor(workspace), result: undefined }));
+if (ryoku) await store.write(async ({ workspace }) => ({ workspace: await ryoku.refreshDoctor(workspace), result: undefined }));
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); void sweepChatWorkdirs(); });
 watchBotClients(id => store.read().workspace.threads.some(thread => thread.id === id));

@@ -393,3 +393,48 @@ test("Doctor opens on its own line, its start, and the check Ryoku already saved
   await writeFile(join(root, "state/ryoku/doctor.json"), JSON.stringify({ at: Date.now(), findings: [{ ...finding, status: "ok" }] }));
   assert.equal(doctorSaved(await doctorFindings()), "Last check: all 1 pass.");
 });
+
+test("Doctor takes the current built-in instructions at start only where the owner never edited them", async () => {
+  const { refreshDoctor } = await import("./src/integrations/ryoku/doctor");
+  const { handleBotFiles, readBotDocuments, refreshBuiltInDocuments } = await import("./src/bot-files");
+  const { createHash } = await import("node:crypto");
+  const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+  const built = newDoctor();
+  // The system prompt as released before 27e65f58, from an install older than the marker.
+  const old = built.systemPrompt.replace(/^- Say what you did and what you will do next.*$/m,
+    "- Say what you did in plain words, such as \"I checked the system\". Never name a tool, an action or a command you ran, and never show a file path or an error code unless the owner asks.");
+  assert.equal(hash(old), "912545a6907be9efddb97c51bb0ccb11505d5627f7a1a76cd9e54f6e0dd7ee5c");
+  const base = withDoctor(initialWorkspace())!;
+  const saved = { ...base.bots.find(bot => bot.id === doctorBotId)!, systemPrompt: old, name: "Doc", model: "owner-pick", memory: "# Mine\n" };
+  const other = { ...saved, id: "someone-else", name: "Other" };
+  const workspace = { ...base, bots: [...base.bots.filter(bot => bot.id !== doctorBotId), saved, other] };
+  await readBotDocuments(saved);
+
+  const next = (await refreshDoctor(workspace))!;
+  const doctor = next.bots.find(bot => bot.id === doctorBotId)!;
+  assert.deepEqual(doctor, { ...saved, systemPrompt: built.systemPrompt }, "only the system prompt changes");
+  assert.deepEqual(next.bots.find(bot => bot.id === other.id), other, "other bots are left alone");
+  assert.deepEqual(next.threads, workspace.threads);
+  const documents = await readBotDocuments(doctor);
+  assert.equal(documents["SYSTEM.md"], built.systemPrompt);
+  assert.equal(documents["SOUL.md"], built.instructions);
+  assert.equal(documents["MEMORY.md"], "# Mine\n", "memory is never touched");
+  assert.equal(await refreshDoctor(next), undefined, "a second start changes nothing");
+  assert.deepEqual(await readBotDocuments(doctor), documents);
+
+  // The owner's own words survive every later start.
+  const read = await handleBotFiles(doctor, { op: "bot-file", path: "SYSTEM.md" } as never) as { botFile: { revision: string } };
+  await handleBotFiles(doctor, { op: "bot-document-save", path: "SYSTEM.md", text: old + "\nAlways answer in Spanish.\n", revision: read.botFile.revision } as never);
+  assert.equal(await refreshDoctor(next), undefined);
+  assert.equal((await readBotDocuments(doctor))["SYSTEM.md"], old + "\nAlways answer in Spanish.\n");
+
+  // After the marker, the text a bot got last counts as unedited even when no list names it.
+  const bot = { ...saved, id: "built-in-probe", instructions: "v1", systemPrompt: "mine before any marker" };
+  await readBotDocuments(bot);
+  await refreshBuiltInDocuments(bot, { "SOUL.md": "v1", "SYSTEM.md": "v1" }, new Set());
+  assert.equal((await readBotDocuments(bot))["SYSTEM.md"], "mine before any marker", "an unknown text from before the marker stays");
+  await refreshBuiltInDocuments(bot, { "SOUL.md": "v2", "SYSTEM.md": "v2" }, new Set());
+  const after = await readBotDocuments(bot);
+  assert.equal(after["SOUL.md"], "v2");
+  assert.equal(after["SYSTEM.md"], "mine before any marker");
+});

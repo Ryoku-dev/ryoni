@@ -13,6 +13,7 @@ import { OmpError } from "../../harness/omp/client";
 import { localCommand } from "../../commands";
 import { openRyokuSettings, ryokuHere } from "./ryoku-native";
 import { askPassword } from "../../secret-requests";
+import { refreshBuiltInDocuments } from "../../bot-files";
 
 interface Finding { id: string; name: string; status: string; detail: string; remedy?: string }
 interface RunEvent { event: string; text?: string; again?: boolean; finding?: Finding }
@@ -41,6 +42,28 @@ export const withDoctor = (workspace: Workspace, again = false): Workspace | und
   if (workspace.doctorAdded && (here || !again)) return;
   return { ...workspace, doctorAdded: true, bots: here ? workspace.bots : [...workspace.bots, newDoctor()] };
 };
+
+/** sha256 of Doctor's instructions and system prompt as shipped before Ryoni kept a marker of what it gave. */
+const shippedDoctor: ReadonlySet<string> = new Set([
+  "b1a0c58da0f69b5d631442b36fc98043f009b42d7fe886b45f0a8f6a23c49545", "78349b10b118cbd6b2ec526be806723504a3da16be3748c1c38aff878c9f3662",
+  "912545a6907be9efddb97c51bb0ccb11505d5627f7a1a76cd9e54f6e0dd7ee5c", "6b58213e462d3d1614531bc4c083b5a76f215e05dec226c873fa1c98a1732527",
+  "a16a681971a6ade90eabc1f220869855c4803110100ff753a591a83e13277560", "ef7fcaf223ab370c450e7118c3b04944a82f8a319e9df39309a9615409f7286e",
+  "c07e1b840af80f8f2ba59b2eeb810aba5f0626c09ca2e797b75f000c67cdeff9",
+]);
+
+/** At engine start Doctor takes this release's instructions, unless the owner edited them. Its other fields stay.
+ * A refresh that fails leaves Doctor as it was and tries again next start. */
+export async function refreshDoctor(workspace: Workspace): Promise<Workspace | undefined> {
+  const bot = workspace.bots.find(row => row.id === doctorBotId);
+  if (!bot) return;
+  const { instructions, systemPrompt } = newDoctor();
+  const unedited = await refreshBuiltInDocuments(bot, { "SOUL.md": instructions, "SYSTEM.md": systemPrompt }, shippedDoctor).catch(() => undefined);
+  if (!unedited) return;
+  const next = { ...bot, instructions: unedited(bot.instructions) ? instructions : bot.instructions,
+    systemPrompt: unedited(bot.systemPrompt) ? systemPrompt : bot.systemPrompt };
+  if (next.instructions === bot.instructions && next.systemPrompt === bot.systemPrompt) return;
+  return { ...workspace, bots: workspace.bots.map(row => row === bot ? next : row) };
+}
 
 export const doctorAvailable = ryokuHere;
 
