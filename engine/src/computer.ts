@@ -209,6 +209,8 @@ interface Run {
   typed?: string;
   edited?: boolean;
   // the same for the windows that are not in front
+  /** what stood unsent in the other windows before the engine started again is not known */
+  restarted?: boolean;
   drafts?: Map<string, Pick<Run, "typed" | "edited" | "prompt">>;
   draft?: string;
   clip?: string;
@@ -295,7 +297,7 @@ function restore() {
     if (task?.id && (task.state === "working" || task.state === "paused")) {
       task.state = "paused";
       task.why ??= "Ryoni restarted. Say continue to pick it up.";
-      current = { task, hands: desktopHands(), finished: Promise.resolve(), typed: " ", edited: true };
+      current = { task, hands: desktopHands(), finished: Promise.resolve(), typed: " ", edited: true, restarted: true };
     }
   } catch {}
 }
@@ -381,7 +383,7 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
   if (look.window && look.window !== run.draft) {
     const drafts = run.drafts ??= new Map();
     if (run.draft) drafts.set(run.draft, { typed: run.typed, edited: run.edited, prompt: run.prompt });
-    if (run.draft) ({ typed: run.typed, edited: run.edited, prompt: run.prompt } = drafts.get(look.window) ?? {});
+    if (run.draft) ({ typed: run.typed, edited: run.edited, prompt: run.prompt } = drafts.get(look.window) ?? (run.restarted ? { typed: " ", edited: true } : {}));
     run.draft = look.window;
   }
   // the words of the same picture are the same words

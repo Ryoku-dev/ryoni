@@ -1216,7 +1216,7 @@ test("their word that it was pressed is no proof, and what was typed is not forg
   computerControl("cancel");
   await computerSettled();
   // a chat that is only a picture and not known as one
-  const drawn: string[] = [], chat = fakeHands(drawn, {}, [screen([], { windows: [{ id: "a1", app: "legcord", title: "Ana", focused: true }], picture: image as any })]);
+  const drawn: string[] = [], chat = fakeHands(drawn, {}, [screen([], { windows: [{ id: "a1", app: "org.test.talk", title: "Ana", focused: true }], picture: image as any })]);
   chat.words = async () => [{ role: "screen text", name: "Message Ana", box: [90, 95, 60, 12] }];
   await computerTask("Tell Ana", { ...setup([turn(act("click 90,95 \"message field\"\ntype I accept\nkey enter")), turn(act("key enter"))]), hands: chat, wait: 2000 });
   computerControl("yes");
@@ -2331,6 +2331,30 @@ test("the short name of a day is no harmless button", () => {
   for (const name of ["Reload", "Quote", "Text", "Open", "Increase"]) assert.ok(press(name, { filled: true }), name);
   const secret: Control = { ref: "e9", role: "password text", name: "Password", value: "•••" };
   for (const role of ["button", "check box"]) assert.ok(risk(parseStep("click e1"), { look: screen([secret, { ...button("e1", "Show password"), role }]) }, { ...button("e1", "Show password"), role })?.hand);
+});
+
+test("every client of a chat is a chat, and a picture's button is as wide as it is", () => {
+  const word = (name: string, x = 610): Control => ({ role: "screen text", name, box: [x, 512, 64, 16] });
+  const at = (app: string, step: string, controls: Control[], more: object = {}, title = "Discord | #general", label?: string) => risk(parseStep(step), { look: screen(controls, { windows: [{ id: "a1", app, title, focused: true }] }), ...more }, undefined, label);
+  for (const app of ["equibop", "legcord", "webcord", "goofcord", "dorion", "caprine", "org.test.odd"]) {
+    assert.ok(at(app, 'click 300,300 "a cat waving"', [word("general")], {}, undefined, "a cat waving")?.hand, app);
+    assert.ok(risk(parseStep('click 640,520 "Wave to say hi!"'), { look: screen([word("Wave to say hi!")], { windows: [{ id: "a1", app, title: "Discord | #general", focused: true }] }) }, word("Wave to say hi!"))?.hand, app);
+  }
+  for (const app of ["steam", "chromium", "org.test.odd"]) {
+    for (const drag of ["drag 500,520 780,520", "drag 590,530 755,530"]) assert.ok(at(app, drag, [word("Purchase")], {}, "Shop")?.hand, `${app} ${drag}`);
+    assert.ok(at(app, 'click 500,520 "green button"', [word("Purchase")], {}, "Shop", "green button")?.hand, app);
+  }
+  assert.equal(at("steam", 'click 500,520 "row"', [word("Library")], {}, "Shop", "row"), undefined);
+  // VS Code as a picture with its terminal open
+  const code = (step: string, more: object = {}, on?: Control, label?: string) => risk(parseStep(step), { look: { ...screen([word("notes.md")], { windows: [{ id: "a1", app: "code", title: "notes.md", focused: true }] }), typing: "open" }, line: "~ $ ls", ...more }, on, label);
+  assert.equal(code('click 640,520 "notes.md"', {}, word("notes.md")), undefined);
+  assert.ok(code('click 640,520 "Yes"', {}, word("Yes"))?.hand);
+  assert.ok(code("key ctrl+shift+v", { clip: "one\ntwo" })?.hand);
+  const press = (name: string) => risk(parseStep("click e1"), { look: web([button("e1", name)]) }, button("e1", name))?.hand;
+  assert.ok(press("1,234"));
+  for (const name of ["3", "2026"]) assert.equal(press(name), undefined, name);
+  for (const line of ["yay -Ss foo -yu", "yay -Si foo -c", "pacman -Si foo -w"]) assert.ok(!onlyReads(line), line);
+  assert.ok(onlyReads("pacman -Ss foo"));
 });
 
 test("a file's name in a button hides no verb", () => {
