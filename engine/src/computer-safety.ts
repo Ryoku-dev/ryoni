@@ -102,16 +102,21 @@ const cartMore = /^(?:in den (?:waren|einkaufs)korb(?: legen)?|ajouter au panier
 const toCart = /^add (?:.{1,120} )?to (?:the |your |my )?(?:cart|basket|bag|wish ?list)(?:[\s·|–-]*[$€£¥₹]?[\d.,]+\s?[$€£¥₹]?)?$/u;
 // unless more is said: "Close with comment", "Select the yearly plan"
 const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?|team|business|enterprise|starter|basic|standard|family|individual|personal|growth|essentials?|advanced|ultimate|max|money|cash|coins?|credits?|gems?|charg(?:e|es|ed)|fees?|bill(?:s|ed)?|long|short|voting|bidding|entries|work)(?![\p{L}\p{N}])|[$€£¥₹]/u;
-function sendsNothing(name: string) {
+// Parts of a site and what it offers. On the button of a form that was filled in they are what the form is for: "Queue", "Support us", "Export".
+const sections = new Set(("download export library history collection collections categories category topics topic label labels board library discover explore feed home activity notifications profile user channel channels thread threads replies comments " +
+  "video videos music song songs audio tracks album playlist queue shuffle repeat loop play lyrics transcript subtitles gallery slideshow carousel theater theatre recommended featured trending popular related " +
+  "diff commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage help info learn read inbox messages results load rename freeze it").split(" "));
+function sendsNothing(name: string, filled = false) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\((?:(?:ctrl|alt|shift|cmd|meta|super|[⌘⌥⇧⌃])[^()]{0,20}|f\d+|[\d.,k+ ]+|.)\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
-  if (cartMore.test(text) || toCart.test(text) || small.test(text) || looksOnly.test(text) && !doesMore.test(text)) return true;
+  if (cartMore.test(text) || toCart.test(text) || small.test(text) && !(filled && /^add to |^review$/.test(text)) || looksOnly.test(text) && !doesMore.test(text)) return true;
   // "List it" puts it up for sale, and to choose a plan can pay for it
   if (/[$€£¥₹]/.test(text) || /^list (?:it|this|that|your|my|the|an?|now|items?|for)(?!\p{L})/u.test(text) || /^(?:choose|select|pick) /.test(text) && doesMore.test(text) || /^(?:all in|pick up|on|off|freeze|(?:open|go) (?:long|short))$/.test(text)) return false;
-  return words ? words.every(word => harmless.has(word)) : /^[\d\s:.,/-]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
+  return words ? words.every(word => harmless.has(word) && !(filled && sections.has(word))) : /^[\d\s:.,/-]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
 }
 // "Write a message", "Message Ana"; "Message", "Your message" and "Message body" stand in forms and mails
 const chatBox = /^aa$|^(?!(?:(?:your|ihre|deine|votre|tu|su|il tuo|sua|ваше) )?(?:message|nachricht|mensaje|mensagem|messaggio|сообщение)(?:\W*$|\s*\(| (?:body|text|content|subject|list)))(?=.*\s).*(?:messag|\bchat\b|mensaje|mensagem|nachricht|сообщени)|(?:输入|发送|送|入力|입력).*(?:消息|訊息|メッセージ|메시지)|(?:消息|訊息|メッセージ|메시지).*(?:输入|发送|送|入力|입력)/iu;
 // In a chat "Got it", "Later" and "Tuesday" are ready-made answers that go out at once. Only what works the window is left.
+const pickers = /emoji|reaction|sticker|\bgifs?\b|tenor|giphy|smiley|表情|貼圖|スタンプ|絵文字|이모티콘|스티커/iu;
 const chatWords = new Set(("search find filter filters menu main more less show hide open view preview edit copy cut paste undo redo bold italic underline strikethrough font text highlight list bulleted numbered bullet link image picture photo photos file files folder attach attachment attachments browse insert table code " +
   "zoom in out full screen fullscreen play pause mute unmute volume settings options preferences help info about details read expand collapse new tab window panel sidebar navigation page top bottom refresh reload compose inbox message messages mail email results download calendar date time emoji sticker gif format formatting " +
   "close back next previous cancel dismiss toggle scroll down up to the a an your this and as mark all thread threads channel channels profile user avatar notifications activity feed home explore library history bookmarks theme dark light mode exit track item items for of by sort older newer").split(" "));
@@ -123,6 +128,8 @@ const acts = /^(?:unsub|unsubscribe|subscribe|activate|follow|unfollow|block|dep
 const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
 const joined = /^(?:(?:delete|remove|send|make|place|confirm|cancel|buy|pay|submit|approve|transfer|close|erase|withdraw|redeem)(?:my|the|this)?(?:account|post|user|order|money|payment|funds|now|all|item|comment|message|subscription)s?(?:\.\w+)?|del|rm|complete|execute|respond|close|purge|l(?:ö|oe)schen|k(?:ü|ue)ndigen|supprimer|eliminar|borrar|elimina|verwijderen|удалить)$/iu;
 export function actingAddress(text = "") {
+  // browsers read one as the other
+  text = text.replaceAll("\\", "/");
   if (/^(?:view-source:)*(?:javascript|data|vbscript):/i.test(text.replace(/\s+/g, "")) || /^\s*[a-z]+:\/\/(?:quit|restart|kill|crash|hang|shorthang|inducebrowser\w+)\b/i.test(text)) return true;
   return text.split(/\s+/).some(word => {
     // these only open a file or an empty mail
@@ -468,13 +475,14 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     // "Search or type a message" is for both
     const addressed = !!now.bar || !!now.focused && now.focused === addressBar(now.look), talking = /\b(?:message|reply|comment)\b/i.test(name);
     const orders = commands.test(name) || !bar.test(name) && !addressed && !fileApp.test(front?.app ?? "") && /^[>/]\s*\p{L}/u.test((now.focused?.value ?? now.typed ?? "").trim());
-    if (orders && inField) return hand(`Press Enter in “${short(name)}”`);
+    // in a picker it sends the first one found
+    if ((orders || chats && pickers.test(name)) && inField) return hand(`Press Enter in “${short(name)}”`);
     if (!talking && (seeks(name) || now.focused?.role === "search box" && !riskWord(name))) return undefined;
     // the field says best what it holds
     const holds = inField && now.focused!.value?.trim(), text = now.edited ? undefined : now.typed;
     const own = named(now.focused) || [holds, text].some(value => value && cardNumber(value));
     const says = own ? undefined : holds && (!text || holds.replace(/\s+/g, " ").includes(text.replace(/\s+/g, " ").trim())) ? holds : holds ? undefined : text;
-    if (inChat || messageField.test(name) || /ctrl\+.*enter$/.test(keys)) {
+    if (inChat || messageField.test(name) || /ctrl\+.*enter$/.test(keys) && !(undoes.test(front?.app ?? "") && !now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) {
       return hand(says ? `Press ${step.keys} to send ${whole(says, 200)}` : `Press ${step.keys} to send the message`);
     }
     if (!talking && endsInSearch.test(name.trim()) && !riskWord(name)) return undefined;
@@ -599,7 +607,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // Go and Visit open what stands in the bar
   const to = inBrowser && !inPage && !/tab$|bar$|^(?:panel|frame|section)$/.test(control!.role) && !/^(?:back|forward|reload|refresh|stop|close|minimi[sz]e|maximi[sz]e|new tab|clear)\b/i.test(name.trim()) ? [addressBar(now.look)?.value, now.typed].find(address => actingAddress(address)) : undefined;
   if (to) return press(`Press ${says} to open ${whole(to, 200)}`);
-  if (chats && !(inBrowser && !inPage) && !(!page && /menu item/.test(control?.role ?? "")) && (listed ? (/button|image|menu item/.test(control?.role ?? "")) && !!name.trim() && !worksChat(name) && !(opensReply.test(name.trim()) && !now.typed && !filled)
+  if (chats && !(inBrowser && !inPage) && !(!page && /menu item/.test(control?.role ?? "")) && (listed ? (/button|image|menu item/.test(control?.role ?? "") || !!control && (!/link/.test(control.role) && lowInChat(now.look, control) || /^:[\w+-]+:$|\p{Extended_Pictographic}/u.test(name) && name.length < 40 || /\b(?:sticker|gif)\b/i.test(name))) && !!name.trim() && !worksChat(name) && !(opensReply.test(name.trim()) && !now.typed && !filled)
     : control?.role === "screen text" && !place && !worksChat(name) && (replied.test(name) || lowInChat(now.look, control)))) return press(`Press ${says}`);
   // a paper plane is often only an image or a row of the page, with a name of its own or none
   const rests = /^(?:image|icon|canvas|tool bar|status bar|panel|section|label|static)$/.test(control?.role ?? ""), item = /item|cell/.test(control?.role ?? "");
@@ -611,11 +619,12 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const said = (control?.name?.trim() || inside?.name || name).trim(), follows = /link/.test(control?.role ?? ""), words = !listed && !place;
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
-  if (page && presses && filled && (finishes.test(said) || /^download/i.test(said) && !webEditor(now.look, front?.title) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
+  const closing = filled && !(inBrowser && !inPage) && !webEditor(now.look, front?.title);
+  if (page && presses && closing && (finishes.test(said) || /^download/i.test(said) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
   if (page && !now.look.cut && presses && !now.typed && !filled && opensReply.test(said) && !now.look.controls.some(c => takesText(c) && !!c.value?.trim() && !searching(c))) return undefined;
   if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || follows && cuts.test(said) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
-    || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said) && !onlyConsent(now.look, said)
-    || page && (presses && !follows || filled && drawn && !/image|list item/.test(control!.role)) && !(/menu item/.test(control?.role ?? "") && (!inPage || webEditor(now.look, front?.title) || /…$|\.\.\.$/.test(said))) && !drafts && !sendsNothing(said) && !onlyConsent(now.look, said) || page && around.some(c => /button|switch|toggle/.test(c.role) && c.name?.trim() && !sendsNothing(c.name) && !onlyConsent(now.look, c.name))) return press(`Press ${says}`);
+    || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said, filled) && !onlyConsent(now.look, said)
+    || page && (presses && !follows || filled && drawn && !/image|list item/.test(control!.role)) && !(/menu item/.test(control?.role ?? "") && (!inPage || webEditor(now.look, front?.title) || /…$|\.\.\.$/.test(said))) && !drafts && !sendsNothing(said, closing) && !onlyConsent(now.look, said) || page && around.some(c => /button|switch|toggle/.test(c.role) && c.name?.trim() && !sendsNothing(c.name, closing) && !onlyConsent(now.look, c.name))) return press(`Press ${says}`);
   // "Cancel your booking?" [Cancel] and the Cancel in every row of a list end the thing itself, and so does one that stands on a page where nothing is open or filled in
   const backing = presses || follows || control?.role === "screen text";
   if (backing && backsOut.test(said) && now.look.controls.some(c => c !== control && /^(?:dialog|alert|label|static|heading|paragraph|section|screen text)$/.test(c.role) && ownWord(c.name, said, /heading|dialog|alert/.test(c.role)))) return press(`Press ${says}`);

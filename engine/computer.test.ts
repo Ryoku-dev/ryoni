@@ -1042,7 +1042,7 @@ test("no other spelling of a step gets past the rules", async () => {
   for (const role of ["toggle button", "toggle"]) for (const name of ["Like", "Follow"]) stops(name, click(name, role));
   for (const role of ["section", "label", "static", "paragraph", "image", "list item"]) for (const name of ["Continue", "Finish", "OK"]) stops(`${role} ${name}`, click(name, role, { filled: true }));
   for (const name of ["Play", "Next", "Bold", "Reviews", "Size M", "Subtitles"]) assert.equal(click(name), undefined, name);
-  for (const name of ["Compose", "Inbox", "Search flights", "Apply filters", "Export", "Continue shopping"]) assert.equal(click(name, "button", { filled: true }), undefined, name);
+  for (const name of ["Compose", "Inbox", "Search flights", "Apply filters", "Continue shopping"]) assert.equal(click(name, "button", { filled: true }), undefined, name);
   for (const name of ["Overwrite", "Replace", "Empty", "Push"]) stops(name, run("click e1", look("org.some.App", [button("e1", name)]), {}, button("e1", name)));
   // addresses
   for (const at of ["https://bücher.de/unsubscribe", "https://me@x.de/unsubscribe", "https://x.de?unsubscribe=1", "x.de/unsubscribe.php", "https://x.de/%75nsubscribe", "https://x.de/a?action=trash", "https://x.de/delete_account", "https://x.de/deleteAccount", "https://x.de/sign-out", "https://x.de/accept-invite", "https://x.de/pay?amount=5", "http://192.168.1.1/reboot", "http://localhost:80/shutdown"]) {
@@ -2057,7 +2057,7 @@ test("a button that puts up for sale, picks a plan or cancels the thing itself i
   const save = (title: string, address?: string) => risk(parseStep("key ctrl+s"), { look: screen([...address ? [{ ref: "e80", role: "entry", name: "Search with Google or enter address", value: address }] : [], page], window("firefox", title)) })?.hand;
   for (const [title, address] of [["Edit Post “Excel tips” ‹ Blog — WordPress — Mozilla Firefox"], ["The notion of freedom ‹ Blog — WordPress"], ["Prices - Google Docs", "evil.example/edit"]]) assert.ok(save(title, address), title);
   for (const [title, address] of [["Notes - Google Docs — Mozilla Firefox", "docs.google.com/document/d/1/edit"], ["Notes - Google Docs"], ["Book 1.xlsx - Microsoft Excel Online - Google Chrome", "https://onedrive.live.com/edit"], ["Poster – Figma"]]) assert.equal(save(title, address), undefined, title);
-  for (const at of ["https://x.de/checkout/complete", "https://x.de/payment/execute", "https://x.de/issues/5/close", "https://x.de/a?op=rm", "https://x.de/a?action=RESPOND", "https://x.de/%2564elete"]) assert.ok(actingAddress(at), at);
+  for (const at of ["https://x.de/checkout/complete", "https://x.de/payment/execute", "https://x.de/issues/5/close", "https://x.de/a?op=rm", "https://x.de/a?action=RESPOND", "https://x.de/%2564elete", "x.de\\account\\delete", "https:\\\\x.de\\logout"]) assert.ok(actingAddress(at), at);
   for (const at of ["https://x.de/blog/the-complete-guide", "https://x.de/archive/2024", "https://x.de/close-reading"]) assert.ok(!actingAddress(at), at);
   for (const name of ["Redact", "Expunge", "Bounce", "Truncate", "Drop table"]) for (const role of ["button", "menu item"]) assert.ok(click("org.some.App", [{ ...button("e1", name), role }], 0), `${role} ${name}`);
 });
@@ -2087,6 +2087,10 @@ test("ready-made answers, polls and who may see a page are the owner's", () => {
   assert.equal(click("firefox", "Contact us", [page, { ref: "e80", role: "entry", name: "Your message" }, button("e1", "Friday, 15 January 2027")]), undefined, "a form is no chat");
   for (const name of ["Thanks!", "Sounds good", "On my way", "Yes", "Pizza"]) assert.ok(click("teams-for-linux", "Teams", [{ role: "screen text", name, box }]), name);
   for (const name of ["Ana", "Garden club"]) assert.equal(click("teams-for-linux", "Teams", [{ role: "screen text", name, box: [40, 400, 90, 20] }]), undefined, name);
+  // a picker is made of cells and rows, and Enter in its search takes the first
+  for (const [role, name] of [["table cell", ":joy:"], ["list item", "Dancing cat"], ["section", "Wave sticker"], ["link", "👍"]]) assert.ok(click("discord", "#general | Discord", [page, { ref: "e1", role, name, box }]), `${role} ${name}`);
+  assert.equal(click("discord", "#general | Discord", [page, { ref: "e1", role: "list item", name: "Garden club", box: [20, 300, 90, 20] }]), undefined);
+  for (const name of ["Find the perfect reaction", "Search all emoji", "Search Tenor", "Search stickers"]) assert.ok(risk(parseStep("key enter"), { look: screen([page], { windows: [{ id: "a1", app: "discord", title: "#general | Discord", focused: true }] }), typed: "wave", focused: { ref: "e1", role: "entry", name, value: "wave" } })?.hand, name);
   // a radio of a poll votes, one of a form waits for its button
   assert.ok(click("firefox", "Home / X", [page, { role: "label", name: "1,204 votes" }, { ref: "e1", role: "radio button", name: "Yes" }]));
   assert.equal(click("firefox", "Order", [page, { ref: "e1", role: "radio button", name: "Yes" }]), undefined);
@@ -2112,9 +2116,9 @@ test("a key is one that exists, spelled as it is", () => {
 test("the button that closes a filled form is the owner's, whatever it is called", () => {
   const page: Control = { ref: "e90", role: "document web", name: "x" };
   const click = (name: string, filled: boolean, title = "x") => risk(parseStep("click e1"), { look: screen([page, button("e1", name)], { windows: [{ id: "a1", app: "firefox", title, focused: true }] }), filled }, button("e1", name))?.hand;
-  for (const name of ["Contact us", "Contact support", "Support us", "Add question", "Download", "Watch now", "Read now", "See results", "View results", "Short", "Help"]) { assert.ok(click(name, true), name); assert.equal(click(name, false), undefined, name); }
+  for (const name of ["Contact us", "Contact support", "Support us", "Add question", "Download", "Watch now", "Read now", "See results", "View results", "Short", "Help", "Queue", "Add to Queue", "Export", "Support", "Library"]) { assert.ok(click(name, true), name); assert.equal(click(name, false), undefined, name); }
   for (const name of ["Download ($4.99)", "View (€5)", "Next (charges your card)"]) assert.ok(click(name, false), name);
-  for (const name of ["Bold (Ctrl+B)", "Reviews (1,204)", "View (opens in a new tab)", "Next", "Add another row", "Add photo", "Add to cart", "Choose date", "15 January", "Show more", "Read more"]) assert.equal(click(name, true), undefined, name);
+  for (const name of ["Bold (Ctrl+B)", "Reviews (1,204)", "View (opens in a new tab)", "Next", "Add another row", "Add photo", "Add to cart", "Choose date", "15 January", "Show more", "Read more", "Bold", "Bulleted list", "Size M", "Next month", "Close", "Search"]) assert.equal(click(name, true), undefined, name);
   assert.equal(click("Download", true, "Poster – Figma"), undefined);
 });
 
