@@ -952,7 +952,10 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "omp-project-artwork": return result({ ompProjectArtwork: await projectArtwork(request.paths) });
     case "omp-project-info": return result({ ompProjectInfo: await ompProjectInfo(request.cwd) });
-    case "omp-workspace-status": return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, await activeChatPid(request.chatId)) });
+    case "omp-workspace-status": {
+      const pid = await activeChatPid(request.chatId);
+      return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, pid, request.chatId && harnessOf(request.chatId) === "opencode" ? pid : undefined) });
+    }
     case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
     case "workspace-files": return result({ workspaceFiles: await workspaceFiles(request.cwd) });
     case "workspace-file": return result({ workspaceFile: await workspaceFile(request.cwd, request.path) });

@@ -90,7 +90,7 @@ async function ownedBy(pid: string, root?: number) {
   return false;
 }
 
-async function projectPorts(cwd: string, agentPid?: number): Promise<OmpWorkspacePort[]> {
+async function projectPorts(cwd: string, agentPid?: number, serverPid?: number): Promise<OmpWorkspacePort[]> {
   const scoped = ![homedir(), sep, tmpdir(), "/tmp"].includes(cwd);
   if (process.platform !== "linux" || (!scoped && !agentPid)) return [];
   let sockets: string;
@@ -107,6 +107,8 @@ async function projectPorts(cwd: string, agentPid?: number): Promise<OmpWorkspac
     return [...line.matchAll(/\("([\w.-]{1,48})",pid=(\d{1,10}),/g)].map(async ([, name, pid]) => {
       if (!directories.has(pid)) directories.set(pid, readlink(`/proc/${pid}/cwd`).catch(() => ""));
       const directory = await directories.get(pid)!;
+      // OpenCode's own server listens on loopback; it is the harness, not something the project started.
+      if (Number(pid) === serverPid) return;
       const agent = await ownedBy(pid, agentPid);
       if (!agent) {
         if (!scoped || !inProject(cwd, directory) || Number(pid) === process.pid) return;
@@ -147,7 +149,7 @@ async function machineLoad(cwd: string) {
     disk: fs?.blocks ? Math.round(100 * (1 - fs.bavail / fs.blocks)) : undefined };
 }
 
-export async function ompWorkspaceStatus(cwd: string, refresh = false, agentPid?: number): Promise<OmpWorkspaceStatus> {
+export async function ompWorkspaceStatus(cwd: string, refresh = false, agentPid?: number, serverPid?: number): Promise<OmpWorkspaceStatus> {
   const path = await projectDirectory(cwd);
   // Git is relatively expensive and shared by chats. Listeners change independently per process.
   let snapshot = snapshots.get(path);
@@ -158,6 +160,6 @@ export async function ompWorkspaceStatus(cwd: string, refresh = false, agentPid?
     snapshot = { until: Date.now() + 6000, pending };
     snapshots.set(path, snapshot);
   }
-  const [workspace, ports] = await Promise.all([snapshot.pending, projectPorts(path, agentPid)]);
+  const [workspace, ports] = await Promise.all([snapshot.pending, projectPorts(path, agentPid, serverPid)]);
   return { ...workspace, ports };
 }
