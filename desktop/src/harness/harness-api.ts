@@ -141,3 +141,7 @@ export function connectionNames(ids: readonly string[]) {
   const names = [...new Set(ids.map(id => ryoniProviders[id] ?? providerName(id)).filter(Boolean))];
   return names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2}` : "");
 }
+
+/** A model saved with no harness is OMP's, except Ryoni's own pool, which only Ryoni serves. */
+export const modelHarness = (model?: { harness?: HarnessId; provider: string }): HarnessId =>
+  model?.harness ?? (model?.provider === "pool" ? "ryoni" : "omp");

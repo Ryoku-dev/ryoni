@@ -3,7 +3,7 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { providerName } from "./src/model";
 import { poolMemberLine } from "./src/lib/pool-line";
-import { connectionNames, harnessMissing } from "./src/harness/harness-api";
+import { connectionNames, harnessMissing, modelHarness } from "./src/harness/harness-api";
 
 test("a missing OMP is told apart from a harness list that has not loaded yet", () => {
   assert.equal(harnessMissing([], "omp"), false, "unknown is not missing");
@@ -27,4 +27,11 @@ test("a resting provider gets one plain line, and the 300 character error stays 
   assert.equal(poolMemberLine("Groq", { state: "cooling", reason: "Rate limit reached for model llama" }), "Groq rests: rate limit reached");
   assert.equal(poolMemberLine("Groq", { state: "cooling" }), "Groq rests: busy");
   assert.equal(poolMemberLine("Groq", { state: "rejected", reason: "Invalid API key. Please check the dashboard for a new one." }), "Groq refused its key");
+});
+
+test("Ryoni Auto saved without a harness still wears Ryoni's mark, not OMP's", () => {
+  assert.equal(modelHarness({ provider: "pool", id: "auto" }), "ryoni");
+  assert.equal(modelHarness({ harness: "omp", provider: "pool" }), "omp", "a named harness wins");
+  assert.equal(modelHarness({ provider: "anthropic" }), "omp");
+  assert.equal(modelHarness(undefined), "omp");
 });

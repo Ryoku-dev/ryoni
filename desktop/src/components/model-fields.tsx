@@ -4,7 +4,7 @@ import type { EngineCall } from "../engine-api";
 import { permissionLabels, providerName, ryoniAuto, ryoniDefault, type ModelSelection, type Permission } from "../model";
 import type { OmpChatModel } from "../chat/chat-api";
 import { Button } from "../ui/button";
-import { harnessNames, isRyoniDefault } from "../harness/harness-api";
+import { harnessNames, isRyoniDefault, modelHarness } from "../harness/harness-api";
 import { modelLabel } from "../harness/pool-api";
 import { useHarnesses } from "../harness/use-harnesses";
 import { HarnessMark } from "../ui/harness-mark";
@@ -70,7 +70,7 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
   const source = automatic ? defaultName : value.model ? inherited ? "Set for this bot" : "Set in Ryoni" : "Provider default";
   const effort = value.thinkingLevel ?? (automatic ? inherited?.thinkingLevel : undefined);
   const selected = automatic && inherited ? inherited : value;
-  const harness = resolved.model?.harness ?? selected.harness;
+  const harness = resolved.model?.harness ?? modelHarness(selected);
   const displayProvider = resolved.model?.provider ?? selected.provider;
   const displayModel = resolved.model?.name || modelLabel(displayProvider, resolved.model?.id ?? selected.model);
   const picker = <ModelPicker call={call} placement="bottom" inline={inline} open={inline || open} setOpen={setOpen} triggerText="Change model"

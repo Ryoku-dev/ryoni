@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { EngineCall } from "../../engine-api";
 import { providerName } from "../../model";
 import type { OmpChatModel, OmpModelRow } from "../../chat/chat-api";
-import { emberPlanPage, harnessMissing, harnessNames, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
+import { emberPlanPage, harnessMissing, harnessNames, modelHarness, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { openSetupNext, setupHarnesses } from "../../harness/harness-setup";
 import { Button } from "../../ui/button";
@@ -82,7 +82,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   const [filterEdge, setFilterEdge] = useState("");
   const resultId = useId();
   const [selectedRow, setSelectedRow] = useState<OmpModelRow>();
-  const modelProvider = model?.provider, modelId = model?.id, inUse = forHarness ?? model?.harness ?? "omp";
+  const modelProvider = model?.provider, modelId = model?.id, inUse = forHarness ?? modelHarness(model);
   const triggerHarness = settingsMenu?.initial ?? forHarness;
   const initialHarness = triggerHarness ?? (!model && ryoniProviders ? "ryoni" : inUse);
   const [browsing, setHarness] = useState<HarnessId>(initialHarness);
