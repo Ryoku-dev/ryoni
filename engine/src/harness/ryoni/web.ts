@@ -351,6 +351,8 @@ export const currencyCode = (value: unknown) => {
 export function productFacts(html: string) {
   const facts: { price?: number; currency?: string; rating?: number; products?: number; product?: string; unavailable?: boolean } = {};
   let walked = 0, priced = 0, offers = 0, goneOffers = 0;
+  // A ProductGroup's hasVariant Products are its sizes or colours: one thing for sale, counted once.
+  const variants = new WeakSet<object>();
   // One sold out size on a shoe page, or one dead product in a round-up, leaves the page worth a card.
   const done = () => {
     if (priced) facts.products = Math.min(priced, 9);
@@ -362,7 +364,8 @@ export function productFacts(html: string) {
     try { value = JSON.parse(json.trim()); } catch { continue; }
     for (const node of nodes(value)) {
       if (++walked > 4000) return done();
-      if (typed(node, /Product/iu)) {
+      if (typed(node, /ProductGroup/iu)) for (const variant of [node.hasVariant].flat()) if (variant && typeof variant === "object") variants.add(variant);
+      if (typed(node, /Product/iu) && !variants.has(node)) {
         priced += 1;
         if (!facts.product && typeof node.name === "string") facts.product = plainText(node.name, 160);
       }

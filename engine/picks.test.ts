@@ -530,3 +530,15 @@ test("a round-up's banner is not the picture of a pick it names", async () => {
     showPicksTool(shop, new Map(), listed(url, "https://93.184.216.36/plain")));
   assert.equal(shown(result).picks[0].image, undefined, "a page that lists several products shows its own banner, not this product");
 });
+
+test("one shoe in several sizes keeps its picture", async () => {
+  // A ProductGroup and its hasVariant Products are one thing for sale, not a round-up of several.
+  const sizes = `<html><head><meta property="og:image" content="/shoe.png"><script type="application/ld+json">{"@context":"https://schema.org","@type":"ProductGroup","name":"Keychron C2 Pro",
+   "hasVariant":[{"@type":"Product","name":"Keychron C2 Pro 42","offers":{"@type":"Offer","price":"74.50","priceCurrency":"USD"}},
+   {"@type":"Product","name":"Keychron C2 Pro 43","offers":{"@type":"Offer","price":"74.50","priceCurrency":"USD"}}]}</script></head><body></body></html>`;
+  const route = async (url: URL) => url.pathname === "/sizes" ? html(sizes) : shop(url);
+  const url = "https://93.184.216.61/sizes";
+  const result = await run({ title: "Boards", items: [pick({ url }), pick({ url: "https://93.184.216.36/plain", name: "Plain board" })] },
+    showPicksTool(route, new Map(), listed(url, "https://93.184.216.36/plain")));
+  assert.ok(shown(result).picks[0].image, "a product page with sizes shows its own picture");
+});
