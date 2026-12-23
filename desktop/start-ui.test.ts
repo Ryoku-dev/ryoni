@@ -5,7 +5,8 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { markWelcomed, NewChatArt, welcomed } from "./src/components/chat/new-chat";
-import { pickerRows } from "./src/components/chat/model-picker";
+import { offersEmberSignIn, pickerRows } from "./src/components/chat/model-picker";
+import type { HarnessStatus } from "./src/harness/harness-api";
 import { poolReadiness } from "./src/components/model-pool";
 import { AutoOffer, botStartModel } from "./src/components/model-fields";
 import { BotHome, canPause } from "./src/components/bot-home";
@@ -110,4 +111,15 @@ test("the first bot and chat screens use plain words and hide what does not appl
   const chats = readFileSync("src/components/chat/chats.tsx", "utf8");
   assert.match(chats, /No project/u);
   assert.doesNotMatch(chats, /<span>Local<\/span>|"Local"|aria-label=\{`Local/u, "the header says No project, not Local, and no path");
+});
+
+test("the Ryoni picker offers Ember to people without it, never where the server said the country is not served", () => {
+  const ryoni = (more: Partial<HarnessStatus>) => ({ id: "ryoni", installed: true, enabled: true, checkedAt: 0, models: [], connections: ["pool"], ...more } as HarnessStatus);
+  assert.equal(offersEmberSignIn(ryoni({}), "", ""), true, "no Ember: one sign-in row");
+  assert.equal(offersEmberSignIn(ryoni({ connections: ["pool", "ember"] }), "", ""), false, "Ember on keeps today's rows");
+  assert.equal(offersEmberSignIn(ryoni({ emberNote: "Ember isn't available in your country yet." }), "", ""), false, "not served here");
+  assert.equal(offersEmberSignIn(ryoni({}), "gpt", ""), false, "a search lists models only");
+  assert.equal(offersEmberSignIn(ryoni({}), "", "groq"), false, "a provider filter lists models only");
+  assert.equal(offersEmberSignIn({ ...ryoni({}), id: "omp" }, "", ""), false, "other harnesses have no Ember");
+  assert.equal(offersEmberSignIn(undefined, "", ""), false, "nothing known yet, nothing offered");
 });

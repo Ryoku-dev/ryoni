@@ -1,11 +1,11 @@
 import { Popover } from "@base-ui/react/popover";
 import { poolModels, type PoolModelId } from "../../harness/pool-api";
-import { CheckIcon as Check, CaretDownIcon as ChevronDown, GearSixIcon, KeyIcon as KeyRound, MagnifyingGlassIcon as Search } from "@phosphor-icons/react";
+import { ArrowSquareOutIcon, CheckIcon as Check, CaretDownIcon as ChevronDown, GearSixIcon, KeyIcon as KeyRound, MagnifyingGlassIcon as Search } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { EngineCall } from "../../engine-api";
 import { providerName } from "../../model";
 import type { OmpChatModel, OmpModelRow } from "../../chat/chat-api";
-import { harnessNames, type HarnessId } from "../../harness/harness-api";
+import { emberPlanPage, harnessNames, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { openSetupNext, setupHarnesses } from "../../harness/harness-setup";
 import { Button } from "../../ui/button";
@@ -27,6 +27,14 @@ export function pickerRows(rows: OmpModelRow[], harness: HarnessId, query: strin
   if (harness !== "ryoni" || all || query.trim() || provider) return rows;
   const pool = rows.filter(row => row.provider === "pool" && !row.role).sort((a, b) => poolOrder.indexOf(a.id) - poolOrder.indexOf(b.id));
   return pool.length ? pool : rows;
+}
+
+/** Without Ember on, Ryoni's list ends with one row that opens the Ryoku Account page. It shows where
+ *  Settings › Models offers the Ember row. The only availability signal is the account server's country
+ *  refusal, and that arrives only after Ember was turned on once, so it hides the row only then. */
+export function offersEmberSignIn(status: HarnessStatus | undefined, query: string, provider: string) {
+  return status?.id === "ryoni" && !query.trim() && !provider && !status.connections?.includes("ember")
+    && !/in your country/.test(status.emberNote ?? "");
 }
 
 type Effort = { value?: string; change: (level: string) => Promise<boolean> };
@@ -251,6 +259,10 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
             {current && <Check size={15} />}
           </button>;
         })}
+        {offersEmberSignIn(shown, query, provider) && <button type="button" className="omp-popup-option omp-ember-signin"
+          onClick={() => { void window.ryoni?.openDocumentLink(emberPlanPage); close(); }}>
+          <span><strong>Ryoku Ember</strong><small>Sign in to use</small></span><ArrowSquareOutIcon size={14} aria-hidden="true" />
+        </button>}
         {listed.length < rows.length && <Button type="button" size="sm" variant="ghost-muted" className="omp-popup-all"
           onClick={() => { setAll(true); setCursor(0); input.current?.focus(); }}>All models</Button>}
         {listed === rows && rows.length < total && <p>{total - rows.length} more. Refine your search to show them.</p>}

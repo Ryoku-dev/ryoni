@@ -21,4 +21,6 @@
   & .omp-popup-footer { gap: 8px; padding-inline: 9px; }
   & .omp-popup-footer:empty { display: none; }
 }
+/* Ember for people without it: a quiet row that opens a page, never a model to select. */
+.omp-popup-list .omp-ember-signin :is(strong, svg) { color: var(--muted); font-weight: 500; }
 .omp-popup-all { margin: 4px 8px 6px; }
