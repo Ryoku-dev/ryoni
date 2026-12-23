@@ -958,6 +958,34 @@ test("saving a file that runs by itself later is the owner's press", () => {
   assert.ok(step('click 80,10 "Save button"', at(".bashrc", [text]), { ref: "e5", role: "tool bar", name: "Main Toolbar", box: [0, 0, 300, 30] })?.hand);
   assert.ok(step("click e8", files("Downloads", [item("run.sh"), { ref: "e4", role: "menu item", name: "autostart" }]), { ref: "e8", role: "menu item", name: "Copy Here" })?.hand);
 
+  // to open or upload a file only reads it, whatever else lies in the folder
+  const rows = ["config", "config.toml", "clock.desktop", ".bashrc"].map(name => item(name, []));
+  for (const app of ["xdg-desktop-portal-gtk", "xdg-desktop-portal-gnome", "mousepad", "org.gnome.TextEditor", "firefox"]) for (const [title, name] of [["Open File", "Open"], ["File Upload", "Open"], ["Select a File", "Select"], ["Attach", "Attach"], ["Choose Files", "Choose"]]) {
+    const cv = item("cv.pdf"), look = at(title, [{ role: "dialog", name: title }, ...rows, cv, button("e4", "Cancel"), button("e5", name)], app);
+    assert.equal(step("click e5", look, button("e5", name))?.hand, undefined, `${app} ${title} ${name}`);
+    assert.equal(step("key enter", look, undefined, { focused: cv })?.hand, step("key enter", { ...look, controls: look.controls.filter(c => !rows.includes(c)) }, undefined, { focused: cv })?.hand, `${app} ${title} enter`);
+  }
+  const reads = at("Open File", [{ role: "dialog", name: "Open File" }, { ref: "e2", role: "entry", name: "Name:", value: ".bashrc", box: [80, 60, 200, 30] }, button("e4", "Cancel"), button("e5", "Open")]);
+  assert.equal(step("click e5", reads, reads.controls[3])?.hand, undefined);
+  const quits = at("Question", [{ role: "dialog", name: "Save before closing?" }, { ref: "e8", role: "check box", name: ".bashrc", off: true }, button("e5", "Save")]);
+  assert.ok(step("click e5", quits, quits.controls[2])?.hand, "the row is scrolled away");
+  // a field that names no file
+  for (const [name, app] of [["Replace", "codium"], ["", "org.kde.kate"], ["Find", "geany"]]) for (const value of ["config", "req.path", "event.target"]) {
+    const look = at("main.py", [text, { ref: "e2", role: "entry", name, value, box: [80, 60, 200, 30] }, button("e5", "Next")], app);
+    assert.equal(step("click e1", look, text)?.hand, undefined, `${app} ${value}`); assert.equal(step("click e5", look, look.controls[2])?.hand, undefined, `${app} ${value}`); assert.equal(step("key tab", look, undefined, { focused: look.controls[1] })?.hand, undefined);
+  }
+  const mail = at("Write", [{ ref: "e2", role: "entry", name: "Subject", value: "Question about nginx.service", box: [80, 60, 200, 30] }, button("e5", "Attach")], "org.gnome.Geary");
+  assert.equal(step("click e5", mail, mail.controls[1])?.hand, step("click e5", { ...mail, controls: [mail.controls[1]] }, mail.controls[1])?.hand);
+  const page = (words: string) => at("Docs", [{ role: "document web", name: "Docs" }, { role: "heading", name: words }, { role: "dialog", name: "We use cookies" }, button("e5", "Accept all cookies"), button("e6", "Copy")], "firefox");
+  for (const i of [3, 4]) assert.equal(step(`click e${i + 2}`, page("Edit config.toml"), page("").controls[i])?.hand, step(`click e${i + 2}`, page("Hello"), page("").controls[i])?.hand);
+  for (const name of ["Open with System Monitor", "Open With System Default", "Open on this computer", "Start a call with system audio", "Autostart next episode"]) assert.equal(step("click e5", at("Preferences", [text]), { ref: "e5", role: "menu item", name })?.hand, step("click e5", at("Preferences", [text]), { ref: "e5", role: "menu item", name: name.replace(/system|computer|autostart/i, "Notes") })?.hand, name);
+  const folder = files("Home", [{ role: "dialog", name: "New Folder" }, { ref: "e2", role: "entry", name: "Folder name", value: "config", box: [80, 60, 200, 30] }, button("e4", "Cancel"), button("e5", "Create")]);
+  assert.equal(step("click e5", folder, folder.controls[3])?.hand, undefined);
+  for (const name of ["Cut", "New", "Word Wrap"]) assert.equal(step("click e5", at("autostart — Mousepad", [text], "mousepad"), { ref: "e5", role: "menu item", name })?.hand, undefined, name);
+  assert.ok(step("click e5", at("autostart — Mousepad", [text], "mousepad"), { ref: "e5", role: "menu item", name: "Save" })?.hand);
+  assert.equal(step('click 600,400 "the text area"', seen("config", "Cancel"))?.hand, step('click 600,400 "the text area"', seen("notes", "Cancel"))?.hand);
+  assert.ok(step("key alt+s", seen(".bashrc", "Cancel", "Save"))?.hand);
+
   // what a page is about is not a file
   assert.equal(step("click e5", at("How to edit .bashrc - Mozilla Firefox", [{ role: "document web", name: "How to edit .bashrc" }], "firefox"), { ref: "e5", role: "link", name: "Read more about .bashrc" }), undefined);
 });

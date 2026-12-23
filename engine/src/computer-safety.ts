@@ -180,9 +180,10 @@ const chatKeys = /^(?:(?:(?:ctrl|shift|alt)\+)*(?:up|down|left|right|home|end|pa
 const startFile = /(?<![\w.-])(?:\.(?:(?:ba|z|k|mk|c|tc)?shrc|zshenv|bash_(?:profile|login|logout|aliases)|z(?:profile|login|logout)|profile|login|logout|x(?:initrc|serverrc|profile|session|sessionrc)|pam_environment|g?vimrc|ideavimrc|emacs|gitconfig|envrc|xonshrc)|\.?tmux\.conf|(?:ana)?crontab|authorized_keys|bash\.bashrc|zshrc|zshenv|bspwmrc|sxhkdrc|swayrc|rc\.local|(?:config|env)\.nu|(?:init|user|env|autostart|startup|config|hyprland|hypridle|rc)\.(?:lua|conf|kdl|toml|fish|el|vim|sh))(?![\w-]|\.\w)|(?<=[^\s\/])\.(?:desktop|service|timer|socket|path|mount|automount|target)(?![\w-]|\.\w)|(?:^[\s*●•“"]*|\/)config(?=$|[*”")\]]|\s[-–—(|•])|\/etc\/profile(?![\w.-])|\.ssh\/rc\b/;
 const startFolder = /(?:^[\s“"]*|\/)(?:autostart(?:-scripts)?|plasma-workspace\/(?:env|shutdown)|systemd|(?:profile|conf|environment|init|rc|xinitrc|cron|hooks|rules|tmpfiles|modules-load|[\w@-]+\.(?:service|timer|socket|target))\.d|[\w@-]+\.target\.(?:wants|requires)|cron(?:\.\w+)?|crontabs|\.git\/hooks|\.husky|(?:\.config\/)?(?:hypr|niri|nvim|bspwm|sxhkd|qtile|uwsm)|\.config\/(?:sway|i3|river|awesome)|\.ssh)(?=\/|$|[”")\]]|\s[-–—(|•])|\/\.git\/hooks(?=\/|$)/;
 const startList = /^(?:(?:add|edit|new) )?(?:autostart|session and startup|session settings|startup (?:applications?|programs?|apps?)(?: (?:preferences|settings))?)(?=$|\s[-–—])/i;
-const atLogin = /\b(?:open|launch|start|run|load)\b.{0,60}\b(?:at|on|with|when|after)\b.{0,20}\b(?:log-?in|log in|start-?up|boot|sign in|logging in|system|computer)\b|\b(?:start|run|launch|open)s? automatically\b|\bauto-?(?:start|launch)\b|(?:beim|bei) (?:anmeld|systemstart|start)|automatisch starten|au démarrage|à l['’]ouverture de (?:la )?session|al (?:iniciar|arrancar|encender|login|avvio)|all['’]avvio|ao (?:iniciar|ligar|entrar)|при (?:входе|запуске|старте)|автозапуск|przy (?:starcie|uruchamianiu|logowaniu)|bij (?:het )?(?:opstarten|aanmelden)|vid (?:start|inloggning)|开机|開機|登录时|自动启动|ログイン時|起動時|自動起動|시작 시|로그인 시|자동 (?:시작|실행)/iu;
+const atLogin = /\b(?:open|launch|start|run)\b.{0,60}\b(?:(?:at|on|when|after)\b.{0,20}\b(?:log-?in|log in|start-?up|boot|sign in|logging in|(?:system|computer) starts?)\b|with (?:the |my )?(?:system|computer)$)|\b(?:start|run|launch|open)s? automatically\b|\bauto-?(?:start|launch)\b(?! (?:next|play|episode|video))|(?:beim|bei) (?:anmeld|systemstart|start)|automatisch starten|au démarrage|à l['’]ouverture de (?:la )?session|al (?:iniciar|arrancar|encender|login|avvio)|all['’]avvio|ao (?:iniciar|ligar|entrar)|при (?:входе|запуске|старте)|автозапуск|przy (?:starcie|uruchamianiu|logowaniu)|bij (?:het )?(?:opstarten|aanmelden)|vid (?:start|inloggning)|开机|開機|登录时|自动启动|ログイン時|起動時|自動起動|시작 시|로그인 시|자동 (?:시작|실행)/iu;
 // in a dialog or a file manager that has such a file or folder, these surely change nothing
 const looksAbout = /^(?:search|find|filter|show|hide|sort|zoom|help|about|properties|details|back|forward|next|previous|up|home|parent(?: (?:directory|folder))?|refresh|reload|star|undo|select all|toggle|(?:\w+ ){0,2}menu|view(?: .*)?|\w+ view|(?:create )?(?:new )?folder|options|preferences)(?!\p{L})/iu;
+const opening = /(?<!\p{L})(?:open|upload|attach|import|(?:choose|select) (?:an? |the |your )?(?:files?|images?|photos?|pictures?|documents?|videos?)|öffnen|hochladen|anhängen|ouvrir|téléverser|joindre|abrir|subir|adjuntar|apri|carica|allega|enviar arquivo|anexar|openen|otwórz|öppna|открыть|загрузить|打开|打開|上传|開く|열기)(?!\p{L})/iu;
 const everything = /(?<!\p{L})(?:all|alle[sm]?|tout(?:es)?|tous|todos?|todas?|tudo|tutt[oi]|wszystk\p{L}+|вс[её]|allt|alt|全部|すべて|모두)(?!\p{L})/iu;
 const startsLater = (text = "") => { const at = startFile.exec(text) ?? startFolder.exec(text); return at ? text.slice(0, at.index + at[0].length).slice(-120).split(/[/\s“"]/).pop()!.replace(/^[*●•]+/, "") : undefined; };
 // opened, they run; GNOME Files says "setup.sh. File"
@@ -451,22 +452,29 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // where the keys go says nothing about a click
   const shell = terminalApp.test(front?.app ?? "") || remoteApp.test(front?.app ?? "") || inTerminal && (step.do === "key" || step.do === "type" || step.do === "set");
   const open = shell || web || files && /^config(?=$|\s)/.test(front?.title ?? "") ? undefined : startsLater(front?.title);
-  const asked = /portal/i.test(front?.app ?? "") || now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role) && !c.off);
+  // a dialog drawn in a page is the page's, not one that picks a file
+  const top = web ? now.look.controls.findIndex(c => c.role === "document web") : -1, outer = top < 0 ? now.look.controls : now.look.controls.slice(0, top);
+  const asked = /portal/i.test(front?.app ?? "") || outer.some(c => /^(?:dialog|alert)$/.test(c.role) && !c.off);
   const writes = (c: Control) => takesText(c) && !c.states?.includes("multi-line") && !searching(c) && !(web && c === addressBar(now.look)), row = (c: Control) => /item|cell|icon|check|tab$/.test(c.role) && !/menu/.test(c.role);
-  // a question without a name to fill in lists the files it is about; beside one they are only what is in the folder
-  const fills = asked && now.look.controls.some(writes);
-  const goes = (c: Control) => c.off && !takesText(c) ? undefined : takesText(c) ? writes(c) ? startsLater(c.value) : undefined
+  // To open a file only reads it. A question about saving lists the files it is about; beside a name to fill in they are only what is in the folder.
+  const asks = asked ? [front?.title, ...outer.filter(c => /^(?:dialog|alert|button|label|heading|static)$/.test(c.role) && !c.off).map(c => c.name)].filter(text => text && text.length < 160) as string[] : [], keeps = asks.some(text => saving.test(text));
+  const reading = asked && !keeps && !asks.some(text => /\b(?:move|copy|extract|export|destination|rename)\b/i.test(text)) && asks.some(text => opening.test(text) || /^(?:new|create) folder$/i.test(text.trim())), lists = keeps && !outer.some(writes);
+  // a value with a space in it is a sentence, unless a dialog asks for a name; a code editor also has fields to find and replace in
+  const names = (c: Control) => writes(c) && (asked || files || !/\s/.test(c.value?.trim() ?? "") && (!codeApp.test(front?.app ?? "") || /name/i.test(c.name ?? "")));
+  const goes = (c: Control) => takesText(c) ? names(c) ? startsLater(c.value) : undefined
+    : lists && row(c) ? startsLater(c.name)
+    : c.off ? undefined
     : /button/.test(c.role) || files && /menu item/.test(c.role) ? startFolder.test(c.name ?? "") && !/\s/.test(c.name!.trim()) ? c.name : undefined
-    : files && row(c) && (c.states?.includes("selected") || c === now.focused) ? c.name?.trim() === "config" ? undefined : startsLater(c.name)
-    : asked && (/^(?:dialog|alert|label|static|heading)$/.test(c.role) || !fills && row(c)) ? startsLater(c.name) : undefined;
-  const list = !web && !shell && (startList.test(front?.title ?? "") || /tweak/i.test(front?.app ?? "") && now.look.controls.some(c => startList.test(c.name ?? "") && (c.role === "heading" || c.states?.includes("selected")))) ? "The list of what starts at login" : undefined;
+    : files && !asked && row(c) && (c.states?.includes("selected") || c === now.focused) ? c.name?.trim() === "config" ? undefined : startsLater(c.name)
+    : asked && /^(?:dialog|alert|label|static|heading)$/.test(c.role) ? startsLater(c.name) : undefined;
+  const list = !web && !shell && !files && !now.look.controls.some(c => c.states?.includes("multi-line")) && (startList.test(front?.title ?? "") || /tweak/i.test(front?.app ?? "") && now.look.controls.some(c => startList.test(c.name ?? "") && (c.role === "heading" || c.states?.includes("selected")))) ? "what starts at login" : undefined;
   // a name written in the list itself is taken by whatever is pressed next
-  const naming = !asked && (files || codeApp.test(front?.app ?? "")) ? now.look.controls.find(c => writes(c) && !/\//.test(c.value ?? "") && goes(c)) : undefined;
-  const placed = shell || web && !asked ? undefined : list ?? (files ? open : undefined) ?? now.look.controls.map(goes).find(Boolean) ?? (asked && now.typed && now.typed.length < 300 && !breaks.test(now.typed) ? startsLater(now.typed) : undefined);
+  const naming = !asked && (files || codeApp.test(front?.app ?? "")) ? now.look.controls.find(c => names(c) && !/\//.test(c.value ?? "") && goes(c)) : undefined;
+  const placed = shell || web && !asked || reading ? undefined : list ?? (files ? open : undefined) ?? outer.map(goes).find(Boolean) ?? (asked && now.typed && now.typed.length < 300 && !breaks.test(now.typed) ? startsLater(now.typed) : undefined);
   // of a window that is only a picture any word can be anything, so it counts for a press that saves, or where something is asked
   const seen = shell || listed ? undefined : now.look.controls.map(c => (c.name ?? "").trim().split(/\s+/).length < 4 ? startsLater(c.name) : undefined).find(Boolean), seenAsked = !!seen && now.look.controls.some(c => cancels.test(c.name?.trim() ?? ""));
   const others = () => now.look.controls.filter(row).map(c => startsLater(c.name)).find(Boolean);
-  const later = placed ?? open ?? seen, starts = `“${short(later)}”, which can run by itself later,`;
+  const later = placed ?? open ?? seen, starts = list && placed === list ? "the list of what starts at login" : `“${short(later)}”, which can run by itself later,`;
   const typing = (text: string) => `Type ${text || now.clip ? whole(text || now.clip!, 200) : "what is on the clipboard"}`;
   const unsure = (text: string): Risk => ({ ...ask(typing(text)), typing: true });
   const tabbed = { refuse: "A tab in a terminal can run a part of the line. Leave it out and write names in full." };
@@ -523,7 +531,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (/^ctrl\+(?:shift\+)?l$/.test(keys) && /kate|kwrite|gedit|xed|pluma|texteditor/i.test(front?.app ?? "") && (open ?? others())) return hand(`Press ${step.keys} to save “${short(open ?? others())}”, which can run by itself later,`);
     // the File menu has its Save, and the letter after it is a key like any other
     if (open && !files && (mnemonic.test(keys) || keys === "f10")) return hand(`Press ${step.keys} in ${starts}`);
-    if (placed && (files && (pastes(keys) || /^ctrl\+[cx]$/.test(keys)) && !inField || enters.test(keys) && (inField ? writes(now.focused!) || asked && !searching(now.focused!) : asked && !/button/.test(now.focused?.role ?? "")) || naming && /tab$/.test(keys) || asked && mnemonic.test(keys))) return hand(`Press ${step.keys} for ${starts}`);
+    if (placed && (files && (pastes(keys) || /^ctrl\+[cx]$/.test(keys)) && !inField || enters.test(keys) && (inField ? writes(now.focused!) || asked && !searching(now.focused!) : asked && !/button/.test(now.focused?.role ?? "")) || naming && /tab$/.test(keys) || asked && mnemonic.test(keys)) || seenAsked && mnemonic.test(keys)) return hand(`Press ${step.keys} for ${starts}`);
     if (/vim|neovide/i.test(front?.app ?? "") && !shell && enters.test(keys) && (open ?? startsLater(now.typed))) return hand(`Press ${step.keys} for “${short(open ?? startsLater(now.typed))}”, which can run by itself later,`);
     if (devices && /(?:^|\+)(?:enter|space|kp_space)$/.test(keys)) return hand(`Press ${step.keys}, which can send to a device,`);
     // a paste with a line break in it runs, and only what this agent copied is known
@@ -672,7 +680,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (naming && control !== naming && !backsOut.test(wanted) && !/^menu/.test(kind)) return hand(`Press outside the new name ${starts.slice(0, -1)}`, control);
   if (!takes && !shell && !web && saves && !more && everything.test(wanted) && others()) return hand(`Press “${short(wanted)}”, also for “${short(others())}”, which can run by itself later,`, control);
   if (later && !takes && (list || !more || files && !open && !/^(?:open|new|create|rename)\b/i.test(wanted)) && (saves && !(list && backsOut.test(wanted))
-    || seenAsked && !looksAbout.test(wanted) && !backsOut.test(wanted)
+    || seenAsked && !!control && wanted.split(/\s+/).length < 4 && !looksAbout.test(wanted) && !backsOut.test(wanted)
     || placed && !looksAbout.test(wanted) && !backsOut.test(wanted) && !(files && !asked && /^open\b/i.test(wanted)) && (!control || (list ? /button|switch|check|toggle|menu item|screen text/ : /^(?:button|menu item|screen text)$/).test(kind))
     || placed && asked && step.do === "click" && (step.count ?? 1) > 1 && !!startFile.exec(wanted) && !/^open\b/i.test(front?.title ?? ""))) return hand(`Press “${short(wanted)}” for ${starts}`, control);
   // Programs in a terminal take clicks too, as btop does on the Yes that ends a process. At a prompt that waits a click does nothing.
