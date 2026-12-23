@@ -750,7 +750,7 @@ test("on a page with a filled form only names that surely send nothing are press
   // a button of a page can do it all by itself, in words no list has
   for (const name of ["Continue", "OK", "Yes", "Follow", "Like", "Join", "RSVP", "Go", "Let's do it", "Create", "Adopt and Sign", "Refund", "Passer la commande", "Kupuję i płacę", "Close position", "Open a trade", "Select the yearly plan", "Switch to Pro", "Choose $20"]) assert.ok(press(name, {}, ""), `${name}, with nothing filled in`);
   for (const name of ["Go", "Continue", "Done"]) assert.ok(press(name, {}, "Ada", "link"), `${name}, as a link`);
-  assert.equal(press("Ada's photos", {}, "Ada", "link"), undefined);
+  assert.equal(press("Ada's photos from the summer at the lake", {}, "Ada", "link"), undefined);
   assert.equal(press("Accept all cookies"), undefined, "a cookie banner over the form");
   const shop = web([{ ref: "e1", role: "search box", name: "", value: "tea" }, { ref: "e4", role: "entry", name: "Search products", value: "tea" }, { ref: "e2", role: "link", name: "Finish", box: [80, 100, 100, 30] }]);
   assert.equal(risk(parseStep("click e2"), { look: shop }, shop.controls[3]), undefined, "a search is no form");
@@ -2195,6 +2195,16 @@ test("a click in a program of the terminal, or on the Yes of a picture, is the o
   assert.ok(actingAddress("steam://uninstall/440"));
   for (const address of ["steam://store/440", "ftp://a.b/c"]) assert.ok(!actingAddress(address), address);
   assert.ok(risk(parseStep("click e1"), { look: screen([{ role: "document web", name: "Home" }, button("e1", "Open cover")], { windows: [{ id: "a1", app: "firefox", title: "Home", focused: true }] }) }, button("e1", "Open cover"))?.hand);
+});
+
+test("a link or a piece of text that sends a form is the owner's in any language", () => {
+  const page: Control = { role: "document web", name: "Thread", box: [0, 40, 1200, 700] };
+  const click = (role: string, name: string, value = "", more: Partial<Parameters<typeof risk>[1]> = {}) => risk(parseStep("click e1"), { look: screen([page, { ref: "e2", role: "entry", name: "Comment", value }, { ref: "e1", role, name, box: [80, 100, 90, 20] }], { windows: [{ id: "a1", app: "firefox", title: "Thread", focused: true }] }), ...more }, { ref: "e1", role, name, box: [80, 100, 90, 20] })?.hand;
+  for (const name of ["发 表", "发表评论", "回帖", "打赏", "決済する", "등록", "Realizar pago", "Hacer pedido", "Finaliser la commande", "Procedi all'ordine", "Złóż zamówienie", "Ödeme yap", "Đặt hàng", "تأكيد الطلب", "Add comment", "Save comment", "Fund escrow"]) assert.ok(click("link", name, "hello"), name);
+  for (const name of ["发表", "回帖", "打赏", "充值"]) assert.ok(click("link", name), `${name}, nothing filled in`);
+  for (const name of ["发表于 2026-12-01", "充值记录", "About us", "Neuigkeiten"]) assert.equal(click("link", name), undefined, name);
+  assert.equal(click("link", "The history of tea in the west of England", "hello"), undefined);
+  for (const role of ["label", "static", "section", "list item"]) for (const name of ["确认收货", "取消订单", "申请退款", "Buchung stornieren", "Cancelar pedido", "Empty cart", "Cancel order"]) assert.ok(click(role, name), `${role} ${name}`);
 });
 
 test("a file's name in a button hides no verb", () => {

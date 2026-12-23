@@ -655,7 +655,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     throw new Error("The owner used the mouse or keyboard just now, so this was not run. Check what they changed.");
   }
   // what was typed can be a code or an address: the saved task keeps only how much
-  said(task, "text" in step ? `${step.do === "set" ? `set “${control?.name ?? "a field"}”` : "type"} (${step.text.length} characters)` : line.slice(0, 160));
+  said(task, "text" in step ? `${step.do === "set" ? `set “${control?.name ?? "a field"}”` : "type"} (${step.text.length} characters)` : line.replace(/(:\/\/[^\s?#]*)[?#]\S*/g, "$1").slice(0, 160));
   if (step.do === "click" || step.do === "focus") {
     run.focused = control && textual(control.role) ? control : undefined;
     run.sure = !!run.focused;
