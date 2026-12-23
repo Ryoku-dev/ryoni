@@ -2357,6 +2357,18 @@ test("every client of a chat is a chat, and a picture's button is as wide as it 
   assert.ok(onlyReads("pacman -Ss foo"));
 });
 
+test("a link to the bin, and one that nobody can read, are the owner's", () => {
+  const page: Control = { role: "document web", name: "Posts", box: [0, 40, 1200, 700] };
+  const click = (role: string, name: string | undefined, more: object = {}, ...others: Control[]) => { const on = { ref: "e1", role, name, box: [80, 100, 90, 20] } as Control; return risk(parseStep("click e1"), { look: screen([page, ...others, on], { windows: [{ id: "a1", app: "firefox", title: "Posts", focused: true }] }), ...more }, on)?.hand; };
+  for (const name of ["Move “Hello world!” to the Trash", "Move this comment to the Trash", "Move “Hallo Welt!” in den Papierkorb", "Déplacer « Bonjour » dans la corbeille", "Mover «Hola» a la papelera", "Mark this comment as spam", "Make this repository public", "Unapprove this comment", "Mark order 1023 as completed", "Finish test"]) for (const role of ["link", "list item"]) assert.ok(click(role, name), `${role} ${name}`);
+  for (const name of ["Papierkorb", "Кошче", "How the trash is collected"]) assert.equal(click("link", name), undefined, name);
+  for (const role of ["link", "image", "icon"]) for (const name of [undefined, "", "\uf1f8"]) for (const more of [{}, { filled: true }]) assert.ok(click(role, name, more), `${role} ${name}`);
+  for (const name of ["»", "‹", "3"]) assert.equal(click("link", name), undefined, name);
+  assert.ok(click("button", "×", {}, button("e2", "×")));
+  assert.equal(click("button", "×"), undefined);
+  for (const name of ["Pick up call", "Show my number", "Show profile to recruiters"]) assert.ok(click("button", name), name);
+});
+
 test("a file's name in a button hides no verb", () => {
   for (const name of ["Run 'main.py'", "Upload photo.jpg", "Share report.pdf", "Shred file.txt", "Flash ubuntu-24.04.iso", "Restore backup.tar.gz"]) assert.ok(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name))?.hand, name);
   for (const name of ["Upload...", "Share…", "Print..."]) assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name)), undefined, name);
