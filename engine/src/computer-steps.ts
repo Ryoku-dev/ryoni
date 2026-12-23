@@ -212,7 +212,7 @@ export function lookText(look: Look, before?: Look): string {
     // a row that went away is news too, such as the one that was deleted
     const first = (line: string) => line.split(" ")[0], gone = [...old].filter(line => !now.includes(line) && !changed.some(other => first(other) === first(line)));
     if (changed.length * 3 <= now.length && Math.abs(old.size - now.length) <= 2)
-      return [...lines, ...changed.length ? ["Changed, the rest is as before:", ...changed] : [], ...gone.length ? [changed.length ? "No longer there:" : "No longer there, the rest is as before:", ...gone] : []].join("\n");
+      return [...lines, ...changed.length ? ["Changed, the rest is as before:", ...changed] : [], ...gone.length ? [changed.length ? "Gone from the screen:" : "Gone from the screen, the rest is as before:", ...gone] : []].join("\n");
   }
   if (now.length) lines.push(`Its controls, ref role "name" = value (state) @centre, in a ${look.width}x${look.height} screen:`, ...now);
   else if (front && pixels) lines.push(`It lists no controls. Click points of the ${look.width}x${look.height} picture.`);
