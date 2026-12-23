@@ -329,7 +329,7 @@ const readsOnly = [/^git (?:status|log|diff|show|blame|shortlog|describe|rev-par
 export function onlyReads(text: string): boolean {
   const written = text.trim().replace(/(?:2>&1|[12&]?>>?\s*\/dev\/null)(?=\s|$)/g, " ");
   // fish runs what is in round brackets, ! is a command from before, a tab can finish a word, and braces and most variables can become an option
-  if (!written || /[`<>()!{}\t]|\$(?!(?:HOME|PATH|USER|PWD|SHELL|EDITOR|LANG)\b)|\\(?:[^\w.*+?^$|/-]|$)/.test(written)) return false;
+  if (!written || /[\v\f\u0085\u2028\u2029`<>()!{}\t]|\$(?!(?:HOME|PATH|USER|PWD|SHELL|EDITOR|LANG)\b)|\\(?:[^\w.*+?^$|/-]|$)/.test(written)) return false;
   // "-delete" is -delete to the program; what is quoted is one word
   // fish reads \x2d as a dash
   if (/\\\w/.test(written.replace(/'[^']*'|"[^"]*"/g, ""))) return false;
@@ -540,7 +540,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const unknown = question !== undefined && now.look.controls.some(c => c.role === "button" && !c.off && c.name?.trim() && !ordinary(c.name) && !backsOut.test(c.name.trim()) && !/…$|\.\.\.$/.test(c.name) && (question || !goesOn.test(c.name.trim()) && !ends.test(c.name.trim())));
     return button || unknown || page || now.menuOf ? hand(`Press ${key}${inField && now.focused!.name ? ` in “${short(now.focused!.name)}”` : ""}`, inField ? now.focused : undefined) : undefined;
   }
-  const closeFirst = { refuse: "A menu is open and can lie over that. Press key escape first, or click a line of the menu by its point in the picture." };
+  const closeFirst = { refuse: `A menu is open and can lie over that. Press key escape first${page ? "" : ", or click a line of the menu by its point in the picture"}.` };
   if (step.do === "drag") {
     if (now.menu === "open") return closeFirst;
     // pressed and let go on the same button is a click
@@ -661,6 +661,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || (follows || drawn || /item/.test(control?.role ?? "") && !/^report\b/i.test(said)) && (cuts.test(said) || cutsMore.test(said) && !cancels.test(said)) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
     || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said, filled) && !onlyConsent(now.look, said)
     || page && (presses && !follows || filled && drawn && !/image|list item/.test(control!.role)) && !(/menu item/.test(control?.role ?? "") && (!inPage || webEditor(now.look, front?.title) || /…$|\.\.\.$/.test(said))) && !drafts && !sendsNothing(said, closing) && !onlyConsent(now.look, said) || page && around.some(c => /button|switch|toggle/.test(c.role) && c.name?.trim() && !sendsNothing(c.name, closing) && !onlyConsent(now.look, c.name))) return press(`Press ${says}`);
+  // A line of a menu that only the picture shows can as well be a button of the page, or of a window beside this one when their places are not known.
+  if (/menu item/.test(control?.role ?? "") && !control!.ref && !now.look.controls.includes(control!) && (page || !now.look.box && now.look.windows.length > 1) && !ordinary(said) && !(!page && /…$|\.\.\.$/.test(said))) return press(`Press ${says}`);
   // "Cancel your booking?" [Cancel] ends the thing itself, and so may any Cancel on a page that is not in a dialog there
   const backing = presses || follows || control?.role === "screen text";
   if (backing && backsOut.test(said) && now.look.controls.some(c => c !== control && /^(?:dialog|alert|label|static|heading|paragraph|section|screen text)$/.test(c.role) && ownWord(c.name, said, /heading|dialog|alert/.test(c.role)))) return press(`Press ${says}`);

@@ -419,7 +419,7 @@ const still = (name = "") => name.replace(/\d+/g, "0");
 // control is looked up in the newer one.
 async function aim(run: Run, target: Target, signal?: AbortSignal): Promise<[Target, Control | undefined]> {
   // a line of a menu that only the picture shows
-  const lines = run.menu && run.look?.controls.length ? (await pictureWords(run) ?? []).map((w): Control => ({ role: "menu item", name: w.name, box: w.box })) : [];
+  const lines = run.menu && run.look?.controls.length ? (await pictureWords(run) ?? []).filter(w => !w.outside).map((w): Control => ({ role: "menu item", name: w.name, box: w.box })) : [];
   if ("ref" in target) {
     const seen = run.seen?.controls.find(c => c.ref === target.ref);
     if (!seen) throw new Error(`${target.ref} is not on the screen you were shown.`);
@@ -442,7 +442,9 @@ async function aim(run: Run, target: Target, signal?: AbortSignal): Promise<[Tar
   }
   if (run.look?.controls.length) {
     const line = controlAt(lines.map(w => w.box ? { ...w, box: [w.box[0] - 60, w.box[1] - 4, w.box[2] + 120, w.box[3] + 8] } : w), target.at), on = controlAt(run.look.controls, target.at);
-    return [target, run.menu?.sure ? line : on ?? line];
+    // a page can keep its menu from opening, and then the word is the button's own
+    const itself = on?.ref && line?.name && on.name?.toLowerCase().includes(line.name.trim().toLowerCase());
+    return [target, run.menu?.sure && !itself ? line : on ?? line];
   }
   // the word on a button is smaller than the button
   const words = await pictureWords(run) ?? [];

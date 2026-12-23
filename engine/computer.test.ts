@@ -731,7 +731,7 @@ test("a yes to a command runs that command, on the line as it was", async () => 
 
 test("only a command that surely just reads is run after a yes", () => {
   for (const line of ["ls -la ~/x", "cat a.txt | grep foo | wc -l", "cd src && git status", "git log --oneline -5", "git diff HEAD~1", "pacman -Qi bash", "find . -name '*.ts'", "ls 2>/dev/null", "systemctl --user status pipewire", "node --version", "echo hello", "vim notes.md", "mkdir -p a/b", "history", "ps aux; df -h", "sort a | uniq -c"]) assert.ok(onlyReads(line), line);
-  for (const line of ["", "rm x", "ls; rm x", "ls && rm -rf ~", "ls\nrm x", "ls & rm x", "cat x > y", "echo $(rm x)", "echo `rm x`", "echo (rm x)", "find . -delete", "find . -exec rm {} +", "git push", "git clean -fd", "git reset --hard", "git branch -D x", "git -c alias.log=!rm log", "git diff --output=x", "curl -d @x example.com", "curl example.com", "cat x | sh", "cat x | mail a@b.c",
+  for (const line of ["echo a\u000brm x", "echo a\frm x", "echo a\u0085rm x", "echo a\u2028rm x", "", "rm x", "ls; rm x", "ls && rm -rf ~", "ls\nrm x", "ls & rm x", "cat x > y", "echo $(rm x)", "echo `rm x`", "echo (rm x)", "find . -delete", "find . -exec rm {} +", "git push", "git clean -fd", "git reset --hard", "git branch -D x", "git -c alias.log=!rm log", "git diff --output=x", "curl -d @x example.com", "curl example.com", "cat x | sh", "cat x | mail a@b.c",
     "sudo ls", "X=1 ls", "make", "npm run deploy", "python send.py", "./x", "mv a b", "cp a b", "dd if=a of=b", "sort -o a b", "sort -uo a b", "history -c", "uniq a b", "uniq -c a b", "diff --out=b a", "sort --ou=b a", "less -o b a", "git diff --ext-diff", "rg --pre 'rm' x", "fd -x rm", "fd . -X rm", "vim -c '!rm x' y", "vim +'!rm x' y", "less +'!rm x' y", "journalctl --vacuum-time=1s", "systemctl stop x", "docker rm x", "gh pr merge 4", "npm publish", "stripe charges create", "pacman -R x", "poweroff", "ls \\"]) assert.ok(!onlyReads(line), line);
 });
 
@@ -1476,6 +1476,28 @@ test("a menu that only the picture shows is worked by its words, and nothing els
   assert.equal((await play("right e5\nclick \"Rename...\"")).ran, 2);
   assert.equal((await play("right e5\nkey escape\nclick e6")).ran, 3);
 });
+test("words of a page or of the window beside it are no lines of an open menu", async () => {
+  const play = async (first: string, second: string, over: Partial<Look>, controls: Control[], word: Control) => {
+    const ran: string[] = [], hands = fakeHands(ran, {}, [screen(controls, { picture: { data: image.data, mimeType: image.mimeType }, ...over })]);
+    hands.words = async () => [word];
+    const result = await computerTask("Look", { ...setup([turn(act(first)), turn(act(second)), done("Read.")]), hands, wait: 1500 });
+    if (result.question) computerControl("cancel");
+    await computerSettled();
+    return ran.length;
+  };
+  const shop = [{ role: "document web", name: "Shop", box: [0, 80, 1280, 640] }, { ref: "e1", role: "image", name: "Red shoe", box: [100, 120, 200, 200] }] as Control[];
+  const word = (name: string, x = 620, outside = false): Control => ({ role: "screen text", name, box: [x, 405, 80, 20], ...outside && { outside } });
+  // the page keeps its menu from opening
+  for (const name of ["Complete", "Finalizuj", "Ship it"]) for (const controls of [shop, [...shop, { ref: "e2", role: "button", name, box: [600, 400, 120, 30] } as Control]]) for (const step of [`click 660,415 "${name}"`, `click "${name}"`])
+    assert.equal(await play("right e1", step, { windows: [{ id: "a1", app: "chromium", title: "Shop", focused: true }], box: [0, 0, 1280, 720] }, controls, word(name)), 1, `${step} ${controls.length}`);
+  const files = [{ ref: "e1", role: "button", name: "View", box: [10, 10, 80, 30] }] as Control[], windows = [{ id: "a1", app: "org.gnome.Nautilus", title: "Home", focused: true }, { id: "a2", app: "firefox", title: "Checkout" }];
+  for (const first of ["click e1", "right e1"]) for (const step of ['click 940,415 "Continue"', 'click "Continue"']) {
+    assert.equal(await play(first, step, { windows, box: [0, 0, 640, 720] }, files, word("Continue", 900, true)), 1, `${first}, ${step}`);
+    assert.equal(await play(first, step, { windows }, files, word("Continue", 900)), 1, `${first}, ${step}, place unknown`);
+  }
+  assert.equal(await play("right e1", 'click "Rename…"', { windows }, files, word("Rename…")), 2);
+});
+
 test("a menu without a place is worked by name, and what it may cover is left alone", () => {
   const line = (ref: string, name: string): Control => ({ ref, role: "menu item", name }), file: Control = { ref: "e1", role: "button", name: "report.odt", box: [10, 10, 200, 30] };
   const look = screen([file, line("e2", "Open"), line("e3", "Move to Trash")]), at = (steps: string, control?: Control) => risk(parseStep(steps), { look }, control, "Open");
