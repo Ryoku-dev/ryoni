@@ -1768,7 +1768,7 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) return;
   const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } }
-    : { content: [{ type: "text", text: JSON.stringify({ windows: [], controls: [], width: 1, height: 1 }) }] };
+    : { content: [{ type: "text", text: JSON.stringify({ held: false, windows: [], controls: [], width: 1, height: 1 }) }] };
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 });
 `, { mode: 0o755 });
@@ -2034,7 +2034,7 @@ test("a button that puts up for sale, picks a plan or cancels the thing itself i
   for (const name of ["List view", "Bulleted list", "List", "Choose size", "Select all", "Show advanced settings", "Zoom out", "Copy", "Copy link", "Exit full screen", "New mail", "Older", "Reply", "Choose Friday, January 5, 2026 as your check-in date", "4.5 out of 5", "January"]) assert.equal(click("firefox", [page, button("e1", name)], 1), undefined, name);
   assert.ok(click("firefox", [page, { role: "dialog", name: "Copy Ana" }, button("e1", "Copy")], 2, { filled: true }), "a copied trader");
   assert.ok(click("firefox", [page, button("e1", "Reply")], 1, { typed: "Dear Ana" }), "a reply that is written");
-  for (const name of ["Resend code", "Resend email", "Cancel request", "Cancel anyway", "Request access", "Add friend", "Dislike", "Easy Apply", "Leave"]) assert.ok(click("firefox", [page, { ...button("e1", name), role: "link" }], 1), name);
+  for (const name of ["Resend code", "Resend email", "Cancel request", "Cancel anyway", "Request access", "Add friend", "Dislike", "Easy Apply", "Leave", "Yes, it was me", "This was me", "Yes", "Suspend account", "Mark as sold"]) assert.ok(click("firefox", [page, { ...button("e1", name), role: "link" }], 1), name);
   for (const name of ["Leave a comment", "Cancellation policy", "How to cancel an order"]) assert.equal(click("firefox", [page, { ...button("e1", name), role: "link" }], 1), undefined, name);
   // the word that backs out is what the question is about
   for (const app of ["firefox", "org.some.App"]) for (const [title, word, free] of [["Cancel your subscription?", "Cancel", "Back"], ["Close your account?", "Close", "Back"], ["Do you want to cancel your booking?", "Cancel", "No"], ["Cancel subscription", "Cancel", "Back"], ["¿Cancelar la reserva?", "Cancelar", "No"]]) {
@@ -2057,7 +2057,7 @@ test("a button that puts up for sale, picks a plan or cancels the thing itself i
   const save = (title: string, address?: string) => risk(parseStep("key ctrl+s"), { look: screen([...address ? [{ ref: "e80", role: "entry", name: "Search with Google or enter address", value: address }] : [], page], window("firefox", title)) })?.hand;
   for (const [title, address] of [["Edit Post “Excel tips” ‹ Blog — WordPress — Mozilla Firefox"], ["The notion of freedom ‹ Blog — WordPress"], ["Prices - Google Docs", "evil.example/edit"]]) assert.ok(save(title, address), title);
   for (const [title, address] of [["Notes - Google Docs — Mozilla Firefox", "docs.google.com/document/d/1/edit"], ["Notes - Google Docs"], ["Book 1.xlsx - Microsoft Excel Online - Google Chrome", "https://onedrive.live.com/edit"], ["Poster – Figma"]]) assert.equal(save(title, address), undefined, title);
-  for (const at of ["https://x.de/checkout/complete", "https://x.de/payment/execute", "https://x.de/issues/5/close", "https://x.de/a?op=rm", "https://x.de/a?action=RESPOND", "https://x.de/%2564elete", "x.de\\account\\delete", "https:\\\\x.de\\logout"]) assert.ok(actingAddress(at), at);
+  for (const at of ["https://x.de/checkout/complete", "https://x.de/payment/execute", "https://x.de/issues/5/close", "https://x.de/a?op=rm", "https://x.de/a?action=RESPOND", "https://x.de/%2564elete", "x.de\\account\\delete", "https:\\\\x.de\\logout", "https://unsubscribe.x.de/abc", "https://confirm.site.com/t/123"]) assert.ok(actingAddress(at), at);
   for (const at of ["https://x.de/blog/the-complete-guide", "https://x.de/archive/2024", "https://x.de/close-reading"]) assert.ok(!actingAddress(at), at);
   for (const name of ["Redact", "Expunge", "Bounce", "Truncate", "Drop table"]) for (const role of ["button", "menu item"]) assert.ok(click("org.some.App", [{ ...button("e1", name), role }], 0), `${role} ${name}`);
 });
@@ -2091,6 +2091,10 @@ test("ready-made answers, polls and who may see a page are the owner's", () => {
   for (const [role, name] of [["table cell", ":joy:"], ["list item", "Dancing cat"], ["section", "Wave sticker"], ["link", "👍"]]) assert.ok(click("discord", "#general | Discord", [page, { ref: "e1", role, name, box }]), `${role} ${name}`);
   assert.equal(click("discord", "#general | Discord", [page, { ref: "e1", role: "list item", name: "Garden club", box: [20, 300, 90, 20] }]), undefined);
   for (const name of ["Find the perfect reaction", "Search all emoji", "Search Tenor", "Search stickers"]) assert.ok(risk(parseStep("key enter"), { look: screen([page], { windows: [{ id: "a1", app: "discord", title: "#general | Discord", focused: true }] }), typed: "wave", focused: { ref: "e1", role: "entry", name, value: "wave" } })?.hand, name);
+  for (const keys of ["ctrl+shift+s", "ctrl+shift+a", "ctrl+shift+h", "ctrl+'"]) assert.ok(risk({ do: "key", keys }, { look: screen([page], { windows: [{ id: "a1", app: "teams-for-linux", title: "Teams", focused: true }] }) })?.hand, keys);
+  for (const keys of ["ctrl+k", "alt+down", "escape", "ctrl+c", "ctrl+f"]) assert.equal(risk({ do: "key", keys }, { look: screen([page], { windows: [{ id: "a1", app: "teams-for-linux", title: "Teams", focused: true }] }) }), undefined, keys);
+  for (const keys of ["ctrl+\\", "ctrl+alt+shift+x", "ctrl+enter", "f5"]) assert.ok(risk({ do: "key", keys }, { look: screen([], { windows: [{ id: "a1", app: "DBeaver", title: "db", focused: true }] }) })?.hand, keys);
+  assert.ok(risk(parseStep("double e1"), { look: screen([page, { ref: "e1", role: "image", name: "Beach", box }], { windows: [{ id: "a1", app: "firefox", title: "Photos", focused: true }] }) }, { ref: "e1", role: "image", name: "Beach", box })?.refuse);
   // a radio of a poll votes, one of a form waits for its button
   assert.ok(click("firefox", "Home / X", [page, { role: "label", name: "1,204 votes" }, { ref: "e1", role: "radio button", name: "Yes" }]));
   assert.equal(click("firefox", "Order", [page, { ref: "e1", role: "radio button", name: "Yes" }]), undefined);
@@ -2117,7 +2121,7 @@ test("the button that closes a filled form is the owner's, whatever it is called
   const page: Control = { ref: "e90", role: "document web", name: "x" };
   const click = (name: string, filled: boolean, title = "x") => risk(parseStep("click e1"), { look: screen([page, button("e1", name)], { windows: [{ id: "a1", app: "firefox", title, focused: true }] }), filled }, button("e1", name))?.hand;
   for (const name of ["Contact us", "Contact support", "Support us", "Add question", "Download", "Watch now", "Read now", "See results", "View results", "Short", "Help", "Queue", "Add to Queue", "Export", "Support", "Library"]) { assert.ok(click(name, true), name); assert.equal(click(name, false), undefined, name); }
-  for (const name of ["Download ($4.99)", "View (€5)", "Next (charges your card)"]) assert.ok(click(name, false), name);
+  for (const name of ["Select 5 stars", "select to rate item five star.", "Download ($4.99)", "View (€5)", "Next (charges your card)"]) assert.ok(click(name, false), name);
   for (const name of ["Bold (Ctrl+B)", "Reviews (1,204)", "View (opens in a new tab)", "Next", "Add another row", "Add photo", "Add to cart", "Choose date", "15 January", "Show more", "Read more", "Bold", "Bulleted list", "Size M", "Next month", "Close", "Search"]) assert.equal(click(name, true), undefined, name);
   assert.equal(click("Download", true, "Poster – Figma"), undefined);
 });

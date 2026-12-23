@@ -34,7 +34,7 @@ const reaches = /^(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|
 // what a page draws as a button from a piece of text
 const calls = /^(?:(?:i )?agree|accept|done|finish|list (?:it|now|this|items?)(?: now)?|(?:get|start|join|try|claim|grab|become|unlock|continue|yes)(?: \S+){0,3})$/iu;
 // a link is mostly read by where it leads; these end something wherever they stand
-const cuts = /^(?:leave (?:this |the )?(?:group|server|team|organi[sz]ation|channel|community|chat|room)|unlink|disconnect|revoke|disable|deactivate|turn off|end (?:all )?sessions?|report|forget|overwrite|replace|restore|empty|wipe|clear|remove|reset|drop|truncate|trash|i agree|one-click|resend|request access|add (?:friend|contact)|(?:quick|easy)[ -]apply|leave$|cancel(?! ?(?:and|&) (?:go|return)) \S+|grant access|make (?:an? )?(?:admin|owner|moderator))(?: \S+){0,4}$/iu;
+const cuts = /^(?:yes\b,?|(?:it|this|that) (?:was|is)(?:n['’]t| not)? me|build now|suspend|sign (?:the |this )?petition|end (?:the |this |my )?(?:listing|auction|sale)|mark (?:it |this )?as (?:sold|paid|shipped)|rate \d|leave (?:this |the )?(?:group|server|team|organi[sz]ation|channel|community|chat|room)|unlink|disconnect|revoke|disable|deactivate|turn off|end (?:all )?sessions?|report|forget|overwrite|replace|restore|empty|wipe|clear|remove|reset|drop|truncate|trash|i agree|one-click|resend|request access|add (?:friend|contact)|(?:quick|easy)[ -]apply|leave$|cancel(?! ?(?:and|&) (?:go|return)) \S+|grant access|make (?:an? )?(?:admin|owner|moderator))(?: \S+){0,4}$/iu;
 // on the button of a form that was filled in, or in a dialog over it: a trade, a listing
 const finishes = /^(?:list|up|down|high|low|short|higher|lower|(?:contact|support|help|join|watch|listen|read|play|learn|discover|explore|load)(?! more).*|(?!not ).*\bnow|(?:see|view|show|get)(?: \S+){0,3} (?:results?|price|quote|report|matches|offers?)|results|add (?!.*\b(?:another|more|rows?|columns?|photos?|images?|pictures?|files?|attachments?|emojis?|links?|text|to)\b).+)$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
@@ -101,7 +101,7 @@ const labels = /^(?:(?:your|full|first|last|middle|user|company|street|e-?mail|p
 const cartMore = /^(?:in den (?:waren|einkaufs)korb(?: legen)?|ajouter au panier|añadir (?:al carrito|a la cesta)|agregar al carrito|aggiungi al carrello|adicionar ao carrinho|in den einkaufswagen|in winkelwagen|dodaj do koszyka|(?:добавить )?в корзину|加入购物车|加入購物車|カートに入れる|장바구니(?:에)? 담기)$/iu;
 const toCart = /^add (?:.{1,120} )?to (?:the |your |my )?(?:cart|basket|bag|wish ?list)(?:[\s·|–-]*[$€£¥₹]?[\d.,]+\s?[$€£¥₹]?)?$/u;
 // unless more is said: "Close with comment", "Select the yearly plan"
-const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?|team|business|enterprise|starter|basic|standard|family|individual|personal|growth|essentials?|advanced|ultimate|max|money|cash|coins?|credits?|gems?|charg(?:e|es|ed)|fees?|bill(?:s|ed)?|long|short|voting|bidding|entries|work)(?![\p{L}\p{N}])|[$€£¥₹]/u;
+const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|stars?|to rate|access|everyone|public|applications?|team|business|enterprise|starter|basic|standard|family|individual|personal|growth|essentials?|advanced|ultimate|max|money|cash|coins?|credits?|gems?|charg(?:e|es|ed)|fees?|bill(?:s|ed)?|long|short|voting|bidding|entries|work)(?![\p{L}\p{N}])|[$€£¥₹]/u;
 // Parts of a site and what it offers. On the button of a form that was filled in they are what the form is for: "Queue", "Support us", "Export".
 const sections = new Set(("download export library history collection collections categories category topics topic label labels board library discover explore feed home activity notifications profile user channel channels thread threads replies comments " +
   "video videos music song songs audio tracks album playlist queue shuffle repeat loop play lyrics transcript subtitles gallery slideshow carousel theater theatre recommended featured trending popular related " +
@@ -125,6 +125,7 @@ const worksChat = (name: string) => { const words = name.toLowerCase().match(/[\
 const replied = /(?<![\p{L}])(?:thanks?|thank you|thx|yes|yeah|yep|no|nope|ok|okay|sure|good|great|perfect|cool|awesome|nice|got it|on my way|will do|agreed|me too|maybe|later|sorry|congrat\p{L}*|see you|sounds|of course|no problem|you too|haha|lol|hi|hello|bye|danke|gerne|ja|nein|merci|oui|gracias|vale|sí|grazie|obrigad[oa]|sim|спасибо|да|нет|хорошо)(?![\p{L}])|谢谢|好的|ありがとう|了解|はい|감사|네/iu;
 // An address that does something when it is opened, as the link in a mail does. A long run of words is a title.
 const acts = /^(?:unsub|unsubscribe|subscribe|activate|follow|unfollow|block|deploy|optout|optin|vote|upvote|downvote|delete|remove|destroy|erase|wipe|trash|revoke|deactivate|confirm|approve|accept|authori[sz]e|logout|logoff|signout|cancel|pay|buy|purchase|donate|send|submit|publish|transfer|reboot|restart|shutdown|poweroff|reset|uninstall|verify|refund|rsvp|closeaccount|withdraw|redeem)$/i;
+const actingHost = /^(?:unsub|unsubscribe|optout|optin|opt-out|opt-in|confirm|verify|activate|approve|accept|delete|cancel|rsvp|vote)$/i;
 const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
 const joined = /^(?:(?:delete|remove|send|make|place|confirm|cancel|buy|pay|submit|approve|transfer|close|erase|withdraw|redeem)(?:my|the|this)?(?:account|post|user|order|money|payment|funds|now|all|item|comment|message|subscription)s?(?:\.\w+)?|del|rm|complete|execute|respond|close|purge|l(?:ö|oe)schen|k(?:ü|ue)ndigen|supprimer|eliminar|borrar|elimina|verwijderen|удалить)$/iu;
 export function actingAddress(text = "") {
@@ -136,6 +137,7 @@ export function actingAddress(text = "") {
     if (/^(?:file|mailto):|^(?:https?:\/\/)?[\w.-]+\.(?:wikipedia|wiktionary)\.org\/wiki\//i.test(word)) return false;
     if (/\/(?:pull|merge_requests)\/\d+\/merge\b/i.test(word)) return true;
     const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|[a-z][\w-]*)([/?#].*)$/iu.exec(word)?.[1];
+    if (/^[a-z][\w+.-]*:\/\//i.test(word) && word.replace(/^[^/]*\/\/(?:[^/?#]*@)?/, "").split(/[/?#:]/)[0].split(".").slice(0, -2).some(label => actingHost.test(label))) return true;
     if (!rest) return false;
     const decoded = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, coded => { try { return decodeURIComponent(coded); } catch { return coded; } }), plain = decoded(decoded(rest));
     const says = (part: string) => { const words = part.split(/[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean); return joined.test(part) || words.length < 4 && joined.test(words.join("")) || words.length < 5 && (words.some(word => acts.test(word)) || words.some((word, i) => acts.test(word + (words[i + 1] ?? "")))); };
@@ -157,6 +159,8 @@ const webChat = /\b(discord|telegram|slack|whatsapp|messenger|microsoft teams|go
 const codeApp = /codium|\bcode\b|code-oss|code-url|vscode|cursor|windsurf|\bzed\b|zeditor|geany|\bkate\b|kwrite|kdevelop|pycharm|intellij|\bidea\b|jetbrains|clion|webstorm|goland|\brider\b|phpstorm|rubymine|rustrover|android-studio|rstudio|spyder|thonny|\bidle\b|qtcreator|gnome\.builder|eclipse|netbeans|sublime|godot|arduino|jupyter|emacs|lapce|pulsar|bluefish|codeblocks|octave|matlab|texstudio|texmaker|kile/i;
 // what surely only writes, moves, looks or saves there
 const codeKeys = /^(?:(?:(?:ctrl|shift|alt)\+)*(?:up|down|left|right|home|end|page_?up|page_?down|prior|next|tab|escape)|(?:shift\+)?.|enter|return|kp_enter|space|backspace|delete|menu|f1|f2|f3|shift\+f3|f11|ctrl\+(?:[acfghlnopsvwxyz,/]|space|backspace|delete)|ctrl\+shift\+[fgnopvz])$/iu;
+// the same in a chat, where others accept a call or start one
+const chatKeys = /^(?:(?:(?:ctrl|shift|alt)\+)*(?:up|down|left|right|home|end|page_?up|page_?down|prior|next|tab|escape|esc|enter|return|kp_enter|linefeed|backspace|delete|del|(?:kp_)?space)|(?:shift\+)?.|insert|menu|shift\+(?:f10|insert)|f1|f3|f5|f11|alt\+.|ctrl\+(?:[abcfgijklmnortuvwxyz0-9,=+-]|plus|minus|comma)|(?:ctrl\+shift|shift\+ctrl)\+[tnvz])$/iu;
 // opened, they run
 const programs = /\.(?:desktop|sh|bash|zsh|fish|py|pl|rb|js|jar|exe|msi|bat|run|appimage|flatpakref|flatpak|deb|rpm|ps1|command)$/i;
 const sqlApp = /dbeaver|pgadmin|datagrip|beekeeper|mysql-workbench|sqlitebrowser|heidisql|tableplus/i;
@@ -441,13 +445,13 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
       : { refuse: "A paste with a line break runs at once, and running this is the owner's to do. Paste it without the line break, then write key enter." };
     if (barred) return barred;
     if (inTerminal && !pastes(keys) && (!enters.test(keys) && !plainKeys.test(keys))) return hand(`Press ${step.keys}`);
-    if (!inTerminal && codeApp.test(front?.app ?? "") && !codeKeys.test(keys)) return hand(`Press ${step.keys}, which can run something,`);
+    if (!inTerminal && inChat && !chatKeys.test(keys)) return hand(`Press ${step.keys}`);
+    if (!inTerminal && (codeApp.test(front?.app ?? "") || sqlApp.test(front?.app ?? "")) && !codeKeys.test(keys)) return hand(`Press ${step.keys}, which can run something,`);
     // Pages take it for their own Save or Update, and that can be public at once. An editor in the web keeps drafts.
     if (keys === "ctrl+s" && browserApp.test(front?.app ?? "") && !codeApp.test(front?.app ?? "") && !webEditor(now.look, front?.title)) return hand("Press ctrl+s to save on this page");
     if (enters.test(keys) && fileApp.test(front?.app ?? "") && !inField && (now.focused ? programs.test(now.focused.name?.trim() ?? "") : now.look.controls.some(c => c.states?.includes("selected") && programs.test(c.name?.trim() ?? "")))) return hand("Press Enter to run the selected program");
     // which line of the menu it presses is not known
     if ((enters.test(keys) && (inTerminal || !terminalOnly.test(keys)) || /(^|\+)(kp_)?space$/.test(keys)) && (now.menu === "open" || now.menu && !inField && !inTerminal)) return hand(`Press ${step.keys} in the open menu`);
-    if (sqlApp.test(front?.app ?? "") && /^(?:f5|f9|alt\+x|ctrl\+alt\+x)$/.test(keys)) return hand(`Press ${step.keys} to run the query`);
     if (/(^|\+)(delete|del|kp_delete)$/.test(keys) && !inTerminal && (keys.includes("shift") || !inField && !undoes.test(front?.app ?? ""))) return hand("Press Delete");
     if (/github|gitkraken|gittyup|git-?cola|sourcetree/i.test(front?.app ?? "") && /^ctrl\+(?:shift\+)?p$/.test(keys) || /evolution/i.test(front?.app ?? "") && keys === "ctrl+e") return hand(`Press ${step.keys}`);
     // some mail apps bin a mail with these
@@ -534,6 +538,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (step.do === "open" && actingAddress(step.what)) return { refuse: "Opening that address can do the thing at once. Open the page it belongs to, so the owner can press the button there." };
   // focusing a point is a click on it
   if (step.do === "focus" ? !("at" in step.target) : step.do !== "click" || step.button === "right") return undefined;
+  // on a photo of a page two clicks are a like
+  if (step.do === "click" && (step.count ?? 1) > 1 && page && /^(?:image|canvas|figure|section|video)$/.test(control?.role ?? "") && !webEditor(now.look, front?.title)) return { refuse: "Click that once: two clicks on a picture of a page can like it. To select a word, double-click it by its point in the text." };
   const pasted = { refuse: "That pastes what is not known, and it can run at once. Copy the text with clipboard and use key ctrl+shift+v, or type it." };
   // the middle button pastes what was last selected, line breaks and all
   if ((inTerminal || control?.role === "terminal" || terminalName(control)) && step.do === "click" && step.button === "middle") return pasted;

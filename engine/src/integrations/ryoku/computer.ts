@@ -41,6 +41,7 @@ export function ownersOwn(params: { operation?: unknown; args?: unknown }): stri
   return undefined;
 }
 
+const tooOld = "This Ryoku is older than Ryoni needs for computer use. Run ryoku update, then try again.";
 let hands: ComputerHands | undefined;
 export function ryokuHands(): ComputerHands {
   if (hands) return hands;
@@ -81,10 +82,12 @@ export function ryokuHands(): ComputerHands {
     guide: async () => guide,
     async look({ zoom, ...options }, signal) {
       const content = await call("look", options, signal).catch(error => {
-        if (/unknown tool/i.test(String(error?.message))) throw new Error("This Ryoku is older than Ryoni needs for computer use. Run ryoku update, then try again.");
+        if (/unknown tool/i.test(String(error?.message))) throw new Error(tooOld);
         throw error;
       });
       const look = JSON.parse(content.find(c => c.type === "text")!.text!) as Look;
+      // one that says nothing of it does not hold back while a password is asked for
+      if (look.held === undefined) throw new Error(tooOld);
       const picture = zoom ? (await call("zoom", { region: zoom }, signal)).find(c => c.type === "image") : content.find(c => c.type === "image");
       return { ...look, picture: picture && { data: picture.data!, mimeType: picture.mimeType! } };
     },
