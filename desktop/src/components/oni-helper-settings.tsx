@@ -39,7 +39,8 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
   const [installing, setInstalling] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removing, setRemoving] = useState(false);
-  const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole">>();
+  // browser: the row a browser verb spoke about, so its sentence sits under that row
+  const [notice, setNotice] = useState<Pick<OniReply, "notice" | "noticeRole"> & { browser?: string }>();
   // Ryoku's own answer for the system browsers that still hold a policy. These rows
   // live here rather than in the last notice, so an install, another sentence or
   // re-opening this page cannot hide a policy that is still on the machine.
@@ -67,7 +68,8 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     if (revision.current !== checkId) return;
     if (!quiet) setChecking(false);
     setIntegration(reply);
-    if (action !== "integrations") setNotice(oniRowSaysIt(reply?.notice, reply?.browsers) ? undefined : reply);
+    if (action !== "integrations") setNotice(!reply || oniRowSaysIt(reply.notice, reply.browsers) ? undefined
+      : { notice: reply.notice, noticeRole: reply.noticeRole, browser: action.startsWith("browser-") ? browser : undefined });
   }, []);
 
   useEffect(() => {
@@ -247,7 +249,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     </Overlay>
   </>;
 
-  const note = notice?.notice && <p className="oni-setup-note" data-tone={notice.noticeRole}
+  const note = notice?.notice && !notice.browser && <p className="oni-setup-note" data-tone={notice.noticeRole}
     role={notice.noticeRole === "error" ? "alert" : "status"}>{notice.notice}</p>;
 
   if (!prefs && setup === "unavailable") return <SettingsGroup><div className="field settings-row"><span>Oni Helper works on a Ryoku desktop only.
@@ -325,7 +327,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     {integration?.error && !integration.outdated && <p role="alert" className="harness-error">{integration.error}</p>}
     {error && <p role="alert" className="harness-error">{error}</p>}
     {note}
-    {integration?.browsers && !integration.outdated && <OniConnections browsers={integration.browsers} pending={busy} run={check} />}
+    {integration?.browsers && !integration.outdated && <OniConnections browsers={integration.browsers} pending={busy} run={check} note={notice?.browser ? notice : undefined} />}
     <section className="settings-subsection" aria-labelledby="oni-default">
       <div className="settings-section-heading oni-heading">
         <div><h2 id="oni-default">Default model</h2>

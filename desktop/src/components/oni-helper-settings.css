@@ -11,6 +11,7 @@
 /* A notice that stands between the groups lines up with the other settings
    pages' notes instead of the page edge. */
 .settings-fields > .oni-setup-note { padding-inline: 14px; }
+.oni-browser-note { padding: 8px 14px; }
 .oni-setup-note[data-tone="error"] { color: var(--danger); }
 .oni-setup-note[data-tone="attention"] { color: var(--warning); }
 /* The base row is a two-column grid. A browser row has an icon, a label and

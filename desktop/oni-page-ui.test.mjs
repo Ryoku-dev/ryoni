@@ -106,3 +106,19 @@ test("a helper that stops is noticed without a focus event too", async t => {
   assert.match(r.button, /Start Oni Helper/);
 });
 
+test("a browser sentence sits under the browser it is about", async t => {
+  const r = await inPage(t, `async ({ wait, el, press }) => {
+    await press("Connect Firefox");
+    await wait(600);
+    const row = [...document.querySelectorAll(".oni-browser")].find(e => e.textContent.startsWith("Firefox"));
+    const note = [...document.querySelectorAll(".oni-setup-note")].find(e => e.textContent.includes("Firefox is connected"));
+    const heading = document.querySelector("#oni-extension").getBoundingClientRect();
+    const n = note?.getBoundingClientRect(), rr = row.getBoundingClientRect();
+    return { found: !!note, belowHeading: !!n && n.top > heading.bottom, belowRow: !!n && n.top >= rr.bottom - 1,
+      near: !!n && n.top - rr.bottom < 40, role: note?.getAttribute("role") };
+  }`);
+  assert.ok(r.found, "no sentence after Connect");
+  assert.ok(r.belowHeading, "the sentence floats above the browser heading");
+  assert.ok(r.belowRow && r.near, "the sentence is not under its own row");
+});
+
