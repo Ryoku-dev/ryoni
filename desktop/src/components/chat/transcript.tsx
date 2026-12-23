@@ -486,6 +486,8 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
 }
 
 const markdownComponents: Components = {
+  ul: ({ children, className }) => <ul dir="auto" className={className}>{children}</ul>,
+  ol: ({ children, start, className }) => <ol dir="auto" start={start} className={className}>{children}</ol>,
   input: ({ type, checked }) => type === "checkbox" ? <input type="checkbox" checked={checked === true} disabled aria-label="Task status" /> : null,
   table: ({ children }) => <div className="omp-markdown-table"><table>{children}</table></div>,
   a: MessageLink,

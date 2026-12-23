@@ -171,6 +171,8 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 .prompt-lines > * + * { margin-block-start: 9px; }
 .user-bubble:has(.omp-code-block) { min-width: min(300px, 100%); }
 .user-bubble :is(p, blockquote) > code { font: .9em var(--font-mono); background: var(--hover); border-radius: var(--radius-sm); padding: 1px 4px; }
+/* Arabic, Hebrew and Persian start at the right: each block follows its own first letter. */
+textarea, :is(.message-content, .message-body, .user-bubble, .document-markdown, .composer-inline-input) :is(p, li, h1, h2, h3, h4, h5, h6, th, td) { unicode-bidi: plaintext; }
 .message-content { overflow-wrap: anywhere; font-size: 14px; line-height: 1.65; }
 .message-content > * + * { margin-block-start: 10px; }
 .message-content :is(h1, h2, h3, h4, h5, h6, strong) { font-size: inherit; font-weight: 620; }
