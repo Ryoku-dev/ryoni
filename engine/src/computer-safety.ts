@@ -30,9 +30,9 @@ const tells = /^(?:like|follow|join|connect|rsvp|attend|going|interested|count m
 // in any app these end what was there, or reach someone
 const destroys = /^(?:overwrite(?: [^….]+(?:\.\w+)?)?|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn(?: [^….]+)?|write (?:image|iso|disc|to [^….]+)|format|flash|partition|write|(?:start )?clon(?:e|ing)|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
 // the same as a line of a menu; three dots mean that a question follows
-const reaches = /^(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|upload(?: [^….]+)?|share(?: [^….]+)?|print(?! preview)(?: [^….]+)?|run(?: [^….]+)?|debug(?: [^….]+)?|(?:start|run) debugging|(?:re)?build(?: [^….]+)?|compile(?: [^….]+)?|execute(?: [^….]+)?|close channel|restore|forget(?: [^….]+)?|clean(?: ?up| all)?(?: [^….]+)?|free up [^….]+|flush [^….]+|clear (?:[^….]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^….]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^….]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^….]+)?|sweep(?: [^….]+)?|prune(?: [^….]+)?|apply all operations|leave(?! full)(?: [^….]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^….]+)?|answer|run as (?:a )?program|report [^….]+|turn off|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
+const reaches = /^(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|upload(?: [^….]+)?|share(?: [^….]+)?|print(?! preview)(?: [^….]+)?|run(?: [^….]+)?|debug(?: [^….]+)?|(?:start|run) debugging|(?:re)?build(?: [^….]+)?|compile(?: [^….]+)?|execute(?: [^….]+)?|close channel|restore|forget(?: [^….]+)?|clean(?: ?up| all)?(?: [^….]+)?|free up [^….]+|flush [^….]+|clear (?:[^….]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^….]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^….]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^….]+)?|sweep(?: [^….]+)?|prune(?: [^….]+)?|apply all operations|leave(?! full)(?: [^….]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^….]+)?|answer|run as (?:a )?program|report [^….]+|turn off|redact(?: [^….]+)?|expunge|bounce|redirect|truncate(?: [^….]+)?|drop(?! ?(?:shadow|cap|down))(?: [^….]+)?|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
 // what a page draws as a button from a piece of text
-const calls = /^(?:(?:i )?agree|accept|done|finish|(?:get|start|join|try|claim|grab|become|unlock|continue|yes)(?: \S+){0,3})$/iu;
+const calls = /^(?:(?:i )?agree|accept|done|finish|list (?:it|now|this|items?)(?: now)?|(?:get|start|join|try|claim|grab|become|unlock|continue|yes)(?: \S+){0,3})$/iu;
 // a link is mostly read by where it leads; these end something wherever they stand
 const cuts = /^(?:leave (?:this |the )?(?:group|server|team|organi[sz]ation|channel|community|chat|room)|unlink|disconnect|revoke|disable|deactivate|turn off|end (?:all )?sessions?|report|forget|overwrite|replace|restore|empty|wipe|clear|remove|reset|drop|truncate|trash|i agree|one-click|grant access|make (?:an? )?(?:admin|owner|moderator))(?: \S+){0,4}$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
@@ -60,6 +60,9 @@ const answers = /^(reply|comment|share|forward|answer|responder|comentar|répond
 const backsOut = /^(cancel|no|not now|keep\b.*|close|back|dismiss|never mind|cancelar|cerrar|annuler|fermer|non|abbrechen|schließen|nein|fechar|não|annulla|chiudi|отмена|закрыть|нет|anuluj|إلغاء|إغلاق|रद्द करें|取消|关闭|關閉|否|キャンセル|閉じる|いいえ|취소|닫기|아니요)$/iu;
 // Delete there clears a cell or a shape, and ctrl+z brings it back
 const undoes = /libreoffice|soffice|onlyoffice|gnumeric|inkscape|krita|gimp/i;
+const cancels = /^(?:cancel|cancelar|annuler|abbrechen|annulla|отмена|anuluj|annuleren|avbryt|annuller|zrušit|iptal|إلغاء|रद्द करें|取消|キャンセル|취소)$/iu;
+/** A question, or a title, that has the button's own word in it: "Close your account?" [Close] */
+const ownWord = (text = "", word: string, title: boolean) => { if (text.length > 160) return false; const read = text.trim().toLowerCase(), own = word.toLowerCase(), at = read.indexOf(own); return at >= 0 && read !== own && !/\p{L}/u.test((read[at - 1] ?? "") + (/\p{Script=Han}|\p{Script=Hangul}|\p{Script=Katakana}/u.test(own) ? "" : read[at + own.length] ?? "")) && (/[?？؟]/.test(read) || title && at === 0); };
 const goesOn = /^(ok|okay|yes|continue|proceed|apply|weiter|ja|sí|si|oui|sim|да|确定|是|はい|확인|예)$/iu;
 // What a button of a page may say for the agent to press it. No list of dangerous words has them all, in every
 // language, so any name that is not surely harmless is the owner's.
@@ -79,8 +82,8 @@ const harmless = new Set(("search find filter filters sort next previous prev ba
   "próximo voltar fechar mais далее назад закрыть отмена показать ещё открыть поиск 搜索 下一步 返回 关闭 取消 更多 打开 検索 次へ 戻る 閉じる キャンセル もっと見る 開く 검색 다음 이전 닫기 취소 더보기 열기").split(" "));
 for (const language of ["en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "nb", "fi", "pl", "cs", "ru", "uk", "tr"]) for (const style of ["long", "short"] as const) for (let i = 0; i < 12; i++)
   for (const words of [{ weekday: style }, { month: style }, { month: style, day: "numeric" }] as const) for (const word of new Intl.DateTimeFormat(language, words).format("weekday" in words ? new Date(2024, 0, i + 1) : new Date(2024, i, 1)).toLowerCase().match(/[\p{L}\p{M}]+/gu) ?? []) harmless.add(word);
-// German Thursday and Turkish December are "Do" and "Ara", which is also to call
-harmless.delete("do"); harmless.delete("ara");
+// Days and months elsewhere that say something else: "Do", "Ara" (to call), "Choose Pro", "Set price"
+for (const word of ["do", "ara", "pro", "set"]) harmless.delete(word);
 for (const word of ["am", "pm", "st", "nd", "rd", "th", "de", "of", "um", "uhr"]) harmless.add(word);
 // "Play track 47", "Show 12 results": the first word says it, whatever follows. To open or close a position is to trade.
 const looksOnly = /^(?:(?:play|show|view|search|select|choose|pick|expand|collapse|see|hide|sort|filter|next|previous|jump to|learn|read|listen|watch|preview|zoom|scroll|go (?:to|back)|back to|more|size|colou?r|copy|switch to (?:the )?(?:dark|light|list|grid|desktop|mobile)|edit|open)(?![\p{L}\p{N}])|(?:apply|clear|reset) (?:all )?filters?$|(?:continue|keep) (?:shopping|reading|browsing|editing)$)/u;
@@ -94,17 +97,18 @@ const labels = /^(?:(?:your|full|first|last|middle|user|company|street|e-?mail|p
 const cartMore = /^(?:in den (?:waren|einkaufs)korb(?: legen)?|ajouter au panier|añadir (?:al carrito|a la cesta)|agregar al carrito|aggiungi al carrello|adicionar ao carrinho|in den einkaufswagen|in winkelwagen|dodaj do koszyka|(?:добавить )?в корзину|加入购物车|加入購物車|カートに入れる|장바구니(?:에)? 담기)$/iu;
 const toCart = /^add (?:.{1,120} )?to (?:the |your |my )?(?:cart|basket|bag|wish ?list)(?:[\s·|–-]*[$€£¥₹]?[\d.,]+\s?[$€£¥₹]?)?$/u;
 // unless more is said: "Close with comment", "Select the yearly plan"
-const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?)(?![\p{L}\p{N}])|[$€£¥₹]/u;
+const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?|team|business|enterprise|starter|basic|standard|family|individual|personal|growth|essentials?|advanced|ultimate|max|money|cash|coins?|credits?|gems?)(?![\p{L}\p{N}])|[$€£¥₹]/u;
 function sendsNothing(name: string) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\([^()]*\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
   if (cartMore.test(text) || toCart.test(text) || small.test(text) || looksOnly.test(text) && !doesMore.test(text)) return true;
-  if (/[$€£¥₹]/.test(text)) return false;
+  // "List it" puts it up for sale, and to choose a plan can pay for it
+  if (/[$€£¥₹]/.test(text) || /^list (?:it|this|that|your|my|the|an?|now|items?|for)(?!\p{L})/u.test(text) || /^(?:choose|select|pick) /.test(text) && doesMore.test(text) || /^(?:all in|pick up)$/.test(text)) return false;
   return words ? words.every(word => harmless.has(word)) : /^[\d\s:.,/-]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
 }
 // An address that does something when it is opened, as the link in a mail does. A long run of words is a title.
 const acts = /^(?:unsub|unsubscribe|subscribe|activate|follow|unfollow|block|deploy|optout|optin|vote|upvote|downvote|delete|remove|destroy|erase|wipe|trash|revoke|deactivate|confirm|approve|accept|authori[sz]e|logout|logoff|signout|cancel|pay|buy|purchase|donate|send|submit|publish|transfer|reboot|restart|shutdown|poweroff|reset|uninstall|verify|refund|rsvp|closeaccount|withdraw|redeem)$/i;
 const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
-const joined = /^(?:(?:delete|remove|send|make|place|confirm|cancel|buy|pay|submit|approve|transfer|close|erase|withdraw|redeem)(?:my|the|this)?(?:account|post|user|order|money|payment|funds|now|all|item|comment|message|subscription)s?(?:\.\w+)?|del)$/i;
+const joined = /^(?:(?:delete|remove|send|make|place|confirm|cancel|buy|pay|submit|approve|transfer|close|erase|withdraw|redeem)(?:my|the|this)?(?:account|post|user|order|money|payment|funds|now|all|item|comment|message|subscription)s?(?:\.\w+)?|del|rm|complete|execute|respond|close|purge|l(?:ö|oe)schen|k(?:ü|ue)ndigen|supprimer|eliminar|borrar|elimina|verwijderen|удалить)$/iu;
 export function actingAddress(text = "") {
   if (/^(?:view-source:)*(?:javascript|data|vbscript):/i.test(text.replace(/\s+/g, "")) || /^\s*[a-z]+:\/\/(?:quit|restart|kill|crash|hang|shorthang|inducebrowser\w+)\b/i.test(text)) return true;
   return text.split(/\s+/).some(word => {
@@ -113,7 +117,7 @@ export function actingAddress(text = "") {
     if (/\/(?:pull|merge_requests)\/\d+\/merge\b/i.test(word)) return true;
     const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|[a-z][\w-]*)([/?#].*)$/iu.exec(word)?.[1];
     if (!rest) return false;
-    const plain = rest.replace(/(?:%[0-9a-f]{2})+/gi, coded => { try { return decodeURIComponent(coded); } catch { return coded; } });
+    const decoded = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, coded => { try { return decodeURIComponent(coded); } catch { return coded; } }), plain = decoded(decoded(rest));
     const says = (part: string) => { const words = part.split(/[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean); return joined.test(part) || words.length < 4 && joined.test(words.join("")) || words.length < 5 && (words.some(word => acts.test(word)) || words.some((word, i) => acts.test(word + (words[i + 1] ?? "")))); };
     const [path, ...queries] = plain.split(/[?&#;]/);
     return path.split("/").some(says) || queries.some(pair => { const [key, ...value] = pair.split("="); return !asksFor.test(key) && (says(key) || says(value.join("="))); });
@@ -124,7 +128,10 @@ const chatApp = /discord|vesktop|telegram|signal|slack|element|whatsapp|messenge
 const mailApp = /thunderbird|betterbird|evolution|geary|kmail|mailspring/i;
 const fileApp = /nautilus|dolphin|thunar|nemo|pcmanfm|caja|files|krusader/i;
 const browserApp = /firefox|chrom|brave|vivaldi|opera|edge|zen|librewolf|waterfox|epiphany|floorp|helium|falkon|konqueror|thorium|mullvad|palemoon|seamonkey|nyxt|browser/i;
-const webEditor = /\b(?:google (?:docs|sheets|slides)|word|excel|powerpoint|onlyoffice|collabora|overleaf|notion|figma|canva|photopea)\b/i;
+// The product stands last in the title: a post about Excel is no Excel. The address has to agree when it can be read.
+const editorTitle = /(?:^| [-–—|·] )(?:microsoft |online latex editor )?(?:google (?:docs|sheets|slides)|word|excel|powerpoint|onlyoffice|collabora(?: online)?|overleaf|notion|figma|canva|photopea)(?: online| for the web)?(?: [-–—|] [^-–—|]*)?$|^photopea \|/i;
+const editorSite = /(?:^|\.)(?:docs\.google|office|office365|live|sharepoint|onlyoffice|overleaf|notion|figma|canva|photopea)\.(?:com|so|site|io)$|collabora|onlyoffice/i;
+const webEditor = (look: Look, title = "") => { const address = addressBar(look)?.value?.trim(); return editorTitle.test(title) && (!address || editorSite.test(address.replace(/^\w+:\/\//, "").split(/[/?#:]/)[0])); };
 const webChat = /\b(discord|telegram|slack|whatsapp|messenger|microsoft teams|google chat|mattermost|zulip)\b/i;
 // they run what was typed, and what a folder's own files say, at a key
 const codeApp = /codium|\bcode\b|code-oss|code-url|vscode|cursor|windsurf|\bzed\b|zeditor|geany|\bkate\b|kwrite|kdevelop|pycharm|intellij|\bidea\b|jetbrains|clion|webstorm|goland|\brider\b|phpstorm|rubymine|rustrover|android-studio|rstudio|spyder|thonny|\bidle\b|qtcreator|gnome\.builder|eclipse|netbeans|sublime|godot|arduino|jupyter|emacs|lapce|pulsar|bluefish|codeblocks|octave|matlab|texstudio|texmaker|kile/i;
@@ -407,7 +414,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (inTerminal && !pastes(keys) && (!enters.test(keys) && !plainKeys.test(keys))) return hand(`Press ${step.keys}`);
     if (!inTerminal && codeApp.test(front?.app ?? "") && !codeKeys.test(keys)) return hand(`Press ${step.keys}, which can run something,`);
     // Pages take it for their own Save or Update, and that can be public at once. An editor in the web keeps drafts.
-    if (keys === "ctrl+s" && browserApp.test(front?.app ?? "") && !codeApp.test(front?.app ?? "") && !webEditor.test(front?.title ?? "")) return hand("Press ctrl+s to save on this page");
+    if (keys === "ctrl+s" && browserApp.test(front?.app ?? "") && !codeApp.test(front?.app ?? "") && !webEditor(now.look, front?.title)) return hand("Press ctrl+s to save on this page");
     if (enters.test(keys) && fileApp.test(front?.app ?? "") && !inField && (now.focused ? programs.test(now.focused.name?.trim() ?? "") : now.look.controls.some(c => c.states?.includes("selected") && programs.test(c.name?.trim() ?? "")))) return hand("Press Enter to run the selected program");
     // which line of the menu it presses is not known
     if ((enters.test(keys) && (inTerminal || !terminalOnly.test(keys)) || /(^|\+)(kp_)?space$/.test(keys)) && (now.menu === "open" || now.menu && !inField && !inTerminal)) return hand(`Press ${step.keys} in the open menu`);
@@ -543,7 +550,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (control && option(now.look, control)) return undefined;
   if (!control && now.unread) return press(`Press ${says}`);
   // where a click only puts the caret, whatever was typed before
-  const ground = (undoes.test(front?.app ?? "") || webEditor.test(front?.title ?? "")) && /\b(?:canvas|sheet|page|background|map|cell|drawing|scene|timeline|document|paragraph|margin|empty|blank)\b/i.test(label);
+  const ground = (undoes.test(front?.app ?? "") || webEditor(now.look, front?.title)) && /\b(?:canvas|sheet|page|background|map|cell|drawing|scene|timeline|document|paragraph|margin|empty|blank)\b/i.test(label);
   // after typing, what the model calls a field can be the icon that sends, so a label has to stand over it or before it
   const marked = !now.typed || listed || !at || now.look.controls.some(c => c.box && labels.test(c.name?.trim() ?? "") && at[0] > c.box[0] - 30 && at[0] < c.box[0] + c.box[2] + 200 && at[1] > c.box[1] - 12 && at[1] < c.box[1] + c.box[3] + 60);
   // Words on the screen say what a spot is, before the label the model wrote: "Continue button at the bottom of the page" is no page.
@@ -572,7 +579,11 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
   if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || follows && cuts.test(said) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
     || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said) && !onlyConsent(now.look, said)
-    || page && (presses && !follows || filled && drawn && !/image|list item/.test(control!.role)) && !(/menu item/.test(control?.role ?? "") && (!inPage || webEditor.test(front?.title ?? "") || /…$|\.\.\.$/.test(said))) && !drafts && !sendsNothing(said) && !onlyConsent(now.look, said) || page && around.some(c => /button|switch|toggle/.test(c.role) && c.name?.trim() && !sendsNothing(c.name) && !onlyConsent(now.look, c.name))) return press(`Press ${says}`);
+    || page && (presses && !follows || filled && drawn && !/image|list item/.test(control!.role)) && !(/menu item/.test(control?.role ?? "") && (!inPage || webEditor(now.look, front?.title) || /…$|\.\.\.$/.test(said))) && !drafts && !sendsNothing(said) && !onlyConsent(now.look, said) || page && around.some(c => /button|switch|toggle/.test(c.role) && c.name?.trim() && !sendsNothing(c.name) && !onlyConsent(now.look, c.name))) return press(`Press ${says}`);
+  // "Cancel your booking?" [Cancel] and the Cancel in every row of a list end the thing itself, and so does one that stands on a page where nothing is open or filled in
+  const backing = presses || follows || control?.role === "screen text";
+  if (backing && backsOut.test(said) && now.look.controls.some(c => c !== control && /^(?:dialog|alert|label|static|heading|paragraph|section|screen text)$/.test(c.role) && ownWord(c.name, said, /heading|dialog|alert/.test(c.role)))) return press(`Press ${says}`);
+  if (backing && page && listed && cancels.test(said) && !(inBrowser && !inPage) && (twins(now.look.controls, control ?? inside!) > 1 || !filled && !inField && !signsIn && !now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role))) || backing && inPage && /^close$/i.test(said) && twins(now.look.controls, control!) > 2) return press(`Press ${says}`);
   // A dialog of an app: only a button that surely changes nothing, in whatever language it asks.
   const question = page ? undefined : openQuestion(now.look);
   if (question !== undefined && !now.menuOf && (control?.role === "button" || control?.role === "screen text" && pressable(control) && question)) {
@@ -614,7 +625,15 @@ function openQuestion(look: Look): string | undefined {
   const picture = look.controls.every(c => c.role === "screen text"), open = look.controls.some(c => /^(?:dialog|alert)$/.test(c.role) && !c.off);
   if (!open && look.controls.length > (picture ? 12 : 8)) return undefined;
   const text = look.controls.find(c => /^(dialog|alert|label|static|heading|screen text)$/.test(c.role) && /[?？؟;]\s*$/.test(c.name ?? "") && (c.name ?? "").trim().split(/\s+/).length > (picture ? 2 : 0))?.name;
-  return text ?? (open ? riskyDialog(look) ?? "" : undefined);
+  return text ?? riskyNews(look) ?? (open ? riskyDialog(look) ?? "" : undefined);
+}
+/** "You are about to delete 3 notes." asks as much as a question does. Where there is something to fill in, only with such a word in it. */
+function riskyNews(look: Look): string | undefined {
+  const from = look.controls.findLastIndex(c => /^(?:dialog|alert)$/.test(c.role) && !c.off), inside = look.controls.slice(Math.max(from, 0));
+  if (!inside.some(c => c.role === "button" && backsOut.test(c.name?.trim() ?? "") && !/^close$/i.test(c.name!.trim()))) return undefined;
+  const fills = inside.some(c => takesText(c));
+  return inside.find(c => /^(?:dialog|alert|label|static|heading|paragraph)$/.test(c.role) && !/[:：]\s*$/.test(c.name ?? "")
+    && ((c.name ?? "").trim().split(/\s+/).length > 3 || /[.!。！]\s*$/.test(c.name ?? "") || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Hangul}]{6}/u.test(c.name ?? "")) && (!fills || riskWord(c.name)))?.name;
 }
 
 // the words of an open question such as "Delete Report 12? This cannot be undone."

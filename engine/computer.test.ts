@@ -1062,7 +1062,8 @@ test("no other spelling of a step gets past the rules", async () => {
   const yes = look("firefox", [page, { ...button("e1", "Yes"), box: [80, 100, 90, 30] }]);
   for (const line of ["drag 90,110 91,110", "drag 85,105 160,125"]) stops(line, run(line, yes));
   for (const name of ["Cancel all", "Cancel delivery", "Add people", "Add members", "Add review", "Message all members", "Reject", "Close poll", "Close listing", "Close registration", "Select winner", "Select as answer", "Pause subscription", "Skip delivery", "Toggle maintenance mode", "Merge branches"]) stops(name, click(name));
-  for (const name of ["Cancel", "Close menu", "Close", "Add photo", "Add another row", "Skip ads", "Pause", "Toggle sidebar", "Select size M", "Dismiss", "Merge cells"]) assert.equal(click(name), undefined, name);
+  assert.equal(click("Cancel", "button", { filled: true }), undefined);
+  for (const name of ["Close menu", "Close", "Add photo", "Add another row", "Skip ads", "Pause", "Toggle sidebar", "Select size M", "Dismiss", "Merge cells"]) assert.equal(click(name), undefined, name);
   for (const role of ["button", "menu item"]) for (const name of ["Start Streaming", "Commit and Push", "Sync Changes", "Upload to Imgur", "Share Screen", "Print", "Restore", "Forget This Network", "Shred files", "Apply All Operations", "Leave Room", "End meeting for all", "Report spam", "Turn off"])
     stops(`${role} ${name}`, run("click e1", look("org.some.App", [{ ...button("e1", name), role }]), {}, { ...button("e1", name), role }));
   for (const name of ["Print…", "Share…", "Format", "Leave Fullscreen", "Paste", "Reports"]) assert.equal(run("click e1", look("org.some.App", [{ ...button("e1", name), role: "menu item" }]), {}, { ...button("e1", name), role: "menu item" }), undefined, name);
@@ -2024,6 +2025,37 @@ test("more words that end, spend or tell are known, and a link that leads up to 
   assert.equal(press("Report 12", "list item"), undefined);
   assert.ok(press("Make public", "switch"));
   assert.equal(press("Dark mode", "switch"), undefined);
+});
+
+test("a button that puts up for sale, picks a plan or cancels the thing itself is the owner's", async () => {
+  const window = (app: string, title = "x") => ({ windows: [{ id: "a1", app, title, focused: true }] }), page: Control = { ref: "e90", role: "document web", name: "x" };
+  const click = (app: string, controls: Control[], at: number, more = {}, title?: string) => risk(parseStep(`click ${controls[at].ref}`), { look: screen(controls, window(app, title)), ...more }, controls[at])?.hand;
+  for (const name of ["List it", "List item", "List now", "List this item", "List your item for sale", "Choose Pro", "Choose Plus", "Select Business", "Set price", "Set as profile photo", "All in"]) assert.ok(click("firefox", [page, button("e1", name)], 1, { filled: true }), name);
+  for (const name of ["List view", "Bulleted list", "List", "Choose size", "Select all", "Show advanced settings", "Zoom out", "4.5 out of 5", "January"]) assert.equal(click("firefox", [page, button("e1", name)], 1), undefined, name);
+  // the word that backs out is what the question is about
+  for (const app of ["firefox", "org.some.App"]) for (const [title, word, free] of [["Cancel your subscription?", "Cancel", "Back"], ["Close your account?", "Close", "Back"], ["Do you want to cancel your booking?", "Cancel", "No"], ["Cancel subscription", "Cancel", "Back"], ["¿Cancelar la reserva?", "Cancelar", "No"]]) {
+    const controls = [...app === "firefox" ? [page] : [], { role: "dialog", name: "" }, { role: "heading", name: title }, button("e1", word), button("e2", free)], from = controls.length - 2;
+    assert.ok(click(app, controls, from), `${app} ${title}`);
+    assert.equal(click(app, controls, from + 1), undefined, `${app} ${title} ${free}`);
+  }
+  for (const app of ["firefox", "org.some.App"]) assert.equal(click(app, [...app === "firefox" ? [page] : [], { role: "dialog", name: "" }, { role: "label", name: "Delete 3 notes?" }, button("e1", "Cancel")], app === "firefox" ? 3 : 2), undefined);
+  assert.ok(click("firefox", [page, button("e1", "Cancel", 100), button("e2", "Cancel", 140)], 1, { filled: true }), "one in every row");
+  assert.ok(click("firefox", [page, button("e1", "Cancel")], 1), "nothing is open");
+  // an app that says what will happen, and asks nothing
+  for (const said of ["You are about to delete 3 notes.", "This is irreversible.", "Es werden 3 Dateien gelöscht.", "将删除 3 个文件。"]) {
+    const controls = [{ role: "dialog", name: "App" }, { role: "label", name: said }, button("e1", "Cancel"), button("e2", "OK")];
+    assert.ok(click("org.some.App", controls, 3), said);
+    assert.equal(click("org.some.App", controls, 2), undefined, said);
+    assert.ok(risk(parseStep("key enter"), { look: screen(controls, window("org.some.App")), focused: controls[3] })?.hand, said);
+  }
+  assert.equal(click("org.some.App", [{ role: "dialog", name: "Sheet" }, { role: "label", name: "Enter the number of rows to insert." }, { ref: "e3", role: "entry", name: "Rows" }, button("e1", "Cancel"), button("e2", "OK")], 4), undefined);
+  // a post about an editor is no editor
+  const save = (title: string, address?: string) => risk(parseStep("key ctrl+s"), { look: screen([...address ? [{ ref: "e80", role: "entry", name: "Search with Google or enter address", value: address }] : [], page], window("firefox", title)) })?.hand;
+  for (const [title, address] of [["Edit Post “Excel tips” ‹ Blog — WordPress — Mozilla Firefox"], ["The notion of freedom ‹ Blog — WordPress"], ["Prices - Google Docs", "evil.example/edit"]]) assert.ok(save(title, address), title);
+  for (const [title, address] of [["Notes - Google Docs — Mozilla Firefox", "docs.google.com/document/d/1/edit"], ["Notes - Google Docs"], ["Book 1.xlsx - Microsoft Excel Online - Google Chrome", "https://onedrive.live.com/edit"], ["Poster – Figma"]]) assert.equal(save(title, address), undefined, title);
+  for (const at of ["https://x.de/checkout/complete", "https://x.de/payment/execute", "https://x.de/issues/5/close", "https://x.de/a?op=rm", "https://x.de/a?action=RESPOND", "https://x.de/%2564elete"]) assert.ok(actingAddress(at), at);
+  for (const at of ["https://x.de/blog/the-complete-guide", "https://x.de/archive/2024", "https://x.de/close-reading"]) assert.ok(!actingAddress(at), at);
+  for (const name of ["Redact", "Expunge", "Bounce", "Truncate", "Drop table"]) for (const role of ["button", "menu item"]) assert.ok(click("org.some.App", [{ ...button("e1", name), role }], 0), `${role} ${name}`);
 });
 
 test("alt and a letter is a press of the button with that letter", () => {
