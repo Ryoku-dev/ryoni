@@ -195,6 +195,20 @@ export function controlLines(controls: Control[]): string[] {
   return lines;
 }
 
+/** What an earlier reading had and this one has not, by role and name: refs and places are given anew at every reading. */
+function unlisted(before: Control[], now: Control[]): string[] {
+  const called = (c: Control) => [caption(c.role) && c.role !== "heading" ? "" : c.role, c.name ? JSON.stringify(squash(c.name).slice(0, 160)) : ""].filter(Boolean).join(" ");
+  const tally = (controls: Control[]) => { const n = new Map<string, number>(); for (const c of controls) n.set(called(c), (n.get(called(c)) ?? 0) + 1); return n; };
+  const had = tally(before), has = tally(now), all: string[] = [], some: string[] = [];
+  for (const [name, n] of had) {
+    let lost = n - (has.get(name) ?? 0);
+    // the same thing in the same place under a new name has changed, and is told as that
+    if (lost > 0) lost -= before.filter(c => c.box && called(c) === name && now.some(o => o.role === c.role && String(o.box) === String(c.box) && !had.has(called(o)))).length;
+    if (name && lost > 0) (lost === n ? all : some).push(n === 1 ? name : `${name}, ${lost} of ${n}`);
+  }
+  return [...all, ...some];
+}
+
 /** A reading as the model gets it. With the reading before it, only what changed. */
 export function lookText(look: Look, before?: Look): string {
   const windowText = (w: OpenWindow, i: number) => `w${w.n ?? i + 1} ${JSON.stringify(squash(w.title || w.app || "untitled").slice(0, 90))}${w.app ? ` (${w.app})` : ""}`;
@@ -209,10 +223,9 @@ export function lookText(look: Look, before?: Look): string {
   if (before && before.window === look.window && now.length && before.controls.length) {
     const old = new Set(controlLines(before.controls)), changed = now.filter(line => !old.has(line));
     if (!changed.length && old.size === now.length) return [...lines, "Its controls did not change."].join("\n");
-    // a row that went away is news too, such as the one that was deleted
-    const first = (line: string) => line.split(" ")[0], gone = [...old].filter(line => !now.includes(line) && !changed.some(other => first(other) === first(line)));
-    if (changed.length * 3 <= now.length && Math.abs(old.size - now.length) <= 2)
-      return [...lines, ...changed.length ? ["Changed, the rest is as before:", ...changed] : [], ...gone.length ? [changed.length ? "Gone from the screen:" : "Gone from the screen, the rest is as before:", ...gone] : []].join("\n");
+    const gone = unlisted(before.controls, look.controls);
+    if ((changed.length || gone.length) && changed.length * 3 <= now.length && Math.abs(old.size - now.length) <= 2)
+      return [...lines, ...changed.length ? ["Changed, the rest is as before:", ...changed] : [], ...gone.length ? [changed.length ? "No longer listed:" : "No longer listed, the rest is as before:", ...gone] : []].join("\n");
   }
   if (now.length) lines.push(`Its controls, ref role "name" = value (state) @centre, in a ${look.width}x${look.height} screen:`, ...now);
   else if (front && pixels) lines.push(`It lists no controls. Click points of the ${look.width}x${look.height} picture.`);

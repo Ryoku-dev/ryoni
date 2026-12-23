@@ -855,10 +855,29 @@ test("a reading says only what changed, and lists what is scrolled away by its r
   assert.deepEqual(controlLines(rows("Nothing").controls).slice(-2), ["Scrolled out of view, their refs still work:", 'e8 "Track 4" | e9 button "Play"']);
   assert.equal(lookText(rows("Track 2 plays"), rows("Nothing")), 'Changed, the rest is as before:\ne1 "Track 2 plays" @45,10');
   assert.equal(lookText(rows("Nothing"), rows("Nothing")), "Its controls did not change.");
-  // what was deleted is gone, and the agent hears that
-  const all = rows("Nothing"), less = { ...all, controls: all.controls.filter(c => c.ref !== "e4" && c.ref !== "e5") };
-  assert.equal(lookText(less, all), 'Gone from the screen, the rest is as before:\ne4 "Track 2" @45,90 | e5 button "Play" @125,90');
-  assert.match(lookText({ ...less, controls: less.controls.map(c => c.ref === "e1" ? { ...c, name: "Deleted" } : c) }, all), /as before:\ne1 "Deleted" @45,10\nGone from the screen:\ne4 "Track 2"/);
+});
+
+test("what is no longer listed is told by its name, however the desktop numbers what is left", () => {
+  // the desktop numbers every reading anew, so all that stands below a deleted row gets another ref
+  const read = (controls: Control[], more: Partial<Look> = {}) => ({ ...screen(controls.map((c, i) => ({ ...c, ref: `e${i + 1}` }))), ...more });
+  const row = (name: string, y: number, button = "Delete"): Control[] => [{ role: "label", name, box: [20, y, 90, 20] }, { role: "button", name: button, box: [200, y, 60, 20] }];
+  const list = (names: string, close = 700): Control[] => [...[...names].flatMap((n, i) => row(`Report ${n}`, 40 + 24 * i)), { role: "button", name: "Close", box: [300, close, 60, 20] }];
+  const gone = (now: Look, before: Look) => lookText(now, before).split("No longer listed")[1]?.split("\n").slice(1);
+  const all = read(list("ABCDEFGHIJKL"));
+  for (const n of "JKL") assert.deepEqual(gone(read(list("ABCDEFGHIJKL".replace(n, ""), 676)), all), [`"Report ${n}"`, 'button "Delete", 1 of 12'], n);
+  assert.deepEqual(gone(read(list("ABCDEFGHIJK").concat({ role: "label", name: "Report L deleted", box: [20, 760, 200, 20] })), all), ['"Report L"', 'button "Delete", 1 of 12']);
+
+  // one button of a form went, not the ones after it; a tick, a value or a new text in its place is a change, not a loss
+  const form: Control[] = [...Array.from({ length: 12 }, (_, i): Control => ({ role: "label", name: `Line ${i}`, box: [20, 30 * i, 90, 20] })),
+    { role: "button", name: "Allergies", box: [20, 400, 90, 20] }, { role: "check box", name: "Vegan", states: ["checked"], box: [20, 430, 90, 20] },
+    { role: "entry", name: "Name", value: "Ada", box: [20, 460, 90, 20] }, { role: "button", name: "Book table", box: [20, 490, 90, 20] }];
+  assert.deepEqual(gone(read(form.filter(c => c.name !== "Allergies")), read(form)), ['button "Allergies"']);
+  assert.deepEqual(gone(read(form.filter(c => c.name !== "Allergies").map(c => ({ ...c, states: undefined, value: c.value && "Eve" }))), read(form)), ['button "Allergies"']);
+  assert.equal(gone(read(form.map(c => c.name === "Line 3" ? { ...c, name: "Line three" } : c)), read(form)), undefined);
+  // scrolled away, or past the end of a long list, is still there
+  assert.equal(gone(read(form.map((c, i) => i ? c : { ...c, off: true })), read(form)), undefined);
+  const long = Array.from({ length: 280 }, (_, i): Control => ({ role: "label", name: `Row ${i}`, box: [20, 20 * i, 90, 20] }));
+  assert.deepEqual(gone(read(long.filter((_, i) => i !== 160)), read(long)), ['"Row 160"']);
 });
 
 test("steps that send, pay, delete or sign in are caught by name, in the words of the button", () => {
