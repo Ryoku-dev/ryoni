@@ -46,3 +46,12 @@ test("a paused bot's routines read Paused and leave the upcoming list", () => {
   assert.equal(scheduleState(entries(true)[0]), "Paused");
   assert.equal(nextScheduled(entries(true)).length, 0);
 });
+
+test("a routine row of a paused bot says Paused, and a live one names its next run", () => {
+  const live = { ...routine, paused: false, nextAt: Date.now() + 3_600_000 } as Routine, t = task("t1", "x");
+  assert.equal(routineState(live, t, true), "Paused");
+  assert.equal(routineState(live, t), "");
+  assert.match(routineRowWords(live, []), / · next /);
+  assert.doesNotMatch(routineRowWords(live, [], true), /next/, "a paused bot has no next run to promise");
+  assert.doesNotMatch(routineRowWords(routine, []), /next/);
+});

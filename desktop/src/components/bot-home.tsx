@@ -110,8 +110,8 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
             const task = tasks.find(item => item.id === routine.taskId);
             if (!task) return null;
             return <button key={routine.id} className="home-row home-run" onClick={() => openRoutine(routine)}>
-              <CalendarClock size={13} /><span><b>{task.title}</b><small>{routineRowWords(routine, runs)}</small></span>
-              <small>{routineState(routine, task)}</small>
+              <CalendarClock size={13} /><span><b>{task.title}</b><small>{routineRowWords(routine, runs, bot.paused)}</small></span>
+              <small>{routineState(routine, task, bot.paused)}</small>
             </button>;
           })}
           {!routines.length && !timer && <button className="home-row home-start" onClick={addAutomation}><CalendarClock size={14} /><span>Schedule a task</span><ChevronRight size={12} /></button>}

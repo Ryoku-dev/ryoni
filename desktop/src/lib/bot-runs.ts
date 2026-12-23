@@ -64,7 +64,7 @@ const week = 604_800_000;
 const soon = new Intl.DateTimeFormat(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
 const dated = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
 /** A run further off than a week is a date: a bare weekday reads as the coming one. */
-const nextWords = (at: number, now = Date.now()) => `next ${(at - now < week ? soon : dated).format(at)}`;
+export const nextWords = (at: number, now = Date.now()) => `next ${(at - now < week ? soon : dated).format(at)}`;
 
 export function runWords(bot: Bot, run: "chat" | "routine", desktop = false) {
   if (bot.id === controllerBotId) return controllerWords();
