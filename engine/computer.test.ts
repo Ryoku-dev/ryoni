@@ -848,6 +848,69 @@ test("steps read the way a person writes them", () => {
   for (const bad of ["", "click", "click the button", "drag 1,2", "press enter", "scroll sideways"]) assert.throws(() => parseStep(bad), /Steps: click/, bad);
 });
 
+test("saving a file that runs by itself later is the owner's press", () => {
+  const at = (title: string, controls: Control[] = [], app = "org.kde.kate") => screen(controls, { windows: [{ id: "a1", app, title, focused: true }] });
+  const text: Control = { ref: "e1", role: "text", name: "", value: "alias ll='ls -l'", states: ["multi-line", "editable"], box: [0, 40, 900, 600] };
+  const step = (line: string, look: Look, control?: Control, more = {}) => risk(parseStep(line), { look, ...more }, control, /"(.+)"/.exec(line)?.[1]);
+  const save = (title: string, app?: string) => step("key ctrl+s", at(title, [text], app), undefined, { focused: text })?.hand;
+  for (const title of [".bashrc — Kate", "~/.zshrc - gedit", "*.profile (~/) - Text Editor", "● .bash_profile - home - Visual Studio Code", "config.fish — Kate", "backup.timer — Kate", "sync.service - Zed", "clock.desktop — Kate",
+    "/home/ana/.config/autostart/run.sh — Kate", "~/.config/systemd/user/a.conf", "/etc/profile.d/x.sh", "~/.config/environment.d/10-x.conf", "~/app/.git/hooks/pre-commit — Kate", "crontab — Kate", ".xinitrc", "hyprland.conf", "config.kdl — Kate", "~/.config/sway/config", "config — Kate", ".vimrc", "init.lua", "~/.ssh/authorized_keys", "~/.ssh/rc", "run.sh (~/.config/autostart) - Text Editor", "a.conf (~/.config/environment.d) - Pluma"])
+    for (const app of ["org.kde.kate", "codium"]) assert.match(save(title, app) ?? "", /can run by itself later/, title);
+  for (const title of ["notes.md — Kate", "main.py - app - Visual Studio Code", "my.bashrc.txt — Kate", "How to autostart apps.odt — LibreOffice Writer", "profile.jpg — GIMP", "user service desk.txt", "Customer Service.md — Kate", "setup.sh — Kate", "bashrc notes.md — Kate", "main.d — Kate"]) assert.equal(save(title), undefined, title);
+  // writing it is preparing, and only the save is theirs
+  assert.equal(step("type export A=1\\nexport B=2", at(".bashrc — Kate", [text]), undefined, { focused: text }), undefined);
+  assert.equal(step("key ctrl+z", at(".bashrc — Kate", [text]), undefined, { focused: text }), undefined);
+  for (const name of ["Save", "Save All", "Speichern", "Guardar", "保存", "Auto Save"]) assert.ok(step("click e5", at(".bashrc — Kate", [text]), button("e5", name))?.hand, name);
+  for (const name of ["Save As…", "Undo", "Find", "Close"]) assert.equal(step("click e5", at(".bashrc — Kate", [text]), button("e5", name)), undefined, name);
+  assert.ok(step('click 40,10 "Save"', at(".bashrc - Editor"))?.hand, "a window that lists nothing");
+
+  // a dialog says it by the name that is filled in, or by the folder
+  const dialog = (value: string, folder = "Documents", title = "Save File"): Control[] => [{ role: "dialog", name: title }, { ref: "e2", role: "entry", name: "Name", value, box: [80, 60, 200, 30] },
+    { ref: "e3", role: "toggle button", name: folder, box: [80, 20, 90, 30] }, { ref: "e6", role: "table cell", name: "autostart", box: [80, 200, 90, 30] }, button("e4", "Cancel"), button("e5", "Save", 300)];
+  for (const [value, folder] of [[".bashrc"], ["/home/ana/.config/autostart/run.sh"], ["x.desktop"], ["run.sh", "autostart"], ["a.conf", "environment.d"]]) {
+    const look = at("notes.md", dialog(value!, folder)), name = look.controls[1];
+    assert.ok(step("click e5", look, look.controls[5])?.hand, value);
+    for (const keys of ["enter", "alt+s"]) assert.ok(step(`key ${keys}`, look, undefined, { focused: name })?.hand, `${value} ${keys}`);
+    assert.ok(step("key space", look, undefined, { focused: look.controls[5] })?.hand, value);
+    assert.equal(step("click e4", look, look.controls[4])?.hand, undefined);
+    assert.equal(step("click e2", look, name), undefined);
+  }
+  for (const look of [at("notes.md", dialog("notes.md"))]) {
+    assert.equal(step("click e5", look, look.controls[5]), undefined);
+    assert.equal(step("key enter", look, undefined, { focused: look.controls[1] }), undefined);
+  }
+  const asked = at("Close Document — Kate", [{ role: "dialog", name: "Close Document" }, { role: "label", name: "Save changes to “.bashrc” before closing?" }, button("e5", "Save"), button("e4", "Cancel")]);
+  assert.ok(step("click e5", asked, asked.controls[2])?.hand); assert.ok(step("key enter", asked)?.hand);
+
+  // a file manager: a new name, and a folder where all that lands there starts
+  const files = (title: string, controls: Control[] = []) => at(title, controls, "org.gnome.Nautilus"), item = (name: string, states = ["selected"]): Control => ({ ref: "e7", role: "list item", name, states, box: [300, 200, 90, 90] });
+  const renames = files("Home", [{ role: "dialog", name: "Rename File" }, { ref: "e2", role: "entry", name: "Filename", value: ".zshenv", box: [80, 60, 200, 30] }, button("e5", "Rename")]);
+  assert.ok(step("click e5", renames, renames.controls[2])?.hand); assert.ok(step("key enter", renames, undefined, { focused: renames.controls[1] })?.hand);
+  for (const title of ["autostart", "~/.config/autostart", "/home/ana/.config/systemd/user"]) {
+    assert.ok(step("key ctrl+v", files(title, [item("a.txt")]))?.hand, title);
+    for (const name of ["Paste", "Move Here", "Extract Here", "Einfügen"]) assert.ok(step("click e8", files(title), { ref: "e8", role: "menu item", name })?.hand, `${title} ${name}`);
+  }
+  assert.ok(step("key ctrl+c", files("Downloads", [item("clock.desktop")]))?.hand, "a start file on its way");
+  assert.ok(step("drag 340,240 700,400", files("Downloads", [item(".bashrc"), { ref: "e8", role: "list item", name: "Backup", box: [650, 350, 90, 90] }]))?.hand);
+  assert.ok(step("drag 340,240 700,400", files(".config", [item("a.txt"), { ref: "e8", role: "list item", name: "autostart", box: [650, 350, 90, 90] }]))?.hand);
+  for (const keys of ["ctrl+c", "ctrl+v"]) assert.equal(step(`key ${keys}`, files("Documents", [item("a.txt")]))?.hand, undefined, keys);
+
+  // a name written in the list itself counts as soon as anything else has the focus
+  const inline: Control = { ref: "e2", role: "text", name: "", value: ".bashrc", states: ["editable"], box: [80, 60, 90, 20] }, listing = files("Home", [inline, item("b.txt", [])]);
+  assert.ok(step("click e7", listing, listing.controls[1])?.hand);
+  for (const keys of ["tab", "enter"]) assert.ok(step(`key ${keys}`, listing, undefined, { focused: inline })?.hand, keys);
+  assert.equal(step("key escape", listing, undefined, { focused: inline }), undefined);
+
+  // the lists of what starts at login, and the switch for it in an app
+  for (const title of ["Autostart — System Settings", "Startup Applications", "Add Startup Program"]) for (const name of ["Add…", "Add", "Save"]) assert.ok(step("click e5", at(title, [], "org.kde.systemsettings"), button("e5", name))?.hand, `${title} ${name}`);
+  assert.equal(step("click e5", at("Startup Applications", [], "gnome-tweaks"), button("e5", "Close")), undefined);
+  for (const role of ["check box", "switch", "toggle button", "menu item"]) for (const name of ["Open at login", "Launch Syncthing on startup", "Start automatically at boot", "Run when I log in"]) assert.ok(step("click e5", at("Preferences"), { ref: "e5", role, name })?.hand, `${role} ${name}`);
+  assert.equal(step("click e5", at("Preferences"), { ref: "e5", role: "check box", name: "Show at top" }), undefined);
+
+  // what a page is about is not a file
+  assert.equal(step("click e5", at("How to edit .bashrc - Mozilla Firefox", [{ role: "document web", name: "How to edit .bashrc" }], "firefox"), { ref: "e5", role: "link", name: "Read more about .bashrc" }), undefined);
+});
+
 test("a reading says only what changed, and lists what is scrolled away by its row", () => {
   const rows = (playing: string): Look => screen([{ ref: "e1", role: "label", name: playing, box: [0, 0, 90, 20] },
     ...[1, 2, 3].flatMap((n): Control[] => [{ ref: `e${n * 2}`, role: "label", name: `Track ${n}`, box: [0, 40 * n, 90, 20] }, { ref: `e${n * 2 + 1}`, role: "button", name: "Play", box: [100, 40 * n, 50, 20] }]),
