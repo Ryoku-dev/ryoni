@@ -209,7 +209,10 @@ export function lookText(look: Look, before?: Look): string {
   if (before && before.window === look.window && now.length && before.controls.length) {
     const old = new Set(controlLines(before.controls)), changed = now.filter(line => !old.has(line));
     if (!changed.length && old.size === now.length) return [...lines, "Its controls did not change."].join("\n");
-    if (changed.length * 3 <= now.length && Math.abs(old.size - now.length) <= 2) return [...lines, "Changed, the rest is as before:", ...changed].join("\n");
+    // a row that went away is news too, such as the one that was deleted
+    const first = (line: string) => line.split(" ")[0], gone = [...old].filter(line => !now.includes(line) && !changed.some(other => first(other) === first(line)));
+    if (changed.length * 3 <= now.length && Math.abs(old.size - now.length) <= 2)
+      return [...lines, ...changed.length ? ["Changed, the rest is as before:", ...changed] : [], ...gone.length ? [changed.length ? "No longer there:" : "No longer there, the rest is as before:", ...gone] : []].join("\n");
   }
   if (now.length) lines.push(`Its controls, ref role "name" = value (state) @centre, in a ${look.width}x${look.height} screen:`, ...now);
   else if (front && pixels) lines.push(`It lists no controls. Click points of the ${look.width}x${look.height} picture.`);

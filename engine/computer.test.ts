@@ -842,6 +842,10 @@ test("a reading says only what changed, and lists what is scrolled away by its r
   assert.deepEqual(controlLines(rows("Nothing").controls).slice(-2), ["Scrolled out of view, their refs still work:", 'e8 "Track 4" | e9 button "Play"']);
   assert.equal(lookText(rows("Track 2 plays"), rows("Nothing")), 'Changed, the rest is as before:\ne1 "Track 2 plays" @45,10');
   assert.equal(lookText(rows("Nothing"), rows("Nothing")), "Its controls did not change.");
+  // what was deleted is gone, and the agent hears that
+  const all = rows("Nothing"), less = { ...all, controls: all.controls.filter(c => c.ref !== "e4" && c.ref !== "e5") };
+  assert.equal(lookText(less, all), 'No longer there, the rest is as before:\ne4 "Track 2" @45,90 | e5 button "Play" @125,90');
+  assert.match(lookText({ ...less, controls: less.controls.map(c => c.ref === "e1" ? { ...c, name: "Deleted" } : c) }, all), /as before:\ne1 "Deleted" @45,10\nNo longer there:\ne4 "Track 2"/);
 });
 
 test("steps that send, pay, delete or sign in are caught by name, in the words of the button", () => {
