@@ -122,7 +122,7 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         const words = document.body.textContent;
         if (!words.includes("Nothing leaves this computer until you press Send or pick an action"))
           throw Error("Settings still promises a Send-only gate");
-        if (!words.includes("the newest 500") || !words.includes("remove it in Oni Helper"))
+        if (!words.includes("the newest 500; older ones are dropped") || words.includes("remove it in Oni Helper"))
           throw Error("Retention copy is narrower than what the helper keeps");
         // expireLocked only runs on the next ask and the store holds 32 threads, so
         // an answer can wait in memory until the helper restarts. Say that.

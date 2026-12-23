@@ -147,9 +147,11 @@ test("Connect, Disconnect and the model picker leave the scroll where it was", a
   for (const row of r) assert.equal(row.after, row.before, `${row.name} moved the page from ${row.before} to ${row.after} (max ${row.max})`);
 });
 
-test("before a model is chosen the page says which one answers", async t => {
+// configured=false means ONI_HELPER_MODEL or a broken saved target; the harness the
+// helper reports then is a placeholder, so the page must not name it as the answerer.
+test("before a model is chosen the page names no placeholder answerer", async t => {
   const r = await inPage(t, `async ({ el }) => ({ text: (await el("#oni-default")).closest("section").textContent })`);
-  assert.match(r.text, /Until you choose, Oni Helper answers with Pi/);
+  assert.doesNotMatch(r.text, /answers with/);
 });
 
 test("the model picker opens under its button", async t => {
@@ -179,7 +181,9 @@ test("the polish bundle: ink heading, plain status, short retention line", async
   }`);
   assert.equal(r.removal, r.other, "the removal heading is not in ink");
   assert.ok(r.keeps.length < 220, "the retention paragraph is still long: " + r.keeps.length);
-  assert.match(r.keeps, /remove it in Oni Helper/, "it does not say where kept text is removed");
+  // Oni Helper has no way to remove one kept text: never promise one.
+  assert.match(r.keeps, /the newest 500; older ones are dropped/, "it does not say what happens past 500");
+  assert.doesNotMatch(r.keeps, /remove it/, "it promises a removal Oni Helper does not offer");
   assert.equal(r.weight, "400", "the Not installed line is bold");
 });
 

@@ -23,8 +23,9 @@ const oniHarnesses = ["ryoni", "pi", "omp"] as const;
 // the time one is left behind, so this page names them itself.
 const systemNames: Record<string, string> = { firefox: "Firefox", zen: "Zen" };
 // What the helper keeps, said once, on its own line. Shorter than the helper's own
-// payload.js line, which has the full retention rules; this one says where to remove.
-const KEEPS = "Answers stay in memory, the newest 32, and can wait there until Oni Helper restarts. Text you keep is saved on this computer with its page title and address, the newest 500, until you remove it in Oni Helper.";
+// payload.js line, which has the full retention rules. Nothing in the helper removes
+// one kept text, so this says only that the oldest drop off past 500.
+const KEEPS = "Answers stay in memory, the newest 32, and can wait there until Oni Helper restarts. Text you keep is saved on this computer with its page title and address, the newest 500; older ones are dropped.";
 
 export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
@@ -333,7 +334,6 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
         <div><h2 id="oni-default">Default model</h2>
           <p>Only Oni uses this default. Sends: your question · your selected text · site name, plus the
             chips you turn on. Nothing leaves this computer until you press Send or pick an action.</p>
-          {!prefs.configured && <p>Until you choose, Oni Helper answers with {harnessNames[prefs.harness]}.</p>}
         </div>
         {!remote && <Button size="icon-sm" variant="ghost-muted" disabled={!catalog || !!pending}
           aria-label="Refresh agents and models" title="Refresh agents and models" onClick={retry}>
