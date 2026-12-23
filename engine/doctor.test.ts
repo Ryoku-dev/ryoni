@@ -213,6 +213,9 @@ test("Doctor is added once, and stays away after the owner deletes it", async ()
   assert.match(doctor.systemPrompt, /report evidence action/);
   assert.doesNotMatch(doctor.systemPrompt, /ryoku doctor --report/);
   assert.doesNotMatch(doctor.systemPrompt, /ryoni_doctor/, "tool names stay out of Doctor's prompt");
+  // A free model once answered "the full system check (`ryoni-doctor check`)": the rule covered only what it ran.
+  assert.match(doctor.systemPrompt, /what you will do next in plain words/, "plain words cover the next step too");
+  assert.match(doctor.systemPrompt, /Never name your tools or their actions, not even in brackets/);
   assert.equal(withDoctor(first), undefined);
   const gone = normalizeWorkspace({ ...first, bots: first.bots.filter(bot => bot.id !== doctorBotId) })!;
   assert.equal(withDoctor(gone), undefined);
