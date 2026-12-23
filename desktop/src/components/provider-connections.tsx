@@ -1,11 +1,13 @@
 import {
-  ArrowUpRightIcon as ArrowUpRight, CheckIcon as Check, KeyIcon as KeyRound,
+  ArrowUpRightIcon as ArrowUpRight, CheckIcon as Check, DownloadSimpleIcon, KeyIcon as KeyRound,
   SpinnerGapIcon as LoaderCircle, PlusIcon as Plus, ArrowsClockwiseIcon as RefreshCw,
   MagnifyingGlassIcon as Search, XIcon as X,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { AgentProvider, EngineCall } from "../engine-api";
 import type { OmpAuthAccount, OmpAuthFlow, OmpAuthMethod, OmpProviderApi } from "../harness/omp/auth-api";
+import { harnessMissing } from "../harness/harness-api";
+import { useHarnesses } from "../harness/use-harnesses";
 import { ChoiceSelect } from "../ui/choice-select";
 import { Button } from "../ui/button";
 import { SettingsGroup } from "../ui/settings-group";
@@ -238,7 +240,31 @@ function AccountList({ call, providerId, refresh }: { call: EngineCall; provider
   );
 }
 
+/** OMP is not on this computer, so there are no accounts to list: offer the install and nothing else. */
+export function OmpNotInstalled({ installing, failed, install }: { installing: boolean; failed: boolean; install: () => void }) {
+  return <SettingsGroup><div className="credential-row settings-row field">
+    <span><strong>OMP is not installed</strong><small>{failed ? "OMP did not install. Try again." : "Install it to sign in to providers here."}</small></span>
+    <Button size="sm" variant="outline" disabled={installing} onClick={install}><DownloadSimpleIcon /> {installing ? "Installing…" : "Install"}</Button>
+  </div></SettingsGroup>;
+}
+
 export function ProviderConnections({ call, credentialsChanged }: { call: EngineCall; credentialsChanged?: () => void }) {
+  const { harnesses, request } = useHarnesses(call, false);
+  // Wait for the first answer so a missing OMP never gets an account lookup.
+  const [checked, setChecked] = useState(false);
+  useEffect(() => { void request({ op: "harnesses" }).catch(() => undefined).finally(() => setChecked(true)); }, [request]);
+  const [installing, setInstalling] = useState(false);
+  const [installFailed, setInstallFailed] = useState(false);
+  if (!checked) return <SettingsSkeleton />;
+  if (harnessMissing(harnesses, "omp")) return <OmpNotInstalled installing={installing} failed={installFailed} install={() => {
+    setInstalling(true);
+    setInstallFailed(false);
+    void request({ op: "harness-install", id: "omp" }).then(ok => setInstallFailed(!ok)).catch(() => setInstallFailed(true)).finally(() => setInstalling(false));
+  }} />;
+  return <Accounts call={call} credentialsChanged={credentialsChanged} />;
+}
+
+function Accounts({ call, credentialsChanged }: { call: EngineCall; credentialsChanged?: () => void }) {
   const [providers, setProviders] = useState<AgentProvider[]>();
   const [methods, setMethods] = useState<OmpAuthMethod[]>();
   const [loading, setLoading] = useState<"pending" | "ready" | "failed">("pending");
