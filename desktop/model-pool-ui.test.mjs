@@ -36,7 +36,8 @@ const look = `() => {
   const running = document.getAnimations().filter(item => flow.contains(item.effect?.target) && item.playState === "running").length;
   const svg = flow.querySelector(".pool-flow-wires");
   // each target node's middle sits on the end of its wire
-  const offsets = paths.map((path, index) => {
+  const offsets = paths.map(path => {
+    const index = Number(path.style.getPropertyValue("--hop"));
     const end = path.getPointAtLength(path.getTotalLength()), matrix = path.getScreenCTM();
     const y = end.x * matrix.b + end.y * matrix.d + matrix.f;
     const box = flow.querySelectorAll(".pool-flow-targets .pool-node")[index].getBoundingClientRect();
@@ -47,7 +48,7 @@ const look = `() => {
   return { flow: true, visible: flow.getClientRects().length > 0 && !flow.closest("details:not([open])"), paths: paths.length,
     served: served?.getAttribute("data-provider"), running, offsets: Math.max(...offsets),
     overlap: source.right > wires.left + 1 || wires.right > targets.left + 1 || targets.right > outer.right + 1,
-    source: flow.querySelector(".pool-flow-source").textContent };
+    source: flow.querySelector(".pool-flow-source").textContent, last: paths.at(-1)?.getAttribute("data-state") };
 }`;
 
 const shots = process.env.POOL_SHOTS ? JSON.stringify(process.env.POOL_SHOTS) : "null";
@@ -90,16 +91,23 @@ test("Models shows the provider flow without a click, and draws the served wire 
   assert.equal(result.rest.offsets <= 1, true, `nodes sit on their wires (off by ${result.rest.offsets}px)`);
   assert.equal(result.rest.overlap, false);
   assert.match(result.rest.source, /Ryoni/);
+  assert.equal(result.rest.last, "served", "the served wire is painted over the others");
   assert.ok(result.drawing?.includes("pool-draw"), `the served wire draws itself (${result.drawing})`);
   assert.ok(result.drawing?.includes("pool-flash"), "the skipped provider flashes");
   assert.equal(result.after.served, "groq");
   assert.equal(result.after.running, 0, "at rest again after the pulse");
 });
 
-test("reduced motion shows the served wire with no animation", async t => {
+// Ryoku's own switch and the system setting each turn the draw off.
+for (const [how, setup] of [["Ryoku's setting", `await read(() => document.documentElement.setAttribute("data-ryoku-reduced-motion", ""));`],
+  ["the system setting", `web.debugger.attach();
+    await web.debugger.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+    if (!await read(() => matchMedia("(prefers-reduced-motion: reduce)").matches)) throw new Error("reduced motion not emulated");`]])
+test(`reduced motion from ${how} shows the served wire with no animation`, async t => {
   const result = await runFixture(t, { name: "pool-flow-still", fixture, script: `
     await wait(900);
-    await read(() => { document.documentElement.setAttribute("data-ryoku-reduced-motion", ""); window.poolStep = 1; });
+    ${setup}
+    await read(() => { window.poolStep = 1; });
     const still = await read(() => new Promise(resolve => { const end = Date.now() + 6000; const tick = () => {
       if (Date.now() > end) return resolve(null);
       const served = document.querySelector(".pool-flow path[data-state=served]");

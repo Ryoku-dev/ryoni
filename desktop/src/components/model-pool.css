@@ -31,7 +31,7 @@
 /* the routing diagram under the ready line: a faint glow where requests leave Ryoni */
 .pool-flow-panel {
   display: grid; gap: 12px; padding: 13px 16px 15px; container-type: inline-size;
-  background: radial-gradient(70% 120% at 0% 60%, color-mix(in srgb, var(--signal-wash) 70%, transparent), transparent 70%);
+  background-image: radial-gradient(70% 120% at 0% 60%, color-mix(in srgb, var(--signal-wash) 70%, transparent), transparent 70%);
 }
 .pool-flow-caption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; color: var(--muted); font-size: 12px; line-height: 1.5; font-variant-numeric: tabular-nums; }
 .pool-flow-caption strong { color: var(--ink); font-weight: 600; }
@@ -69,7 +69,8 @@
 .pool-node[data-you] .pool-initial { background: var(--paper); color: var(--ink); }
 .pool-node[data-ghost] { color: var(--muted); border-style: dashed; padding-inline: 10px; }
 .pool-node[data-state=cooling] { color: var(--muted); border-style: dashed; }
-.pool-node[data-skipped] { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--danger); }
+.pool-node[data-skipped] { color: var(--muted); }
+.pool-node[data-skipped] .pool-node-name { text-decoration: line-through; text-decoration-color: var(--danger); }
 .pool-node[data-served] { border-color: var(--signal); box-shadow: 0 0 0 3px var(--signal-wash); color: var(--ink); }
 .pool-more { margin-inline-start: 6px; color: var(--muted); font-size: 12px; }
 .pool-initial {

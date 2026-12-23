@@ -207,7 +207,6 @@ export function EmberRow({ on, problem, busy, change }: { on: boolean; problem?:
 
 // Ryoni on the left, the providers on the right, one wire each: the wire of the provider that
 // answered the newest request draws itself once, the ones it skipped flash. At rest nothing moves.
-/** One wire from Ryoni to each provider it tries; the newest request's wire is the served one. */
 function PoolFlow({ members, latest, fresh }: { members: PoolMemberStatus[]; latest?: PoolLogEntry; fresh: boolean }) {
   const rows = members.slice(0, 7), row = 34, height = Math.max(1, rows.length) * row;
   const failed = new Set(latest?.attempts.filter(item => typeof item.status !== "number" || item.status >= 300).map(item => item.provider));
@@ -223,7 +222,8 @@ function PoolFlow({ members, latest, fresh }: { members: PoolMemberStatus[]; lat
   return <>{caption}<div className="pool-flow" data-fresh={fresh || undefined} aria-label="Providers in the order Ryoni tries them" style={{ "--rows": rows.length } as React.CSSProperties}>
     <div className="pool-flow-source">{source}</div>
     <svg className="pool-flow-wires" viewBox={`0 0 100 ${height}`} preserveAspectRatio="none" aria-hidden="true">
-      {rows.map((member, index) => {
+      {/* the served wire is painted last so the others never cross over it */}
+      {rows.map((member, index) => ({ member, index })).sort((a, b) => Number(a.member.id === latest?.provider) - Number(b.member.id === latest?.provider)).map(({ member, index }) => {
         const y = index * row + row / 2, mid = height / 2;
         const state = latest?.provider === member.id ? "served" : failed.has(member.id) ? "skipped" : member.state;
         return <path key={member.id} d={`M0 ${mid} C 55 ${mid}, 45 ${y}, 100 ${y}`} data-state={state} data-provider={member.id} data-direct={member.direct || undefined}
