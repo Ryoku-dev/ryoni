@@ -25,7 +25,9 @@ export const busySkip = (timed: boolean | undefined, error: string | undefined) 
 export function runOrigin(work?: { task: Task; routine?: unknown; timed?: boolean; inbound?: boolean }) {
   if (!work) return {};
   if (work.inbound) return { run: "connector" as const };
-  return work.timed && work.routine ? { run: "scheduled" as const, routine: work.task.title } : { run: "manual" as const };
+  if (!work.routine) return { run: "manual" as const };
+  // Run now is the owner's own start, but its answer still belongs to the automation and says so.
+  return { run: work.timed ? "scheduled" as const : "manual" as const, routine: work.task.title };
 }
 
 export function runnableTask(workspace: Workspace, task: Task) {

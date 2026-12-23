@@ -1,6 +1,6 @@
 import type { UserTimer } from "../bot-automation-api";
 import { occursOn, routineTime } from "../lib/calendar";
-import type { Bot, Routine, Task } from "../model";
+import type { Bot, Routine, Run, Task } from "../model";
 import { timerCalendarTime, timerHappensOn } from "./bot-timer";
 
 export type ScheduleEntry = { bot: Bot; title: string; key: string } & (
@@ -54,4 +54,18 @@ export function nextScheduled(entries: readonly ScheduleEntry[]) {
     const at = entry.routine?.nextAt ?? entry.timer?.nextAt;
     return at && scheduleState(entry) === "Enabled" ? [{ entry, at }] : [];
   }).sort((a, b) => a.at - b.at || a.entry.title.localeCompare(b.entry.title));
+}
+
+/**
+ * A Retry starts the task without its routine, so its run carries no routineId. A run counts when it
+ * has one or its task belongs to a routine, and only the newest run of each task is listed.
+ */
+export function recentRoutineRuns(runs: readonly Run[], routines: readonly Routine[], botFilter?: string) {
+  const taskIds = new Set(routines.map(routine => routine.taskId));
+  const newest = new Map<string, Run>();
+  for (const run of runs) {
+    if ((!run.routineId && !taskIds.has(run.taskId)) || (botFilter && run.botId !== botFilter)) continue;
+    if (run.at > (newest.get(run.taskId)?.at ?? -1)) newest.set(run.taskId, run);
+  }
+  return [...newest.values()].sort((a, b) => b.at - a.at);
 }

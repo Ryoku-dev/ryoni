@@ -8,7 +8,7 @@ import { ChoiceSelect } from "../ui/choice-select";
 import type { UserTimer } from "../bot-automation-api";
 import { RoutineWeek } from "./routine-week";
 import { RoutineAgenda, type AgendaView, type ScheduleActions } from "./routine-agenda";
-import { scheduleEntries, scheduleState, scheduleTime, scheduledOn, type ScheduleEntry } from "./routine-entries";
+import { recentRoutineRuns, scheduleEntries, scheduleState, scheduleTime, scheduledOn, type ScheduleEntry } from "./routine-entries";
 
 const views: CalendarView[] = ["Month", "Week", "Day"];
 const weekdayFormat = new Intl.DateTimeFormat(undefined, { weekday: "short" });
@@ -59,8 +59,7 @@ export function RoutineCalendar({ bots, botFilter, filterByBot, routines, tasks,
     showDate(date);
     actions.add(date, time);
   };
-  const recent = recentRuns.filter(run => !!run.routineId && (!botFilter || run.botId === botFilter))
-    .sort((a, b) => b.at - a.at).slice(0, 6).flatMap(run => {
+  const recent = recentRoutineRuns(recentRuns, routines, botFilter).slice(0, 6).flatMap(run => {
       const bot = visibleBots.find(item => item.id === run.botId);
       const task = tasks.find(item => item.id === run.taskId);
       return bot && task ? [{ run, botName: bot.name, title: task.title }] : [];

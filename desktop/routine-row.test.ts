@@ -2,7 +2,7 @@
 import "./sidebar-dom-stub";
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { nextScheduled, scheduleEntries, scheduleState } from "./src/components/routine-entries";
+import { nextScheduled, recentRoutineRuns, scheduleEntries, scheduleState } from "./src/components/routine-entries";
 import { routineRowWords, routineState, unsavedRoutine, workTasks } from "./src/lib/bot-routines";
 import type { Bot, Routine, Run, Task } from "./src/model";
 
@@ -54,4 +54,11 @@ test("a routine row of a paused bot says Paused, and a live one names its next r
   assert.match(routineRowWords(live, []), / · next /);
   assert.doesNotMatch(routineRowWords(live, [], true), /next/, "a paused bot has no next run to promise");
   assert.doesNotMatch(routineRowWords(routine, []), /next/);
+});
+
+test("Recent runs shows the newest run of a routine's task, so a good Retry replaces the failure", () => {
+  const failed = run("old", 1_000, { failed: true }), retried = run("new", 2_000, { routineId: undefined });
+  const other = run("o", 1_500, { taskId: "t9", routineId: undefined });
+  assert.deepEqual(recentRoutineRuns([failed, retried, other], [routine]).map(item => item.id), ["new"]);
+  assert.deepEqual(recentRoutineRuns([failed, retried], [routine], "nobody"), []);
 });

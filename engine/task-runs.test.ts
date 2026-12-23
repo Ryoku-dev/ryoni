@@ -97,6 +97,7 @@ test("a routine that found the bot mid-turn skips with a note", () => {
 test("a routine's answer names the routine it came from", () => {
   const routine = { ...newRoutine(worker.id), taskId: task.id };
   assert.deepEqual(runOrigin({ task, routine, timed: true }), { run: "scheduled", routine: "Check the links" });
+  assert.deepEqual(runOrigin({ task, routine }), { run: "manual", routine: "Check the links" }, "Run now still names its automation");
   assert.deepEqual(runOrigin({ task }), { run: "manual" }, "a run the owner started is not from the schedule");
   assert.deepEqual(runOrigin({ task, inbound: true }), { run: "connector" });
   assert.deepEqual(runOrigin(undefined), {});
