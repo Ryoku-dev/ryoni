@@ -5,7 +5,7 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { EngineCall } from "../../engine-api";
 import { providerName } from "../../model";
 import type { OmpChatModel, OmpModelRow } from "../../chat/chat-api";
-import { emberPlanPage, harnessNames, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
+import { emberPlanPage, harnessMissing, harnessNames, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { openSetupNext, setupHarnesses } from "../../harness/harness-setup";
 import { Button } from "../../ui/button";
@@ -91,6 +91,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   const { harnesses } = useHarnesses(call, open);
   const rail = settingsMenu?.choices ?? harnesses.filter(row => row.installed && row.enabled || row.id === inUse).map(row => row.id);
   const shown = harnesses.find(row => row.id === harness);
+  // Asking a missing OMP for models only makes the engine report that it could not start.
+  const ompGone = harnessMissing(harnesses, "omp");
   const providers = harness === "omp" ? ompProviders : [...new Set(shown?.models.map(row => row.provider))];
   const configurableModel = !!modelEffort;
   const inSettings = !!settingsMenu;
@@ -113,7 +115,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   useEffect(() => {
     if (!open) return;
     let live = true;
-    if (!forHarness || forHarness === "omp") void call({ op: "providers" }).then(data => {
+    if (!ompGone && (!forHarness || forHarness === "omp")) void call({ op: "providers" }).then(data => {
       if (live) setOmpProviders(data?.providers?.filter(item => item.connected && item.modelCount > 0).map(item => item.id) ?? []);
     });
     setQuery("");
@@ -123,7 +125,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
     setTotal(0);
     setHarness(initialHarness);
     return () => { live = false; };
-  }, [open, call, initialHarness, forHarness]);
+  }, [open, call, initialHarness, forHarness, ompGone]);
 
   const initialCursor = useEffectEvent((available: OmpModelRow[]) => {
     const matchModel = inSettings || (forHarness && modelId);
@@ -133,6 +135,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
 
   useEffect(() => {
     if (!open) return;
+    if (harness === "omp" && ompGone) { setRows([]); setTotal(0); setFailed(false); setLoading(false); return; }
     let live = true;
     setLoading(true);
     const timer = window.setTimeout(() => {
@@ -149,7 +152,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
       });
     }, query ? 145 : 0);
     return () => { live = false; clearTimeout(timer); };
-  }, [call, chatId, harness, inUse, open, provider, query, separateTerms]);
+  }, [call, chatId, harness, inUse, open, provider, query, separateTerms, ompGone]);
 
   useEffect(() => {
     if (inSettings && rows.length) {
@@ -173,7 +176,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   }, [open, harness, providers.join(","), measureFilters]);
 
   useEffect(() => {
-    if (!open || !configurableModel || !modelProvider || !modelId) return;
+    if (!open || !configurableModel || !modelProvider || !modelId || (inUse === "omp" && ompGone)) return;
     let live = true;
     void call({ op: "omp-model-picker", harness: inUse, query: `${modelProvider}/${modelId}`, limit: 5 }).then(data => {
       if (!live) return;
@@ -181,7 +184,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
       if (match) setSelectedRow({ ...match, harness: inUse });
     });
     return () => { live = false; };
-  }, [call, open, configurableModel, inUse, modelProvider, modelId]);
+  }, [call, open, configurableModel, inUse, modelProvider, modelId, ompGone]);
 
   useEffect(() => {
     if (!open || inline || placement !== "bottom") return;

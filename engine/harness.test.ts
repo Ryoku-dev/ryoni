@@ -246,8 +246,8 @@ test("a turn whose agent cannot start says it in one plain sentence", async () =
   try {
     const cause = await openOmp(root).then(() => undefined, error => error as Error);
     assert.ok(cause, "a missing agent program fails the open instead of hanging it");
-    assert.doesNotMatch(cause!.message, /\bOMP\b|\bPATH\b/, "the owner is not sent a tool name or a shell path");
-    assert.match(cause!.message, /could not start/i);
+    assert.doesNotMatch(cause!.message, /\bPATH\b/, "the owner is not sent a shell path");
+    assert.equal(cause!.message, "OMP could not start.", "it names the agent that failed, not Ryoni's own");
   } finally { process.env.PATH = previousPath; await rm(empty, { recursive: true, force: true }); }
 });
 

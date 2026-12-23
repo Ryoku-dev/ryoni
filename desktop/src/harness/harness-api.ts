@@ -129,3 +129,7 @@ export interface HarnessReply {
   acpAgents?: AcpAgent[];
   acpRegistry?: AcpRegistryEntry[];
 }
+
+/** True once the harness list is known and this agent is not on the computer. Unknown is not missing. */
+export const harnessMissing = (rows: readonly { id: string; installed: boolean }[], id: HarnessId) =>
+  rows.some(row => row.id === id && !row.installed);
