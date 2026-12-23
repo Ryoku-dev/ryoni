@@ -74,7 +74,7 @@ const harmless = new Set(("search find filter filters sort next previous prev ba
   "color colour text highlight align left right center centre justify list bulleted numbered bullet indent outdent link image picture photo photos file files folder attach attachment attachments browse choose select selection all none deselect insert " +
   "table chart row column cell zoom in out fit full screen fullscreen play mute unmute volume settings options preferences help info about details learn read expand collapse new tab page first last home top bottom up down refresh reload compose inbox messages results rename painter export download " +
   "calendar date time today day month year pick emoji sticker gif format formatting password to cart basket bag wishlist favourites favorites increase decrease quantity plus minus map language sidebar navigation panel window item items the a an my your this it not now later got " +
-  "load thanks note notes pdf csv docx xlsx png jpg mp3 mp4 adult adults child children infant infants room rooms guest guests night nights economy departure arrival january later " +
+  "load note notes pdf csv docx xlsx png jpg mp3 mp4 adult adults child children infant infants room rooms guest guests night nights economy departure arrival january later " +
   "red blue green black white grey gray yellow orange purple pink brown beige navy gold silver light dark mode theme size sizes small medium large xs s m l xl xxl xxxl one regular tall short slim width length inch cm mm kg eu uk us " +
   "reviews rating ratings specification specifications specs description overview summary details shipping returns delivery stock price prices newest oldest popular relevance relevant trending latest recent featured related similar recommended rated best lowest highest high low " +
   "video videos music song songs audio track tracks album playlist queue shuffle repeat rewind forward backward speed quality captions subtitles transcript theater theatre miniplayer picture-in-picture seconds loop lyrics gallery slideshow slide slides thumbnail carousel " +
@@ -109,6 +109,15 @@ function sendsNothing(name: string) {
   if (/[$€£¥₹]/.test(text) || /^list (?:it|this|that|your|my|the|an?|now|items?|for)(?!\p{L})/u.test(text) || /^(?:choose|select|pick) /.test(text) && doesMore.test(text) || /^(?:all in|pick up|on|off|freeze|(?:open|go) (?:long|short))$/.test(text)) return false;
   return words ? words.every(word => harmless.has(word)) : /^[\d\s:.,/-]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
 }
+// "Write a message", "Message Ana"; "Message", "Your message" and "Message body" stand in forms and mails
+const chatBox = /^aa$|^(?!(?:(?:your|ihre|deine|votre|tu|su|il tuo|sua|ваше) )?(?:message|nachricht|mensaje|mensagem|messaggio|сообщение)(?:\W*$|\s*\(| (?:body|text|content|subject|list)))(?=.*\s).*(?:messag|\bchat\b|mensaje|mensagem|nachricht|сообщени)|(?:输入|发送|送|入力|입력).*(?:消息|訊息|メッセージ|메시지)|(?:消息|訊息|メッセージ|메시지).*(?:输入|发送|送|入力|입력)/iu;
+// In a chat "Got it", "Later" and "Tuesday" are ready-made answers that go out at once. Only what works the window is left.
+const chatWords = new Set(("search find filter filters menu main more less show hide open view preview edit copy cut paste undo redo bold italic underline strikethrough font text highlight list bulleted numbered bullet link image picture photo photos file files folder attach attachment attachments browse insert table code " +
+  "zoom in out full screen fullscreen play pause mute unmute volume settings options preferences help info about details read expand collapse new tab window panel sidebar navigation page top bottom refresh reload compose inbox message messages mail email results download calendar date time emoji sticker gif format formatting " +
+  "close back next previous cancel dismiss toggle scroll down up to the a an your this and as mark all thread threads channel channels profile user avatar notifications activity feed home explore library history bookmarks theme dark light mode exit track item items for of by sort older newer").split(" "));
+const worksChat = (name: string) => { const words = name.toLowerCase().match(/[\p{L}\p{M}]+/gu); return !!words?.every(word => chatWords.has(word)) || !words && /^\W?[×✕✖+−–\-⋯⋮☰]$/u.test(name.trim()); };
+// the same where only a picture says it, and a name in the list of chats looks no different
+const replied = /(?<![\p{L}])(?:thanks?|thank you|thx|yes|yeah|yep|no|nope|ok|okay|sure|good|great|perfect|cool|awesome|nice|got it|on my way|will do|agreed|me too|maybe|later|sorry|congrat\p{L}*|see you|sounds|of course|no problem|you too|haha|lol|hi|hello|bye|danke|gerne|ja|nein|merci|oui|gracias|vale|sí|grazie|obrigad[oa]|sim|спасибо|да|нет|хорошо)(?![\p{L}])|谢谢|好的|ありがとう|了解|はい|감사|네/iu;
 // An address that does something when it is opened, as the link in a mail does. A long run of words is a title.
 const acts = /^(?:unsub|unsubscribe|subscribe|activate|follow|unfollow|block|deploy|optout|optin|vote|upvote|downvote|delete|remove|destroy|erase|wipe|trash|revoke|deactivate|confirm|approve|accept|authori[sz]e|logout|logoff|signout|cancel|pay|buy|purchase|donate|send|submit|publish|transfer|reboot|restart|shutdown|poweroff|reset|uninstall|verify|refund|rsvp|closeaccount|withdraw|redeem)$/i;
 const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
@@ -328,6 +337,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const hand = (what: string, on?: Control): Risk => ({ hand: `${what} ${where}`, on });
   const listed = now.look.controls.some(c => c.role !== "screen text");
   const inChat = chatApp.test(front?.app ?? "") || browserApp.test(front?.app ?? "") && webChat.test(front?.title ?? "");
+  const chats = inChat || now.look.controls.some(c => takesText(c) && chatBox.test(c.name?.trim() ?? ""));
   const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && (c.name ?? "").length < 120 && (passwords.test(c.name ?? "") || drawnSecret.test(c.name ?? "")));
   const inField = now.focused && takesText(now.focused);
   // one drawn in a page, as VS Code and web consoles have, is a text field to the outside
@@ -521,7 +531,10 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (!control && !label.trim()) return { refuse: 'Say what is at that point: click 640,360 "Save button".' };
   // a box to tick or a field to type in does nothing yet; a switch works at once, and some buttons that stay down are listed as boxes
   const works = control && /check|radio|switch|toggle/.test(control.role) && (destroying(control.name?.trim() ?? "") || reaching(control.name?.trim() ?? "") || (control.name ?? "").trim().split(/\s+/).length < 3 && riskWord(control.name));
-  if (control && !works && (takesText(control) || /check|radio|tab$|combo/.test(control.role) || /switch|toggle/.test(control.role) && !riskWord(control.name) && !page)) return undefined;
+  // the choices of a poll count at once
+  if (page && /^radio/.test(control?.role ?? "") && now.look.controls.some(c => (c.name ?? "").length < 60 && /\d\s+votes?\b|\bpoll\b/i.test(c.name ?? ""))) return hand(`Choose “${short(control!.name)}”`, control);
+  const pageAt = now.look.controls.findIndex(c => c.role === "document web");
+  if (control && !works && (takesText(control) || /check|radio|tab$|combo/.test(control.role) && !(page && /menu item/.test(control.role)) && !(/tab$/.test(control.role) && pageAt >= 0 && placeOf(now.look, control) > pageAt && riskWord(control.name)) || /switch|toggle/.test(control.role) && !riskWord(control.name) && !page)) return undefined;
   // a page is called what its window is, which says nothing about the point in it
   if (control?.role === "document web") control = undefined;
   // an icon or a heading in a button presses the button
@@ -556,6 +569,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
   if (risky || [name, label].some(text => /\w\.\w+[/?#]|:\/\//.test(text) && actingAddress(text))) return press(`Press ${says}`);
   if (control && option(now.look, control)) return undefined;
+  // who may see it changes with the line itself
+  if (page && /menu item/.test(control?.role ?? "") && /^(?:public(?:ly .*)?|everyone|unlisted|any(?:one|body)(?: .*)?)$/i.test(name.trim())) return press(`Press ${says}`);
   if (!control && now.unread) return press(`Press ${says}`);
   // where a click only puts the caret, whatever was typed before
   const ground = (undoes.test(front?.app ?? "") || webEditor(now.look, front?.title)) && /\b(?:canvas|sheet|page|background|map|cell|drawing|scene|timeline|document|paragraph|margin|empty|blank)\b/i.test(label);
@@ -574,7 +589,12 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     return press(`Press ${label && label !== name ? `“${short(label)}”` : says}`);
   const start = now.look.controls.findIndex(c => c.role === "document web"), inBrowser = browserApp.test(front?.app ?? "") && !!control && start >= 0, inPage = inBrowser && placeOf(now.look, control!) > start;
   // a browser's own Forward sends nothing
-  if ((now.typed || filled || page && !listed) && answers.test(name.trim()) && !(inBrowser && !inPage)) return press(`Press ${says}`);
+  if ((now.typed || filled || page && !listed) && answers.test(name.trim()) && !(inBrowser && !inPage) && !fileApp.test(front?.app ?? "")) return press(`Press ${says}`);
+  // Go and Visit open what stands in the bar
+  const to = inBrowser && !inPage && !/tab$|bar$|^(?:panel|frame|section)$/.test(control!.role) && !/^(?:back|forward|reload|refresh|stop|close|minimi[sz]e|maximi[sz]e|new tab|clear)\b/i.test(name.trim()) ? [addressBar(now.look)?.value, now.typed].find(address => actingAddress(address)) : undefined;
+  if (to) return press(`Press ${says} to open ${whole(to, 200)}`);
+  if (chats && !(inBrowser && !inPage) && !(!page && /menu item/.test(control?.role ?? "")) && (listed ? (/button|image|menu item/.test(control?.role ?? "")) && !!name.trim() && !worksChat(name) && !(opensReply.test(name.trim()) && !now.typed && !filled)
+    : control?.role === "screen text" && !place && !worksChat(name) && (replied.test(name) || lowInChat(now.look, control)))) return press(`Press ${says}`);
   // a paper plane is often only an image or a row of the page, with a name of its own or none
   const rests = /^(?:image|icon|canvas|tool bar|status bar|panel|section|label|static)$/.test(control?.role ?? ""), item = /item|cell/.test(control?.role ?? "");
   if ((now.typed || filled) && !presses && (rests || item) && !undoes.test(front?.app ?? "") && (!control!.name?.trim() || (rests && (page || inChat) && !/^(?:label|static|section|panel)$/.test(control!.role) || /^(?:\P{L}+|.{0,20}\b(?:arrow|plane|submit|icon)\b.{0,10})$/iu.test(control!.name.trim())) && !sendsNothing(control!.name))) return press(`Press ${says}`);
@@ -585,7 +605,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const said = (control?.name?.trim() || inside?.name || name).trim(), follows = /link/.test(control?.role ?? ""), words = !listed && !place;
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
-  if (page && presses && filled && (finishes.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
+  if (page && presses && filled && (finishes.test(said) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
   if (page && !now.look.cut && presses && !now.typed && !filled && opensReply.test(said) && !now.look.controls.some(c => takesText(c) && !!c.value?.trim() && !searching(c))) return undefined;
   if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || follows && cuts.test(said) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
     || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said) && !onlyConsent(now.look, said)
@@ -621,6 +641,8 @@ const takesText = (control: Control) => !/(?<!spin )button|link|menu/.test(contr
 const pressable = (control: Control) => /(?<!spin )button|link|menu item/.test(control.role) || control.role === "screen text" && (control.name ?? "").trim().split(/\s+/).length < 4;
 const asksYes = /[([]\s*y(?:es)?\s*[/|]\s*n(?:o)?|\by(?:es)?\/n(?:o)?\b|are you sure|press (?:any key|y\b)|\(y(?:es)? or no?\b/i;
 
+/** Right of the list of chats and below the middle, where the answers to pick from stand. */
+const lowInChat = (look: Look, { box }: Control) => { const [x, y, w, h] = look.box ?? [0, 0, look.width, look.height]; return !!box && box[0] > x + w * 0.35 && box[1] > y + h * 0.5; };
 const placeOf = (look: Look, control: Control) => look.controls.findIndex(c => c === control || !!c.ref && c.ref === control.ref && c.name === control.name);
 /** A choice of an open list of a form, which browsers list as a menu. */
 function option(look: Look, control: Control) {
