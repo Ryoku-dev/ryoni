@@ -9,6 +9,7 @@ import { environmentStorageKey } from "../../ssh-environment-api";
 import { Button } from "../../ui/button";
 import { HarnessMark } from "../../ui/harness-mark";
 import type { BotCharacter } from "../../bot-characters";
+import type { Permission } from "../../model";
 import { BotPortrait } from "../../ui/bot-portrait";
 import "./new-chat.css";
 
@@ -85,14 +86,33 @@ export function useNewChat(call: EngineCall, active: boolean) {
 }
 
 const crew: BotCharacter[] = ["star", "sprout", "crown", "book", "chat"];
-export function NewChatArt({ draft }: { draft?: (text: string) => void }) {
+const firstSendKey = "ryoni.first-message-sent";
+/** The welcome is for the first new chat only: once a message has gone out it never shows again. */
+export const welcomed = () => { try { return localStorage.getItem(firstSendKey) === "1"; } catch { return false; } };
+export const markWelcomed = () => { try { localStorage.setItem(firstSendKey, "1"); } catch { /* It shows once more. */ } };
+
+const accessWords: Record<Permission | "default", string> = {
+  full: "Full access means it can use your files and run commands without asking each time.",
+  ask: "It asks before it uses your files or runs commands.",
+  "read-only": "It can only read.",
+  default: "Its access follows your Ryoni settings.",
+};
+const examples = {
+  ryoku: ["What look is my desktop using?", "Where can I change my keyboard shortcuts?", "How can you help me with a project?"],
+  other: ["What can you do on this computer?", "Help me write a short email.", "How can you help me with a project?"],
+};
+
+/** The welcome says only what is true now: free models when the pool has one answering, the chat's real access. */
+export function NewChatArt({ draft, ryoku, pool, access = "default" }: {
+  draft?: (text: string) => void; ryoku?: boolean; pool?: { ready: boolean; keyless?: boolean }; access?: Permission | "default";
+}) {
+  const free = pool?.ready ? pool.keyless ? " Free models are on, so you need no key." : " Free models are on." : "";
   return <div className="new-chat-intro">
     <div className="new-chat-crew">{crew.map(character => <BotPortrait key={character} character={character} animate />)}</div>
     <h2>{draft ? "Welcome to Ryoni" : "What are we working on?"}</h2>
-    {draft && <p className="new-chat-about">Ryoni is an assistant that works on your computer. Free models are on, so you need no key.
-      Full access means it can use your files and run commands without asking each time. You can change that below.</p>}
+    {draft && <p className="new-chat-about">Ryoni is an assistant that works on your computer.{free} {accessWords[access]} You can change that below.</p>}
     {draft && <ol className="new-chat-welcome" aria-label="Try a question">
-      {["What look is my desktop using?", "Where can I change my keyboard shortcuts?", "How can you help me with a project?"].map(text =>
+      {examples[ryoku ? "ryoku" : "other"].map(text =>
         <li key={text}><Button type="button" variant="ghost-muted" size="sm" onClick={() => draft(text)}>{text}</Button></li>)}
     </ol>}
   </div>;

@@ -39,10 +39,11 @@ export const poolMissing = { free: "Turn on a free provider below. Some need no 
   auto: "Turn on a free provider and a paid provider" } as const;
 
 /** The line at the top of the page: Ryoni works with nothing added, or the real reason it does not. */
-export function poolReadiness(members: PoolMemberStatus[]): { ready: boolean; text: string } {
+export function poolReadiness(members: PoolMemberStatus[]): { ready: boolean; text: string; keyless?: boolean } {
   const free = members.filter(member => member.tier === "free");
   const live = free.filter(member => member.state === "ready");
-  if (live.length) return { ready: true, text: `Ryoni is ready. Free models are on.${live.some(member => member.keyless ?? catalog.get(member.id)?.keyless) ? " No key needed." : ""}` };
+  const keyless = live.some(member => member.keyless ?? catalog.get(member.id)?.keyless);
+  if (live.length) return { ready: true, keyless, text: `Ryoni is ready. Free models are on.${keyless ? " No key needed." : ""}` };
   if (free.some(member => member.state === "cooling")) return { ready: false, text: "Free models are resting after errors or a rate limit. They come back on their own." };
   if (free.some(member => member.state === "rejected")) return { ready: false, text: "A free provider refused its key. Check the key below." };
   return { ready: false, text: `No free model is answering. ${poolMissing.free}` };

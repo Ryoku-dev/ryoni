@@ -4,7 +4,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { NewChatArt } from "./src/components/chat/new-chat";
+import { markWelcomed, NewChatArt, welcomed } from "./src/components/chat/new-chat";
 import { pickerRows } from "./src/components/chat/model-picker";
 import { poolReadiness } from "./src/components/model-pool";
 import { AutoOffer, botStartModel } from "./src/components/model-fields";
@@ -15,14 +15,38 @@ import type { PoolMemberStatus } from "./src/harness/pool-api";
 import type { OmpModelRow } from "./src/chat/chat-api";
 
 test("a first new chat explains Ryoni on every desktop, and the empty-chat heading stays plain", () => {
-  const first = renderToStaticMarkup(createElement(NewChatArt, { draft: () => {} }));
+  const first = renderToStaticMarkup(createElement(NewChatArt, { draft: () => {}, ryoku: true, pool: { ready: true, keyless: true }, access: "full" }));
   assert.match(first, /Welcome to Ryoni/u);
-  assert.match(first, /Free models are on[^<]*no key/iu, "says free models need no key");
+  assert.match(first, /Free models are on[^<]*no key/iu, "says free models need no key when a keyless one answers");
   assert.match(first, /Full access/u, "says what Full access means");
-  assert.match(first, /What look is my desktop using\?/u, "keeps the example prompts");
+  assert.match(first, /What look is my desktop using\?/u, "keeps the Ryoku example prompts on Ryoku");
   assert.match(renderToStaticMarkup(createElement(NewChatArt, {})), /What are we working on\?/u);
   const chats = readFileSync("src/components/chat/chats.tsx", "utf8");
   assert.doesNotMatch(chats, /desktopWelcome/u, "the welcome is not limited to the Ryoku desktop");
+});
+
+test("the welcome claims only what is true: the pool's state, the chat's access, and examples for this device", () => {
+  const html = (props: object) => renderToStaticMarkup(createElement(NewChatArt, { draft: () => {}, ...props }));
+  assert.doesNotMatch(html({ access: "full" }), /Free models/u, "no pool answer, no free-model claim");
+  assert.doesNotMatch(html({ pool: { ready: false } }), /Free models/u, "a pool with no free model answering makes no claim");
+  assert.doesNotMatch(html({ pool: { ready: true, keyless: false } }), /no key/iu, "a free model that needs a key makes no key promise");
+  const ask = html({ access: "ask" });
+  assert.doesNotMatch(ask, /Full access/u, "a chat on Ask does not read as Full access");
+  assert.match(ask, /asks before/u);
+  assert.match(html({}), /follows your Ryoni settings/u);
+  const other = html({ ryoku: false });
+  assert.doesNotMatch(other, /desktop using|keyboard shortcuts/u, "no Ryoku-only examples off Ryoku");
+  assert.equal([...other.matchAll(/<li>/gu)].length, 3);
+});
+
+test("the welcome shows until the first message is sent, then never again", () => {
+  const store = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => store.set(key, value) } });
+  assert.equal(welcomed(), false);
+  markWelcomed();
+  assert.equal(welcomed(), true);
+  const chats = readFileSync("src/components/chat/chats.tsx", "utf8");
+  assert.match(chats, /composing && firstChat \?/u, "the chat view only passes the welcome while no message has gone out");
 });
 
 const row = (provider: string, id: string): OmpModelRow => ({ provider, id, name: id } as OmpModelRow);

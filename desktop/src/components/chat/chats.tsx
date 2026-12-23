@@ -63,7 +63,7 @@ import { chatIsRyoniOwn, DeleteChats } from "./delete-chats";
 import { AgentTranscript } from "./agent-transcript";
 import type { OmpWorkspacePort } from "../../projects/workspace-api";
 import { AgentRow, OmpConversationDetails } from "./conversation-details";
-import { HarnessMenu, NewChatArt, useNewChat } from "./new-chat";
+import { HarnessMenu, markWelcomed, NewChatArt, useNewChat, welcomed } from "./new-chat";
 import { ModelPicker } from "./model-picker";
 import { DiffNumbers, OmpWorkspaceStatusStrip } from "../projects/workspace-status";
 import type { OmpWorkspaceStatus } from "../../projects/workspace-api";
@@ -79,6 +79,8 @@ import { LiveTurnStatus } from "../live-turn-status";
 import { agentBrowserTab, useVisualAutoOpen, VisualSurface } from "../visual-workspace";
 import type { ConversationApproval } from "../../conversation-tools-api";
 import { RouteLabel } from "../../ui/route-label";
+import { poolReadiness } from "../model-pool";
+import type { PoolReply } from "../../harness/pool-api";
 import "./chats.css";
 
 type Dialog = "rename" | "history" | "shortcuts" | "clear" | "copy";
@@ -110,11 +112,12 @@ function remember(id: string, { messages, usage, model, thinking, levels, todoPh
   if (recentChats.size > 12) recentChats.delete(recentChats.keys().next().value!);
 }
 
-export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, asked, onApproved, approvedGuestView, companionCard }: {
+export function OmpChatsView({ call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, asked, onApproved, approvedGuestView, companionCard, ryoku }: {
   call: EngineCall; selected: string; select: (id: string) => void; newChat: boolean; newChatStarted: () => void; linkedChat?: Extract<RyoniLaunchTarget, { kind: "omp" }>; clearLinkedChat: (id: undefined) => void;
   schedule: () => void; onProject: (path?: string) => void; onSettings: (section: string) => void; bots: BotSidebarActions; waitingForApproval: boolean; asked: ConversationApproval[]; onApproved: (approval: ConversationApproval) => void;
   approvedGuestView?: ConversationApproval;
   companionCard?: ReactNode;
+  ryoku?: boolean;
 }) {
   const [chats, setChats] = useState<OmpChat[]>();
   const [forgeView, setForgeView] = useState<ForgeKind | "projects">();
@@ -132,6 +135,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const [creating, setCreating] = useState(false);
   // The first turn goes on screen as soon as Send is pressed, not when the engine answers.
   const [opening, setOpening] = useState<string>();
+  const [firstChat, setFirstChat] = useState(() => !welcomed());
+  const [pool, setPool] = useState<ReturnType<typeof poolReadiness>>();
   const failedFirstSend = useRef<string>(undefined);
   const creatingChat = useRef(false);
   const [queueMode, setQueueMode] = useState<OmpQueueMode>("follow_up");
@@ -580,6 +585,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
       }
       heldSend.current = { chat: chat.id, media: attachments, references: mentions.selected };
       const sent = hasMessage && (await call({ op: "omp-send", chatId: chat.id, text: draft, images: attachments, mentions: mentions.selected }))?.ompChat;
+      if (sent) { markWelcomed(); setFirstChat(false); }
       // A failed first turn belongs to the newly opened session. Keep the
       // prompt, its attachment positions and its references available to retry.
       if (!sent && hasMessage) {
@@ -1087,6 +1093,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
       heldSend.current = { chat: selected, media: attachments, references: mentions.selected };
       const response = await call({ op: "omp-send", chatId: selected, text: draft, images: attachments, mentions: mentions.selected });
       if (response?.ompChat) {
+        markWelcomed();
+        setFirstChat(false);
         chatDraft.clear(draft);
         mentions.clear();
         if (attachments.length) imageDraft.remove(attachments.map(image => image.id));
@@ -1279,6 +1287,17 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   const revealFolder = workdir ? () => { void window.ryoni?.revealWorkspace(workdir); } : undefined;
   const showLive = !!liveOutput && ((liveOutput.busy && !activeDialog) || !!liveOutput.stream ||
     !!liveOutput.streamThinking || !!liveOutput.streamActivity?.length || !!liveOutput.streamParts?.length);
+  // The welcome only claims free models when the pool has one answering, as Settings > Models says.
+  const askPool = composing && firstChat && nextChat.harness === "ryoni";
+  useEffect(() => {
+    if (!askPool) return;
+    let live = true;
+    void call({ op: "pool" }).then(reply => {
+      const members = (reply as PoolReply | undefined)?.pool?.members;
+      if (live && members) setPool(poolReadiness(members));
+    }).catch(() => undefined);
+    return () => { live = false; };
+  }, [askPool, call]);
   const welcome = (composing && !opening) || (!!detail?.connected && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && !historyRows && !origin);
   const showAssignment = !!currentGoal && !detail?.goal && !messages.length && !historyRows && !showLive && !queuedUser && !busy;
   const { assignments, replyBox } = useChatTasks({
@@ -1485,7 +1504,8 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
             setPromptHistory(undefined); setLinkedPrompt(undefined); jumpToLatest();
           }}><ArrowDown /><span>{historyRows ? "Back to live chat" : "Jump to latest"}</span></Button>}
           </div>
-          {welcome && <NewChatArt draft={composing ? text => { void openDraft(text); } : undefined} />}
+          {welcome && <NewChatArt draft={composing && firstChat ? text => { void openDraft(text); } : undefined} ryoku={ryoku}
+            pool={nextChat.harness === "ryoni" ? pool : undefined} access={nextChat.permission} />}
           {composing && !!nextChat.harnesses.length && !nextChat.ready && <div className="omp-status" role="alert">
             <CircleAlert size={14} />{nextChat.missingModel
               ? "Choose an available model or add a provider under Ryoni."

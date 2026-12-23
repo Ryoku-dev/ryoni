@@ -766,6 +766,7 @@ async function check(capture) {
   }
 
   async function welcome() {
+    await read(() => localStorage.removeItem("ryoni.first-message-sent"));
     await load("welcome-ryoku");
     await find(".new-chat-welcome li:nth-child(3)");
     assert.equal(await read(() => document.querySelector(".welcome-paths")), null);
@@ -776,6 +777,14 @@ async function check(capture) {
     await load("welcome-new-chat");
     await until(() => document.activeElement?.classList.contains("ProseMirror"));
     assert.equal(await read(() => document.querySelector(".welcome-paths")), null);
+    await find(".new-chat-welcome li:nth-child(3)");
+    assert.doesNotMatch(await read(() => document.querySelector(".new-chat-welcome").innerText), /desktop using|keyboard shortcuts/, "no Ryoku-only examples off Ryoku");
+    // Once a first message has gone out, a new chat is a plain new chat.
+    await read(() => localStorage.setItem("ryoni.first-message-sent", "1"));
+    await load("welcome-new-chat");
+    await until(() => document.querySelector(".new-chat-intro h2")?.innerText === "What are we working on?");
+    assert.equal(await read(() => !!document.querySelector(".new-chat-welcome, .new-chat-about")), false, "the welcome does not come back");
+    await read(() => localStorage.removeItem("ryoni.first-message-sent"));
     await load("welcome-blocked");
     await click(".welcome-other button:first-of-type");
     await find(".bot-starters");
@@ -1713,6 +1722,7 @@ async function check(capture) {
     assert.match(await read(() => document.querySelector(".live-turn-status").innerText), /Working/, "with the working line under it");
     await picture("first-send");
     await until(() => window.created && !!document.querySelector(".ProseMirror"));
+    await until(() => localStorage.getItem("ryoni.first-message-sent") === "1");
   }
 
   async function draftLabel() {
