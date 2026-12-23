@@ -431,10 +431,23 @@ test("Doctor takes the current built-in instructions at start only where the own
   // After the marker, the text a bot got last counts as unedited even when no list names it.
   const bot = { ...saved, id: "built-in-probe", instructions: "v1", systemPrompt: "mine before any marker" };
   await readBotDocuments(bot);
-  await refreshBuiltInDocuments(bot, { "SOUL.md": "v1", "SYSTEM.md": "v1" }, new Set());
+  await refreshBuiltInDocuments(bot, { "SOUL.md": "v1", "SYSTEM.md": "v1" }, {});
   assert.equal((await readBotDocuments(bot))["SYSTEM.md"], "mine before any marker", "an unknown text from before the marker stays");
-  await refreshBuiltInDocuments(bot, { "SOUL.md": "v2", "SYSTEM.md": "v2" }, new Set());
+  await refreshBuiltInDocuments(bot, { "SOUL.md": "v2", "SYSTEM.md": "v2" }, {});
   const after = await readBotDocuments(bot);
   assert.equal(after["SOUL.md"], "v2");
   assert.equal(after["SYSTEM.md"], "mine before any marker");
+
+  // Each document only knows its own earlier texts: SOUL.md's text pasted into SYSTEM.md is the owner's edit.
+  const pasted = { ...saved, id: "built-in-paste", instructions: "soul v1", systemPrompt: "system v1" };
+  await readBotDocuments(pasted);
+  await refreshBuiltInDocuments(pasted, { "SOUL.md": "soul v1", "SYSTEM.md": "system v1" }, {});
+  const file = await handleBotFiles(pasted, { op: "bot-file", path: "SYSTEM.md" } as never) as { botFile: { revision: string } };
+  await handleBotFiles(pasted, { op: "bot-document-save", path: "SYSTEM.md", text: "soul v1", revision: file.botFile.revision } as never);
+  await refreshBuiltInDocuments(pasted, { "SOUL.md": "soul v2", "SYSTEM.md": "system v2" }, {});
+  assert.deepEqual(await readBotDocuments(pasted).then(row => [row["SOUL.md"], row["SYSTEM.md"]]), ["soul v2", "soul v1"]);
+
+  // A deleted Doctor stays deleted: nothing is written and it is not added back.
+  const gone = { ...workspace, doctorAdded: true, bots: workspace.bots.filter(row => row.id !== doctorBotId) };
+  assert.equal(await refreshDoctor(gone), undefined);
 });

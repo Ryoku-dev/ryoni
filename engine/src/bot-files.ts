@@ -173,17 +173,18 @@ async function saveDocument(home: string, request: Extract<BotFilesRequest, { op
 
 /** Gives a built-in bot its current documents where the saved text is one it was given before: a release older than
  * the marker (earlier, as sha256) or the text the marker says it got last. Text the owner edited stays. A document not
- * written yet is left for the seed. Returns the same test, for the bot's seed fields. */
-export async function refreshBuiltInDocuments(bot: Bot, current: Partial<Record<BotDocumentName, string>>, earlier: ReadonlySet<string>) {
+ * written yet is left for the seed. Returns the same test by document, for the bot's seed fields. */
+export async function refreshBuiltInDocuments(bot: Bot, current: Partial<Record<BotDocumentName, string>>,
+  earlier: Partial<Record<BotDocumentName, ReadonlySet<string>>>) {
   const home = await homeFor(bot);
   const marker = join(home, builtInMarker);
   const before = await readText(marker).catch(() => "");
-  const given = (() => { try { return Object.values(JSON.parse(before) as Record<string, unknown>); } catch { return []; } })();
-  const known = new Set([...earlier, ...given.filter(value => typeof value === "string")]);
-  const unedited = (text: string) => known.has(hash(text));
+  const given = (() => { try { return JSON.parse(before) as Record<string, unknown>; } catch { return {}; } })();
+  // Per document, so one document's built-in text pasted into another counts as the owner's edit.
+  const unedited = (path: BotDocumentName, text: string) => earlier[path]?.has(hash(text)) || given?.[path] === hash(text);
   for (const [path, text] of Object.entries(current) as [BotDocumentName, string][]) {
     const saved = await readText(join(home, path)).catch(() => undefined);
-    if (saved !== undefined && saved !== text && unedited(saved)) await saveDocument(home, { op: "bot-document-save", botId: bot.id, path, text, revision: hash(saved) });
+    if (saved !== undefined && saved !== text && unedited(path, saved)) await saveDocument(home, { op: "bot-document-save", botId: bot.id, path, text, revision: hash(saved) });
   }
   const after = JSON.stringify(Object.fromEntries(Object.entries(current).map(([path, text]) => [path, hash(text!)])));
   if (after !== before) {
