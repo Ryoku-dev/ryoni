@@ -13,15 +13,29 @@ export const shows = (row: OmpActivity): boolean => row.name === "ryoni_show" ||
 // A step the owner denied keeps its own row: folded away it was only a count in a header.
 export const stays = (row: OmpActivity): boolean => row.state !== "complete" || !!row.denied || shows(row);
 
+/**
+ * A failed call that a later call made good: the same tool on the same target, or show_picks, whose
+ * retry usually retitles the cards. The retry is the result, so the miss only adds noise.
+ */
+export function retried(items: readonly OmpActivity[]): Set<string> {
+  const ids = new Set<string>();
+  items.forEach((row, at) => {
+    if (row.kind === "tool" && row.state === "error" && !row.denied && !blockedBrowser(row)
+      && items.slice(at + 1).some(later => later.kind === "tool" && later.name === row.name && ((!!row.summary && later.summary === row.summary) || row.name === "show_picks") && later.state === "complete" && !later.denied)) ids.add(row.id);
+  });
+  return ids;
+}
+
 type ResponsePart = Exclude<OmpOutputPart, { kind: "prompt" }>;
 type LiveSteps = { kind: "steps"; id: string; parts: ResponsePart[]; items: OmpActivity[] };
 
 /** Keep the current action in view without moving text or results across a tool call. */
 export function foldLiveSteps(parts: readonly ResponsePart[], thinking: boolean) {
   const rows: (ResponsePart | LiveSteps)[] = [];
+  const mended = retried(parts.flatMap(part => part.kind === "activity" ? [part.activity] : []));
   for (const part of parts) {
     const fold = part.kind === "thinking" && !(thinking && part === parts.at(-1)) ||
-      part.kind === "activity" && !stays(part.activity) && part.activity.kind !== "subagent" &&
+      part.kind === "activity" && (!stays(part.activity) || mended.has(part.activity.id)) && part.activity.kind !== "subagent" &&
         !part.activity.children?.some(child => child.kind === "subagent");
     if (!fold) {
       rows.push(part);
@@ -120,7 +134,9 @@ export function repeatPhrase(count: number, action: string) {
 }
 
 export function splitWork(items: readonly OmpActivity[] = []) {
-  return { work: items.filter(row => !stays(row)), kept: items.filter(stays) };
+  const mended = retried(items);
+  const folds = (row: OmpActivity) => !stays(row) || mended.has(row.id);
+  return { work: items.filter(folds), kept: items.filter(row => !folds(row)) };
 }
 
 /** Puts the steps of each finished turn behind one row, leaving the answer. A turn still running does not end in plain text. */

@@ -16,7 +16,7 @@ import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureReason, reportsAnAction, stepPath, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, reportsAnAction, stepPath, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -293,9 +293,9 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
   const exit = commandExit(row.name, row.state, row.exit);
-  const expanded = !!(count || row.error || row.children?.length || (row.summary && row.summary.length > 72));
+  const expanded = !!(count || failureDetail(row.error) || row.children?.length || (row.summary && row.summary.length > 72));
   const needsStatusText = row.state === "error" || row.state === "cancelled";
-  const reason = failureReason(row.name, row.error) ?? row.error;
+  const reason = failureReason(row.name, row.error) ?? failureDetail(row.error);
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>
@@ -316,7 +316,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
       <summary className="omp-activity-line">{line}</summary>
       <div className="omp-activity-detail">
         {row.summary && row.summary.length > 72 && <p className="omp-activity-expanded-summary">{row.summary}</p>}
-        {row.error && <p className="omp-activity-expanded-summary">{row.error}</p>}
+        {failureDetail(row.error) && <p className="omp-activity-expanded-summary">{row.error}</p>}
         {!!row.sources?.length && <SourceList sources={row.sources} cards={cards} label={label} />}
         <OmpTranscriptActivity items={row.children} chatId={chatId} nested />
       </div>

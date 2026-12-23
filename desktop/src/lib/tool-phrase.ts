@@ -145,3 +145,8 @@ export function stepPath(name: string, summary: string | undefined, cwd?: string
   while (parts.length && tail.length + parts.at(-1)!.length + 1 <= room - 2) tail = `${parts.pop()}/${tail}`;
   return parts.length ? `…/${tail}` : tail;
 }
+
+/** The error text worth showing under a row. A bare "Validation failed for tool x:" header says nothing. */
+export function failureDetail(error?: string) {
+  return error && !/^Validation failed for tool [^\n]*?:?\s*$/i.test(error.trim()) ? error : undefined;
+}

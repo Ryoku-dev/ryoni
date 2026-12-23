@@ -1,8 +1,8 @@
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, labelsForActivity, stays, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureReason, stepPath, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
+import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, splitWork, labelsForActivity, stays, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, stepPath, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -321,4 +321,18 @@ test("a file step shows its path inside the project and keeps the file name whol
   assert.ok(shown.length <= 44 && shown.startsWith("…/") && shown.endsWith("/settings-panel-with-a-long-name.tsx"), shown);
   assert.equal(stepPath("read", "/etc/hosts", cwd), "/etc/hosts", "outside the project it stays as it is when short");
   assert.equal(stepPath("bash", "npm run a very long command line that is not a path at all", cwd), "npm run a very long command line that is not a path at all");
+});
+
+test("a failed show_picks that a later call made good leaves no red row, and a bare validation line is never shown", () => {
+  const picks = { ...tool("good", "complete", "show_picks"), picks: [{ name: "A", why: "x" }, { name: "B", why: "y" }] } as OmpActivity;
+  const miss = { ...tool("miss", "error", "show_picks"), error: 'Validation failed for tool "show_picks":' } as OmpActivity;
+  const other = { ...tool("other", "error", "web_fetch"), error: "Timed out" } as OmpActivity;
+  assert.deepEqual(splitWork([miss, picks]).kept.map(row => row.id), ["good"], "the retry is kept, the miss folds");
+  assert.deepEqual(splitWork([picks, miss]).kept.map(row => row.id), ["good", "miss"], "a failure after the result is news");
+  assert.deepEqual(splitWork([other, picks]).kept.map(row => row.id), ["other", "good"], "another tool's failure stays");
+  const rows = foldTurns([row("ask", "user", 0), row("steps", "bot", 1000, { activity: [miss, picks] }), row("answer", "bot", 5000)]);
+  const group = rows.find(item => "worked" in item);
+  assert.ok(group && "worked" in group && group.failed === 0, "the folded miss is not counted as a failure");
+  assert.equal(failureDetail('Validation failed for tool "show_picks":\n'), undefined);
+  assert.match(failureDetail('Validation failed for tool "show_picks":\n- items: required') ?? "", /items: required/);
 });
