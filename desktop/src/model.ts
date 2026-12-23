@@ -23,7 +23,7 @@ export const ryoniAuto: ModelSelection = { harness: "ryoni", provider: "pool", m
 export const ryoniDefault: ModelSelection = { harness: "ryoni", provider: "pool", model: "default" };
 const commonProviderNames = new Map([["auto", "Default for bots"], ["ollama", "Ollama"], ["openai", "OpenAI"],
   ["openai-codex", "OpenAI Codex"], ["anthropic", "Anthropic"], ["google", "Google"], ["github-copilot", "GitHub Copilot"],
-  ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["pool", "Ryoni"]]);
+  ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["pool", "Ryoni"], ["opencode", "OpenCode"]]);
 
 export function providerName(id: string) {
   return commonProviderNames.get(id) ?? id.split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");

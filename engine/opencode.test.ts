@@ -226,3 +226,9 @@ test("a new OpenCode session is titled from the first message, not 'Ryoni'", { t
     await run.close();
   }
 });
+
+test("OpenCode is named OpenCode in model rows", async () => {
+  const { providerName } = await import("../desktop/src/model");
+  assert.equal(providerName("opencode"), "OpenCode");
+  assert.equal(providerName("opencode-go"), "Opencode Go");
+});
