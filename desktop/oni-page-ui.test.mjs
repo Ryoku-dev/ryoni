@@ -169,3 +169,31 @@ test("the model picker opens under its button", async t => {
   assert.ok(Math.abs(pop.right - trigger.right) < 6, `the picker is not aligned to its button: ${JSON.stringify(r)}`);
 });
 
+test("the polish bundle: ink heading, plain status, short retention line", async t => {
+  const r = await inPage(t, `async ({ wait, el }) => {
+    const ink = e => getComputedStyle(e).color;
+    const removal = [...document.querySelectorAll("h2")].find(h => h.textContent === "Uninstall Oni Helper"), other = document.querySelector("#oni-default");
+    const status = [...document.querySelectorAll(".oni-choice p")].find(p => p.textContent.startsWith("Not installed"));
+    return { removal: ink(removal), other: ink(other), keeps: document.querySelector(".oni-keeps")?.textContent ?? "",
+      weight: status ? getComputedStyle(status).fontWeight : "missing" };
+  }`);
+  assert.equal(r.removal, r.other, "the removal heading is not in ink");
+  assert.ok(r.keeps.length < 220, "the retention paragraph is still long: " + r.keeps.length);
+  assert.match(r.keeps, /remove it in Oni Helper/, "it does not say where kept text is removed");
+  assert.equal(r.weight, "400", "the Not installed line is bold");
+});
+
+test("a stopped page offers Start with a play icon, and a missing one names both shortcuts", async t => {
+  const stopped = await inPage(t, `async ({ el }) => {
+    document.hasFocus = () => true; window.__s.stopped = true; window.dispatchEvent(new Event("focus"));
+    const button = await el(".oni-setup button");
+    return { svg: button.querySelector("svg")?.innerHTML ?? "" };
+  }`);
+  assert.ok(stopped.svg && !stopped.svg.includes("M224,144v64"), "Start still carries the download arrow");
+  const missing = await inPage(t, `async ({ el }) => {
+    document.hasFocus = () => true; window.__s.missing = true; window.dispatchEvent(new Event("focus"));
+    return { text: (await el(".oni-setup")).textContent };
+  }`);
+  assert.match(missing.text, /Super \+ Alt \+ Space/);
+  assert.match(missing.text, /Super \+ Shift \+ O/);
+});

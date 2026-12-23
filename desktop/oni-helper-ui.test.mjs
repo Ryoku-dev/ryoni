@@ -122,7 +122,7 @@ test("the model picker stays inside Settings and returns focus after a keyboard 
         const words = document.body.textContent;
         if (!words.includes("Nothing leaves this computer until you press Send or pick an action"))
           throw Error("Settings still promises a Send-only gate");
-        if (!words.includes("the newest 500") || !words.includes("dropped the next time you ask"))
+        if (!words.includes("the newest 500") || !words.includes("remove it in Oni Helper"))
           throw Error("Retention copy is narrower than what the helper keeps");
         // expireLocked only runs on the next ask and the store holds 32 threads, so
         // an answer can wait in memory until the helper restarts. Say that.
@@ -440,7 +440,7 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   assert.match(notice, /did not add these shortcuts: SUPER \+ ALT \+ Space/);
   assert.match(staleRow ?? "", /Newer Oni Helper is ready/, "the row says what it offers");
   assert.equal(removalHeading, "Uninstall Oni Helper", "removal has no group of its own");
-  assert.notEqual(removalInk, otherInk, "the removal heading reads like every other heading");
+  assert.equal(removalInk, otherInk, "the removal heading reads like every other heading");
   assert.ok(!exclusionsLine.includes("Answers stay in memory"), "the exclusions line still carries the retention copy");
   assert.equal(keeps.length, 1, "the retention pair is said more than once");
   assert.equal(emptyText, "No exclusions.");

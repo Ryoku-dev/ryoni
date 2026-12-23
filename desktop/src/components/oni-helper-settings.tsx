@@ -1,4 +1,4 @@
-import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon, DownloadSimpleIcon } from "@phosphor-icons/react";
+import { ArrowUpRightIcon, ArrowsClockwiseIcon, CheckIcon, DownloadSimpleIcon, PlayIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { oniKeepLeft, type OniLeft } from "./oni-helper-catalog";
 import { OniConnections } from "./oni-connections";
@@ -22,9 +22,9 @@ const oniHarnesses = ["ryoni", "pi", "omp"] as const;
 // The browsers Ryoku's system setup can hold a policy for. Oni Helper is gone by
 // the time one is left behind, so this page names them itself.
 const systemNames: Record<string, string> = { firefox: "Firefox", zen: "Zen" };
-// What the helper keeps, said once, on its own line. The same pair lives in the
-// helper's payload.js and in the Hub's schema, word for word.
-const KEEPS = "Answers stay in memory: the newest 32, each until two hours after its last use, dropped the next time you ask, so an answer can wait there until Oni Helper restarts. Text you keep is saved on this computer with its page title and address, the newest 500, until you remove it.";
+// What the helper keeps, said once, on its own line. Shorter than the helper's own
+// payload.js line, which has the full retention rules; this one says where to remove.
+const KEEPS = "Answers stay in memory, the newest 32, and can wait there until Oni Helper restarts. Text you keep is saved on this computer with its page title and address, the newest 500, until you remove it in Oni Helper.";
 
 export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
@@ -260,7 +260,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       <h2 id="oni-setup-title">{setup === "stopped" ? "Oni Helper is installed" : setup === "outdated" ? "Update Oni Helper" : "Add Oni Helper to this computer"}</h2>
       <small>{setup === "stopped" ? "Start it to ask about any text you select."
         : setup === "outdated" ? "Ryoni carries a newer version."
-        : "Select text in any app and press Super + Alt + Space to ask about it."}</small>
+        : "Select text in any app and press Super + Alt + Space to ask about it. Super + Shift + O shows its actions."}</small>
       {setup === "missing" && <>
         <small>Works in Firefox, Zen, LibreWolf, Chromium, Chrome, Brave, Edge and Vivaldi.</small>
         <small>Uninstall removes its service, shortcut and browser connections. Your settings stay.</small>
@@ -269,7 +269,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
       {!installing && note}
     </div>
     <Button size="sm" disabled={installing || removing} onClick={() => void install(setup === "stopped" ? "start" : "install")}>
-      {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadSimpleIcon />}
+      {installing ? <ArrowsClockwiseIcon className="animate-spin motion-reduce:animate-none" /> : setup === "stopped" ? <PlayIcon weight="fill" /> : <DownloadSimpleIcon />}
       {installing ? (setup === "stopped" ? "Starting…" : "Installing…") : setup === "stopped" ? "Start Oni Helper" : setup === "outdated" ? "Update" : "Install Oni Helper"}</Button>
   </section>{setup === "missing" ? <>{leftoverRows}{foreignRows}</> : removeControls}</SettingsGroup> : <SettingsGroup>{error ? <div className="field settings-row">
     <span role="alert">{error}</span>
