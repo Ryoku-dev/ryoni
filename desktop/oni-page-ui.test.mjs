@@ -146,3 +146,8 @@ test("Connect, Disconnect and the model picker leave the scroll where it was", a
   for (const row of r) assert.equal(row.after, row.before, `${row.name} moved the page from ${row.before} to ${row.after} (max ${row.max})`);
 });
 
+test("before a model is chosen the page says which one answers", async t => {
+  const r = await inPage(t, `async ({ el }) => ({ text: (await el("#oni-default")).closest("section").textContent })`);
+  assert.match(r.text, /Until you choose, Oni Helper answers with Pi/);
+});
+

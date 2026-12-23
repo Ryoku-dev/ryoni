@@ -333,6 +333,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
         <div><h2 id="oni-default">Default model</h2>
           <p>Only Oni uses this default. Sends: your question · your selected text · site name, plus the
             chips you turn on. Nothing leaves this computer until you press Send or pick an action.</p>
+          {!prefs.configured && <p>Until you choose, Oni Helper answers with {harnessNames[prefs.harness]}.</p>}
         </div>
         {!remote && <Button size="icon-sm" variant="ghost-muted" disabled={!catalog || !!pending}
           aria-label="Refresh agents and models" title="Refresh agents and models" onClick={retry}>
