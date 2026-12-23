@@ -3,7 +3,7 @@ import { ChatCircleIcon, FlagIcon, ShieldCheckIcon, SquareIcon, TrayIcon, Warnin
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
-import { answerWithFocus, askedLine, inboxItems, ownerAsked, type InboxItem } from "../lib/inbox";
+import { answerWithFocus, askedLine, inboxItems, ownerAsked, runningWithoutApproval, type InboxItem } from "../lib/inbox";
 import type { WaitingChat } from "../lib/use-waiting-chats";
 import { ago, clock } from "../lib/relative-time";
 import { plain } from "../lib/task-view";
@@ -66,14 +66,14 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
   }, [call, asking]);
   const bot = (id: string) => workspace.bots.find(row => row.id === id);
   const face = (owner?: Bot, working = false) => owner && <BotPortrait character={characterOf(owner)} working={working} />;
-  const running = [
+  const running = runningWithoutApproval([
     ...workspace.threads.filter(thread => active.includes(thread.id)).map(thread => {
       const task = workspace.tasks.find(row => row.running?.threadId === thread.id);
       return { id: thread.id, owner: bot(thread.botId), title: task?.title ?? thread.title, since: task?.running?.at ?? thread.messages.at(-1)?.at, open: () => openThread(thread.id), thread: thread.id };
     }),
     ...(workspace.teams ?? []).flatMap(team => team.current ? [{ id: team.id, owner: bot(team.current.botId), since: team.current.startedAt, thread: undefined,
       title: workspace.tasks.find(row => row.id === team.current!.taskId)?.title ?? team.name, open: () => { if (team.current!.goalId) openGoal(team.current!.goalId); } }] : []),
-  ];
+  ], approvals);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), running.length ? 1000 : 30_000);
     return () => window.clearInterval(timer);
@@ -113,7 +113,7 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
         <ConversationApprovalNotice approval={approval} inline count={1} call={call} onApproved={approved} />
       </li>;
       if (approval.secret) return <li key={item.id} className="inbox-row inbox-secret"><SecretCard approval={approval} count={1} placement="inbox" call={call} /></li>;
-      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={askedLine(approval.target, askedBy(approval))}
+      return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={askedLine(approval.target, askedBy(approval), approval.origin.kind === "bot" ? why(approval) : undefined)}
         why={approval.origin.kind === "bot" ? why(approval) : undefined}
         detail={<span className="inbox-ask"><Breakable text={toolAsk(approval)?.fields.map(([, value]) => value).join("\n") || approval.detail || approval.projectTool?.command || ""} /></span>}
         open={approval.origin.kind === "bot" ? () => openThread(approval.origin.id) : () => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: approval.origin.id } }))}>

@@ -3,7 +3,7 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { toolRequest } from "./src/components/tool-request";
 import { initialWorkspace } from "./src/fixtures";
-import { answerWithFocus, askedLine, inboxItems, ownerAsked } from "./src/lib/inbox";
+import { answerWithFocus, askedLine, inboxItems, ownerAsked, runningWithoutApproval } from "./src/lib/inbox";
 import { cardChanges } from "./src/lib/turn-changes";
 import { readWaiting } from "./src/lib/use-waiting-chats";
 import type { ConversationApproval } from "./src/conversation-tools-api";
@@ -37,6 +37,14 @@ test("waiting chats fetch the chat list only when the waiting set changes", asyn
   attention = ["a", "b"];
   assert.equal((await readWaiting(call, seen))?.length, 2);
   assert.equal(lists, 2);
+});
+
+test("a chat that waits on an approval is not also listed as running, and the ask is said once", () => {
+  const running = [{ id: "a", thread: "t1" }, { id: "b", thread: "t2" }, { id: "team", thread: undefined }];
+  const approvals = [{ origin: { id: "t1" } }] as never;
+  assert.deepEqual(runningWithoutApproval(running, approvals).map(row => row.id), ["b", "team"]);
+  assert.equal(askedLine("Iris", "Weekly digest", "You asked: Weekly digest"), "Iris");
+  assert.equal(askedLine("Iris", "Weekly digest"), "Iris \u00b7 asked by Weekly digest");
 });
 
 test("a failed answer clears the remembered focus row", async () => {

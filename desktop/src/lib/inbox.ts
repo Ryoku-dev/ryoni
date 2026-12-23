@@ -51,8 +51,12 @@ export async function answerWithFocus(slot: { current?: FocusAfter }, next: Focu
 }
 
 /** "Iris · asked by Weekly digest". A bot's own request carries "Iris › " in its title, which would say the name twice. */
-export const askedLine = (target: string, title: string) =>
-  `${target} · asked by ${title.startsWith(`${target} ›`) ? title.slice(target.length + 2).trimStart() : title}`;
+export const askedLine = (target: string, title: string, why?: string) =>
+  why ? target : `${target} · asked by ${title.startsWith(`${target} ›`) ? title.slice(target.length + 2).trimStart() : title}`;
+
+/** A chat stopped on an approval is already a row that asks for the owner, so it is not "Running now" too. */
+export const runningWithoutApproval = <T extends { thread?: string }>(running: T[], approvals: readonly { origin: { id: string } }[]) =>
+  running.filter(row => !row.thread || !approvals.some(approval => approval.origin.id === row.thread));
 
 /**
  * One line of what the owner last typed to the bot, since the approval itself shows only the command it ran.
