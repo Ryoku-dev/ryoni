@@ -851,6 +851,9 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
         if (tool.name === "clipboard") run.clip = typeof params.text === "string" ? params.text : undefined;
         said(run.task, tool.name === "clipboard" ? "clipboard" : `${tool.name} ${JSON.stringify(params).slice(0, 120)}`);
         if (!/^run/.test(tool.name)) return result;
+        // it can have brought another window to the front
+        run.bar = false;
+        run.focused = run.aimed = run.setIn = undefined;
         const look = await takeLook(run, { settle: true }, signal).catch(() => undefined);
         return look ? { ...result, content: [...result.content, ...await shown(run, look)] } : result;
       } catch (error) {

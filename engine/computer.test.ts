@@ -760,6 +760,29 @@ test("on a page with a filled form only names that surely send nothing are press
   assert.equal(risk(parseStep("click 5,5"), { look: drawn, filled: true }, words[1]), undefined);
 });
 
+test("a lender's rates, a plan called Gold and a score from 0 to 10 are the owner's", () => {
+  const press = (name: string, value = "", others: string[] = []) => { const control: Control = { ref: "e2", role: "button", name, box: [80, 300, 100, 30] };
+    return risk(parseStep("click e2"), { look: web([{ ref: "e1", role: "entry", name: "Your name", value }, control, ...others.map((name, i): Control => ({ ref: `n${i}`, role: "button", name, box: [80 + 40 * i, 500, 30, 30] }))]) }, control)?.hand; };
+  for (const name of ["See my rates", "See if I qualify", "View my options"]) assert.ok(press(name, "Ada"), name);
+  for (const name of ["Choose Gold", "Pick Silver", "Open pack", "Open the box"]) assert.ok(press(name), name);
+  const numbers = (to: number) => Array.from({ length: to + 1 }, (_, i) => String(i));
+  assert.ok(press("9", "", numbers(10)));
+  for (const [name, others] of [["14", numbers(30)], ["3", ["1", "2"]], ["Gold", []], ["Select Gold", []], ["Choose your dates", []]] as const) assert.equal(press(name, "", [...others]), undefined, name);
+});
+
+test("a desktop command that changes the window ends what was known of the keys", async () => {
+  const ran: string[] = [];
+  let seen = "", front = "a1";
+  const bar: Control = { ref: "e1", role: "entry", name: "Search or enter address", box: [80, 10, 400, 30] }, body: Control = { role: "document web", name: "Mail" };
+  const options = setup([turn(act("key ctrl+l")), turn(fauxToolCall("run", { operation: "window.focus", args: ["a2"] })), turn(act("type #")), (context: any) => { seen = said(context); return done("Stopped."); }]);
+  const hands = fakeHands(ran);
+  hands.look = async () => screen([bar, body], { window: front, windows: ["a1", "a2"].map(id => ({ id, app: "firefox", title: id, focused: id === front })) });
+  hands.tools = async () => [{ ...clipboardTool, name: "run", parameters: { type: "object", properties: { operation: { type: "string" }, args: { type: "array", items: { type: "string" } } } }, execute: async () => { front = "a2"; return { content: [{ type: "text", text: "ok" }], details: undefined }; } }];
+  await computerTask("Read it", { ...options, hands, wait: 3000 });
+  await computerSettled();
+  assert.deepEqual(ran, ['key "ctrl+l"'], seen.slice(-600));
+});
+
 test("what was filled in is remembered for the whole task", async () => {
   const page = (...more: Control[]) => web([{ ref: "e1", role: "entry", name: "Name", box: [80, 100, 90, 20] }, { ref: "e2", role: "check box", name: "Everything", box: [80, 140, 20, 20] }, { ref: "e3", role: "link", name: "Finish", box: [80, 300, 100, 30] }, { ref: "e4", role: "search box", name: "Search", box: [80, 200, 90, 20] }, ...more]);
   for (const [lines, stops] of [["set e1 Ada\nclick e3", true], ["click e2\nclick e3", true], ["click e1\ntype Ada\nclick e3", true], ["set e4 tea\nclick e3", false], ["click e3", false]] as const) {
