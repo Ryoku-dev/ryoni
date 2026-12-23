@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { markWelcomed, NewChatArt, welcomed } from "./src/components/chat/new-chat";
-import { offersEmberSignIn, pickerRows } from "./src/components/chat/model-picker";
+import { isRouter, offersEmberSignIn, pickerRows, staysForEffort } from "./src/components/chat/model-picker";
 import type { HarnessStatus } from "./src/harness/harness-api";
 import { poolReadiness } from "./src/components/model-pool";
 import { AutoOffer, botStartModel } from "./src/components/model-fields";
@@ -122,4 +122,15 @@ test("the Ryoni picker offers Ember to people without it, never where the server
   assert.equal(offersEmberSignIn(ryoni({}), "", "groq"), false, "a provider filter lists models only");
   assert.equal(offersEmberSignIn({ ...ryoni({}), id: "omp" }, "", ""), false, "other harnesses have no Ember");
   assert.equal(offersEmberSignIn(undefined, "", ""), false, "nothing known yet, nothing offered");
+});
+
+test("picking Auto, Free or Paid closes the menu, and only a model with efforts keeps it open", () => {
+  const row = (provider: string, id: string, thinking?: string[]) => ({ provider, id, name: id, thinking }) as OmpModelRow;
+  for (const id of ["auto", "free", "paid"]) assert.equal(staysForEffort(row("pool", id, ["low", "high"])), false, `${id} chooses its own effort`);
+  assert.equal(staysForEffort(row("anthropic", "sonnet", ["low", "high"])), true);
+  assert.equal(staysForEffort(row("anthropic", "haiku", ["off"])), false, "no effort to set, so nothing to wait for");
+  assert.equal(staysForEffort(row("anthropic", "plain")), false);
+  assert.equal(isRouter(row("pool", "auto")) && !isRouter(row("anthropic", "auto")), true);
+  const picker = readFileSync("src/components/chat/model-picker.tsx", "utf8");
+  assert.match(picker, /!effortAvailable && !isRouter\(model\)/u, "a router never says its effort is fixed");
 });

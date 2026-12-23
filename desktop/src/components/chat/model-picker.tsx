@@ -22,6 +22,12 @@ const effortLabels: Record<string, string> = {
 
 const poolOrder = ["auto", "free", "paid"];
 
+/** Auto, Free and Paid choose their own model and effort, so the menu has nothing more to ask. */
+export const isRouter = (row: { provider: string; id: string }) => row.provider === "pool" && Object.hasOwn(poolModels, row.id);
+
+/** After a pick the menu stays only to set an effort the model really offers. */
+export const staysForEffort = (row: OmpModelRow) => !isRouter(row) && !!row.thinking?.some(level => level !== "off");
+
 /** A new owner sees Ryoni Auto, Free and Paid first. The long list waits behind "All models" or a search. */
 export function pickerRows(rows: OmpModelRow[], harness: HarnessId, query: string, provider: string, all: boolean) {
   if (harness !== "ryoni" || all || query.trim() || provider) return rows;
@@ -198,7 +204,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
       if (configurableModel) setSelectedRow(row);
       if (inline) return;
       if (inSettings) { close(); return; }
-      if (chatId || ((configurableModel || forHarness) && row.thinking?.some(level => level !== "off"))) requestAnimationFrame(() => (selectedEffort.current ?? input.current)?.focus());
+      if ((chatId || configurableModel || forHarness) && staysForEffort(row)) requestAnimationFrame(() => (selectedEffort.current ?? input.current)?.focus());
       else close();
     } finally { setChangingModel(false); }
   }
@@ -304,7 +310,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
         {changingModel && <span role="status">Switching model…</span>}
         {!changingModel && !modelLocked && started && harness !== inUse && <span>{harnessNames[harness]} reads this chat and goes on from here.</span>}
         {!changingModel && modelLocked && <span>Model switching is available after this reply.</span>}
-        {!changingModel && !modelLocked && (chatId || options) && model && harness === inUse && !effortAvailable && <span>This model has fixed reasoning effort.</span>}
+        {!changingModel && !modelLocked && (chatId || options) && model && harness === inUse && !effortAvailable && !isRouter(model) && <span>This model has fixed reasoning effort.</span>}
         {useProviderDefault && provider && <Button size="sm" type="button" variant="ghost-muted" disabled={modelLocked || changingModel || changingEffort}
           onClick={() => { useProviderDefault(provider, harness); close(); }}>Use {providerName(provider)} default</Button>}
         {useDefault && <Button size="sm" type="button" variant="ghost-muted" disabled={modelLocked || changingModel || changingEffort}
