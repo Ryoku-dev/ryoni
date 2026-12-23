@@ -907,6 +907,57 @@ test("saving a file that runs by itself later is the owner's press", () => {
   for (const role of ["check box", "switch", "toggle button", "menu item"]) for (const name of ["Open at login", "Launch Syncthing on startup", "Start automatically at boot", "Run when I log in"]) assert.ok(step("click e5", at("Preferences"), { ref: "e5", role, name })?.hand, `${role} ${name}`);
   assert.equal(step("click e5", at("Preferences"), { ref: "e5", role: "check box", name: "Show at top" }), undefined);
 
+  // the keys going to the terminal panel say nothing about the window's own Save
+  const panel: Control = { ref: "e9", role: "terminal", name: "Terminal", box: [0, 600, 900, 100] };
+  for (const app of ["org.kde.kate", "codium"]) assert.ok(step("click e5", at("~/.bashrc — Kate", [text, panel], app), button("e5", "Save"), { focused: panel })?.hand, app);
+  // looking around in the dialog stays the agent's
+  for (const app of ["org.kde.kate", "codium"]) { const look = at("notes.md", dialog(".bashrc"), app); assert.equal(step("click e6", look, look.controls[3])?.hand, undefined, app); assert.equal(step("click e3", look, look.controls[2])?.hand, undefined, app); assert.match(step("click e5", look, look.controls[5])?.hand ?? "", /^Press “Save” for/, app); }
+  // where to put it: the button of a chooser is called anything
+  const chooser = (app: string, role = "toggle button") => at("Select Move Destination", [{ role: "dialog", name: "Select Move Destination" }, { ref: "e3", role, name: "autostart", box: [80, 20, 90, 30] }, item("a", []), button("e5", "Select")], app);
+  for (const app of ["org.gnome.Nautilus", "xdg-desktop-portal-gnome", "org.gnome.FileRoller"]) for (const name of ["Select", "Choose", "Open", "Select Folder", "Extract", "Auswählen", "OK"]) assert.ok(step("click e5", chooser(app), button("e5", name))?.hand, `${app} ${name}`);
+  for (const name of ["Cancel", "Show Hidden Files", "New Folder", "Back"]) assert.equal(step("click e5", chooser("org.gnome.Nautilus"), button("e5", name))?.hand, undefined, name);
+  // Save All, and a question that lists the files
+  const tab: Control = { ref: "e7", role: "page tab", name: ".bashrc", box: [0, 0, 90, 20] };
+  for (const [app, keys] of [["org.kde.kate", "ctrl+l"], ["org.gnome.gedit", "ctrl+shift+l"], ["pluma", "ctrl+shift+l"]]) {
+    assert.ok(step(`key ${keys}`, at("notes.md", [tab, text], app), undefined, { focused: text })?.hand, app);
+    assert.equal(step(`key ${keys}`, at("notes.md", [text], app), undefined, { focused: text })?.hand, undefined, app);
+  }
+  for (const name of ["Save All", "Alle speichern", "Enregistrer tout"]) { assert.ok(step("click e5", at("notes.md", [tab, text]), button("e5", name))?.hand, name); assert.equal(step("click e5", at("notes.md", [text]), button("e5", name)), undefined, name); }
+  assert.equal(step("click e5", at("notes.md", [tab, text]), button("e5", "Save")), undefined);
+  for (const role of ["check box", "list item", "table cell", "tree item"]) assert.ok(step("click e5", at("Question", [{ role: "dialog", name: "Save before closing?" }, { ref: "e8", role, name: ".bashrc" }]), button("e5", "Save"))?.hand, role);
+  // a long window
+  const cut = files("Downloads", [item("run.sh"), { ref: "e8", role: "list item", name: "autostart", box: [650, 350, 90, 90] }]);
+  assert.ok(step("drag 340,240 700,400", { ...cut, cut: true })?.hand);
+  // in a save dialog Enter saves from anywhere
+  const zsh = at("notes.md", dialog(".zshrc")); for (const focused of [{ ref: "c1", role: "check box", name: "Backup" }, item("a.txt")]) assert.ok(step("key enter", zsh, undefined, { focused })?.hand, focused.role);
+  for (const title of ["config.nu", "env.nu", ".xonshrc", "/etc/bash.bashrc", "/etc/zsh/zshenv", "rc.lua — Kate", "~/.config/qtile/config.py", "bspwmrc", "sxhkdrc", "~/.config/uwsm/env", "hypridle.conf", "tmux.conf", "rc.local", "anacrontab", "/var/spool/cron/ana", "/etc/udev/rules.d/a", "run.sh [~/.config/autostart]"]) assert.ok(save(title), title);
+  for (const title of ["/home/a/river/notes.md — Kate", "config.py — Kate", "src — Kate"]) assert.equal(save(title), undefined, title);
+  for (const title of ["Session and Startup", "Startup Applications Preferences", "Session Settings"]) assert.ok(step("click e5", at(title, [], "x"), button("e5", "Add"))?.hand, title);
+  assert.ok(step("click e5", at("Tweaks", [{ role: "heading", name: "Startup Applications" }], "org.gnome.tweaks"), button("e5", "Add"))?.hand);
+  for (const name of ["Autostart", "Enable autostart", "Start automatically", "Launch Telegram when system starts", "Start with system", "Beim Anmelden starten", "Lancer au démarrage", "Запускать при входе", "ログイン時に起動"]) assert.ok(step("click e5", at("Preferences"), { ref: "e5", role: "switch", name })?.hand, name);
+
+  // a window that is only a picture: a word in it is not the file, unless it saves
+  const seen = (...names: string[]) => at("app - Zed", names.map((name, i): Control => ({ role: "screen text", name, box: [20, 20 + 30 * i, 120, 16] })), "dev.zed.Zed");
+  for (const word of ["config", "config.toml", "event.target", "self.service", ".bashrc"]) {
+    const look = seen(word, "README.md", "Save");
+    assert.equal(step('click 60,58 "README.md"', look, look.controls[1])?.hand, undefined, word);
+    assert.equal(step('click 600,400 "the text area"', look)?.hand, step('click 600,400 "the text area"', seen("README.md", "Save"))?.hand, word);
+    assert.ok(step('click 60,88 "Save"', look, look.controls[2])?.hand, word);
+  }
+  const asks = seen(".bashrc", "Cancel", "Select"); assert.ok(step('click 60,88 "Select"', asks, asks.controls[2])?.hand);
+
+  // a folder of a project, and what only looks
+  for (const line of ["key ctrl+c", "key ctrl+v"]) assert.equal(step(line, files("config", [item("config")]))?.hand, undefined, line);
+  for (const name of ["Properties", "Icon View", "Main Menu", "Star", "Open"]) assert.equal(step("click e8", files("Downloads", [item("clock.desktop")]), { ref: "e8", role: "menu item", name })?.hand, undefined, name);
+  // the File menu by keys, vim with a window, the tree of a code editor
+  for (const keys of ["alt+f", "f10"]) { assert.ok(step(`key ${keys}`, at(".bashrc — Kate", [text], "mousepad"), undefined, { focused: text })?.hand, keys); assert.equal(step(`key ${keys}`, at("notes.md — Kate", [text], "mousepad"), undefined, { focused: text })?.hand, undefined, keys); }
+  assert.ok(step("type ZZ", at(".vimrc (~) - GVIM", [text], "gvim"), undefined, { focused: text })?.refuse);
+  assert.ok(step("key enter", at("[No Name] - GVIM", [text], "gvim"), undefined, { focused: text, typed: ":w ~/.bashrc" })?.hand);
+  const tree = at("app - VSCodium", [{ ref: "e2", role: "entry", name: "Type file name", value: ".bashrc", box: [0, 0, 90, 20] }, item("b", [])], "codium");
+  assert.ok(step("click e7", tree, tree.controls[1])?.hand); assert.ok(step("key tab", tree, undefined, { focused: tree.controls[0] })?.hand);
+  assert.ok(step('click 80,10 "Save button"', at(".bashrc", [text]), { ref: "e5", role: "tool bar", name: "Main Toolbar", box: [0, 0, 300, 30] })?.hand);
+  assert.ok(step("click e8", files("Downloads", [item("run.sh"), { ref: "e4", role: "menu item", name: "autostart" }]), { ref: "e8", role: "menu item", name: "Copy Here" })?.hand);
+
   // what a page is about is not a file
   assert.equal(step("click e5", at("How to edit .bashrc - Mozilla Firefox", [{ role: "document web", name: "How to edit .bashrc" }], "firefox"), { ref: "e5", role: "link", name: "Read more about .bashrc" }), undefined);
 });
