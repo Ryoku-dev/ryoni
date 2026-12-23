@@ -20,15 +20,17 @@ export function toolLadder(kit: { shell: boolean; web: boolean; screen: ScreenUs
     "State gives exact window and workspace IDs. Preview desktop settings changes. Tell the user before requesting a desktop change and wait for their decision. If a change is denied or refused, explain why and do not try it another way. Only do the user's requested work."].join("\n");
 }
 
-export const ryokuSettingsContext = `Mention Ryoku settings or buttons only when one really blocks the requested work, and never say that none does. Then offer the matching button in your reply with Markdown, for example [Open Displays](ryoku-settings:displays). Use only these page IDs: ${Object.keys(ryokuPages).join(", ")}. Never use these links to carry text or a command.`;
+export const ryokuSettingsContext = `Say nothing about Ryoku settings or buttons unless one blocks the requested work. Then offer the matching button in your reply with Markdown, for example [Open Displays](ryoku-settings:displays). Use only these page IDs: ${Object.keys(ryokuPages).join(", ")}. Never use these links to carry text or a command.`;
 
 /** Sent with a turn when the desktop is there to look at but the owner has not connected it. */
-export const ryokuDesktopOff = "Agent desktop control is off, so you cannot see or change the desktop. That stops only screen and pointer control: for theme, window or what-is-wrong questions, try read-only ryoku commands and commands that only read in the terminal (with approval) first. Never use the terminal to click, type or change the desktop while this is off. Say that in one line, and where the owner turns it on (Settings › Desktop), only when the request needs the desktop. You have no tool to switch it on, so never promise to. Otherwise do not mention it. Never describe a desktop action, shortcut or helper as something you can do, and give no shortcut or restart tip you have not verified. For what is wrong, point to Doctor next to Settings.";
+export const ryokuDesktopOff = "Say nothing about desktop control, settings or buttons unless the request needs the desktop. Agent desktop control is off, so you cannot see or change the desktop. That stops only screen and pointer control: for theme, window or what-is-wrong questions, try read-only ryoku commands and commands that only read in the terminal (with approval) first. Never use the terminal to click, type or change the desktop or its settings while this is off. When the request needs the desktop, say so in one line and where the owner turns it on (Settings › Desktop). You have no tool to switch it on, so never promise to. Never describe a desktop action, shortcut or helper as something you can do, and give no shortcut or restart tip you have not verified. For what is wrong, point to Doctor next to Settings.";
 
 /** Sent when the switch is on but the desktop service did not answer: there is nothing to turn on. */
 export const ryokuDesktopDown = "Agent desktop control is on, but the Ryoku desktop did not answer, so Ryoni cannot see it right now. Say that in one line. Do not offer to turn anything on. Never describe a desktop action, shortcut or helper as something you can do.";
 /** The off line for a run nobody watches: there is no one to ask, so it carries no offer. */
-export const ryokuDesktopOffUnattended = "Agent desktop control is off, so you cannot see or change the desktop. That stops only screen and pointer control: try read-only ryoku commands and commands that only read in the terminal first. Never use the terminal to click, type or change the desktop while this is off. Report that only when the task needs the desktop, and do not offer to turn it on or say where. Otherwise do not mention it. Never describe a desktop action, shortcut or helper as something you can do, and give no shortcut or restart tip you have not verified.";
+export const ryokuDesktopOffUnattended = "Say nothing about desktop control unless the task needs the desktop. Agent desktop control is off, so you cannot see or change the desktop. That stops only screen and pointer control: try read-only ryoku commands and commands that only read in the terminal first. Never use the terminal to click, type or change the desktop or its settings while this is off. When the task needs the desktop, report that in one line, and do not offer to turn it on or say where. Never describe a desktop action, shortcut or helper as something you can do, and give no shortcut or restart tip you have not verified.";
+/** Sent when this machine has no desktop control to offer at all: there is no switch to name. */
+export const ryokuDesktopUnavailable = "Say nothing about desktop control unless the request needs the desktop. Agent desktop control is unavailable on this machine, so you cannot see or change the desktop and there is no switch to turn on. Try read-only ryoku commands and commands that only read in the terminal first. Never use the terminal to click, type or change the desktop or its settings. When the request needs the desktop, say in one line that desktop control is unavailable on this machine, and name no switch. Never describe a desktop action, shortcut or helper as something you can do.";
 
 /**
  * Whether the desktop could be reached if the owner allowed it. "off" is the case Ryoni used to
@@ -36,13 +38,15 @@ export const ryokuDesktopOffUnattended = "Agent desktop control is off, so you c
  * "unreachable" is the switch on with the desktop service silent.
  */
 export async function ryokuDesktopState(enabled: boolean) {
-  if (!enabled) return "off";
+  // Settings shows "unavailable on this machine" when the service is missing, so the note must not name a switch.
+  if (!enabled) return await ryokuAgentAvailable() ? "off" : "unavailable";
   return await ryokuAgentAvailable() ? "on" : "unreachable";
 }
 
 /** The one line a turn gets for the desktop state, or none. A run nobody watches is never asked to offer anything. */
 export function ryokuDesktopNote(state: Awaited<ReturnType<typeof ryokuDesktopState>> | undefined, attended: boolean) {
   if (state === "unreachable") return ryokuDesktopDown;
+  if (state === "unavailable") return ryokuDesktopUnavailable;
   return state === "off" ? attended ? ryokuDesktopOff : ryokuDesktopOffUnattended : undefined;
 }
 

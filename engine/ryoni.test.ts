@@ -1201,7 +1201,7 @@ test("the desktop guide names the page that holds the control switch", async () 
 });
 
 test("a reachable desktop that was never connected reads as off", async t => {
-  const { ryokuDesktopState, ryokuDesktopOff, ryokuDesktopNote, ryokuDesktopDown, ryokuDesktopOffUnattended, forgetRyokuManifest } = await import("./src/integrations/ryoku/ryoku-agent");
+  const { ryokuDesktopState, ryokuDesktopOff, ryokuDesktopNote, ryokuDesktopDown, ryokuDesktopOffUnattended, ryokuDesktopUnavailable, ryokuSettingsContext, forgetRyokuManifest } = await import("./src/integrations/ryoku/ryoku-agent");
   const manifest = { version: 1, live: true, operations: [{ id: "window.focus", label: "Focus a window", access: "read" as const, arguments: [] }] };
   const cli = join(root, "ryoku"), shell = join(root, "ryoku-shell");
   await writeFile(cli, `#!/bin/sh\nprintf '%s\\n' '${JSON.stringify(manifest)}'\n`, { mode: 0o700 });
@@ -1214,23 +1214,30 @@ test("a reachable desktop that was never connected reads as off", async t => {
   await rm(cli);
   forgetRyokuManifest();
   assert.equal(await ryokuDesktopState(true), "unreachable", "a switch that is on over a silent service is not off: there is nothing to turn on");
+  assert.equal(await ryokuDesktopState(false), "unavailable", "Settings says unavailable on this machine, so the note may not name a switch");
+  assert.equal(ryokuDesktopNote("unavailable", true), ryokuDesktopUnavailable);
+  assert.equal(ryokuDesktopNote("unavailable", false), ryokuDesktopUnavailable);
+  assert.match(ryokuDesktopUnavailable, /unavailable on this machine/);
+  assert.doesNotMatch(ryokuDesktopUnavailable, /Settings ›|turn it on|switch it on/, "there is no switch here to point at");
+  assert.match(ryokuDesktopUnavailable, /Never use the terminal to click, type or change the desktop or its settings/);
+  assert.doesNotMatch(ryokuSettingsContext, /none does/, "naming the case primed the model to write that no setting blocks the work");
   assert.match(ryokuDesktopOff, /desktop control is off, so you cannot see or change the desktop/);
   assert.doesNotMatch(ryokuDesktopOff, /offer to turn/i, "the model has no tool to turn it on, so it never offers");
   assert.match(ryokuDesktopOff, /Settings › Desktop/, "it says where the owner turns it on");
   for (const note of [ryokuDesktopOff, ryokuDesktopOffUnattended]) {
     assert.match(note, /only screen and pointer control/, "the switch is not a blanket stop");
     assert.match(note, /read-only ryoku commands and commands that only read in the terminal[^.]*first/i, "the cheap ways come before saying no");
-    assert.match(note, /Never use the terminal to click, type or change the desktop while this is off/, "the terminal only reads while control is off");
+    assert.match(note, /Never use the terminal to click, type or change the desktop or its settings while this is off/, "the terminal only reads while control is off, accent changes included");
+    assert.match(note, /^Say nothing about desktop control/, "silence comes first, so an answer gets no desktop aside");
   }
-  for (const note of [ryokuDesktopOff, ryokuDesktopOffUnattended, ryokuDesktopDown]) {
+  for (const note of [ryokuDesktopOff, ryokuDesktopOffUnattended, ryokuDesktopDown, ryokuDesktopUnavailable]) {
     assert.doesNotMatch(note, /Ryoku desktop control/, "the owner's word is Agent desktop control, not jargon");
   }
   for (const note of [ryokuDesktopOff, ryokuDesktopOffUnattended]) assert.match(note, /no shortcut or restart tip you have not verified/);
   assert.match(ryokuDesktopOff, /Doctor/, "an owner who is watching is told where to look");
   assert.doesNotMatch(ryokuDesktopOffUnattended, /Doctor|approval/, "nobody can read or approve in a run nobody watches");
   assert.match(ryokuDesktopOff, /Never describe a desktop action/);
-  assert.match(ryokuDesktopOff, /only when the request needs the desktop/, "a shopping answer gets no desktop aside");
-  assert.match(ryokuDesktopOff, /Otherwise do not mention it/);
+  assert.match(ryokuDesktopOff, /unless the request needs the desktop/, "a shopping answer gets no desktop aside");
   // The three states each get their own line, and only a watched chat is asked to offer anything.
   assert.equal(ryokuDesktopNote("on", true), undefined);
   assert.equal(ryokuDesktopNote(undefined, true), undefined);
@@ -2188,9 +2195,10 @@ test("a chat without a project works in its own folder", { timeout: 40_000 }, as
 
 test("the desktop settings line is silent unless a setting is in the way", async () => {
   const { ryokuSettingsContext } = await import("./src/integrations/ryoku/ryoku-agent");
-  assert.match(ryokuSettingsContext, /Mention Ryoku settings or buttons only when one really blocks/u,
+  assert.match(ryokuSettingsContext, /^Say nothing about Ryoku settings or buttons unless one blocks/u,
     "a shopping answer must not close with a remark that no setting blocks it");
-  assert.match(ryokuSettingsContext, /never say that none does/iu, "and it does not report the absence either");
+  // Naming the absence ("never say that none does") primed free models to write "No Ryoku setting blocks this work".
+  assert.doesNotMatch(ryokuSettingsContext, /none does/iu);
 });
 
 const toolTexts = (request: { messages: { role: string; content: unknown }[] }) => request.messages.filter(m => m.role === "tool").map(m => JSON.stringify(m.content));
