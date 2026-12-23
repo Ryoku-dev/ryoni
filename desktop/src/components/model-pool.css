@@ -231,8 +231,8 @@
 .provider-tile[aria-pressed=true] { border-color: var(--signal); background: var(--signal-wash); }
 .provider-tile[data-connected] .pool-initial { background: color-mix(in srgb, var(--success) 18%, transparent); color: var(--success); }
 .provider-tile-text { display: grid; flex: 1; min-width: 0; }
-.provider-tile-text strong { overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.provider-tile-text small { overflow: hidden; color: var(--muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.provider-tile-text strong { font-size: 12.5px; font-weight: 600; overflow-wrap: anywhere; }
+.provider-tile-text small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
 .provider-connect { grid-column: 1 / -1; margin-top: 4px; padding: 14px; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); }
 .provider-connect h3 { display: flex; align-items: center; gap: 8px; margin-block-end: 10px; font-size: 14px; font-weight: 640; }
 .provider-connect h3 small { color: var(--muted); font-size: 11px; font-weight: 500; }

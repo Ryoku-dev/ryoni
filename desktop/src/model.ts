@@ -26,6 +26,8 @@ const commonProviderNames = new Map([["auto", "Default for bots"], ["ollama", "O
   ["openrouter", "OpenRouter"], ["deepseek", "DeepSeek"], ["pool", "Ryoni"], ["opencode", "OpenCode"]]);
 
 export function providerName(id: string) {
+  // A custom server's id is "custom." and its name, so the name is what to show.
+  if (id.startsWith("custom.")) return id.slice(7);
   return commonProviderNames.get(id) ?? id.split("-").map(word => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
 }
 export const knowledgeSources = {

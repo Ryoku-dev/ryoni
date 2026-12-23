@@ -9,7 +9,7 @@ import { HarnessMark } from "../ui/harness-mark";
 import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
-import { harnessNames, ryoniProviders, type HarnessId, type HarnessStatus } from "./harness-api";
+import { connectionNames, harnessNames, type HarnessId, type HarnessStatus } from "./harness-api";
 import { useHarnesses } from "./use-harnesses";
 import { AcpAgents } from "./acp-agents";
 import { HarnessSetup, openSetupNext, setupHarnesses } from "./harness-setup";
@@ -37,7 +37,7 @@ function Command({ children }: { children: string }) {
 function facts(row: HarnessStatus) {
   if (!row.installed) return "Not installed";
   const models = row.models.length;
-  const account = row.id === "ryoni" ? row.connections?.map(id => ryoniProviders[id] ?? id).filter(Boolean).join(", ")
+  const account = row.id === "ryoni" ? connectionNames(row.connections ?? [])
     : row.account ?? (row.signedIn && (row.id === "claude" || row.id === "codex") ? "Signed in" : undefined);
   return [row.version, account, models ? `${models} ${models === 1 ? "model" : "models"}` : undefined].filter(Boolean).join(" · ");
 }
