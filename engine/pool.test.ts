@@ -11,6 +11,9 @@ import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
 import { leftFromHeaders, opened, poolAvoid, poolChain, poolConfigured, poolForceClear, poolModelsFor, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
 
+// a failed check ends the run: node:test would wait for the fake providers for good
+process.prependListener("uncaughtException", error => { console.error(error); process.exit(1); });
+
 type Handler = (body: Record<string, unknown>, response: ServerResponse) => void;
 async function fake(handler: Handler) {
   const hits: Record<string, unknown>[] = [];
@@ -608,6 +611,24 @@ for await (const event of failover({ target, context: { messages: [] }, stream: 
   model: (provider, id) => ({ ...(target as object), provider, id }) as never, create: createAssistantMessageEventStream })) told.push(event);
 assert.equal(told.length, 1);
 assert.equal(told[0].type === "error" && told[0].error.errorMessage, "rate limited Choose Ryoku Ember.");
+
+// 10. OpenCode refuses a request without x-opencode-session (desktop #1248): one name per chat, never the chat's own id
+const asked: IncomingMessage["headers"][] = [];
+const zen = await fake((_, response) => { asked.push(response.req.headers); sse(response, "ok"); });
+setupPool(dir, async () => "sk-test-key");
+setPaid([{ id: "opencode-go", name: "OpenCode Go", subscription: false, gateway: zen.url, models: [{ id: "deepseek-v4.1-flash", name: "Flash", context: 128_000 }] }]);
+await poolRequest({ op: "pool-set", provider: "opencode-go", on: true, direct: false });
+for (const session of ["account_1", "account_1", "account_2", undefined]) {
+  const reply = await serve("paid", { model: "paid", stream: true, messages: [] }, new AbortController().signal, ["opencode-go"], session);
+  assert.ok(reply.ok);
+}
+const chats = asked.map(item => item["x-opencode-session"]);
+assert.ok(chats.every(Boolean));
+assert.equal(chats[0], chats[1]);
+assert.equal(new Set(chats).size, 3);
+assert.ok(!chats.some(item => String(item).includes("account")));
+assert.equal(asked[0]["user-agent"], "Ryoni");
+zen.close();
 
 stopPool();
 for (const item of [limited, good, broken, picky, empty, small, roomy, last, tooler]) item.close();

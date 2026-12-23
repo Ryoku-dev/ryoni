@@ -1,7 +1,7 @@
 // Ryoni's model pool: a gateway on loopback that serves one OpenAI-compatible model and walks the
 // owner's providers in order. A provider that errors, times out or runs out of quota is put to
 // rest for a while and the request moves to the next one before any reply reaches the chat.
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
@@ -316,10 +316,15 @@ export function shape(body: Record<string, unknown>, route: { provider: { id: st
   return out;
 }
 
+/** OpenCode refuses a request that names no conversation, and asks apps to say who they are. The
+    name is hashed: Claude Code's holds its account id. */
+export const opencodeHeaders = (session?: string) => ({ "user-agent": "Ryoni",
+  "x-opencode-session": session ? createHash("sha256").update(session).digest("hex").slice(0, 32) : randomUUID() });
+
 const firstTimeout = 60_000;
 type Outcome = { ok: true; response: Response; spent?: NonNullable<PoolMemberStatus["left"]>[number]; text?: string; held?: Uint8Array[]; reader?: ReadableStreamDefaultReader<Uint8Array> } | { ok: false; status: PoolAttempt["status"]; error: string; headers?: Headers };
 
-async function attempt(route: Route, body: Record<string, unknown>, signal: AbortSignal, strict: boolean): Promise<Outcome> {
+async function attempt(route: Route, body: Record<string, unknown>, signal: AbortSignal, strict: boolean, session?: string): Promise<Outcome> {
   signal.throwIfAborted();
   const abort = new AbortController(), stop = () => abort.abort();
   signal.addEventListener("abort", stop, { once: true });
@@ -330,6 +335,7 @@ async function attempt(route: Route, body: Record<string, unknown>, signal: Abor
       method: "POST", signal: abort.signal, body: JSON.stringify(capped(shape(body, route, strict), outCaps.get(restKey(route, false)))),
       headers: { "content-type": "application/json", ...(route.key ? { authorization: `Bearer ${route.key}` } : {}),
         ...(route.provider.id.startsWith("openrouter") ? { "http-referer": "https://ryoku.dev", "x-title": "Ryoni" } : {}),
+        ...(route.provider.id.startsWith("opencode") ? opencodeHeaders(session) : {}),
         ...(route.provider.id === "anthropic" ? { "x-api-key": route.key, "anthropic-version": "2023-06-01" } : {}) },
     });
     const left = leftFromHeaders(response.headers);
@@ -512,7 +518,7 @@ export async function serve(model: PoolModelId, body: Record<string, unknown>, s
     if (down.has(route.provider.id)) continue;
     for (const strict of [false, true]) {
       const started = Date.now();
-      const outcome = await attempt(route, forced ? { ...body, tool_choice: "required" } : body, signal, strict);
+      const outcome = await attempt(route, forced ? { ...body, tool_choice: "required" } : body, signal, strict, session);
       forced = false;
       const ms = Date.now() - started;
       usage(route.provider.id).requests++;
