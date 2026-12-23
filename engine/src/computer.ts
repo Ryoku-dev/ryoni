@@ -644,9 +644,9 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   void publish(task, words);
   for (let tries = 0; ; tries++) try { await run.hands.act(step, signal); break; }
   catch (error) {
+    // some of it may stand there, whatever cut it short
+    if (step.do === "type" || step.do === "set" || clipboard) { run.typed ??= " "; run.edited = true; task.filled ||= !run.look?.typing; }
     if (!(error instanceof HandsHeld)) throw error;
-    // some of it may stand there
-    if (step.do === "type" || clipboard) { run.typed ??= " "; run.edited = true; }
     await heldBack(run, error, hold, signal);
     // a nudge of the mouse must not waste their yes
     if (danger && tries < 3 && step.do === "key" && !/cut short/.test(error.message)) { await agreed(); continue; }

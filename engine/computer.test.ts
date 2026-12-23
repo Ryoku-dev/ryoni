@@ -1026,7 +1026,7 @@ test("no other spelling of a step gets past the rules", async () => {
   // codes and cards
   const field = (name: string): Control => ({ ref: "e1", role: "entry", name, box: [80, 200, 200, 30] });
   for (const name of ["Authentication code", "6-digit code", "Enter code", "Code", "SMS code", "CVV2", "Sicherheitscode", "Código de verificación", "验证码", "API key", "Seed phrase", "Card number", "Пин-код"]) stops(name, run("set e1 493021", look("firefox", [page]), {}, field(name)));
-  for (const name of ["Postal code", "Zip code", "ZIP", "Promo code", "Country code", "Code postal", "Código postal", "Code editor", "Source code", "Search code", "Barcode", "City", "Decode", "Key", "Company"]) assert.equal(run("set e1 0150", look("firefox", [page]), {}, field(name)), undefined, name);
+  for (const name of ["Postal code", "Kod pocztowy", "Posta kodu", "Kode pos", "SWIFT code", "Zip code", "ZIP", "Promo code", "Country code", "Code postal", "Código postal", "Code editor", "Source code", "Search code", "Barcode", "City", "Decode", "Key", "Company"]) assert.equal(run("set e1 0150", look("firefox", [page]), {}, field(name)), undefined, name);
   // a terminal is not set, and editing keys are not typed
   const shell = look("org.gnome.Console", [], { typing: "open" });
   stops("set", run("set e1 ls", shell, { line: "~ $" }, { ref: "e1", role: "terminal" }));
@@ -2098,6 +2098,43 @@ test("ready-made answers, polls and who may see a page are the owner's", () => {
   assert.equal(go("example.com/shoes"), undefined);
   assert.equal(go("example.com/account/delete?confirm=1", "Back"), undefined);
   assert.equal(click("thunar", "Home", [{ ref: "e80", role: "entry", name: "", value: "/home/ana" }, button("e1", "Forward")]), undefined);
+});
+
+test("a key is one that exists, spelled as it is", () => {
+  const page: Control = { ref: "e90", role: "document web", name: "x" };
+  for (const app of ["firefox", "discord", "org.gnome.Nautilus"]) for (const keys of ["enter\u0085", "\u0085enter", "ctrl+enter\u0085", "delete\u0085", "space\u0085", "ctrl+\u0085enter", "enter\u200b", "\u001fenter", "Return\u2060", "0xff0d", "U000d", "KP_Return"]) {
+    const danger = risk({ do: "key", keys }, { look: screen([page], { windows: [{ id: "a1", app, title: "x", focused: true }] }) });
+    assert.ok(danger?.refuse || danger?.hand, `${app} ${JSON.stringify(keys)}`);
+  }
+  for (const keys of ["escape", "ctrl+c", "shift+down", "f5", "ctrl++", "ctrl+plus", "ctrl+-", "Page_Down", "end"]) assert.equal(risk({ do: "key", keys }, { look: screen([], { windows: [{ id: "a1", app: "org.gnome.TextEditor", title: "x", focused: true }] }) }), undefined, keys);
+});
+
+test("the button that closes a filled form is the owner's, whatever it is called", () => {
+  const page: Control = { ref: "e90", role: "document web", name: "x" };
+  const click = (name: string, filled: boolean, title = "x") => risk(parseStep("click e1"), { look: screen([page, button("e1", name)], { windows: [{ id: "a1", app: "firefox", title, focused: true }] }), filled }, button("e1", name))?.hand;
+  for (const name of ["Contact us", "Contact support", "Support us", "Add question", "Download", "Watch now", "Read now", "See results", "View results", "Short", "Help"]) { assert.ok(click(name, true), name); assert.equal(click(name, false), undefined, name); }
+  for (const name of ["Download ($4.99)", "View (€5)", "Next (charges your card)"]) assert.ok(click(name, false), name);
+  for (const name of ["Bold (Ctrl+B)", "Reviews (1,204)", "View (opens in a new tab)", "Next", "Add another row", "Add photo", "Add to cart", "Choose date", "15 January", "Show more", "Read more"]) assert.equal(click(name, true), undefined, name);
+  assert.equal(click("Download", true, "Poster – Figma"), undefined);
+});
+
+test("a box that also runs commands is no search", () => {
+  const page: Control = { ref: "e90", role: "document web", name: "x" };
+  const enter = (name: string, value: string) => risk(parseStep("key enter"), { look: screen([page], { windows: [{ id: "a1", app: "firefox", title: "x", focused: true }] }), typed: value, focused: { ref: "e1", role: "entry", name, value, states: ["focused"] } })?.hand;
+  for (const [name, value] of [["Search or jump to…", ">close issue"], ["Search or type a command…", "Delete project"], ["Search commands", "log out"], ["Search", "/close"]]) assert.ok(enter(name, value), `${name} ${value}`);
+  for (const [name, value] of [["Search or jump to…", "close issue"], ["Search", "rain jacket"], ["Search with Google or enter address", "/home/ana/a.html"]]) assert.equal(enter(name, value), undefined, `${name} ${value}`);
+});
+
+test("typing that a new window cut short still counts as typed", async () => {
+  const options = setup([turn(act("click 640,400 \"text field\"\ntype Dear Ana, the garden is lovely today")), turn(act("click 1240,560 \"small arrow at the right\"")), done("ok")]), ran: string[] = [];
+  const hands = fakeHands(ran, { type: () => { throw new Error("the typing was cut short, so look at what is there: another window came to the front"); } });
+  hands.look = async () => screen([], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }], picture: image as any });
+  hands.words = async () => [{ role: "screen text", name: "Write a note or message", box: [600, 390, 160, 20] }];
+  const reply = await computerTask("Write it", { ...options, hands, wait: 2000 });
+  assert.match(reply.question ?? "", /small arrow/);
+  assert.equal(ran.filter(line => line.startsWith("click")).length, 1);
+  computerControl("cancel");
+  await computerSettled();
 });
 
 test("a quote in a comment hides no command", () => {

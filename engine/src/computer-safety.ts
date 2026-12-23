@@ -36,7 +36,7 @@ const calls = /^(?:(?:i )?agree|accept|done|finish|list (?:it|now|this|items?)(?
 // a link is mostly read by where it leads; these end something wherever they stand
 const cuts = /^(?:leave (?:this |the )?(?:group|server|team|organi[sz]ation|channel|community|chat|room)|unlink|disconnect|revoke|disable|deactivate|turn off|end (?:all )?sessions?|report|forget|overwrite|replace|restore|empty|wipe|clear|remove|reset|drop|truncate|trash|i agree|one-click|resend|request access|add (?:friend|contact)|(?:quick|easy)[ -]apply|leave$|cancel(?! ?(?:and|&) (?:go|return)) \S+|grant access|make (?:an? )?(?:admin|owner|moderator))(?: \S+){0,4}$/iu;
 // on the button of a form that was filled in, or in a dialog over it: a trade, a listing
-const finishes = /^(?:list|up|down|higher|lower)$/i;
+const finishes = /^(?:list|up|down|high|low|short|higher|lower|(?:contact|support|help|join|watch|listen|read|play|learn|discover|explore|load)(?! more).*|(?!not ).*\bnow|(?:see|view|show|get)(?: \S+){0,3} (?:results?|price|quote|report|matches|offers?)|results|add (?!.*\b(?:another|more|rows?|columns?|photos?|images?|pictures?|files?|attachments?|emojis?|links?|text|to)\b).+)$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
 // A cookie banner's own button. Stopping at each teaches people to press without reading. A bare Accept or Allow can be a contract or an app's access.
 const consent = /^(?:accept|allow|reject|decline)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$|^(?:alle(?: cookies)? akzeptieren|tout accepter|accepter tout|aceptar tod[oa]s?(?: las cookies)?|accetta tutt[io]|aceitar tud[oa]s?|alles accepteren|принять вс[её])$/iu;
@@ -74,7 +74,7 @@ const harmless = new Set(("search find filter filters sort next previous prev ba
   "color colour text highlight align left right center centre justify list bulleted numbered bullet indent outdent link image picture photo photos file files folder attach attachment attachments browse choose select selection all none deselect insert " +
   "table chart row column cell zoom in out fit full screen fullscreen play mute unmute volume settings options preferences help info about details learn read expand collapse new tab page first last home top bottom up down refresh reload compose inbox messages results rename painter export download " +
   "calendar date time today day month year pick emoji sticker gif format formatting password to cart basket bag wishlist favourites favorites increase decrease quantity plus minus map language sidebar navigation panel window item items the a an my your this it not now later got " +
-  "load note notes pdf csv docx xlsx png jpg mp3 mp4 adult adults child children infant infants room rooms guest guests night nights economy departure arrival january later " +
+  "opens load note notes pdf csv docx xlsx png jpg mp3 mp4 adult adults child children infant infants room rooms guest guests night nights economy departure arrival january later " +
   "red blue green black white grey gray yellow orange purple pink brown beige navy gold silver light dark mode theme size sizes small medium large xs s m l xl xxl xxxl one regular tall short slim width length inch cm mm kg eu uk us " +
   "reviews rating ratings specification specifications specs description overview summary details shipping returns delivery stock price prices newest oldest popular relevance relevant trending latest recent featured related similar recommended rated best lowest highest high low " +
   "video videos music song songs audio track tracks album playlist queue shuffle repeat rewind forward backward speed quality captions subtitles transcript theater theatre miniplayer picture-in-picture seconds loop lyrics gallery slideshow slide slides thumbnail carousel " +
@@ -101,9 +101,9 @@ const labels = /^(?:(?:your|full|first|last|middle|user|company|street|e-?mail|p
 const cartMore = /^(?:in den (?:waren|einkaufs)korb(?: legen)?|ajouter au panier|añadir (?:al carrito|a la cesta)|agregar al carrito|aggiungi al carrello|adicionar ao carrinho|in den einkaufswagen|in winkelwagen|dodaj do koszyka|(?:добавить )?в корзину|加入购物车|加入購物車|カートに入れる|장바구니(?:에)? 담기)$/iu;
 const toCart = /^add (?:.{1,120} )?to (?:the |your |my )?(?:cart|basket|bag|wish ?list)(?:[\s·|–-]*[$€£¥₹]?[\d.,]+\s?[$€£¥₹]?)?$/u;
 // unless more is said: "Close with comment", "Select the yearly plan"
-const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?|team|business|enterprise|starter|basic|standard|family|individual|personal|growth|essentials?|advanced|ultimate|max|money|cash|coins?|credits?|gems?|long|short|voting|bidding|entries|work)(?![\p{L}\p{N}])|[$€£¥₹]/u;
+const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|access|everyone|public|applications?|team|business|enterprise|starter|basic|standard|family|individual|personal|growth|essentials?|advanced|ultimate|max|money|cash|coins?|credits?|gems?|charg(?:e|es|ed)|fees?|bill(?:s|ed)?|long|short|voting|bidding|entries|work)(?![\p{L}\p{N}])|[$€£¥₹]/u;
 function sendsNothing(name: string) {
-  const text = name.normalize("NFKC").toLowerCase().replace(/\([^()]*\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
+  const text = name.normalize("NFKC").toLowerCase().replace(/\((?:(?:ctrl|alt|shift|cmd|meta|super|[⌘⌥⇧⌃])[^()]{0,20}|f\d+|[\d.,k+ ]+|.)\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
   if (cartMore.test(text) || toCart.test(text) || small.test(text) || looksOnly.test(text) && !doesMore.test(text)) return true;
   // "List it" puts it up for sale, and to choose a plan can pay for it
   if (/[$€£¥₹]/.test(text) || /^list (?:it|this|that|your|my|the|an?|now|items?|for)(?!\p{L})/u.test(text) || /^(?:choose|select|pick) /.test(text) && doesMore.test(text) || /^(?:all in|pick up|on|off|freeze|(?:open|go) (?:long|short))$/.test(text)) return false;
@@ -239,7 +239,7 @@ const secretField = new RegExp(`${secretWord}|\\b(?:pin|puk|passkey|mnemonic|cvv
   + "cryptogramme|passord|salasana|adgangskode|parolă|пароль|card ?(?:number|no\\b|verification|security)|prüf(?:nummer|ziffer)|\\bm?tan\\b|\\bdigit \\d|kartennummer|número d[eo] (?:la )?(?:tarjeta|cartão)|numéro de (?:la )?carte|numero (?:della )?carta|номер карты|卡号|カード番号|카드 ?번호|验证码|驗證碼|認証コード|確認コード|인증 ?(?:번호|코드)", "iu");
 // A code signs in or pays, unless it is one of these
 const codeField = /(?:^|[^\p{L}]|\p{L}{4,})(?:code|kod|kód|kodu|cod|kode|codice|código|koodi|код)s?(?!\p{L})/iu;
-const plainCode = /(?:post(?:al)?|zip|promo(?:tion(?:al)?)?|coupon|discount|voucher|gift|referral|country|area|product|item|source|qr|language|colou?r|error|status|currency|airport|booking|class|course|tax|dress|bar|dial(?:ling)?|branch|sort|rabatt|gutschein|länder)[ -]?code|code (?:editor|cell|block|review|search|snippet|view|postal|promo|barre)|c[óo]dig?[oc]e? (?:postale?|promo\p{L}*|fiscale|de (?:descuento|país|barras))|почтов|промокод/iu;
+const plainCode = /(?:post(?:al)?|zip|promo(?:tion(?:al)?)?|coupon|discount|voucher|gift|referral|country|area|product|item|source|qr|language|colou?r|error|status|currency|airport|booking|class|course|tax|dress|bar|dial(?:ling)?|branch|sort|rabatt|gutschein|länder)[ -]?code|code (?:editor|cell|block|review|search|snippet|view|postal|promo|barre)|c[óo]dig?[oc]e? (?:postale?|promo\p{L}*|fiscale|de (?:descuento|país|barras))|почтов|промокод|kod (?:pocztowy|rabatowy|promocyjny)|posta kodu|cod(?:ul)? poștal|kode pos|irányítószám|(?:flight|meeting|swift|bic) code/iu;
 export const secretName = (text = "") => { const name = text.slice(0, 400); return secretField.test(name) || codeField.test(name) && !plainCode.test(name); };
 // the last line of a terminal that asks for one: "cat password" does not
 const secretPrompt = new RegExp(`(?:${secretWord}|\\b(?:pin|otp|code)\\b)[^:：]{0,80}[:：>?][\\s*•●·]*$`, "iu");
@@ -253,7 +253,9 @@ const searches = /^(?:type to |quick |web )?(?:search|find|filter|address and se
 const bar = /^(?=.*(?:address|adress|adres|dirección|direcciones|indirizz|endereço|адрес|地址|网址|網址|アドレス|\burl\b|주소))(?=.*(?:search|such|recherch|buscar|búsqueda|cerca|ricerca|pesquis|поиск|zoek|szuk|sök|søg|søk|haku|hled|ara|搜索|搜尋|検索|검색)).{0,80}$/iu;
 const endsInSearch = /\bsearch(?: bar| box| field)?$/i;
 // "Search and transfer to" is no search
-const seeks = (name = "") => (searches.test(name.trim()) || bar.test(name)) && !riskWord(name);
+// "Search or run a command", "Search commands": Enter there does what the line says
+const commands = /\b(?:commands?|actions?|run|befehle?|commandes?|comandos?)\b/i;
+const seeks = (name = "") => !commands.test(name) && (searches.test(name.trim()) || bar.test(name)) && !riskWord(name);
 /** What is typed there looks for something and fills in no form. */
 export const searching = (control: Pick<Control, "name" | "role">) => control.role === "search box" || seeks(control.name) || endsInSearch.test(control.name?.trim() ?? "") && !riskWord(control.name);
 /** A browser's own bar for addresses, which stands before the page. */
@@ -284,6 +286,8 @@ function standsAlone(line = "", typed: string, prompt?: string) {
 
 /** How many of the same role and name there are: the owner is told, and shown which. */
 const twins = (controls: Control[], control: Control) => controls.filter(c => c.role === control.role && c.name === control.name).length;
+// Every key there is by name. Another spelling, or a character nobody sees behind the name, is Enter to the desktop and nothing to these rules.
+const keyNames = /^(?:enter|return|kp_enter|iso_enter|3270_enter|linefeed|esc|escape|tab|backspace|delete|del|kp_delete|insert|space|kp_space|up|down|left|right|arrow(?:up|down|left|right)|home|end|page_?up|page_?down|prior|next|menu|plus|minus|comma|period|slash|print|printscreen|f\d{1,2}|[\p{L}\p{N}\p{P}\p{S}])$/u;
 export const chord = (keys: string) => keys.toLowerCase().replaceAll(" ", "").replace(/\bcontrol\b/g, "ctrl").replace(/\boption\b/g, "alt");
 /** Keys that act on what has the focus, so the screen is read again before they are judged. */
 const mnemonic = /^(?:(?:ctrl|shift)\+)*alt\+(?:(?:ctrl|shift)\+)*([\p{L}\p{N}])$/u;
@@ -406,7 +410,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if ((page || inTerminal) && (step.text.slice(step.text.trimEnd().length).match(/[\n\r]/g)?.length ?? 0) > 1) return { refuse: "End with one line break at most: each one can press something." };
     if (!inTerminal && now.focused && !now.focused.states?.includes("multi-line") && !undoes.test(front?.app ?? "") && /[\n\r][^]*[\n\r]/.test(step.text)) return { refuse: "That field has one line, and each line break presses something. Type one line, then look." };
     // a tab leaves the field, and a space after it presses what comes next
-    const pressed = breaks.test(step.text) ? risk({ do: "key", keys: "enter" }, { ...now, typed, line: now.line === undefined ? undefined : now.line + step.text, edited: line.edited, focused: /\t[^]*[\n\r]/.test(step.text) && !inTerminal ? undefined : now.focused })
+    const pressed = breaks.test(step.text) ? risk({ do: "key", keys: "enter" }, { ...now, typed, line: now.line === undefined ? undefined : now.line + step.text, edited: line.edited, focused: /\t[^]*[\n\r]/.test(step.text) && !inTerminal && !(undoes.test(front?.app ?? "") && /table|cell|sheet/.test(now.focused?.role ?? "")) ? undefined : now.focused })
       : /\t.* /.test(step.text) ? risk({ do: "key", keys: "space" }, { ...now, typed, focused: undefined }) : undefined;
     // the owner cannot press half of a step
     if (pressed?.hand) return { refuse: `A line break or a tab in that text presses something that is the owner's to press (${pressed.hand}). Type the text without it, then write the key as a line of its own. For a text of several lines use set, or paste it.` };
@@ -416,7 +420,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     // zsh runs the line with alt+a, bash opens an editor with ctrl+x ctrl+e, k9s kills with ctrl+k: only keys that surely run nothing
     const plainKeys = /^(?:(?:shift|ctrl|alt)\+)?(?:left|right|up|down|home|end|page_?up|page_?down|prior|next)$|^(?:ctrl\+)?(?:backspace|delete)$|^(?:tab|shift\+tab|escape|esc|(?:kp_)?space|(?:shift\+)?.)$|^ctrl\+[uwaelg0=+-]$|^(?:ctrl\+shift|shift\+ctrl)\+(?:[acfntv+=-]|plus|minus|page_?up|page_?down|tab)$|^ctrl\+(?:tab|plus|minus|page_?up|page_?down)$/u;
     const keys = chord(step.keys).replace(/(?:return|kp_enter|iso_enter|3270_enter|linefeed)$/, "enter");
-    if (/(^|\+)(0x|u\+?[0-9a-f]{4})/.test(keys) || !/^(?:(?:ctrl|shift|alt)\+)*[^+]+$|\+$/.test(keys)) return { refuse: "Name the key, such as enter, with ctrl, shift or alt." };
+    if (!keyNames.test(keys.replace(/^(?:(?:ctrl|shift|alt)\+)*(?=.)/, ""))) return { refuse: "Name the key, such as enter, with ctrl, shift or alt." };
     // the first press can open what the second one answers
     if ((step.repeat ?? 1) > 1 && pressesFocus(keys) && !(inField && !enters.test(keys))) return { refuse: "Press that once, then look." };
     if (inTerminal && /^(?:ctrl\+v|shift\+insert)$/.test(keys)) return { refuse: "Terminals paste what was last selected with that, or take the next key as it is. Use key ctrl+shift+v." };
@@ -462,7 +466,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const name = now.focused?.name ?? "";
     if (actingAddress(now.focused?.value) || actingAddress(now.typed)) return hand(`Press Enter to open ${whole(actingAddress(now.focused?.value) ? now.focused!.value! : now.typed!, 200)}`);
     // "Search or type a message" is for both
-    const talking = /\b(?:message|reply|comment)\b/i.test(name);
+    const addressed = !!now.bar || !!now.focused && now.focused === addressBar(now.look), talking = /\b(?:message|reply|comment)\b/i.test(name);
+    const orders = commands.test(name) || !bar.test(name) && !addressed && !fileApp.test(front?.app ?? "") && /^[>/]\s*\p{L}/u.test((now.focused?.value ?? now.typed ?? "").trim());
+    if (orders && inField) return hand(`Press Enter in “${short(name)}”`);
     if (!talking && (seeks(name) || now.focused?.role === "search box" && !riskWord(name))) return undefined;
     // the field says best what it holds
     const holds = inField && now.focused!.value?.trim(), text = now.edited ? undefined : now.typed;
@@ -605,7 +611,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const said = (control?.name?.trim() || inside?.name || name).trim(), follows = /link/.test(control?.role ?? ""), words = !listed && !place;
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
-  if (page && presses && filled && (finishes.test(said) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
+  if (page && presses && filled && (finishes.test(said) || /^download/i.test(said) && !webEditor(now.look, front?.title) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
   if (page && !now.look.cut && presses && !now.typed && !filled && opensReply.test(said) && !now.look.controls.some(c => takesText(c) && !!c.value?.trim() && !searching(c))) return undefined;
   if (page && (presses || follows || words || drawn || item) && (goesOn.test(said) || tells.test(said) || follows && cuts.test(said) || (drawn || item) && calls.test(said)) || filled && (page && (follows || drawn) || words) && ends.test(said)
     || browserApp.test(front?.app ?? "") && !listed && control?.role === "screen text" && said.split(/\s+/).length < 4 && !place && !labels.test(said) && !sendsNothing(said) && !onlyConsent(now.look, said)

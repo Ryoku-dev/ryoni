@@ -127,7 +127,7 @@ export function ryokuHands(): ComputerHands {
     // The pill and the shared task file follow every change; neither is needed
     // for the task to work, so a missing shell is quiet.
     async status({ id, state, pill, title, goal, detail, say, approve, hand, updated }) {
-      presence.status(JSON.stringify({ state: pill, title, detail, say, approve, hand }));
+      await presence.status(JSON.stringify({ state: pill, title, detail, say, approve, hand }));
       const runtime = process.env.XDG_RUNTIME_DIR;
       if (!runtime) return;
       const path = join(runtime, "ryoku-agent", "task.json"), temp = `${path}.${process.pid}.tmp`;
@@ -144,5 +144,6 @@ export function ryokuHands(): ComputerHands {
 }
 
 export const presence = {
-  status: (json: string) => { execFile("ryoku-shell", ["ipc", "call", "agentpresence", "status", json], () => undefined); },
+  // waited for: two at once can arrive the wrong way round, and the pill then hides a question
+  status: (json: string) => new Promise<void>(done => { execFile("ryoku-shell", ["ipc", "call", "agentpresence", "status", json], { timeout: 1000 }, () => done()); }),
 };
