@@ -8,7 +8,8 @@ import { resultChoices, runResultLine } from "./src/lib/routine-results";
 import type { Run, Thread } from "./src/model";
 import { providerName } from "./src/model";
 import { poolMemberLine } from "./src/lib/pool-line";
-import { connectionNames, harnessMissing, modelHarness } from "./src/harness/harness-api";
+import { harnessMissing, modelHarness } from "./src/harness/harness-api";
+import { connectionNames } from "./src/harness/connection-names";
 
 test("a missing OMP is told apart from a harness list that has not loaded yet", () => {
   assert.equal(harnessMissing([], "omp"), false, "unknown is not missing");

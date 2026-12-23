@@ -1,5 +1,3 @@
-import { providerName } from "../model";
-
 export const harnessIds = ["ryoni", "omp", "claude", "codex", "opencode", "pi", "little-coder", "acp"] as const;
 export type HarnessId = typeof harnessIds[number];
 
@@ -135,12 +133,6 @@ export interface HarnessReply {
 /** True once the harness list is known and this agent is not on the computer. Unknown is not missing. */
 export const harnessMissing = (rows: readonly { id: string; installed: boolean }[], id: HarnessId) =>
   rows.some(row => row.id === id && !row.installed);
-
-/** Provider names for a row: the first two, then how many more. Never a raw id. */
-export function connectionNames(ids: readonly string[]) {
-  const names = [...new Set(ids.map(id => ryoniProviders[id] ?? providerName(id)).filter(Boolean))];
-  return names.slice(0, 2).join(", ") + (names.length > 2 ? ` +${names.length - 2}` : "");
-}
 
 /** A model saved with no harness is OMP's, except Ryoni's own pool, which only Ryoni serves. */
 export const modelHarness = (model?: { harness?: HarnessId; provider: string }): HarnessId =>
