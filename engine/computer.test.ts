@@ -10,7 +10,7 @@ import { addUsage, brief, computerBusy, computerChoice, computerChoices, compute
 import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
-import { controlLines, findControl, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
+import { stepLabel, controlLines, findControl, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
@@ -2275,6 +2275,17 @@ test("a tab, an escape and a letter run nothing in a terminal", async () => {
   assert.equal(ran.length, 1);
 });
 
+test("a trade is not closed, and what is searched for is no order", () => {
+  const page: Control = { role: "document web", name: "Broker", box: [0, 40, 1200, 700] };
+  const click = (controls: Control[]) => risk(parseStep("click e1"), { look: screen(controls, { windows: [{ id: "a1", app: "firefox", title: "x", focused: true }] }) }, controls.at(-1))?.hand;
+  assert.ok(click([page, { role: "heading", name: "Open positions" }, button("e1", "Close")]));
+  assert.equal(click([button("e7", "Close"), button("e8", "Close"), page, { role: "heading", name: "Photos" }, button("e1", "Close")]), undefined);
+  assert.ok(click([page, button("e1", "All-in")]));
+  assert.ok(click([page, { ...button("e1", "Thank"), role: "link" }]));
+  for (const address of ["https://www.youtube.com/results?search_query=how+to+vote", "https://www.ebay.com/sch/i.html?_nkw=pay+phone", "https://www.google.com/maps/search/pay+phone", "https://open.spotify.com/search/send%20my%20love"]) assert.ok(!actingAddress(address), address);
+  assert.equal(stepLabel(parseStep("open https://a.io/r?code=S3CRET")), "Opening a.io/r");
+});
+
 test("a file's name in a button hides no verb", () => {
   for (const name of ["Run 'main.py'", "Upload photo.jpg", "Share report.pdf", "Shred file.txt", "Flash ubuntu-24.04.iso", "Restore backup.tar.gz"]) assert.ok(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name))?.hand, name);
   for (const name of ["Upload...", "Share…", "Print..."]) assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name)), undefined, name);
@@ -2320,13 +2331,17 @@ test("what already stood on the command line makes it the owner's to run", async
 test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
   const window = { id: "a1", app: "org.test.app", title: "Test", focused: true };
   const lines = ["Checksum " + "a".repeat(60_000) + " ok then", "a ".repeat(30_000), "1 ".repeat(30_000), "a_".repeat(30_000), "pay".repeat(20_000), " ".repeat(60_000) + "x", "enter your ".repeat(6_000) + "!", "1:".repeat(30_000),
-    "https://example.com/" + "4f9a".repeat(15) + " is the address of the file you want"];
+    "https://example.com/" + "4f9a".repeat(15) + " is the address of the file you want", "https://example.com/" + "4f9a".repeat(50) + " was posted by a friend of yours today", "東".repeat(200) + " a b c d e f g h", "[" + "a, ".repeat(5_000) + "b"];
   for (const line of lines) {
     const words: Control[] = [{ role: "screen text", name: line, box: [80, 80, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 100, 50, 14] }, { role: "screen text", name: line, box: [80, 120, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 140, 50, 14] }];
     const began = performance.now(), now = { look: { windows: [{ ...window, title: line }], window: "a1", controls: words, width: 1280, height: 720 } };
     for (const step of ["type hello", "key enter", "key a", "click 90,107 \"x\"", "key delete"]) risk(parseStep(step), now, words[1], line);
     risk(parseStep("type hello"), { look: { ...now.look, typing: "open" }, line });
     emptyPrompt(line);
+    for (const role of ["button", "link", "list item", "label", "image", "menu item", "check box", "text"]) for (const app of ["firefox", "org.test.app"]) {
+      const control: Control = { ref: "e1", role, name: line, box: [80, 100, 50, 14] }, page = screen([...app === "firefox" ? [{ role: "document web", name: "x" }] : [], control], { windows: [{ ...window, app }] });
+      for (const more of [{}, { filled: true }]) { risk(parseStep("click e1"), { look: page, ...more }, control); risk(parseStep("key enter"), { look: page, focused: control, ...more }); }
+    }
     risk(parseStep("type hello"), { look: { ...now.look, typing: "open" }, aimed: { word: line, label: line } });
       riskWord(line);
     yesOrNo(line, `Press “${line}” in Test?`);

@@ -233,7 +233,7 @@ export function stepLabel(step: Step, control?: Control): string {
     case "key": return `Pressing ${step.keys}`;
     case "scroll": return `Scrolling ${step.direction}`;
     case "drag": return "Dragging";
-    case "open": return `Opening ${step.what.replace(/^https?:\/\//, "").slice(0, 40)}`;
+    case "open": return `Opening ${step.what.replace(/^https?:\/\//, "").replace(/[?#].*$/s, "").slice(0, 40)}`;
     case "window": return "Switching windows";
     case "wait": return "Waiting";
   }

@@ -26,7 +26,7 @@ const risky = new RegExp(String.raw`(?<![\p{L}\p{N}])(send(?:ing)?|submit|publis
 // only when it is all the button says: "Order by" and "Shared" are not it
 const riskyWhole = /^(order|merge|sign|schedule|share now|join (?:the )?(?:call|meeting)|clear|vote|report|(?:block|ban|kick)(?: (?!quote|diagram|style|size|type|view|editor|level).+)?)$/iu;
 // On a page this alone tells other people something; the second kind ends a form that was filled in.
-const tells = /^(?:like|dislike|favou?rite|follow|join|connect|rsvp|attend|going|interested|count me in|i['’]?m in|upvote|downvote|endorse|claim|redeem|maybe|decline)$/iu;
+const tells = /^(?:like|thank|dislike|favou?rite|follow|join|connect|rsvp|attend|going|interested|count me in|i['’]?m in|upvote|downvote|endorse|claim|redeem|maybe|decline)$/iu;
 // in any app these end what was there, or reach someone
 const destroys = /^(?!.*\.\.\.$)(?:overwrite(?: [^…]+(?:\.\w+)?)?|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn(?: [^…]+)?|(?:download (?:&&?|and) )?write|write (?:image|iso|disc|changes|to [^…]+)|(?:start )?(?:flashing|restoring|writing|burning)|restore disk image|(?:create |new )?partition table|rebase|close position|swap|stake|[^…]+ (?:up )?for sale|exchange [^…]+|resend|(?:stop|end) stream(?:ing)?|(?:quick|direct) print|format|flash(?! ?card)(?: [^…]+)?|partition|write|(?:start )?clon(?:e|ing)|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
 // the same as a line of a menu; three dots mean that a question follows
@@ -36,7 +36,7 @@ const calls = /^(?:(?:i )?agree|accept|done|finish|list (?:it|now|this|items?)(?
 // a link is mostly read by where it leads; these end something wherever they stand
 const cuts = /^(?:yes\b,?|e-?mail (?:me|us)|deliver|place (?:an? |the |my |your )?(?:order|bid|bet|trade|offer)|fund|void|release|end (?:the |this |my )?(?:plan|membership|trial|contract|rental|trip|ride|stay)|(?:it|this|that) (?:was|is)(?:n['’]t| not)? me|build now|suspend|sign (?:the |this )?petition|end (?:the |this |my )?(?:listing|auction|sale)|mark (?:it |this )?as (?:sold|paid|shipped)|rate \d|leave (?:this |the )?(?:group|server|team|organi[sz]ation|channel|community|chat|room)|unlink|disconnect|revoke|disable|deactivate|turn off|end (?:all )?sessions?|report|forget|overwrite|replace|restore|empty|wipe|clear|remove|reset|drop|truncate|trash|i agree|one-click|resend|request access|add (?:friend|contact)|(?:quick|easy)[ -]apply|leave$|cancel(?! ?(?:and|&) (?:go|return)) \S+|grant access|make (?:an? )?(?:admin|owner|moderator))(?: \S+){0,4}$/iu;
 // the same as the other big languages say it, wherever the verb stands: "Buchung stornieren", "取消订单"
-const cutsMore = /^(?!.*\?$)(?=(?:\S+\s*){1,6}$)(?:.*(?<!\p{L})(?:stornieren|absagen|zusagen|kündigen|beenden|abbestellen|widerrufen|annuler|résilier|cancelar|anular|rescindir|annulla|annullare|disdire|disdici|отменить|отказаться|расторгнуть|вернуть|annuleren|opzeggen|anuluj|zrezygnuj|avboka|säg upp|iptal et|iptali)(?!\p{L}).*|.*(?:^发\s?(?:表|帖|布)(?:评论|回复|帖子|主题)?$|^(?:回\s?帖|打\s?赏|充\s?值|续\s?费|开通(?:会员)?|決済(?:する)?|振込|入札(?:する)?|応募(?:する)?|登録する|(?:댓글 ?)?등록|이체(?:하기)?|발행)$|取消(?=.)|退款|退货|退貨|退订|确认收货|確認收貨|キャンセル(?=.)|(?<=.)キャンセル|解約|退会|返品|返金|(?<=.)취소|해지|환불|반품|탈퇴|إلغاء(?=.)|रद्द).*)$/iu;
+const cutsMore = /^(?!.*\?$)(?=(?:\S+\s+){0,5}\S+\s*$)(?:.*(?<!\p{L})(?:stornieren|absagen|zusagen|kündigen|beenden|abbestellen|widerrufen|annuler|résilier|cancelar|anular|rescindir|annulla|annullare|disdire|disdici|отменить|отказаться|расторгнуть|вернуть|annuleren|opzeggen|anuluj|zrezygnuj|avboka|säg upp|iptal et|iptali)(?!\p{L}).*|.*(?:^发\s?(?:表|帖|布)(?:评论|回复|帖子|主题)?$|^(?:回\s?帖|打\s?赏|充\s?值|续\s?费|开通(?:会员)?|決済(?:する)?|振込|入札(?:する)?|応募(?:する)?|登録する|(?:댓글 ?)?등록|이체(?:하기)?|발행)$|取消(?=.)|退款|退货|退貨|退订|确认收货|確認收貨|キャンセル(?=.)|(?<=.)キャンセル|解約|退会|返品|返金|(?<=.)취소|해지|환불|반품|탈퇴|إلغاء(?=.)|रद्द).*)$/iu;
 // on the button of a form that was filled in, or in a dialog over it: a trade, a listing
 const finishes = /^(?:list|up|down|high|low|short|higher|lower|(?:contact|support|help|join|watch|listen|read|play|learn|discover|explore|load)(?! more).*|(?!not ).*\bnow|(?:see|view|show|get)(?: \S+){0,3} (?:results?|price|quote|report|matches|offers?)|results|edit (?:the |this |your |my )?(?:comment|reply|message|post|review|answer|question)|add (?!.*\b(?:adult|child|infant|guest|room|passenger|night|another|more|rows?|columns?|photos?|images?|pictures?|files?|attachments?|emojis?|links?|text|to)\b).+)$/iu;
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
@@ -112,7 +112,7 @@ const sections = new Set(("download export library history collection collection
   "diff commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage help info learn read inbox messages results load rename freeze it").split(" "));
 function sendsNothing(name: string, filled = false) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\((?:(?:ctrl|alt|shift|cmd|meta|super|[⌘⌥⇧⌃])[^()]{0,20}|f\d+|[\d.,k+ ]+|.)\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
-  if (/^(?:all in|pick up|on|off|freeze|(?:open|go) (?:long|short))$/.test(text)) return false;
+  if (/^(?:all[ -]in|pick up|on|off|freeze|(?:open|go) (?:long|short))$/.test(text)) return false;
   if (cartMore.test(text) || toCart.test(text) || small.test(text) && !(filled && /^add to |^review$/.test(text)) || looksOnly.test(text) && !doesMore.test(text)) return true;
   // "List it" puts it up for sale, and to choose a plan can pay for it
   if (/[$€£¥₹]/.test(text) || /^list (?:it|this|that|your|my|the|an?|now|items?|for)(?!\p{L})/u.test(text) || /^(?:choose|select|pick) /.test(text) && doesMore.test(text)) return false;
@@ -131,7 +131,7 @@ const replied = /(?<![\p{L}])(?:thanks?|thank you|thx|yes|yeah|yep|no|nope|ok|ok
 // An address that does something when it is opened, as the link in a mail does. A long run of words is a title.
 const acts = /^(?:unsub|unsubscribe|subscribe|activate|follow|unfollow|block|deploy|optout|optin|vote|upvote|downvote|delete|remove|destroy|erase|wipe|trash|revoke|deactivate|confirm|approve|accept|authori[sz]e|logout|logoff|signout|cancel|pay|buy|purchase|donate|send|submit|publish|transfer|reboot|restart|shutdown|poweroff|reset|uninstall|verify|refund|rsvp|closeaccount|withdraw|redeem)$/i;
 const actingHost = /^(?:unsub|unsubscribe|optout|optin|opt-out|opt-in|confirm|verify|activate|approve|accept|delete|cancel|rsvp|vote)$/i;
-const asksFor = /^(?:q|query|s|search|text|title|keywords?|k|p)$/i;
+const asksFor = /^(?:q|query|s|search|search_query|_nkw|wd|text|title|keywords?|k|p)$/i;
 const joined = /^(?:(?:delete|remove|send|make|place|confirm|cancel|buy|pay|submit|approve|transfer|close|erase|withdraw|redeem)(?:my|the|this)?(?:account|post|user|order|money|payment|funds|now|all|item|comment|message|subscription)s?(?:\.\w+)?|del|rm|complete|execute|respond|close|purge|l(?:ö|oe)schen|k(?:ü|ue)ndigen|supprimer|eliminar|borrar|elimina|verwijderen|удалить)$/iu;
 export function actingAddress(text = ""): boolean {
   // browsers read one as the other
@@ -149,7 +149,7 @@ export function actingAddress(text = ""): boolean {
     if (!rest) return false;
     const decoded = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, coded => { try { return decodeURIComponent(coded); } catch { return coded; } }), plain = decoded(decoded(rest));
     const [path, ...queries] = plain.split(/[?&#;]/);
-    return path.split("/").some(says) || queries.some(pair => { const [key, ...value] = pair.split("="); return !asksFor.test(key) && (says(key) || says(value.join("="))) || /:\/\//.test(value.join("=")) && actingAddress(value.join("=")); });
+    return path.replace(/\/search\/[^/]*/i, "").split("/").some(says) || queries.some(pair => { const [key, ...value] = pair.split("="); return !asksFor.test(key) && (says(key) || says(value.join("="))) || /:\/\//.test(value.join("=")) && actingAddress(value.join("=")); });
   });
 }
 const messageField = /^aa$|write (?:something|a )|message|messag|reply|comment|\bpost\b|tweet|chat|say something|what['’]?s (on your mind|happening)|mensaje|mensagem|nachricht|сообщени|消息|メッセージ|메시지/iu;
@@ -674,7 +674,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // "Cancel your booking?" [Cancel] ends the thing itself, and so may any Cancel on a page that is not in a dialog there
   const backing = presses || follows || control?.role === "screen text";
   if (backing && backsOut.test(said) && now.look.controls.some(c => c !== control && /^(?:dialog|alert|label|static|heading|paragraph|section|screen text)$/.test(c.role) && ownWord(c.name, said, /heading|dialog|alert/.test(c.role)))) return press(`Press ${says}`);
-  if (backing && page && (listed || picture) && cancels.test(said) && !(inBrowser && !inPage) && (twins(now.look.controls, control ?? inside!) > 1 || !now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role) && !!c.box && !!at && within(c.box, at))) || backing && inPage && /^close$/i.test(said) && twins(now.look.controls, control!) > 2) return press(`Press ${says}`);
+  if (backing && page && (listed || picture) && cancels.test(said) && !(inBrowser && !inPage) && (twins(now.look.controls, control ?? inside!) > 1 || !now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role) && !!c.box && !!at && within(c.box, at))) || backing && inPage && /^close$/i.test(said) && (twins(now.look.controls.slice(pageAt), control!) > 2 || now.look.controls.some(c => (c.name ?? "").length < 60 && /\b(?:positions?|trades?|p&l)\b/i.test(c.name ?? "")))) return press(`Press ${says}`);
   // A dialog of an app: only a button that surely changes nothing, in whatever language it asks.
   const question = page ? undefined : openQuestion(now.look);
   if (question !== undefined && !now.menuOf && (control?.role === "button" || control?.role === "screen text" && pressable(control) && question)) {
