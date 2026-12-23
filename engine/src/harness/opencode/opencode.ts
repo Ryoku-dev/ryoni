@@ -11,6 +11,11 @@ import { harnessEnvironment, missing, readableFailure, retrying, run } from "../
 // OpenCode runs as a local server: https://opencode.ai/docs/server/. Every chat gets its own, with a password, on loopback.
 const name = "OpenCode";
 
+/** The loopback port each running `opencode serve` listens on, by the pid Ryoni spawned. The 1.x npm
+ *  launcher runs the real server as a child, so the ports chip drops the server by its port, not its pid. */
+const ports = new Map<number, number>();
+export const opencodePort = (pid?: number) => pid === undefined ? undefined : ports.get(pid);
+
 export async function serve(cwd: string, config: Record<string, unknown>, extra: NodeJS.ProcessEnv, closed: (reason?: string) => void) {
   const password = randomBytes(24).toString("base64url");
   const child = spawn("opencode", ["serve", "--hostname", "127.0.0.1", "--port", "0"], { cwd, stdio: ["ignore", "pipe", "pipe"],
@@ -20,7 +25,7 @@ export async function serve(cwd: string, config: Record<string, unknown>, extra:
   const done = new Promise<void>(resolve => {
     const finish = (reason?: string) => { if (over) return; over = true; failure = reason; stopped.abort(); closed(reason); resolve(); };
     child.once("error", error => finish(missing(error) ? `${name} is not installed. Install it in Settings › Other agents.` : `Ryoni could not start ${name}.`));
-    child.once("close", () => finish());
+    child.once("close", () => { if (child.pid !== undefined) ports.delete(child.pid); finish(); });
   });
   async function close() {
     if (over) return;
@@ -39,6 +44,7 @@ export async function serve(cwd: string, config: Record<string, unknown>, extra:
     child.stderr.on("data", read);
     void done.then(() => { clearTimeout(timer); reject(new OmpError(failure ?? `${name} closed while starting.`)); });
   }).catch(async error => { await close(); throw error; });
+  if (child.pid !== undefined && !over) ports.set(child.pid, Number(new URL(address).port));
   const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`;
   // OpenCode 2 moved its API under /api and wraps replies in {data}; 1.x answers at the root
   const v2 = await fetch(address + "/api/config", { headers: { authorization }, signal: AbortSignal.timeout(5_000) })

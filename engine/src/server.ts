@@ -31,6 +31,7 @@ async function touchedByChat(path: string) {
 }
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
 import { harnessOf, sweepChatWorkdirs } from "./harness/chat-state";
+import { opencodePort } from "./harness/opencode/opencode";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
 import { denialStop } from "./bot-tool-approval";
@@ -954,7 +955,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-project-info": return result({ ompProjectInfo: await ompProjectInfo(request.cwd) });
     case "omp-workspace-status": {
       const pid = await activeChatPid(request.chatId);
-      return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, pid, request.chatId && harnessOf(request.chatId) === "opencode" ? pid : undefined) });
+      return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, pid, request.chatId && harnessOf(request.chatId) === "opencode" ? opencodePort(pid) : undefined) });
     }
     case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
     case "workspace-files": return result({ workspaceFiles: await workspaceFiles(request.cwd) });

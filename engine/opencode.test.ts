@@ -103,7 +103,7 @@ process.on("SIGTERM", () => process.exit(0));`);
 await chmod(join(bin, "opencode"), 0o755);
 after(() => rm(bin, { recursive: true, force: true }));
 
-const { opencode } = await import("./src/harness/opencode/opencode");
+const { opencode, opencodePort } = await import("./src/harness/opencode/opencode");
 const lines = async () => (await readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as [string, string, string]);
 
 function collector(decision: "once" | "deny" = "once") {
@@ -142,6 +142,8 @@ test("OpenCode 1 and 2 both list their models and run a chat to the end", async 
 
     const { seen, ended, events } = collector();
     const run = await opencode.start(start, events);
+    // The ports chip leaves this port out; it is the server's own, whatever pid ends up listening.
+    assert.ok((opencodePort(run.pid) ?? 0) > 0, "the server's port is known while it runs");
     await run.send("hi", []);
     await ended;
     assert.deepEqual(seen.deltas.length ? seen.deltas : seen.blocks, version === "v2" ? ["text:Hello ", "text:from v2"] : ["text:Hello from v1"]);
@@ -169,6 +171,7 @@ test("OpenCode 1 and 2 both list their models and run a chat to the end", async 
       assert.deepEqual(JSON.parse(model![2]), { model: { providerID: "acme", id: "m1" } });
     }
     await run.close();
+    assert.equal(opencodePort(run.pid), undefined, "a closed server's port is forgotten");
 
     if (version === "v2") {
       // a failed execution ends the turn at once; 2.x sends no idle after it
