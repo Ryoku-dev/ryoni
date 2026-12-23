@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runFixture } from "./electron-fixture.mjs";
 
-// Five providers; the page's 2.5 s poll serves a second request once the script sets window.poolStep.
-const fixture = `
+// Five providers (Models; Usage shows the same flow); the page's 2.5 s poll serves a second request once the script sets window.poolStep.
+const page = section => `
   import { createRoot } from "react-dom/client";
   import { AppSettings } from "./src/components/app-settings";
   import { TooltipProvider } from "./src/ui/tooltip";
@@ -23,9 +23,10 @@ const fixture = `
   const call = async request => request.op === "pool" ? { pool: pool() } : new Promise(() => {});
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
     <AppSettings workspace={{ preferences: {}, bots: [], theme: "dark", hiddenOmpProjects: [] }}
-      call={call} close={() => {}} project="/tmp/ryoni-notes" initialSection="models" />
+      call={call} close={() => {}} project="/tmp/ryoni-notes" initialSection="${section}" />
   </TooltipProvider>);
 `;
+const fixture = page("models");
 
 // Runs in the page: what the flow shows, and which of its animations are still running.
 const look = `() => {
@@ -132,4 +133,24 @@ test("at 760px the flow fits beside its nodes without overlap", async t => {
   assert.equal(result.narrow.overlap, false);
   assert.equal(result.narrow.offsets <= 1, true, `nodes sit on their wires (off by ${result.narrow.offsets}px)`);
   assert.equal(result.wide, true, "no sideways scroll");
+});
+
+test("Usage shows the same flow above the allowances and plays a new request once", async t => {
+  const result = await runFixture(t, { name: "pool-flow-usage", fixture: page("usage"), script: `
+    await wait(900);
+    const rest = await read(${look});
+    const first = await read(() => document.querySelector(".pool-flow-panel").compareDocumentPosition(document.querySelector("[data-setting=usage-allowance], .usage-none, .settings-subtitle:nth-of-type(2)")) & Node.DOCUMENT_POSITION_FOLLOWING);
+    await read(() => { window.poolStep = 1; document.documentElement.classList.add("dark"); });
+    await wait(3800);
+    const after = await read(${look});
+    await read(() => document.querySelector(".pool-flow").scrollIntoView({ block: "center" }));
+    await wait(200);
+    await (${shoot})("dark-1200-usage");
+    done({ rest, first, after });` });
+  assert.equal(result.rest.visible, true, "the flow is on the Usage page");
+  assert.equal(result.rest.paths, 5);
+  assert.equal(result.rest.running, 0, "nothing moves when the page opens");
+  assert.ok(result.first, "the flow comes before the allowances");
+  assert.equal(result.after.served, "groq", "a new request reaches the Usage page too");
+  assert.equal(result.after.running, 0);
 });

@@ -4,6 +4,7 @@ import { providerName } from "../model";
 import type { UsageAllowance, UsageOverview } from "../usage-api";
 import { SettingsGroup } from "../ui/settings-group";
 import { Quota } from "./usage-dashboard";
+import { LivePoolFlow } from "./model-pool";
 import "./usage-dashboard.css";
 
 const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
@@ -43,5 +44,9 @@ export function UsageSettings({ call }: { call: EngineCall }) {
     void call({ op: "usage-allowance" }).then(reply => { if (live) setAllowances(Array.isArray(reply?.usageAllowances) ? reply.usageAllowances : []); }, () => { if (live) setAllowances([]); });
     return () => { live = false; };
   }, [call]);
-  return <UsageSummary overview={overview} allowances={allowances} />;
+  return <>
+    <h2 className="settings-subtitle">Providers</h2>
+    <LivePoolFlow call={call} />
+    <UsageSummary overview={overview} allowances={allowances} />
+  </>;
 }

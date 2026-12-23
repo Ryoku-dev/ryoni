@@ -205,6 +205,30 @@ export function EmberRow({ on, problem, busy, change }: { on: boolean; problem?:
   </section></SettingsGroup>;
 }
 
+/** The provider flow on its own, for pages other than Models: polls the pool, plays each new request once. */
+export function LivePoolFlow({ call }: { call: EngineCall }) {
+  const [pool, setPool] = useState<PoolStatus>();
+  const [pulse, setPulse] = useState<PoolLogEntry>();
+  const lastLog = useRef<string>(undefined);
+  useEffect(() => {
+    let live = true;
+    const load = () => void call({ op: "pool" }).then((reply?: PoolReply) => {
+      if (!live || !reply?.pool) return;
+      const newest = reply.pool.log[0];
+      if (lastLog.current !== undefined && newest && newest.id !== lastLog.current) setPulse(newest);
+      lastLog.current = newest?.id ?? "";
+      for (const member of reply.pool.members) learnedNames.set(member.id, member.name);
+      setPool(reply.pool);
+    }, () => undefined);
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 2500);
+    return () => { live = false; clearInterval(timer); };
+  }, [call]);
+  if (!pool) return null;
+  const live = pool.members.filter(member => member.state === "ready" || member.state === "cooling");
+  return <SettingsGroup className="pool-flow-panel"><PoolFlow key={pulse?.id} members={live} latest={pool.log[0]} fresh={!!pulse && pulse.id === pool.log[0]?.id} /></SettingsGroup>;
+}
+
 // Ryoni on the left, the providers on the right, one wire each: the wire of the provider that
 // answered the newest request draws itself once, the ones it skipped flash. At rest nothing moves.
 function PoolFlow({ members, latest, fresh }: { members: PoolMemberStatus[]; latest?: PoolLogEntry; fresh: boolean }) {
