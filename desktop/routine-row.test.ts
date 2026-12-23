@@ -2,8 +2,9 @@
 import "./sidebar-dom-stub";
 import { strict as assert } from "node:assert";
 import test from "node:test";
+import { nextScheduled, scheduleEntries, scheduleState } from "./src/components/routine-entries";
 import { routineRowWords, routineState, unsavedRoutine, workTasks } from "./src/lib/bot-routines";
-import type { Routine, Run, Task } from "./src/model";
+import type { Bot, Routine, Run, Task } from "./src/model";
 
 const task = (id: string, title: string) => ({ id, title }) as Task;
 const routine = { id: "r1", botId: "b", taskId: "t1", cadence: "Weekly", time: "09:00", day: "Monday", paused: true } as Routine;
@@ -35,4 +36,13 @@ test("the routine row still says when its task needs the owner", () => {
   assert.equal(routineState(live, { ...task("t1", "x"), status: "done" } as Task), "");
   assert.equal(routineState(routine, { ...task("t1", "x"), status: "review" } as Task), "Paused");
   assert.equal(routineState({ ...live, completed: true } as Routine, { ...task("t1", "x"), status: "review" } as Task), "Complete");
+});
+
+test("a paused bot's routines read Paused and leave the upcoming list", () => {
+  const live = { ...routine, paused: false, nextAt: 9_000 } as Routine;
+  const entries = (paused: boolean) => scheduleEntries([{ id: "b", paused } as Bot], [task("t1", "Digest")], [live], {});
+  assert.equal(scheduleState(entries(false)[0]), "Enabled");
+  assert.equal(nextScheduled(entries(false)).length, 1);
+  assert.equal(scheduleState(entries(true)[0]), "Paused");
+  assert.equal(nextScheduled(entries(true)).length, 0);
 });

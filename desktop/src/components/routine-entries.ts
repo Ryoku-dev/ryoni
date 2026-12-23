@@ -26,6 +26,8 @@ export function scheduleEntries(bots: readonly Bot[], tasks: readonly Task[], ro
 
 export function scheduleState(entry: ScheduleEntry) {
   if (entry.routine?.completed) return "Complete";
+  // The scheduler skips every routine of a paused bot, so it must not promise an upcoming run.
+  if (entry.bot.paused) return "Paused";
   return (entry.routine ? entry.routine.paused : !entry.timer.active) ? "Paused" : "Enabled";
 }
 
