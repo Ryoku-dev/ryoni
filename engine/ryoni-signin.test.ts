@@ -1,13 +1,16 @@
 import { strict as assert } from "node:assert";
 import { existsSync } from "node:fs";
-import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileCredentials } from "./src/harness/ryoni/signin-store";
 import { deviceId, importPiSignIns, signInCode, signInStatus, startSignIn } from "./src/harness/ryoni/signin";
 
-const temp = () => mkdtemp(join(tmpdir(), "ryoni-signin-"));
+// The folders hold fake sign-ins; remove them all when the file ends.
+const made: string[] = [];
+const temp = async () => { const dir = await mkdtemp(join(tmpdir(), "ryoni-signin-")); made.push(dir); return dir; };
+after(() => Promise.all(made.map(dir => rm(dir, { recursive: true, force: true }))));
 
 test("Ryoni keeps its sign-ins in its own private file", async () => {
   const file = join(await temp(), "credentials.json");

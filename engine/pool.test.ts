@@ -1,6 +1,6 @@
 // The model pool against fake providers: a failing provider is skipped without the chat seeing it.
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -36,6 +36,8 @@ const sse = (response: ServerResponse, text: string) => {
 };
 
 const dir = mkdtempSync(join(tmpdir(), "ryoni-pool-"));
+// pool.json here holds a fake pool token. Remove it on exit: usage is still flushed after the last test.
+process.on("exit", () => rmSync(dir, { recursive: true, force: true }));
 process.env.RYONI_POOL_PORT = "0";
 setupPool(dir, async () => undefined);
 const groq = poolCatalog.find(item => item.id === "groq")!, cerebras = poolCatalog.find(item => item.id === "cerebras")!, gemini = poolCatalog.find(item => item.id === "gemini")!;
