@@ -105,10 +105,12 @@ export function runNote(ws: Workspace, bot: Bot, chat?: Thread, timers: BotTimer
 export function runResult(bot: Bot, activities: { kind?: string; name?: string; state?: string }[] = []) {
   const used = [...new Set(activities.filter(row => row.kind === "tool" && row.state === "complete" && row.name)
     .map(row => toolPhrase(row.name!, undefined, false)).map(word => word.charAt(0).toLowerCase() + word.slice(1)))];
+  // The phrases are already past tense, so no "Used" in front. An errored step is said, not hidden.
+  const failed = activities.some(row => row.kind === "tool" && row.state === "error");
   const access = routineAccess(botAccess(bot));
   const blocked = [!access.shell && "no commands, this bot reads only",
     access.screen === "off" && "no screen control, nobody is there to answer"].filter(Boolean).join("; ");
-  return [used.length ? `Used ${used.slice(0, 3).join(", ")}${used.length > 3 ? ", more" : ""}` : "", `Runs alone: ${blocked}.`].filter(Boolean).join(". ");
+  return [used.length ? cap(`${used.slice(0, 3).join(", ")}${used.length > 3 ? ", more" : ""}`) : "", failed ? "A step failed" : "", `Runs alone: ${blocked}.`].filter(Boolean).join(". ");
 }
 
 /** A routine's answer lands in the same thread as the owner's messages, so it says where it came from. */

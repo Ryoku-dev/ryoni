@@ -310,7 +310,7 @@ test("A routine result names the tools it used and the ones it was never given",
   const full = { permission: "full" } as Bot, quiet = { permission: "read-only" } as Bot;
   const used = [{ kind: "tool", name: "bash", state: "complete" }, { kind: "tool", name: "web_search", state: "complete" },
     { kind: "tool", name: "read", state: "error" }];
-  assert.equal(runResult(full, used), "Used ran a command, searched the web. Runs alone: no screen control, nobody is there to answer.");
+  assert.equal(runResult(full, used), "Ran a command, searched the web. A step failed. Runs alone: no screen control, nobody is there to answer.");
   assert.match(runResult(quiet), /^Runs alone: no commands, this bot reads only; no screen control/);
   assert.match(runResult(full, [{ kind: "reasoning", name: "think", state: "complete" }]), /^Runs alone:/);
 });
