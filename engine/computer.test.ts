@@ -916,6 +916,18 @@ test("saving a file that runs by itself later is the owner's press", () => {
   const chooser = (app: string, role = "toggle button") => at("Select Move Destination", [{ role: "dialog", name: "Select Move Destination" }, { ref: "e3", role, name: "autostart", box: [80, 20, 90, 30] }, item("a", []), button("e5", "Select")], app);
   for (const app of ["org.gnome.Nautilus", "xdg-desktop-portal-gnome", "org.gnome.FileRoller"]) for (const name of ["Select", "Choose", "Open", "Select Folder", "Extract", "Auswählen", "OK"]) assert.ok(step("click e5", chooser(app), button("e5", name))?.hand, `${app} ${name}`);
   for (const name of ["Cancel", "Show Hidden Files", "New Folder", "Back"]) assert.equal(step("click e5", chooser("org.gnome.Nautilus"), button("e5", name))?.hand, undefined, name);
+  // the folder is only selected in the one above, and what else the dialog offers changes nothing
+  for (const app of ["org.gnome.Nautilus", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk"]) for (const title of ["Select Move Destination", "Select Copy Destination", "Select Extract Destination", "Move to", "Copy To", "Select Folder", "Choose a Folder"])
+    for (const extra of [[], [button("e8", "Create Folder")], [button("e8", "New Folder")]]) for (const name of ["Select", "Open"]) for (const row of [item("autostart"), item("autostart. Folder"), { ...item("systemd"), role: "table cell" }]) {
+      const said = `${app} ${title} ${extra.length} ${name} ${row.name}`, crumb = (name: string): Control => ({ ref: "e3", role: "toggle button", name, box: [80, 20, 90, 30] });
+      const above = at(title, [{ role: "dialog", name: title }, crumb(".config"), row, ...extra, button("e5", name)], app), inside = at(title, [{ role: "dialog", name: title }, crumb("autostart"), ...extra, button("e5", name)], app);
+      for (const look of [above, inside]) assert.ok(step("click e5", look, button("e5", name))?.hand, said);
+      assert.ok(step("key enter", above, undefined, { focused: row })?.hand, `${said} enter`);
+      const other = { ...row, name: "btop" };
+      assert.equal(step("click e5", at(title, [{ role: "dialog", name: title }, crumb(".config"), other, { ...row, ref: "e9", states: [] }, ...extra, button("e5", name)], app), button("e5", name))?.hand, undefined, `${said} beside it`);
+    }
+  const makes = at("Create New File", [{ role: "dialog", name: "Create New File" }, { ref: "e2", role: "entry", name: "Name", value: ".bashrc", box: [80, 60, 200, 30] }, button("e8", "Open"), button("e5", "Create")], "thunar");
+  assert.ok(step("click e5", makes, makes.controls[3])?.hand);
   // Save All, and a question that lists the files
   const tab: Control = { ref: "e7", role: "page tab", name: ".bashrc", box: [0, 0, 90, 20] };
   for (const [app, keys] of [["org.kde.kate", "ctrl+l"], ["org.gnome.gedit", "ctrl+shift+l"], ["pluma", "ctrl+shift+l"]]) {
@@ -934,7 +946,7 @@ test("saving a file that runs by itself later is the owner's press", () => {
   for (const title of ["/home/a/river/notes.md — Kate", "config.py — Kate", "src — Kate"]) assert.equal(save(title), undefined, title);
   for (const title of ["Session and Startup", "Startup Applications Preferences", "Session Settings"]) assert.ok(step("click e5", at(title, [], "x"), button("e5", "Add"))?.hand, title);
   assert.ok(step("click e5", at("Tweaks", [{ role: "heading", name: "Startup Applications" }], "org.gnome.tweaks"), button("e5", "Add"))?.hand);
-  for (const name of ["Autostart", "Enable autostart", "Start automatically", "Launch Telegram when system starts", "Start with system", "Beim Anmelden starten", "Lancer au démarrage", "Запускать при входе", "ログイン時に起動"]) assert.ok(step("click e5", at("Preferences"), { ref: "e5", role: "switch", name })?.hand, name);
+  for (const name of ["Autostart", "Enable autostart", "Start automatically", "Launch Telegram when system starts", "Start with system", "Start Syncthing with system start", "Load at login", "Beim Anmelden starten", "Lancer au démarrage", "Запускать при входе", "ログイン時に起動"]) assert.ok(step("click e5", at("Preferences"), { ref: "e5", role: "switch", name })?.hand, name);
 
   // a window that is only a picture: a word in it is not the file, unless it saves
   const seen = (...names: string[]) => at("app - Zed", names.map((name, i): Control => ({ role: "screen text", name, box: [20, 20 + 30 * i, 120, 16] })), "dev.zed.Zed");
