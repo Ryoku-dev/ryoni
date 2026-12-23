@@ -1379,14 +1379,15 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 settle={() => { void organize(current, "settle").then(changed => { if (changed) requestAnimationFrame(() => chatFocus()?.focus()); }); }} /> : <h1>{composing ? "New conversation" : "Sessions"}</h1>}
                 {current && (workdir
                   ? <Menu.Root modal={false}><Menu.Trigger asChild>
-                    <Button type="button" size="xs" variant="ghost-muted" className="chat-folder-trigger" title={workdir} aria-label={`Local, chat folder ${workdir}`}>
-                      <Folder size={11} /><span>Local</span><ChevronDown className="chat-access-caret" size={9} />
+                    <Button type="button" size="xs" variant="ghost-muted" className="chat-folder-trigger" aria-label="No project, chat folder">
+                      <Folder size={11} /><span>No project</span><ChevronDown className="chat-access-caret" size={9} />
                     </Button></Menu.Trigger>
                     <Menu.Portal><Menu.Content align="start" side="top" sideOffset={7} collisionPadding={8} className="omp-thread-menu" aria-label="Chat folder">
                       <Menu.Item onSelect={revealFolder}><FolderOpen size={14} /> Open folder</Menu.Item>
                       <Menu.Item onSelect={() => void addFolder(workdir)}><FolderPlus size={14} /> Save as project</Menu.Item>
                     </Menu.Content></Menu.Portal></Menu.Root>
-                  : !workspaceStatus && <Tooltip label={current.cwd} side="bottom" target={<small><Folder size={11} />{current.local ? "Local" : current.cwd.split("/").filter(Boolean).at(-1) ?? current.cwd}</small>} />)}
+                  : !workspaceStatus && (current.local ? <small><Folder size={11} />No project</small>
+                    : <Tooltip label={current.cwd} side="bottom" target={<small><Folder size={11} />{current.cwd.split("/").filter(Boolean).at(-1) ?? current.cwd}</small>} />))}
               </div>
               {environment && <Button size="compact" variant="outline" className="omp-ssh-chip" title={environment.target}
                 onClick={() => onSettings("environments")}><span aria-hidden="true" />{environment.name}</Button>}

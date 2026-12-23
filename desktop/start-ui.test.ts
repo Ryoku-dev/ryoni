@@ -8,6 +8,9 @@ import { NewChatArt } from "./src/components/chat/new-chat";
 import { pickerRows } from "./src/components/chat/model-picker";
 import { poolReadiness } from "./src/components/model-pool";
 import { AutoOffer, botStartModel } from "./src/components/model-fields";
+import { BotHome, canPause } from "./src/components/bot-home";
+import { starters } from "./src/components/new-bot-dialog";
+import { newBot, type Task } from "./src/model";
 import type { PoolMemberStatus } from "./src/harness/pool-api";
 import type { OmpModelRow } from "./src/chat/chat-api";
 
@@ -61,4 +64,26 @@ test("a new bot follows the chat default, and the Auto button sits in its own se
   assert.match(offer, /<span[^>]*role="status"[^>]*>.*Use Ryoni Auto.*<\/span>/u, "the button is inside the status sentence");
   assert.doesNotMatch(offer, /Choose model/u, "no Choose model when Auto is there");
   assert.match(renderToStaticMarkup(createElement(AutoOffer, { auto: false, choose() {}, setup })), /Choose model/u);
+});
+
+test("the first bot and chat screens use plain words and hide what does not apply yet", () => {
+  const bot = { ...newBot(), id: "b1", name: "Mei", purpose: "Lists" };
+  const props = { bot, inherited: { provider: "auto", model: "" }, call: async () => undefined, threads: [], openThread() {}, openChats() {}, tasks: [], routines: [], runs: [],
+    timerPending: false, changeTimer() {}, addAutomation() {}, configure() {}, workspaceConnectors() {}, openFolder() {}, openFile() {}, openTask() {}, openRoutine() {},
+    openRun() {}, togglePause() {} };
+  const home = (view: string) => renderToStaticMarkup(createElement(BotHome, { ...props, view } as never));
+  assert.match(home("bots"), /Give it a task/u);
+  assert.doesNotMatch(home("bots"), /Open chat/u);
+  assert.match(home("chats"), /Remember something/u);
+  assert.doesNotMatch(home("bots"), />\s*Pause|Pause</u, "a bot that has not run has no Pause");
+  assert.equal(canPause(bot, [], []), false);
+  assert.equal(canPause({ ...bot, paused: true }, [], []), true, "a paused bot keeps its Resume");
+  assert.equal(canPause(bot, [{ botId: "b1", running: { at: 1, threadId: "t" } } as Task], []), true, "a running bot can be paused");
+  assert.ok(starters.some(role => role.jobTitle === "Everyday helper"), "a role card that is not about code");
+  const dialog = readFileSync("src/components/new-bot-dialog.tsx", "utf8"), goal = readFileSync("src/components/goal-form.tsx", "utf8");
+  assert.doesNotMatch(dialog, /pull requests/u, "no developer example in the first prompt");
+  assert.doesNotMatch(goal, /project switcher/u);
+  const chats = readFileSync("src/components/chat/chats.tsx", "utf8");
+  assert.match(chats, /No project/u);
+  assert.doesNotMatch(chats, /<span>Local<\/span>|"Local"|aria-label=\{`Local/u, "the header says No project, not Local, and no path");
 });

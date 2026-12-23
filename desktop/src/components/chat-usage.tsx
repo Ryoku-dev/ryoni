@@ -13,11 +13,13 @@ function price(value: number) {
 export function ChatUsageBadge({ usage }: { usage?: ChatUsage }) {
   const totals = usage?.totals;
   const amount = totals ? price(totals.cost) : "—";
+  // A free chat has no cost to show, so the chip keeps the coin and drops "$0.00".
+  const free = !!totals && totals.cost === 0;
   const current = usage?.contextTokens === undefined ? "Unavailable" : `${tokens.format(usage.contextTokens)}${usage.contextLimit ? ` / ${tokens.format(usage.contextLimit)}` : ""}`;
   // Hover still previews it, but a chip that reads as a button must also answer a click or Enter.
   return <Popover.Root>
-    <Popover.Trigger openOnHover className="chat-usage-badge" aria-label={totals ? `Conversation usage. Recorded cost ${amount}` : "Conversation usage"}>
-      <Coins size={13} /><span>{amount}</span>
+    <Popover.Trigger openOnHover className="chat-usage-badge" aria-label={totals && !free ? `Conversation usage. Recorded cost ${amount}` : "Conversation usage"}>
+      <Coins size={13} />{free ? null : <span>{amount}</span>}
     </Popover.Trigger>
     <Popover.Portal><Popover.Positioner className="chat-usage-positioner" side="bottom" align="start" sideOffset={6} collisionPadding={10}>
       <Popover.Popup className="chat-usage-popover" aria-label="Conversation usage">

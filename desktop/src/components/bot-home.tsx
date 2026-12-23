@@ -51,6 +51,9 @@ interface HomeProps {
 
 type Section = "work" | "routines" | "runs";
 
+/** Pause means nothing on a bot that has never worked or been scheduled, so it waits until there is something to hold. */
+export const canPause = (bot: Bot, tasks: Task[], routines: Routine[]) => !!bot.paused || routines.length > 0 || tasks.some(task => task.botId === bot.id && task.running);
+
 export function BotHome({ bot, inherited, call, threads, openThread, openChats, view, tasks, routines, runs, timer, timerPending, changeTimer, addAutomation, configure, workspaceConnectors, openFolder, openFile, currentFile, openTask, openRoutine, openRun, togglePause }: HomeProps) {
   const [closed, setClosed] = useState<Section[]>([]);
   const fold = (name: Section) => ({
@@ -84,10 +87,10 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
           <button type="button" onClick={() => configure("access")}><ShieldCheckIcon /><span>Default access</span><small>{permissionLabels[botAccess(bot)]}</small><ChevronRight /></button>
         </div>
         <div className="home-quick-actions">
-          {view === "chats" ? <Button size="xs" variant="outline" onClick={() => configure("memory")}><BrainIcon /> Memory</Button>
-            : <Button size="xs" type="button" onClick={openChats}><ChatTeardropTextIcon /> Open chat</Button>}
+          {view === "chats" ? <Button size="xs" variant="outline" onClick={() => configure("memory")}><BrainIcon /> Remember something</Button>
+            : <Button size="xs" type="button" onClick={openChats}><ChatTeardropTextIcon /> Give it a task</Button>}
           <Button variant="outline" size="xs" aria-label="Bot settings" onClick={() => configure()}><SlidersHorizontal /> Settings</Button>
-          {!manager && <Button variant="outline" size="xs" aria-pressed={!!bot.paused} title={bot.paused ? "Let this bot take work again" : "Hold scheduled and assigned work"} onClick={togglePause}>
+          {!manager && canPause(bot, tasks, routines) && <Button variant="outline" size="xs" aria-pressed={!!bot.paused} title={bot.paused ? "Let this bot take work again" : "Hold scheduled and assigned work"} onClick={togglePause}>
             {bot.paused ? <PlayIcon weight="fill" /> : <PauseIcon weight="fill" />} {bot.paused ? "Resume" : "Pause"}</Button>}
         </div>
       </section>

@@ -74,7 +74,7 @@ export function GoalForm({ goal, teams, bots, initialTeam, addTeam, call, saved 
   }}>
     {!goal && <div className="goal-fields">
       <label className="field"><span>What should the team achieve?</span>
-        <input required maxLength={120} placeholder="Ship a keyboard-friendly project switcher" value={title} onChange={e => setTitle(e.target.value)} /></label>
+        <input required maxLength={120} placeholder="Plan a week of meals and a shopping list" value={title} onChange={e => setTitle(e.target.value)} /></label>
       <label className="field"><span>What counts as done?</span><Textarea rows={3} maxLength={8000} value={brief}
         placeholder="Include deliverables, constraints, project paths and checks." onChange={e => setBrief(e.target.value)} /></label>
       <div className="goal-form-row"><h3><UsersThreeIcon /> Worker team</h3><Button type="button" variant="ghost-muted" size="xs" onClick={addTeam}><PlusIcon /> New team</Button></div>

@@ -1107,9 +1107,8 @@ async function check(capture) {
       const el = document.querySelector(".chat-folder-trigger");
       return el?.getAttribute("aria-label");
     });
-    assert.ok(chip, "the Local chip is there while the workspace strip is showing");
-    assert.match(chip, /^Local/, "and it reads as the chat's own folder");
-    assert.equal(chip, `Local, chat folder ${folder}`);
+    assert.ok(chip, "the No project chip is there while the workspace strip is showing");
+    assert.equal(chip, "No project, chat folder", "it reads as the chat's own folder and shows no path");
     const strip = await read(() => {
       const el = document.querySelector(".omp-workspace-folder");
       return { text: el.textContent.trim(), title: el.getAttribute("title") };

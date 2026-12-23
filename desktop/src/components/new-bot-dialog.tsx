@@ -15,7 +15,12 @@ import { ModelFields, OfferRyoniAuto, botStartModel, useResolvedBotModel } from 
 import "./bot-editor.css";
 
 type Starter = Pick<Bot, "name" | "character" | "jobTitle" | "purpose" | "instructions"> & { first: string; question?: string };
-const starters: Starter[] = [
+export const starters: Starter[] = [
+  { name: "Mei", character: "star", jobTitle: "Everyday helper",
+    purpose: "Handle lists, reminders and short errands for you.",
+    instructions: "Ask what needs doing and by when. Keep lists short, write down what you are asked to remember and confirm before sending or changing anything.",
+    first: "Help me get organised. Ask what is on my mind this week.",
+    question: "What would you like help with this week?" },
   { name: "Sora", character: "rocket", jobTitle: "Code reviewer",
     purpose: "Catch regressions and suggest focused tests for a change.",
     instructions: "Ask for the diff or relevant code. Start with reproducible problems, cite the file and line when known and give a regression test. Distinguish review from tests you actually ran.",
@@ -127,7 +132,7 @@ export function NewBotDialog({ bot, roster, inherited, call, firstDraft, schedul
         onChange={event => { setPurpose(event.target.value); edited.current = true; }}
         onKeyDown={event => {
           if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) { event.preventDefault(); event.currentTarget.form?.requestSubmit(); }
-        }} placeholder="Check my pull requests for accessibility issues and suggest fixes…" />
+        }} placeholder="Keep my reading list and suggest what to read next…" />
       <Button size="sm" type="submit" variant={purpose.trim() ? "default" : "outline"}>{purpose.trim() ? <>Continue <CaretRightIcon /></> : <><PlusIcon /> Start from scratch</>}</Button>
     </form>
     <div className="bot-starters">
