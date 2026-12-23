@@ -599,7 +599,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
       control = found;
     }
     const label = "target" in step && "at" in step.target ? step.target.label : undefined;
-    const reads = run.look!.typing === "open" && (keys || step.do === "click");
+    const reads = run.look!.typing === "open" && (keys || step.do === "click" || step.do === "drag");
     const words = run.look!.controls.length && !reads || /^(scroll|wait|window|open|hover)$/.test(step.do) || step.do === "key" && !pressesFocus(step.keys) && !pastes(step.keys) && !/^(shift\+)?.$/u.test(step.keys) && !(reads && /(?:tab|esc|escape)$/i.test(step.keys)) ? [] : await pictureWords(run);
     const look = words?.length && !run.look!.controls.length ? { ...run.look!, controls: words } : run.look!;
     const here = !run.aimed?.window || run.aimed.window === look.window;

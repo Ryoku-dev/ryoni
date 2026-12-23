@@ -24,7 +24,7 @@ const risky = new RegExp(String.raw`(?<![\p{L}\p{N}])(send(?:ing)?|submit|publis
   "αποστολή|διαγραφή|αγορά|πληρωμή|δημοσίευση|σύνδεση|επιβεβαίωση|gửi|xóa|xoá|mua|thanh toán|đăng|đăng nhập|xác nhận|kirim|hapus|beli|bayar|terbitkan|masuk|konfirmasi|" +
   String.raw`potwierdź|wyślij|usuń|kup|zapłać|opublikuj|zaloguj)(?![\p{L}\p{N}])`, "iu");
 // only when it is all the button says: "Order by" and "Shared" are not it
-const riskyWhole = /^(order|merge|sign|schedule|share now|join (?:the )?(?:call|meeting)|clear|vote|report|(?:block|ban|kick)(?: (?!quote|diagram|style|size|type|view|editor|level).+)?)$/iu;
+const riskyWhole = /^(book|bet|spin|tip|hire|swap|stake|all[ -]in|order|merge|sign|schedule|share now|join (?:the )?(?:call|meeting)|clear|vote|report|(?:block|ban|kick)(?: (?!quote|diagram|style|size|type|view|editor|level).+)?)$/iu;
 // On a page this alone tells other people something; the second kind ends a form that was filled in.
 const tells = /^(?:like|thank|dislike|favou?rite|follow|join|connect|rsvp|attend|going|interested|count me in|i['’]?m in|upvote|downvote|endorse|claim|redeem|maybe|decline)$/iu;
 // in any app these end what was there, or reach someone
@@ -558,11 +558,18 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   }
   const closeFirst = { refuse: `A menu is open and can lie over that. Press key escape first${page ? "" : ", or click a line of the menu by its point in the picture"}.` };
   if (step.do === "drag") {
-    if (now.menu === "open") return closeFirst;
+    // a line of a menu is chosen where the button is let go
+    const unplaced = now.look.controls.some(c => c.role === "menu item" && !c.box && !c.off) && now.look.controls.some(c => c.box);
+    if (now.menu === "open" || unplaced) return closeFirst;
     // pressed and let go on the same button is a click
     const [start, end] = [step.path[0], step.path.at(-1)!], [from, to] = [start, end].map(at => controlAt(now.look.controls, at));
     const wide = Math.abs(end[0] - start[0]), high = Math.abs(end[1] - start[1]), click = (on?: Control) => risk({ do: "click", target: { at: start } }, now, on, on?.name || "what is under it");
     if (from && from === to && pressable(from) || now.look.controls.some(c => pressable(c) && c.role !== "screen text" && c.box && !c.off && within(c.box, start) && within(c.box, end)) || Math.hypot(wide, high) < 12) return click(from);
+    // a press on a menu opens it, and letting go further down chooses what was not there to be read
+    if (now.menu && !undoes.test(front?.app ?? "")) return hand("Drag where a menu can be open");
+    if (from && (/menu|button|combo|switch|toggle/.test(from.role) || from.role === "screen text" && /^(?:file|edit|view|message|mailbox|tools|actions?|account|window|selection|image|terminal|help|datei|bearbeiten|fichier|édition|archivo|editar|modifica|arquivo|menu|more|⋮|☰|…)$/iu.test(from.name?.trim() ?? ""))) return { refuse: "A drag that starts on a button or a menu can choose what opens under it. Use click." };
+    // a program in a terminal takes the press before the drag
+    if (inTerminal) { const found = click(from); if (found) return found; }
     // where buttons are not listed, both ends of a short one can lie in the same button, and its word is smaller than it
     if ((wide < 160 || !listed) && high < 48 && (!listed || (page || inChat) && !(from && (takesText(from) || /slider|scroll|cell|item|image|canvas/.test(from.role))))) {
       const near = now.look.controls.filter(c => c.role === "screen text" && pressable(c) && c.box && Math.min(start[0], end[0]) < c.box[0] + c.box[2] + 40 && Math.max(start[0], end[0]) > c.box[0] - 40 && Math.min(start[1], end[1]) < c.box[1] + c.box[3] + 16 && Math.max(start[1], end[1]) > c.box[1] - 16);
@@ -576,7 +583,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   }
   if (step.do === "open" && actingAddress(step.what)) return { refuse: "Opening that address can do the thing at once. Open the page it belongs to, so the owner can press the button there." };
   // focusing a point is a click on it
-  if (step.do === "focus" ? !("at" in step.target) : step.do !== "click" || step.button === "right") return undefined;
+  if (step.do === "focus" ? !("at" in step.target) : step.do !== "click") return undefined;
+  // a line of an open menu takes either button
+  if (step.do === "click" && step.button === "right" && !now.menu && !/^menu/.test(control?.role ?? "") && !now.look.controls.some(c => c.role === "menu item" && !c.box && !c.off)) return undefined;
   // on a photo of a page two clicks are a like
   if (step.do === "click" && (step.count ?? 1) > 1 && page && /^(?:image|canvas|figure|section|video)$/.test(control?.role ?? "") && !webEditor(now.look, front?.title)) return { refuse: "Click that once: two clicks on a picture of a page can like it. To select a word, double-click it by its point in the text." };
   const pasted = { refuse: "That pastes what is not known, and it can run at once. Copy the text with clipboard and use key ctrl+shift+v, or type it." };
@@ -593,7 +602,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // a box to tick or a field to type in does nothing yet; a switch works at once, and some buttons that stay down are listed as boxes
   const works = control && /check|radio|switch|toggle/.test(control.role) && (destroying(control.name?.trim() ?? "") || reaching(control.name?.trim() ?? "") || (control.name ?? "").trim().split(/\s+/).length < 3 && riskWord(control.name));
   // the picture would show it
-  if (signsIn && /^(?:show|reveal|display|view|toggle|unmask|anzeigen|afficher|mostrar|mostra)\b.*(?:pass|kennwort|mot de|contrase|senha|visib)|(?:pass|kenn)wort (?:an)?zeigen/i.test((control?.name || label).trim())) return hand(`Press “${short(control?.name || label)}”, which shows the password,`, control);
+  const shows = (control?.name || label).trim();
+  if (/^(?:show|reveal|display|view|toggle|unmask|see|anzeigen|afficher|mostrar|mostra)\b/i.test(shows) && shows.length < 40 && (signsIn && /pass|kennwort|mot de|contrase|senha|visib/i.test(shows) || secretName(shows)) || /(?:pass|kenn)wort (?:an)?zeigen/i.test(shows)) return hand(`Press “${short(control?.name || label)}”, which shows the password,`, control);
   // the choices of a poll count at once
   if (page && /^radio/.test(control?.role ?? "") && (/^(?:rate\b|[1-5](?:\.\d)? (?:stars?|out of)\b)/i.test(control?.name?.trim() ?? "") || now.look.controls.some(c => (c.name ?? "").length < 60 && /\d\s+votes?\b|\bpoll\b/i.test(c.name ?? "")))) return hand(`Choose “${short(control!.name)}”`, control);
   const pageAt = now.look.controls.findIndex(c => c.role === "document web");

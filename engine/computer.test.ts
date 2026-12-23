@@ -846,7 +846,7 @@ test("steps that send, pay, delete or sign in are caught by name, in the words o
   assert.ok(asks({ ref: "e1", role: "document web", name: "Shop" }, {}) === undefined);
   assert.ok(risk({ do: "click", target: { at: [5, 5], label: "Pay" } }, now, { role: "document web", name: "Shop" }, "Pay")?.hand, "a page around it hides nothing");
   assert.ok(risk({ do: "focus", target: { at: [5, 5] } }, now, button("e1", "Send"))?.hand, "focusing a point is a click");
-  assert.ok(risk({ do: "drag", path: [[90, 110], [5, 5]] }, { look: screen([button("e1", "x"), { role: "label", name: "Trash", box: [0, 0, 20, 20] }]) })?.hand);
+  assert.ok(risk({ do: "drag", path: [[90, 110], [5, 5]] }, { look: screen([{ ...button("e1", "x"), role: "icon" }, { role: "label", name: "Trash", box: [0, 0, 20, 20] }]) })?.hand);
   assert.equal(asks(button("e1", "Reply")), undefined, "opens a draft");
   assert.ok(asks(button("e1", "Reply"), { typed: "Thanks!" }), "finishes one");
   // a harmless name on a dangerous question
@@ -2367,6 +2367,28 @@ test("a link to the bin, and one that nobody can read, are the owner's", () => {
   assert.ok(click("button", "×", {}, button("e2", "×")));
   assert.equal(click("button", "×"), undefined);
   for (const name of ["Pick up call", "Show my number", "Show profile to recruiters"]) assert.ok(click("button", name), name);
+});
+
+test("a line of a menu takes a right click and a drag too", async () => {
+  const windows = (app: string) => [{ id: "a1", app, title: "Docs", focused: true }], file: Control = { ref: "e2", role: "list item", name: "notes.txt", box: [300, 200, 90, 80] }, bar: Control = { ref: "e1", role: "menu", name: "Edit", box: [40, 0, 40, 20] };
+  const at = (step: string, controls: Control[], more: object = {}, on?: Control, app = "org.kde.dolphin") => risk(parseStep(step), { look: screen(controls, { windows: windows(app) }), ...more }, on);
+  const stopped = (found: ReturnType<typeof risk>) => !!(found?.hand || found?.refuse), line: Control = { role: "menu item", name: "Move to Trash", box: [320, 280, 90, 14] };
+  assert.ok(stopped(at("right 330,285", [file], { menu: "open" }, line)));
+  assert.ok(stopped(at("right e2", [file], { menu: "open" }, file)));
+  assert.ok(stopped(at('right "Delete"', [file, { ref: "e3", role: "menu item", name: "Delete" }], {}, { ref: "e3", role: "menu item", name: "Delete" })));
+  assert.equal(at("right e2", [file], {}, file), undefined);
+  assert.equal(at("right e2", [file], { menu: "maybe" }, file), undefined);
+  assert.ok(stopped(at("drag 60,14 90,34 300,178", [bar, file])));
+  assert.ok(stopped(at("drag 321,255 330,282", [file], { menu: "open" })));
+  assert.ok(stopped(at("drag 321,255 330,282", [file], { menu: "maybe" })));
+  assert.ok(stopped(at("drag 321,255 330,282", [file, { ref: "e3", role: "menu item", name: "Delete" }])));
+  assert.equal(at("drag 330,220 600,220", [file, { ...file, ref: "e5", name: "Folder", box: [580, 200, 90, 80] }]), undefined);
+  assert.equal(at("drag 300,300 400,400", [bar], { menu: "maybe" }, undefined, "gimp"), undefined, "a tool was picked first");
+  const yes: Control = { role: "screen text", name: "Yes", box: [400, 300, 30, 14] };
+  for (const typing of ["open", "unknown"] as const) assert.ok(risk(parseStep("drag 410,306 410,400"), { look: { ...screen([yes], { windows: windows("kitty") }), typing } })?.hand, typing);
+  assert.equal(risk(parseStep("drag 410,306 410,400"), { look: { ...screen([{ ...yes, name: "notes.txt" }], { windows: windows("kitty") }), typing: "open" }, line: "~ $" }), undefined);
+  for (const name of ["Show CVV", "View PIN", "Show password"]) assert.ok(risk(parseStep("click e1"), { look: web([button("e1", name)]) }, button("e1", name))?.hand, name);
+  for (const name of ["Book", "Bet", "Spin", "Tip", "Hire", "Swap"]) for (const role of ["link", "label", "list item"]) { const on = { ...button("e1", name), role }; assert.ok(risk(parseStep("click e1"), { look: web([on]) }, on)?.hand, `${role} ${name}`); }
 });
 
 test("a file's name in a button hides no verb", () => {
