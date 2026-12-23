@@ -58,7 +58,8 @@ test("people without Ember see one quiet Ryoku Ember row that opens the account 
         const emberRows = () => rows().filter(row => /Ryoku Ember/.test(row.innerText));
         await until(() => rows().length >= 3);
         const row = await until(() => emberRows()[0]);
-        const style = row && getComputedStyle(row);
+        // read before the focus below, which fades a background in
+        const background = row && getComputedStyle(row).backgroundColor;
         // The row is a native button with a tab stop, so Tab reaches it; focus it directly here
         document.querySelector('input[aria-label="Search models"]').focus();
         let tabbable = false;
@@ -68,7 +69,7 @@ test("people without Ember see one quiet Ryoku Ember row that opens the account 
         row?.click();
         await wait();
         const out = { one: emberRows().length, note: /Sign in to use/.test(row?.innerText ?? ""), tabbable, focused,
-          quiet: !!style && style.backgroundColor === "rgba(0, 0, 0, 0)", actions: window.actions.slice() };
+          quiet: background === "rgba(0, 0, 0, 0)", actions: window.actions.slice() };
         window.show("on");
         await until(() => rows().length >= 3);
         await wait(); await wait();
