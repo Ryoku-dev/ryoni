@@ -37,8 +37,9 @@ export function describe(output: OmpLiveState, quiet: number) {
     const label = action.charAt(0).toUpperCase() + action.slice(1);
     return actionHost(tool.summary) ? label : `${label} in the ${tool.visual === "computer" ? "desktop" : "browser"}`;
   }
-  // Text on screen beats a reasoning row that is still marked running.
-  if ((output.writing || output.stream?.trim()) && quiet < 5) return "Writing";
+  // Text being written beats a reasoning row still marked running. The stream keeps earlier steps'
+  // text, so only the engine's writing flag says text is arriving now.
+  if (output.writing && quiet < 5) return "Writing";
   if (rows.some(row => row.kind === "reasoning")) return "Thinking";
   if (quiet >= 15) return "Waiting for the next update";
   if (output.status) return output.status;

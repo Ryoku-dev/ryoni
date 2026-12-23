@@ -130,7 +130,9 @@ test("the browser names the host in action and live status text", () => {
 
 test("live status says Writing over a stale reasoning row, names the tool target, and never says Between updates", () => {
   const thinking: OmpActivity = { id: "t", kind: "reasoning", name: "thinking", state: "running" };
-  assert.equal(liveDetail({ busy: true, stream: "Here is the plan", updatedAt: 1, streamActivity: [thinking] }, 1), "Writing");
+  assert.equal(liveDetail({ busy: true, stream: "Here is the plan", writing: true, updatedAt: 1, streamActivity: [thinking] }, 1), "Writing");
+  // A later step reasons while the stream still holds the text of an earlier step.
+  assert.equal(liveDetail({ busy: true, stream: "Here is the plan", writing: false, updatedAt: 1, streamActivity: [thinking] }, 1), "Thinking");
   assert.equal(liveDetail({ busy: true, streamActivity: [thinking] }, 1), "Thinking");
   const read: OmpActivity = { id: "r", kind: "tool", name: "read", state: "running", summary: "src/app.ts" };
   assert.equal(liveDetail({ busy: true, stream: "text", streamActivity: [read] }, 1), "Reading a file · src/app.ts");
