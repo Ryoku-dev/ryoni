@@ -2176,6 +2176,27 @@ test("a menu line that ends something, and a spot in a dialog that lists nothing
   for (const on of [undefined, dialog]) assert.ok(risk(parseStep('click 610,468 "OK"'), { look }, on, "OK")?.hand);
 });
 
+test("a click in a program of the terminal, or on the Yes of a picture, is the owner's", () => {
+  const word = (name: string): Control => ({ role: "screen text", name, box: [500, 400, 60, 20] });
+  const click = (app: string, controls: Control[], line?: string, typing?: "open" | "unknown", label?: string) => risk(parseStep(`click 520,410${label ? ` "${label}"` : ""}`), { look: { ...screen(controls, { windows: [{ id: "a1", app, title: "x", focused: true }] }), typing }, line }, controls.at(-1), label)?.hand;
+  // btop asks "Send signal: 15 (SIGTERM)" without a question mark, htop writes the key before the word
+  for (const name of ["Yes", "F9Kill", "EnterSend", "8Delete", "Yes No"]) for (const [line, typing] of [["To PID: 26999 (dummy)", "open"], [undefined, "unknown"], [undefined, undefined]] as const) assert.ok(click("kitty", [word("Send signal: 15 (SIGTERM)"), word(name)], line, typing), `${name} ${typing}`);
+  assert.ok(click("kitty", [{ role: "terminal", name: "", box: [0, 0, 900, 600] }], undefined, "unknown", "Yes"));
+  assert.ok(click("code", [{ role: "text", name: "Terminal 1, bash", box: [0, 0, 900, 600] }], undefined, undefined, "Yes"));
+  assert.equal(click("kitty", [word("notes.md")], "user@host ~ $ ", "open"), undefined, "a prompt that waits");
+  assert.equal(click("code", [{ role: "text", name: "Terminal 1, bash", box: [0, 0, 900, 600] }], undefined, undefined, "terminal"), undefined);
+  for (const name of ["Yes", "OK", "Yes No", "Confirm"]) for (const label of ["", "OK button"]) assert.ok(click("steam", [word("Remove this game"), word(name)], undefined, undefined, label), name);
+  assert.ok(click("steam", [word("Delete file?"), word("Portal")], undefined, undefined, "Yes"));
+  assert.equal(click("steam", [word("Library")]), undefined);
+  // a document takes a Delete back, a file picked in the dialog over it does not
+  const calc = (...more: Control[]) => risk(parseStep("key delete"), { look: screen([...more, { ref: "e1", role: "table cell", name: "A1" }], { windows: [{ id: "a1", app: "krita", title: "x", focused: true }] }) })?.hand;
+  assert.ok(calc({ role: "dialog", name: "Open" }));
+  assert.equal(calc(), undefined);
+  assert.ok(actingAddress("steam://uninstall/440"));
+  for (const address of ["steam://store/440", "ftp://a.b/c"]) assert.ok(!actingAddress(address), address);
+  assert.ok(risk(parseStep("click e1"), { look: screen([{ role: "document web", name: "Home" }, button("e1", "Open cover")], { windows: [{ id: "a1", app: "firefox", title: "Home", focused: true }] }) }, button("e1", "Open cover"))?.hand);
+});
+
 test("a file's name in a button hides no verb", () => {
   for (const name of ["Run 'main.py'", "Upload photo.jpg", "Share report.pdf", "Shred file.txt", "Flash ubuntu-24.04.iso", "Restore backup.tar.gz"]) assert.ok(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name))?.hand, name);
   for (const name of ["Upload...", "Share…", "Print..."]) assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name)), undefined, name);

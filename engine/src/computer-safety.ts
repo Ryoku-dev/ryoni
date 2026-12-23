@@ -69,6 +69,8 @@ const undoes = /libreoffice|soffice|onlyoffice|gnumeric|inkscape|krita|gimp/i;
 const cancels = /^(?:cancel|cancelar|annuler|abbrechen|annulla|отмена|anuluj|annuleren|avbryt|annuller|zrušit|iptal|إلغاء|रद्द करें|取消|キャンセル|취소)$/iu;
 /** A question, or a title, that has the button's own word in it: "Close your account?" [Close] */
 const ownWord = (text = "", word: string, title: boolean) => { if (text.length > 160) return false; const read = text.trim().toLowerCase(), own = word.toLowerCase(), at = read.indexOf(own); return at >= 0 && read !== own && !/\p{L}/u.test((read[at - 1] ?? "") + (/\p{Script=Han}|\p{Script=Hangul}|\p{Script=Katakana}/u.test(own) ? "" : read[at + own.length] ?? "")) && (/[?？؟]/.test(read) || title && at === 0); };
+// where only a picture shows it, what it answers is not known
+const agrees = /^(?:ok|okay|yes|confirm|ja|oui|sí|si|sì|sim|да|tak|确定|是|はい|확인|예)(?![\p{L}\p{N}])/iu;
 const goesOn = /^(ok|okay|yes|continue|proceed|apply|weiter|ja|sí|si|oui|sim|да|确定|是|はい|확인|예)$/iu;
 // What a button of a page may say for the agent to press it. No list of dangerous words has them all, in every
 // language, so any name that is not surely harmless is the owner's.
@@ -103,7 +105,7 @@ const labels = /^(?:(?:your|full|first|last|middle|user|company|street|e-?mail|p
 const cartMore = /^(?:in den (?:waren|einkaufs)korb(?: legen)?|ajouter au panier|añadir (?:al carrito|a la cesta)|agregar al carrito|aggiungi al carrello|adicionar ao carrinho|in den einkaufswagen|in winkelwagen|dodaj do koszyka|(?:добавить )?в корзину|加入购物车|加入購物車|カートに入れる|장바구니(?:에)? 담기)$/iu;
 const toCart = /^add (?:.{1,120} )?to (?:the |your |my )?(?:cart|basket|bag|wish ?list)(?:[\s·|–-]*[$€£¥₹]?[\d.,]+\s?[$€£¥₹]?)?$/u;
 // unless more is said: "Close with comment", "Select the yearly plan"
-const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|stars?|to rate|access|everyone|public|applications?|team|business|enterprise|starter|basic|standard|family|individual|personal|growth|essentials?|advanced|ultimate|max|money|cash|coins?|credits?|gems?|charg(?:e|es|ed)|fees?|bill(?:s|ed)?|long|short|voting|bidding|entries|work)(?![\p{L}\p{N}])|[$€£¥₹]/u;
+const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|ers?)|doors?|covers?|gates?|garage|valves?|locks?|orders?|accounts?|cases?|deals?|plans?|pro|premium|plus|billing|yearly|annual(?:ly)?|monthly|offers?|trial|bets?|as|subscriptions?|memberships?|poll|listing|store|shop|registration|winner|answer|candidate|campaign|disputes?|claims?|tickets?|returns?|interest|stars?|to rate|access|everyone|public|applications?|team|business|enterprise|starter|basic|standard|family|individual|personal|growth|essentials?|advanced|ultimate|max|money|cash|coins?|credits?|gems?|charg(?:e|es|ed)|fees?|bill(?:s|ed)?|long|short|voting|bidding|entries|work)(?![\p{L}\p{N}])|[$€£¥₹]/u;
 // Parts of a site and what it offers. On the button of a form that was filled in they are what the form is for: "Queue", "Support us", "Export".
 const sections = new Set(("download export library history collection collections categories category topics topic label labels board library discover explore feed home activity notifications profile user channel channels thread threads replies comments " +
   "video videos music song songs audio tracks album playlist queue shuffle repeat loop play lyrics transcript subtitles gallery slideshow carousel theater theatre recommended featured trending popular related " +
@@ -139,11 +141,13 @@ export function actingAddress(text = ""): boolean {
     // these only open a file or an empty mail
     if (/^(?:file|mailto):|^(?:https?:\/\/)?[\w.-]+\.(?:wikipedia|wiktionary)\.org\/wiki\//i.test(word)) return false;
     if (/\/(?:pull|merge_requests)\/\d+\/merge\b/i.test(word)) return true;
+    const says = (part: string): boolean => { const words = part.split(/[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean); return joined.test(part) || words.length < 4 && joined.test(words.join("")) || words.length < 5 && (words.some(word => acts.test(word)) || words.some((word, i) => acts.test(word + (words[i + 1] ?? "")))); };
+    // steam://uninstall/440
+    if (says(/^(?!https?:|wss?:|ftp:)[a-z][\w+.-]*:\/\/([^/?#]+)/i.exec(word)?.[1] ?? "")) return true;
     const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|[a-z][\w-]*)([/?#].*)$/iu.exec(word)?.[1];
     if (/^[a-z][\w+.-]*:\/\//i.test(word) && word.replace(/^[^/]*\/\/(?:[^/?#]*@)?/, "").split(/[/?#:]/)[0].split(".").slice(0, -2).some(label => actingHost.test(label))) return true;
     if (!rest) return false;
     const decoded = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, coded => { try { return decodeURIComponent(coded); } catch { return coded; } }), plain = decoded(decoded(rest));
-    const says = (part: string) => { const words = part.split(/[^\p{L}\p{N}]+|(?<=\p{Ll})(?=\p{Lu})/u).filter(Boolean); return joined.test(part) || words.length < 4 && joined.test(words.join("")) || words.length < 5 && (words.some(word => acts.test(word)) || words.some((word, i) => acts.test(word + (words[i + 1] ?? "")))); };
     const [path, ...queries] = plain.split(/[?&#;]/);
     return path.split("/").some(says) || queries.some(pair => { const [key, ...value] = pair.split("="); return !asksFor.test(key) && (says(key) || says(value.join("="))) || /:\/\//.test(value.join("=")) && actingAddress(value.join("=")); });
   });
@@ -464,10 +468,12 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     }
     // which line of the menu it presses is not known
     if ((enters.test(keys) && (inTerminal || !terminalOnly.test(keys)) || /(^|\+)(kp_)?space$/.test(keys)) && (now.menu === "open" || now.menu && !inField && !inTerminal)) return hand(`Press ${step.keys} in the open menu`);
-    if (/(^|\+)(delete|del|kp_delete)$/.test(keys) && !inTerminal && (keys.includes("shift") || !inField && !undoes.test(front?.app ?? ""))) return hand("Press Delete");
+    // a document takes it back, a file picked in the dialog over it does not
+    const undone = undoes.test(front?.app ?? "") && !now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role));
+    if (/(^|\+)(delete|del|kp_delete)$/.test(keys) && !inTerminal && (keys.includes("shift") || !inField && !undone)) return hand("Press Delete");
     if (/github|gitkraken|gittyup|git-?cola|sourcetree/i.test(front?.app ?? "") && /^ctrl\+(?:shift\+)?p$/.test(keys) || /evolution/i.test(front?.app ?? "") && keys === "ctrl+e") return hand(`Press ${step.keys}`);
     // some mail apps bin a mail with these
-    if (/^(ctrl\+(shift\+)?)?backspace$/.test(keys) && !inField && !inTerminal && !undoes.test(front?.app ?? "") || /^ctrl\+(shift\+)?d$/.test(keys) && !inTerminal && !(keys === "ctrl+d" && browserApp.test(front?.app ?? "") && !/mail|outlook|inbox/i.test(front?.title ?? ""))) return hand(`Press ${step.keys}`);
+    if (/^(ctrl\+(shift\+)?)?backspace$/.test(keys) && !inField && !inTerminal && !undone || /^ctrl\+(shift\+)?d$/.test(keys) && !inTerminal && !(keys === "ctrl+d" && browserApp.test(front?.app ?? "") && !/mail|outlook|inbox/i.test(front?.title ?? ""))) return hand(`Press ${step.keys}`);
     if (/(^|\+)(kp_)?space$/.test(keys)) return inTerminal && now.look.typing !== "open" ? hand("Press Space") : inField || inTerminal || now.focused?.role === "document web" ? undefined : pressed("Space");
     const letter = !inTerminal && mnemonic.exec(keys)?.[1];
     if (letter) {
@@ -561,6 +567,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (!/^menu/.test(control?.role ?? "") && now.look.controls.some(c => c.role === "menu item" && !c.box && !c.off) && now.look.controls.some(c => c.box)) return { refuse: "A menu is open, and what it lies over is not known. Click its line by name or ref, or press key escape first." };
   if (now.menu && !control) return hand(`Press ${label.trim() ? `what looks like “${short(label)}”` : "what is under the pointer"}, which can be a line of a menu,`);
   if (!control && !label.trim()) return { refuse: 'Say what is at that point: click 640,360 "Save button".' };
+  // Programs in a terminal take clicks too, as btop does on the Yes that ends a process. At a prompt that waits a click does nothing.
+  if ((inTerminal || terminalName(control)) && (!control || /^(?:screen text|terminal)$/.test(control.role) || terminalName(control)) && !(now.look.typing === "open" && emptyPrompt(now.line)) && !(terminalName(control) && !inTerminal && !agrees.test(label.trim()) && !riskWord(label))) return hand(`Press ${control?.name?.trim() && control.role === "screen text" ? `“${short(control.name)}”` : `what looks like “${short(label || "the terminal")}”`} in the terminal`, control);
   // a box to tick or a field to type in does nothing yet; a switch works at once, and some buttons that stay down are listed as boxes
   const works = control && /check|radio|switch|toggle/.test(control.role) && (destroying(control.name?.trim() ?? "") || reaching(control.name?.trim() ?? "") || (control.name ?? "").trim().split(/\s+/).length < 3 && riskWord(control.name));
   // the choices of a poll count at once
@@ -582,6 +590,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const which = holder && !control?.name?.trim() ? inside : control ?? inside, count = which ? twins(now.look.controls, which) : 1;
   // Which one is shown, not said: what stands near a button can be the name of something else.
   const says = `${name ? `${control || inside ? "" : "what looks like "}“${short(name)}”` : "a button without a name"}${holder}${count < 2 ? "" : which!.role === "screen text" ? " (one of several, see the pointer)" : ` (one of ${count}, see the pointer)`}`;
+  if (!listed && !page && [name, label].some(text => agrees.test(text.trim()))) return hand(`Press ${says}`, which);
   if (inTerminal && /^(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej|粘贴|貼上|貼り付け|붙여넣기)\b/iu.test(name.trim())) return pasted;
   const presses = /(?<!spin )button|menu item|switch|toggle/.test(control?.role ?? "") || around.length > 0;
   // a long line with a risk word in it is something to read, such as a mail's subject; one that starts with it is not
