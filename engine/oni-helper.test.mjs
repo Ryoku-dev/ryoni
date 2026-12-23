@@ -741,3 +741,58 @@ test("the engine advertises Oni capabilities and gates live Studio tools with de
   await rpc("omp-disconnect", { chatId });
   assert.ok(await gone(last.pid), "Studio server remained after the chat closed");
 });
+
+// Oni Helper's model menu reads this list. It starts no engine and needs no question.
+async function helperModels(seed = {}, path = root) {
+  const home = await mkdtemp(join(root, "models-"));
+  if (seed.status) await writeFile(join(home, "harness-status.json"), JSON.stringify(seed.status));
+  if (seed.off) await writeFile(join(home, "harnesses.json"), JSON.stringify({ off: seed.off, chats: {} }));
+  if (seed.slow) {
+    // where Ryoni looks for harnesses it installed: each one hangs
+    await mkdir(join(home, ".local", "bin"), { recursive: true });
+    for (const name of ["pi", "omp"]) await writeFile(join(home, ".local", "bin", name), "#!/bin/sh\nexec sleep 30\n", { mode: 0o700 });
+  }
+  const env = { HOME: home, PATH: path, TMPDIR: home, RYONI_ENGINE_HOME: home, XDG_RUNTIME_DIR: home };
+  const started = Date.now();
+  const proc = spawn(process.execPath, [cli, "oni-helper", "models"], { cwd: home, env, timeout: 15_000, killSignal: "SIGKILL" });
+  let stdout = "";
+  proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+  proc.stdin.end();
+  const [code] = await once(proc, "close");
+  const files = await readdir(home, { recursive: true });
+  assert.ok(!files.some(name => /(^|\/)ryoni-|\.sock$|sessions/.test(name)), "no engine socket or session: " + files);
+  return { code, rows: JSON.parse(stdout || "null"), took: Date.now() - started };
+}
+const cached = (id, models) => ({ id, installed: true, checkedAt: Date.now(), models });
+
+test("Oni Helper's model list holds Ryoni's three pool rows, Ember and the cached Pi and OMP models", async () => {
+  const { code, rows } = await helperModels({ status: [
+    cached("pi", [{ provider: "local", id: "vendor/chat:v1", name: "Chat", default: true }]),
+    cached("omp", [{ provider: "anthropic", id: "claude-x" }]),
+  ] });
+  assert.equal(code, 0);
+  assert.deepEqual(rows.map(row => [row.group, row.harness, row.provider, row.model]), [
+    ["ryoni", "ryoni", "pool", "auto"], ["ryoni", "ryoni", "pool", "free"], ["ryoni", "ryoni", "pool", "paid"],
+    ["ember", "ryoni", "ember", "ember"], ["pi", "pi", "local", "vendor/chat:v1"], ["omp", "omp", "anthropic", "claude-x"],
+  ]);
+  assert.deepEqual(rows.slice(0, 3).map(row => row.name), ["Ryoni Auto", "Ryoni Free", "Ryoni Paid"]);
+  // nothing is connected in this home, so every pool tier says what it needs
+  assert.match(rows[0].why, /free provider/);
+  assert.match(rows[2].why, /paid/);
+  assert.equal(rows[4].local, true);
+  assert.equal(rows[4].default, true);
+  assert.equal(rows[3].vision, true);
+});
+
+test("Oni Helper's model list leaves out a harness that is turned off", async () => {
+  const { rows } = await helperModels({ off: ["pi"], status: [cached("pi", [{ provider: "local", id: "chat" }]), cached("omp", [{ provider: "anthropic", id: "claude-x" }])] });
+  assert.deepEqual([...new Set(rows.map(row => row.group))], ["ryoni", "ember", "omp"]);
+});
+
+test("Oni Helper's model list answers with cached rows when a harness does not", async () => {
+  const { code, rows, took } = await helperModels({ slow: true, status: [cached("omp", [{ provider: "anthropic", id: "claude-x" }])] }, "/usr/bin:/bin");
+  assert.equal(code, 0);
+  assert.ok(took > 3_500 && took < 9_000, "waited " + took + " ms");
+  // Pi never answered and has no cached rows; OMP's cached rows stand
+  assert.deepEqual([...new Set(rows.map(row => row.group))], ["ryoni", "ember", "omp"]);
+});

@@ -9,10 +9,12 @@ import { list, record, string } from "./harness/adapter";
 import { openChatClient } from "./harness/chat-client";
 import { newChatId } from "./harness/chat-file";
 import { harnessOff } from "./harness/chat-state";
-import { botHarnessModel, harnessAdapter, harnessModels, oniHelperCapabilities } from "./harness/registry";
+import { botHarnessModel, harnessAdapter, harnessModels, knownHarnesses, oniHelperCapabilities, readyModels } from "./harness/registry";
 import { openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { changeProvider, connectedProviders, emberRefusal, selectedModel } from "./harness/ryoni/providers";
+import { poolModelsFor } from "./harness/ryoni/pool";
+import { poolModels } from "../../desktop/src/harness/pool-api";
 
 class HelperError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -214,7 +216,39 @@ function emit(frame: Frame) {
   process.stdout.write(JSON.stringify(frame) + "\n");
 }
 
+const tierNeeds = { auto: "Connect a free provider in Ryoni", free: "Connect a free provider in Ryoni", paid: "Add a paid provider key in Ryoni" } as const;
+
+/**
+ * The models Oni Helper's own menu offers. The pool tiers come from Ryoni's saved pool, not its
+ * runtime, so no gateway starts. A harness slower than 4 s answers with what it last said.
+ */
+async function models() {
+  const rows: Frame[] = [];
+  if (!harnessOff("ryoni")) {
+    const ready = new Set((await poolModelsFor().catch(() => [])).map(row => row.id));
+    for (const id of ["auto", "free", "paid"] as const)
+      rows.push({ harness: "ryoni", provider: "pool", model: id, name: poolModels[id].name, group: "ryoni", default: id === "auto", vision: false, local: false, why: ready.has(id) ? "" : tierNeeds[id] });
+    rows.push({ harness: "ryoni", provider: "ember", model: "ember", name: "Ryoku Ember", group: "ember", default: false, vision: true, local: false, why: "" });
+  }
+  const known = knownHarnesses();
+  for (const id of ["pi", "omp"] as const) {
+    if (harnessOff(id) || known.find(row => row.id === id)?.installed === false) continue;
+    const signal = AbortSignal.timeout(4_000);
+    const late = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    const listed = await Promise.race([readyModels(id, signal), late]).catch(() => harnessModels(id));
+    for (const row of listed) rows.push({ harness: id, provider: row.provider, model: row.id, name: row.name || row.id, group: id,
+      default: !!row.default, vision: false, local: row.provider === "local", why: "" });
+  }
+  return rows;
+}
+
 export async function oniHelper() {
+  if (process.argv[3] === "models") {
+    const rows = await models();
+    // a harness check that timed out may still hold a child open
+    process.stdout.write(JSON.stringify(rows) + "\n", () => process.exit(0));
+    return;
+  }
   const stop = new AbortController();
   const cancel = () => { stop.abort(); process.stdin.destroy(); };
   process.once("SIGINT", cancel);
