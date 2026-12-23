@@ -125,7 +125,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
     ...(agent ? { agent: { ryoni: { mode: "primary", description: "A Ryoni bot", prompt: options.instructions, ...(permission ? { permission } : {}) } } } : {}),
   }, { RYONI_TOOLS_TOKEN: options.tools.token }, events.closed);
   const replies = new Set<string>(), counted = new Set<string>(), given = new Map<string, Record<string, unknown>>();
-  let session = options.resume ?? "", active = false, failure: string | undefined, aborted = false;
+  let session = options.resume ?? "", titled = !!options.resume, active = false, failure: string | undefined, aborted = false;
 
   // A refused permission cancels the request, so its own reply can find it gone. That is not a failure to show.
   const answer = (path: string, body: unknown, gone = false) => void server.api(path, body).catch(() => gone || events.status(`${name} did not take the answer.`));
@@ -285,6 +285,9 @@ async function start(options: HarnessStart, events: HarnessEvents) {
 
   async function post(said: string, images: { mimeType: string; data: string }[]) {
     const command = /^\/([\w:.-]+)(?:\s+([\s\S]*))?$/.exec(said.trim());
+    // OpenCode's own session list should read as the chat does, not as a row of "Ryoni"
+    const title = said.replace(/\s+/g, " ").trim().slice(0, 40).trim();
+    if (!titled && title) { titled = true; void server.api(`/session/${session}`, { title }, "PATCH").catch(() => undefined); }
     active = true; denied = undefined;
     if (server.v2) {
       // 2.x takes the model on the session, not on each prompt

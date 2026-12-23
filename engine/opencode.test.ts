@@ -211,3 +211,18 @@ test("OpenCode's shell tool shows as bash with its command", { timeout: 15000 },
   assert.deepEqual(seen.tools, [`bash:${JSON.stringify({ command: "pwd" })}`]);
   await run.close();
 });
+
+test("a new OpenCode session is titled from the first message, not 'Ryoni'", { timeout: 15000 }, async () => {
+  for (const [version, path] of [["v1", "/session/s1"], ["v2", "/api/session/s2"]] as const) {
+    await writeFile(modeFile, version);
+    const before = (await lines()).length;
+    const { ended, events } = collector();
+    const run = await opencode.start(start, events);
+    await run.send("  Fix the   login\nbug in the settings page, please and thank you", []);
+    await ended;
+    await run.send("a second message", []).catch(() => undefined);
+    const patches = (await lines()).slice(before).filter(([method, url]) => method === "PATCH" && url === path);
+    assert.deepEqual(patches.map(([, , body]) => JSON.parse(body)), [{ title: "Fix the login bug in the settings page," }]);
+    await run.close();
+  }
+});
