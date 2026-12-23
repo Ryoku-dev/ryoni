@@ -1,7 +1,8 @@
 import { CalendarDotsIcon, CaretLeftIcon, CaretRightIcon, PauseIcon, PlusIcon } from "@phosphor-icons/react";
 import { useMemo, useState } from "react";
 import { calendarDay, calendarDays, calendarTitle, dayKey, repeatedRuns, routineDateLabel, stepCalendar, type CalendarView } from "../lib/calendar";
-import type { Bot, Routine, Run, Task } from "../model";
+import { runResultLine } from "../lib/routine-results";
+import type { Bot, Routine, Run, Task, Thread } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
@@ -20,6 +21,7 @@ interface RoutineCalendarProps {
   routines: Routine[];
   tasks: Task[];
   recentRuns: Run[];
+  threads: Thread[];
   timers: Record<string, UserTimer | undefined>;
   timerPending: boolean;
   actions: ScheduleActions;
@@ -39,7 +41,7 @@ function CalendarEvent({ entry, date, open, repeat }: { entry: ScheduleEntry; da
   </button>;
 }
 
-export function RoutineCalendar({ bots, botFilter, filterByBot, routines, tasks, recentRuns, timers, timerPending, actions }: RoutineCalendarProps) {
+export function RoutineCalendar({ bots, botFilter, filterByBot, routines, tasks, recentRuns, threads, timers, timerPending, actions }: RoutineCalendarProps) {
   const today = calendarDay(new Date());
   const [anchor, setAnchor] = useState(today);
   const [selected, setSelected] = useState(today);
@@ -62,7 +64,7 @@ export function RoutineCalendar({ bots, botFilter, filterByBot, routines, tasks,
   const recent = recentRoutineRuns(recentRuns, routines, botFilter).slice(0, 6).flatMap(run => {
       const bot = visibleBots.find(item => item.id === run.botId);
       const task = tasks.find(item => item.id === run.taskId);
-      return bot && task ? [{ run, botName: bot.name, title: task.title }] : [];
+      return bot && task ? [{ run, botName: bot.name, title: task.title, result: runResultLine(run, threads) }] : [];
     });
 
   function showDate(date: Date, inspect = false) {

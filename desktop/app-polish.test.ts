@@ -1,6 +1,11 @@
 // Round 13 polish in the app: plain words for a missing OMP, provider names, bot chips and run rows.
 import { strict as assert } from "node:assert";
 import test from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { RoutineAgenda } from "./src/components/routine-agenda";
+import { resultChoices, runResultLine } from "./src/lib/routine-results";
+import type { Run, Thread } from "./src/model";
 import { providerName } from "./src/model";
 import { poolMemberLine } from "./src/lib/pool-line";
 import { connectionNames, harnessMissing, modelHarness } from "./src/harness/harness-api";
@@ -34,4 +39,29 @@ test("Ryoni Auto saved without a harness still wears Ryoni's mark, not OMP's", (
   assert.equal(modelHarness({ harness: "omp", provider: "pool" }), "omp", "a named harness wins");
   assert.equal(modelHarness({ provider: "anthropic" }), "omp");
   assert.equal(modelHarness(undefined), "omp");
+});
+
+test("the Results choices say what each does, in plain words", () => {
+  assert.deepEqual(resultChoices.map(choice => choice.label), ["One chat for all runs", "A new chat each run", "Inbox, a new chat each run"]);
+  assert.deepEqual(resultChoices.map(choice => choice.value), ["thread", "new", "inbox"]);
+});
+
+test("a recent run shows Done or Failed and the first line of what came back", () => {
+  const threads = [{ id: "t1", messages: [
+    { role: "user", text: "Check the build" },
+    { role: "bot", text: "## Build is green\n\nAll 42 checks passed." },
+  ] }, { id: "t2", messages: [{ role: "user", text: "Backup" }, { role: "event", failed: true, text: "The backup folder is full.\nFree some space." }] },
+  { id: "t3", messages: [{ role: "user", text: "Nothing yet" }] }] as unknown as Thread[];
+  const run = (id: string, threadId: string, failed?: boolean) => ({ id, botId: "b", taskId: "k", threadId, at: Date.now(), failed }) as Run;
+  assert.equal(runResultLine(run("a", "t1"), threads), "Build is green");
+  assert.equal(runResultLine(run("b", "t2", true), threads), "The backup folder is full.");
+  assert.equal(runResultLine(run("c", "t3"), threads), "");
+  assert.equal(runResultLine(run("d", "missing"), threads), "");
+  const html = renderToStaticMarkup(createElement(RoutineAgenda, { entries: [], dayEntries: [], selected: new Date(), today: new Date(), view: "Upcoming",
+    changeView() {}, chooseDay() {}, timerPending: false, actions: {} as never,
+    recent: [{ run: run("a", "t1"), botName: "Scout", title: "Nightly build", result: "Build is green" }, { run: run("b", "t2", true), botName: "Scout", title: "Backup", result: "The backup folder is full." }] }));
+  assert.match(html, /Scout · Build is green/);
+  assert.match(html, />Done</);
+  assert.match(html, /Scout · The backup folder is full\./);
+  assert.match(html, />Failed</);
 });

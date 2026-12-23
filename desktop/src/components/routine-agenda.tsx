@@ -21,7 +21,7 @@ export type ScheduleActions = {
   openRun: (run: Run) => void;
 };
 
-export interface RecentScheduleRun { run: Run; botName: string; title: string }
+export interface RecentScheduleRun { run: Run; botName: string; title: string; result?: string }
 
 function dayLabel(date: Date, today: Date) {
   const key = dayKey(date);
@@ -103,10 +103,10 @@ export function RoutineAgenda({ entries, dayEntries, recent, selected, today, vi
     {!!recent.length && <section className="calendar-history" aria-label="Recent runs">
       <div className="calendar-agenda-heading"><h3>Recent runs</h3></div>
       <ul>
-        {recent.map(({ run, botName, title }) => <li key={run.id}>
+        {recent.map(({ run, botName, title, result }) => <li key={run.id}>
           <button type="button" className="calendar-history-open" onClick={() => actions.openRun(run)}>
             <ClockCounterClockwiseIcon size={15} aria-hidden="true" />
-            <span><strong>{title}</strong><small>{botName}</small></span>
+            <span><strong>{title}</strong><small>{result ? `${botName} · ${result}` : botName}</small></span>
             <time dateTime={new Date(run.at).toISOString()} title={shortDate.format(new Date(run.at))}>{dayLabel(new Date(run.at), today)}</time>
             <span className="calendar-history-result" data-failed={run.failed || undefined}>{run.failed ? "Failed" : "Done"}</span>
           </button>

@@ -767,7 +767,7 @@ export function App() {
                   });
                 } })} />}
               {activity === "routines" && <RoutineCalendar bots={workspace.bots} botFilter={scheduleScope} filterByBot={filterSchedule}
-                tasks={workspace.tasks} routines={workspace.routines} recentRuns={workspace.runs} timers={timers} timerPending={timerPending}
+                tasks={workspace.tasks} routines={workspace.routines} recentRuns={workspace.runs} threads={workspace.threads} timers={timers} timerPending={timerPending}
                 actions={{
                   add: addCalendarRoutine,
                   edit: entry => entry.routine ? editRoutine(entry.routine) : setEditor({ type: "bot", bot: entry.bot, initialTab: "automations" }),
