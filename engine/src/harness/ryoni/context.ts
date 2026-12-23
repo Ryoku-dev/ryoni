@@ -11,9 +11,9 @@ export function sessionSettings(window: number) {
   };
 }
 
-function excerpt(text: string, bytes: number) {
+function excerpt(text: string, bytes: number, hint = " Request a narrower range for more.") {
   if (Buffer.byteLength(text) <= bytes) return text;
-  const note = "\n[… shortened by Ryoni. Request a narrower range for more. …]\n";
+  const note = `\n[… shortened by Ryoni.${hint} …]\n`;
   const data = Buffer.from(text);
   const half = Math.floor((bytes - Buffer.byteLength(note)) / 2);
   let start = half, end = data.length - half;
@@ -120,13 +120,28 @@ function desktopContext(messages: Message[], keep: boolean) {
   return result;
 }
 
+// The SDK tells the model to keep everything from the last summary and sets no size, and a split turn adds
+// to it without asking the model, so each summary outgrew the last until it filled a small window (#1265).
+const summaryText = (text: string, window: number) => excerpt(text, Math.min(48000, Math.floor(window / 2)), "");
+
+function boundSummaryRequest(messages: Message[], window: number): Message[] {
+  const ask = `\n\nKeep the whole summary under ${Math.min(3000, Math.floor(window / 16))} words, even if the previous one is longer. Merge repeated points and drop finished details that no longer matter.`;
+  return messages.map((message, i) => i !== messages.length - 1 || message.role !== "user" || typeof message.content === "string" ? message : {
+    ...message, content: message.content.map(part => part.type !== "text" ? part : {
+      ...part, text: part.text.replace(/(<previous-summary>\n)([\s\S]*)(\n<\/previous-summary>)/, (_, open: string, old: string, close: string) => open + summaryText(old, window) + close) + ask }),
+  });
+}
+
 export function setupContext(session: AgentSession, window: number, desktop = false, pace?: () => string) {
   // Compaction sends its own prompt, so clean at the stream boundary rather than the turn converter.
   // The pace line rides on one request only and is never saved in the chat.
   const stream = session.agent.streamFunction;
+  const manager = session.sessionManager, save = manager.appendCompaction.bind(manager);
+  manager.appendCompaction = (summary, ...rest) => save(summaryText(summary, window), ...rest);
   session.agent.streamFunction = (model, context, options) => {
     const line = session.isCompacting ? "" : pace?.() ?? "";
-    const messages = desktopContext(context.messages, desktop && !session.isCompacting);
+    const kept = desktopContext(context.messages, desktop && !session.isCompacting);
+    const messages = session.isCompacting ? boundSummaryRequest(kept, window) : kept;
     return stream(model, { ...context, messages: line
       ? [...messages, { role: "user", content: [{ type: "text", text: line }], timestamp: Date.now() }] : messages }, options);
   };

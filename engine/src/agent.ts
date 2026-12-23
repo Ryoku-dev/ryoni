@@ -123,7 +123,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     seen?.accepted();
     const answer = reply || (scan && reviewedStorage ? await scan : undefined);
     if (requireStorage && !reviewedStorage) throw new OmpError("The model did not run the Downloads tool. Choose a model that supports tool calls and try again.");
-    if (!answer) throw new OmpError("The model finished without a reply. Try a different model in Bot settings.");
+    if (!answer) throw new OmpError("The model finished without a reply. Start a new chat if this one is long, or try a different model in Bot settings.");
     stop.throwIfAborted();
     keep = !!visual?.keep && !askedForSecret;
     return { text: answer, reviewedStorage, model: { provider: model.provider, id: model.id } };

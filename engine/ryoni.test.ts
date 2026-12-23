@@ -163,7 +163,7 @@ test("Ryoni saves custom OpenAI-compatible providers and fetches their model lis
   assert.ok(!(await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.connections?.includes("custom.acme"));
 });
 
-type ModelStep = "answer" | "wait" | "boom" | { text: string } | { name: string; args: object };
+type ModelStep = "answer" | "wait" | "boom" | { text: string; tokens?: number } | { name: string; args: object };
 async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: number) {
   const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; tool_choice?: unknown; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
   const server = createServer(async (req, res) => {
@@ -175,8 +175,9 @@ async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: 
     // A refusal the SDK does not retry: the turn ends with its own error.
     if (reply === "boom") { res.writeHead(400, { "content-type": "application/json" }); res.end(JSON.stringify({ error: { message: "InvalidRequestError: the request was rejected" } })); return; }
     res.writeHead(200, { "content-type": "text/event-stream" });
+    const tokens = reply && typeof reply !== "string" && "tokens" in reply && reply.tokens || 10;
     const send = (delta: object, finish_reason: string | null = null) => res.write(`data: ${JSON.stringify({
-      choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: 10, completion_tokens: 3, total_tokens: 13 },
+      choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: tokens, completion_tokens: 3, total_tokens: tokens + 3 },
     })}\n\n`);
     if (reply === "wait") { send({ content: "Waiting" }); return; } // Leave the response open until Stop.
     if (reply && typeof reply !== "string" && "text" in reply) { send({ content: reply.text }); send({}, "stop"); res.end("data: [DONE]\n\n"); return; }
@@ -1072,6 +1073,25 @@ test("small local requests leave usable output room with the real provider adapt
     await client.prompt("Sample code. ".repeat(800));
     const room = requests[0].max_tokens ?? requests[0].max_completion_tokens ?? 0;
     assert.ok(room < 1024 && room >= 512, `${room} output tokens left of 8192 after a long prompt`);
+  } finally { await client.close(); }
+});
+
+test("a long chat on a small window keeps a bounded summary however often it is shortened", { timeout: 30_000 }, async t => {
+  const window = 32768, full = { text: "Noted.", tokens: 27000 };
+  const wordy = { text: "GOAL " + "kept detail ".repeat(4000) + " LATEST" };
+  const { model, requests } = await localModel(t, [full, full, wordy, full, wordy, "answer"], window);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.",
+    chat: { id: "summary", cwd: root, path: join(root, "summary.jsonl") }, models: () => [model], remember() {} });
+  try {
+    for (const n of [1, 2, 3, 4]) await client.prompt(`Message ${n}. ` + "Sample line. ".repeat(3000));
+    const sent = requests.map(request => JSON.stringify(request.messages));
+    const summaries = sent.filter(text => /Keep the whole summary under 2048 words/.test(text));
+    assert.equal(summaries.length, 2, "both summary requests ask for a bounded length");
+    const previous = /<previous-summary>([\s\S]*?)<\/previous-summary>/.exec(summaries[1])?.[1] ?? "";
+    assert.ok(previous.includes("GOAL") && previous.includes("LATEST"), "the last summary is still handed on");
+    assert.ok(previous.length <= window / 2 + 200, `the last summary came back with ${previous.length} characters`);
+    const last = sent.at(-1) ?? "", kept = last.split("kept detail ").length * 12;
+    assert.ok(last.includes("GOAL") && kept <= window / 2, `the chat went out with ${kept} characters of summary`);
   } finally { await client.close(); }
 });
 
