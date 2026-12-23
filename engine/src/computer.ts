@@ -585,8 +585,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     // another window can have come to the front, where the same shortcut saves in public or runs
     || step.do === "key" && (Date.now() - run.readAt! > 1000 || run.moved && /(?:ctrl|alt|control|option)\+|^f\d/i.test(step.keys));
   if (!run.look || clipboard || old || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
-    || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure && Date.now() - run.readAt! < 600) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || step.do === "type" && run.look.typing)
-    await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
+    || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure && Date.now() - run.readAt! < 600) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || run.look.typing && (step.do === "type" || step.do === "key" && /(?:tab|esc|escape)$/i.test(step.keys)))
+    await takeLook(run, { settle: !!run.moved, picture: (keys || places) && !!run.look?.typing || undefined, clipboard }, signal);
   const asked = step;
   const judge = async () => {
     step = asked;
@@ -598,7 +598,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     }
     const label = "target" in step && "at" in step.target ? step.target.label : undefined;
     const reads = run.look!.typing === "open" && (keys || step.do === "click");
-    const words = run.look!.controls.length && !reads || /^(scroll|wait|window|open|hover)$/.test(step.do) || step.do === "key" && !pressesFocus(step.keys) && !pastes(step.keys) && !/^(shift\+)?.$/u.test(step.keys) ? [] : await pictureWords(run);
+    const words = run.look!.controls.length && !reads || /^(scroll|wait|window|open|hover)$/.test(step.do) || step.do === "key" && !pressesFocus(step.keys) && !pastes(step.keys) && !/^(shift\+)?.$/u.test(step.keys) && !(reads && /(?:tab|esc|escape)$/i.test(step.keys)) ? [] : await pictureWords(run);
     const look = words?.length && !run.look!.controls.length ? { ...run.look!, controls: words } : run.look!;
     const here = !run.aimed?.window || run.aimed.window === look.window;
     const line = reads && words ? lastLine(words) : undefined;
@@ -615,7 +615,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   let first = await judge();
   // the owner is told about the screen as it is now, not as it was before the last steps
   const again = async () => {
-    await takeLook(run, { window: keys || places ? undefined : run.look?.window, settle: true, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
+    await takeLook(run, { window: keys || places ? undefined : run.look?.window, settle: true, picture: (keys || places) && !!run.look?.typing || undefined, clipboard }, signal);
     first = await judge();
   };
   if (first.danger?.hand || first.danger?.ask) await again();
@@ -630,7 +630,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const agreed = async () => {
     await ownerDone(run, first.window, hold);
     for (let tries = 0; ; tries++) {
-      await takeLook(run, { settle: true, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
+      await takeLook(run, { settle: true, picture: (keys || places) && !!run.look?.typing || undefined, clipboard }, signal);
       const now = await judge();
       if (now.danger?.ask && now.danger.typing === danger!.typing && now.window === first.window && (danger!.typing || now.danger.ask === danger!.ask && now.line === first.line)) return;
       if (tries === 2) throw new Error("The screen changed while the owner was deciding, so this was not run. Read it again; if it is still right, do it again and they are asked once more.");

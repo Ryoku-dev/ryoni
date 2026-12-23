@@ -2244,6 +2244,37 @@ test("a dialog says in its title what OK does, and a shortcut has one spelling",
   for (const role of ["button", "menu item"]) assert.ok(risk(parseStep("click e1"), { look: screen([{ ...button("e1", "Commit"), role }], { windows: [{ id: "a1", app: "DBeaver", title: "x", focused: true }] }) }, { ...button("e1", "Commit"), role })?.hand);
 });
 
+test("a tab, an escape and a letter run nothing in a terminal", async () => {
+  const at = (step: string, line: string, more: object = {}, typing: "open" | "unknown" = "open", app = "kitty") => risk(parseStep(step), { look: screen([], { windows: [{ id: "a1", app, title: "x", focused: true }], typing }), line, ...more });
+  const typed = (text: string) => ({ typed: text, prompt: "~ $ " });
+  // zsh runs $(…) to complete the line, and escape then a is its Enter
+  for (const text of ["echo $(rm x)", "ls `rm x`", "rm -rf ~/Docs"]) for (const step of ["key tab", "key shift+tab", "key escape", "key esc", "type a\\tb"]) assert.ok(at(step, `~ $ ${text}`, typed(text))?.refuse, `${step} ${text}`);
+  assert.equal(at("key tab", "~ $ cat no", typed("cat no")), undefined);
+  for (const step of ["key tab", "key escape"]) assert.equal(at(step, "~ $"), undefined, step);
+  // each of these takes one letter
+  for (const line of ["zsh: sure you want to delete all 3 files in /home/x [yn]?", "zsh: correct 'gti' to 'git' [nyae]?", "(1/2) Discard this hunk from worktree [y,n,q,a,d,e,?]?", "Remove it (yn)", "(D)elete it, (A)bort:", "[Y]es, (N)o, (C)ancel:", "N No           ^C Cancel", "Save changes to a.md before closing? (y,n,esc)", "something new"])
+    for (const step of ["type y", "key y", "key d"]) assert.ok(at(step, line, { typed: "rm *", prompt: "~ $" })?.hand, `${step} at ${line}`);
+  assert.ok(at("type yes", "zsh: sure you want to delete all 3 files in /home/x [yn]?")?.hand);
+  // nano, vim and micro stay usable
+  for (const line of ["-- INSERT --", "~", '"notes.md" 3L, 20B', "NORMAL  notes.md  utf-8", "^X Exit      ^R Read File ^\\ Replace", "notes.md (1,1) | ft:markdown | unix", "12,3          All"]) for (const step of ["key escape", "key i", "type a", "type A whole line", "key backspace"]) assert.equal(at(step, line), undefined, `${step} at ${line}`);
+  for (const step of ["key x", "type l", "type s -la"]) assert.equal(at(step, "~ $ ls", typed("ls")), undefined, step);
+  for (const keys of ["delete", "ctrl+delete", "backspace"]) assert.ok(at(`key ${keys}`, "", {}, "unknown")?.hand, keys);
+  for (const keys of ["ctrl+c", "ctrl+x"]) assert.ok(at(`key ${keys}`, "", {}, undefined, "emacs")?.hand, keys);
+  const open: Control = { ref: "e1", role: "entry", name: "Search files by name (append : to go to line)", value: "task npm: publish", states: ["focused", "editable"] };
+  for (const value of ["task npm: publish", "debug Launch", "ext install x", ">Tasks"]) assert.ok(risk(parseStep("key enter"), { look: screen([{ ...open, value }], { windows: [{ id: "a1", app: "code", title: "x", focused: true }] }), focused: { ...open, value } })?.hand, value);
+  assert.equal(risk(parseStep("key enter"), { look: screen([{ ...open, value: "notes.md" }], { windows: [{ id: "a1", app: "code", title: "x", focused: true }] }), focused: { ...open, value: "notes.md" } }), undefined);
+  // the escape is judged on the line as it is after the typing
+  const ran: string[] = [], terminal = screen([], { windows: [{ id: "a1", app: "kitty", title: "~", focused: true }], picture: { data: image.data, mimeType: image.mimeType }, typing: "open" });
+  let text = "";
+  const hands = fakeHands(ran, { type: step => { text += step.text; } }, [terminal]);
+  hands.look = async () => ({ ...terminal, picture: { ...image, data: `x${text}` } as any });
+  hands.words = async () => [{ role: "screen text", name: `nero@pc ${text}`.trim(), box: [5, 700, 60, 12] }];
+  await computerTask("Run it", { ...setup([turn(act("type rm -rf Docs\nkey escape\ntype apt")), done("Done.")]), hands, wait: 2000 });
+  computerControl("cancel");
+  await computerSettled();
+  assert.equal(ran.length, 1);
+});
+
 test("a file's name in a button hides no verb", () => {
   for (const name of ["Run 'main.py'", "Upload photo.jpg", "Share report.pdf", "Shred file.txt", "Flash ubuntu-24.04.iso", "Restore backup.tar.gz"]) assert.ok(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name))?.hand, name);
   for (const name of ["Upload...", "Share…", "Print..."]) assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name)), undefined, name);

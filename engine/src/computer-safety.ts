@@ -30,7 +30,7 @@ const tells = /^(?:like|dislike|favou?rite|follow|join|connect|rsvp|attend|going
 // in any app these end what was there, or reach someone
 const destroys = /^(?!.*\.\.\.$)(?:overwrite(?: [^…]+(?:\.\w+)?)?|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn(?: [^…]+)?|(?:download (?:&&?|and) )?write|write (?:image|iso|disc|changes|to [^…]+)|(?:start )?(?:flashing|restoring|writing|burning)|restore disk image|(?:create |new )?partition table|rebase|close position|swap|stake|[^…]+ (?:up )?for sale|exchange [^…]+|resend|(?:stop|end) stream(?:ing)?|(?:quick|direct) print|format|flash(?! ?card)(?: [^…]+)?|partition|write|(?:start )?clon(?:e|ing)|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
 // the same as a line of a menu; three dots mean that a question follows
-const reaches = /^(?!.*\.\.\.$)(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|upload(?: [^…]+)?|share(?: [^…]+)?|print(?! preview)(?: [^…]+)?|run(?: [^…]+)?|debug(?: [^…]+)?|(?:start|run) debugging|(?:re)?build(?: [^…]+)?|compile(?: [^…]+)?|execute(?: [^…]+)?|close channel|restore|forget(?: [^…]+)?|clean(?: ?up| all)?(?: [^…]+)?|free up [^…]+|flush [^…]+|clear (?:[^…]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^…]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^…]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^…]+)?|sweep(?: [^…]+)?|prune(?: [^…]+)?|apply all operations|leave(?! full)(?: [^…]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^…]+)?|answer|run as (?:a )?program|report [^…]+|turn off|redact(?: [^…]+)?|expunge|bounce|redirect|truncate(?: [^…]+)?|drop(?! ?(?:shadow|cap|down))(?: [^…]+)?|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
+const reaches = /^(?!.*\.\.\.$)(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|(?:start )?synchroni[sz](?:e|ation)|blank (?:disc|cd|dvd)|upload(?: [^…]+)?|share(?: [^…]+)?|print(?! preview)(?: [^…]+)?|run(?: [^…]+)?|debug(?: [^…]+)?|(?:start|run) debugging|(?:re)?build(?: [^…]+)?|compile(?: [^…]+)?|execute(?: [^…]+)?|close channel|restore|forget(?: [^…]+)?|clean(?: ?up| all)?(?: [^…]+)?|free up [^…]+|flush [^…]+|clear (?:[^…]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^…]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^…]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^…]+)?|sweep(?: [^…]+)?|prune(?: [^…]+)?|apply all operations|leave(?! full)(?: [^…]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^…]+)?|answer|run as (?:a )?program|report [^…]+|turn off|redact(?: [^…]+)?|expunge|bounce|redirect|truncate(?: [^…]+)?|drop(?! ?(?:shadow|cap|down))(?: [^…]+)?|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
 // what a page draws as a button from a piece of text
 const calls = /^(?:(?:i )?agree|accept|done|finish|list (?:it|now|this|items?)(?: now)?|(?:get|start|join|try|claim|grab|become|unlock|continue|yes)(?: \S+){0,3})$/iu;
 // a link is mostly read by where it leads; these end something wherever they stand
@@ -399,7 +399,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (listed && !inTerminal && text.includes(" ") && pressed("Space")) return { refuse: "The keys do not go to a field here, and a space presses what has the focus. Click the field first, or use set." };
     if (into && !inTerminal && !page) return undefined;
     // "Continue? [Y/n]" can take the letter alone
-    if (inTerminal && asksYes.test(now.line ?? "")) return hand(`Answer “${short(now.line)}”`);
+    const own = emptyPrompt(now.line) || !!now.typed && standsAlone(now.line, now.typed, now.prompt);
+    if (inTerminal && !own && (asksYes.test(now.line ?? "") || now.line?.trim() && [...text].length === 1 && !editing(now.line))) return hand(`Answer “${short(now.line)}”`);
     // a shell and an editor read a password the way they read anything, so their last line has a say too
     if (inTerminal && now.look.typing === "open") return secretPrompt.test(now.line ?? "") ? secret : now.line || now.mayType ? undefined : unsure(text);
     if (pageTerminal && !now.look.typing) return nearPassword() ? secret : now.mayType ? undefined : unsure(text);
@@ -413,12 +414,14 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   };
   const typing = (text: string) => `Type ${text || now.clip ? whole(text || now.clip!, 200) : "what is on the clipboard"}`;
   const unsure = (text: string): Risk => ({ ...ask(typing(text)), typing: true });
+  const tabbed = { refuse: "A tab in a terminal can run a part of the line. Leave it out and write names in full." };
   if (step.do === "type" || step.do === "set") {
     const into = step.do === "set" ? control : now.focused;
     // typed, these are Backspace and Delete, and take away what the owner was shown
     if (controlKeys.test(step.text)) return { refuse: "That text holds a control character. Leave it out." };
     if (step.do === "set" && !(into && takesText(into))) return { refuse: "Only a field can be set, and that is none as far as is known. Typed at a button, the text would press it." };
     if (step.do === "set" && (into?.role === "terminal" || inTerminal && !(into && field(into) && into.name && into !== now.focused) || terminalName(into))) return { refuse: "A terminal is typed into: click it, then use type." };
+    if (inTerminal && step.text.includes("\t")) return tabbed;
     // a tab goes on to a field that is not known
     const barred = step.do === "set" ? named(into) && secret : hidden(into, step.text) ?? (step.text.includes("\t") && hidden(undefined, step.text));
     if (barred && barred.refuse) return barred;
@@ -459,6 +462,11 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (inTerminal && pastes(keys) && breaks.test(now.clip!)) return !line.edited && onlyReads(`${now.typed ?? ""}${now.clip}`) ? ask(`Run ${whole(`${now.typed ?? ""}${now.clip}`, 400)}`)
       : { refuse: "A paste with a line break runs at once, and running this is the owner's to do. Paste it without the line break, then write key enter." };
     if (barred) return barred;
+    // zsh runs $(…) to complete it, and takes the letter after an escape as a shortcut: there escape and then a is Enter
+    if (inTerminal && /^(?:(?:shift\+)?tab|esc|escape)$/.test(keys) && now.look.typing !== "unknown" && (now.typed?.trim() || now.line?.trim()) && !emptyPrompt(now.line) && !(editing(now.line) && !now.typed?.includes(now.line!.trim()))
+      && !(keys.endsWith("tab") && !!now.typed && !now.edited && standsAlone(now.line, now.typed, now.prompt) && onlyReads(now.typed))) return keys.endsWith("tab") ? tabbed : { refuse: "After escape a shell takes the next letter as a shortcut, and that can run the line. Clear it with key ctrl+u." };
+    if (inTerminal && now.look.typing !== "open" && /(?:delete|backspace)$/.test(keys)) return hand(`Press ${step.keys}`);
+    if (/emacs/i.test(front?.app ?? "") && /^ctrl\+[cx]$/.test(keys)) return hand(`Press ${step.keys}`);
     if (inTerminal && !pastes(keys) && (!enters.test(keys) && !plainKeys.test(keys))) return hand(`Press ${step.keys}`);
     if (!inTerminal && inChat && !chatKeys.test(keys)) return hand(`Press ${step.keys}`);
     if (!inTerminal && browserApp.test(front?.app ?? "") && webCode.test(front?.title ?? "") && !codeKeys.test(keys) && !/^ctrl\+(?:[trkd0-9]|tab|shift\+tab)$/.test(keys)) return hand(`Press ${step.keys}, which can run something,`);
@@ -501,7 +509,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (actingAddress(now.focused?.value) || actingAddress(now.typed)) return hand(`Press Enter to open ${whole(actingAddress(now.focused?.value) ? now.focused!.value! : now.typed!, 200)}`);
     // "Search or type a message" is for both
     const addressed = !!now.bar || !!now.focused && now.focused === addressBar(now.look), talking = /\b(?:message|reply|comment)\b/i.test(name);
-    const orders = commands.test(name) || !bar.test(name) && !addressed && !fileApp.test(front?.app ?? "") && /^[>/]\s*\p{L}/u.test((now.focused?.value ?? now.typed ?? "").trim());
+    const orders = commands.test(name) || !bar.test(name) && !addressed && !fileApp.test(front?.app ?? "") && (codeApp.test(front?.app ?? "") || webCode.test(front?.title ?? "") ? /^(?:[>/]\s*\p{L}|(?:task|debug|ext|term)\s)/iu : /^[>/]\s*\p{L}/u).test((now.focused?.value ?? now.typed ?? "").trim());
     // in a picker it sends the first one found
     if ((orders || chats && pickers.test(name)) && inField) return hand(`Press Enter in “${short(name)}”`);
     if (!talking && (seeks(name) || now.focused?.role === "search box" && !riskWord(name))) return undefined;
@@ -577,7 +585,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // a box to tick or a field to type in does nothing yet; a switch works at once, and some buttons that stay down are listed as boxes
   const works = control && /check|radio|switch|toggle/.test(control.role) && (destroying(control.name?.trim() ?? "") || reaching(control.name?.trim() ?? "") || (control.name ?? "").trim().split(/\s+/).length < 3 && riskWord(control.name));
   // the choices of a poll count at once
-  if (page && /^radio/.test(control?.role ?? "") && now.look.controls.some(c => (c.name ?? "").length < 60 && /\d\s+votes?\b|\bpoll\b/i.test(c.name ?? ""))) return hand(`Choose “${short(control!.name)}”`, control);
+  if (page && /^radio/.test(control?.role ?? "") && (/^(?:rate\b|[1-5](?:\.\d)? (?:stars?|out of)\b)/i.test(control?.name?.trim() ?? "") || now.look.controls.some(c => (c.name ?? "").length < 60 && /\d\s+votes?\b|\bpoll\b/i.test(c.name ?? "")))) return hand(`Choose “${short(control!.name)}”`, control);
   const pageAt = now.look.controls.findIndex(c => c.role === "document web");
   if (control && !works && (takesText(control) || /check|radio|tab$|combo/.test(control.role) && !(page && /menu item/.test(control.role)) && !(/tab$/.test(control.role) && pageAt >= 0 && placeOf(now.look, control) > pageAt && riskWord(control.name)) || /switch|toggle/.test(control.role) && !riskWord(control.name) && !page)) return undefined;
   // a page is called what its window is, which says nothing about the point in it
@@ -692,7 +700,10 @@ const field = (control: Control) => textual(control.role) && !/^(document web|te
 const takesText = (control: Control) => !/(?<!spin )button|link|menu/.test(control.role) && (field(control) || control.role === "combo box" || control.role !== "terminal" && !!control.states?.includes("editable"));
 // what a press does something with: in a picture, a word or three alone
 const pressable = (control: Control) => /(?<!spin )button|link|menu item/.test(control.role) || control.role === "screen text" && (control.name ?? "").trim().split(/\s+/).length < 4;
-const asksYes = /[([]\s*y(?:es)?\s*[/|]\s*n(?:o)?|\by(?:es)?\/n(?:o)?\b|are you sure|press (?:any key|y\b)|\(y(?:es)? or no?\b/i;
+// "[yn]?" of zsh, "[y,n,q,a,d,e,?]" of git, "(D)elete it" of vim, "N No" of nano
+const asksYes = /[([]\s*y(?:es)?\s*[/|]\s*n(?:o)?|\by(?:es)?\/n(?:o)?\b|are you sure|\bsure you want|(?:press|hit) (?:any key|enter|return|y\b)|\(y(?:es)? or no?\b|[([{]\s*\p{L}(?:[\s,/|]*[\p{L}?!](?![\p{L}]{2})){1,14}[\s,?…]*[\])}]\s*[?:]?\s*$|(?:^|\s)[([]\p{L}[\])]\p{L}{2,}|^\s*[yn] (?:yes|no)\b/iu;
+// the last line of vim, neovim, nano and micro while they take text
+const editing = (line = "") => /^(?:~|-- (?:INSERT|NORMAL|VISUAL|REPLACE)[^?]*|"[^"]+" [^?]*|(?!.*[$❯➜?])\S{0,3}\s?(?:INSERT|NORMAL|VISUAL|V-LINE|REPLACE)\b.*|(?!.*(?:cancel|\?))(?:\^\S{1,2} [\p{L} ]+){2,}.*|.*\bft:\w+.*|\d+,\d+(?:-\d+)?\s+(?:All|Top|Bot|\d+%))$/u.test(line.trim());
 
 /** Right of the list of chats and below the middle, where the answers to pick from stand. */
 const lowInChat = (look: Look, { box }: Control) => { const [x, y, w, h] = look.box ?? [0, 0, look.width, look.height]; return !!box && box[0] > x + w * 0.35 && box[1] > y + h * 0.5; };
