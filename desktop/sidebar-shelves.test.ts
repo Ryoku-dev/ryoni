@@ -40,7 +40,7 @@ test("with every project shown nothing is hidden and the Settled shelf names its
 
 test("a running chat keeps its place and shows a dot instead of opening a Working shelf", () => {
   const before = render("/p/atlas");
-  const running = render("/p/atlas", {}, { "chat-fix-the-sidebar-focus-trap": { working: true } });
+  const running = render("/p/atlas", {}, { "chat-nightly-build-notes": { working: true, changedAt: now } });
   assert.doesNotMatch(running, /<span>Working<\/span>/);
   assert.deepEqual(titles(running), titles(before), "no row moves when a run starts");
   assert.equal(running.match(/aria-label="Working"/g)?.length, 1, "the running chat shows a progress dot");

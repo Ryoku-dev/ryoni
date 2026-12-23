@@ -25,7 +25,9 @@ export type OmpThreadSection = "active" | "snoozed" | "settled";
 
 export function threadActivityTime(updated: number, state?: OmpThreadState, activity?: OmpThreadActivity, now = Date.now()) {
   const timedWake = state?.snoozedUntil && state.snoozedUntil <= now ? state.snoozedUntil : 0;
-  return Math.max(updated, state?.resumedAt ?? 0, timedWake, activity?.changedAt ?? 0);
+  // The engine stamps changedAt when a run starts; counting it then would lift a running chat to the top.
+  const changed = activity?.working ? 0 : activity?.changedAt ?? 0;
+  return Math.max(updated, state?.resumedAt ?? 0, timedWake, changed);
 }
 
 export function threadSection(updated: number, state: OmpThreadState | undefined, activity: OmpThreadActivity | undefined,
