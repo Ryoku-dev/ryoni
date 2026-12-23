@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { addressBar, breaks, cardNumber, chord, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, holdsSecret, risk, searching, yesOrNo, type Risk } from "./computer-safety";
+import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, holdsSecret, risk, searching, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -836,6 +836,7 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
       const title = (id: unknown) => { const w = run.look?.windows.find(w => w.id === id); return w ? `“${w.title || w.app || "a window"}”` : id; };
       const question = asks?.(/window/.test(String(params?.operation)) && Array.isArray(params.args) ? { ...params, args: params.args.map(title) } : params);
       if (tool.name === "clipboard" && cardNumber(String(params?.text ?? ""))) throw new Error("Card numbers are the owner's to type. Call ask so they fill it in.");
+      if (tool.name === "clipboard" && controlKeys.test(String(params?.text ?? ""))) throw new Error("That text holds a control character. Leave it out.");
       const refuse = refuses?.(params);
       if (refuse || question) await permitted(run, { refuse, ask: question });
       try {

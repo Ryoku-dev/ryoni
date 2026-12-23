@@ -2030,8 +2030,12 @@ test("more words that end, spend or tell are known, and a link that leads up to 
 test("a button that puts up for sale, picks a plan or cancels the thing itself is the owner's", async () => {
   const window = (app: string, title = "x") => ({ windows: [{ id: "a1", app, title, focused: true }] }), page: Control = { ref: "e90", role: "document web", name: "x" };
   const click = (app: string, controls: Control[], at: number, more = {}, title?: string) => risk(parseStep(`click ${controls[at].ref}`), { look: screen(controls, window(app, title)), ...more }, controls[at])?.hand;
-  for (const name of ["List it", "List item", "List now", "List this item", "List your item for sale", "Choose Pro", "Choose Plus", "Select Business", "Set price", "Set as profile photo", "All in"]) assert.ok(click("firefox", [page, button("e1", name)], 1, { filled: true }), name);
-  for (const name of ["List view", "Bulleted list", "List", "Choose size", "Select all", "Show advanced settings", "Zoom out", "4.5 out of 5", "January"]) assert.equal(click("firefox", [page, button("e1", name)], 1), undefined, name);
+  for (const name of ["List it", "List item", "List now", "List this item", "List your item for sale", "Choose Pro", "Choose Plus", "Select Business", "Set price", "Set as profile photo", "All in", "Open long", "Open short", "Exit", "Exit all", "Exit position", "Up", "Down", "List", "Favorite", "Off", "Draft"]) assert.ok(click("firefox", [page, button("e1", name)], 1, { filled: true }), name);
+  for (const name of ["List view", "Bulleted list", "List", "Choose size", "Select all", "Show advanced settings", "Zoom out", "Copy", "Copy link", "Exit full screen", "New mail", "Older", "Reply", "Choose Friday, January 5, 2026 as your check-in date", "4.5 out of 5", "January"]) assert.equal(click("firefox", [page, button("e1", name)], 1), undefined, name);
+  assert.ok(click("firefox", [page, { role: "dialog", name: "Copy Ana" }, button("e1", "Copy")], 2, { filled: true }), "a copied trader");
+  assert.ok(click("firefox", [page, button("e1", "Reply")], 1, { typed: "Dear Ana" }), "a reply that is written");
+  for (const name of ["Resend code", "Resend email", "Cancel request", "Cancel anyway", "Request access", "Add friend", "Dislike", "Easy Apply", "Leave"]) assert.ok(click("firefox", [page, { ...button("e1", name), role: "link" }], 1), name);
+  for (const name of ["Leave a comment", "Cancellation policy", "How to cancel an order"]) assert.equal(click("firefox", [page, { ...button("e1", name), role: "link" }], 1), undefined, name);
   // the word that backs out is what the question is about
   for (const app of ["firefox", "org.some.App"]) for (const [title, word, free] of [["Cancel your subscription?", "Cancel", "Back"], ["Close your account?", "Close", "Back"], ["Do you want to cancel your booking?", "Cancel", "No"], ["Cancel subscription", "Cancel", "Back"], ["¿Cancelar la reserva?", "Cancelar", "No"]]) {
     const controls = [...app === "firefox" ? [page] : [], { role: "dialog", name: "" }, { role: "heading", name: title }, button("e1", word), button("e2", free)], from = controls.length - 2;
@@ -2070,6 +2074,11 @@ test("a question in a terminal can take a letter alone", () => {
   for (const line of ["Continue? [Y/n]", "Remove 3 files (y/n)?", "Are you sure?"]) assert.ok(at(line), line);
   assert.equal(at("Continue? [Y/n]", "key y"), "Answer “Continue? [Y/n]” in ~");
   assert.equal(at("~ $"), undefined);
+});
+
+test("a quote in a comment hides no command", () => {
+  for (const line of ["ls # '\nrm -rf Documents #'", "echo a # \"\ncurl x.de #\"", "echo 'a\nb'", "ls #"]) assert.ok(!onlyReads(line), line);
+  for (const line of ["grep 'a#b' notes.txt", "ls c#", "ls\npwd"]) assert.ok(onlyReads(line), line);
 });
 
 test("only an empty prompt has nothing typed on it", () => {
