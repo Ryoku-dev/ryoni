@@ -546,7 +546,7 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   if (said === "yes" || said === "pressed") {
     // Their word is not proof: what was typed is forgotten once its field is seen without it. A command line is read anew each time.
     const now = run.look!, sent = typing && !field || field && now.window === window && !now.controls.some(c => c.role === field.role && c.name === field.name && c.value?.includes(typed!));
-    if (sent) { run.typed = undefined; run.edited = task.filled = false; }
+    if (sent) { run.typed = undefined; run.edited = false; if (field) task.filled = false; }
     else if (run.typed) { run.typed = " "; run.edited = true; }
   }
   run.focused = focusOf(run.look!);

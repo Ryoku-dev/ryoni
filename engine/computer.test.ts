@@ -2159,6 +2159,16 @@ test("a program is known however the file manager names it", () => {
   assert.ok(run("key enter", []), "it does not say what is selected");
 });
 
+test("a menu line that ends something, and a spot in a dialog that lists nothing there", () => {
+  const windows = [{ id: "a1", app: "gimp", title: "logo", focused: true }], line = (name: string): Control => ({ ref: "e1", role: "menu item", name, box: [80, 100, 90, 20] });
+  for (const name of ["Overwrite logo.png", "Empty Junk", "Burn bootloader", "Write to USB", "Follow", "Quick print"]) assert.ok(risk(parseStep("click e1"), { look: screen([line(name)], { windows }) }, line(name))?.hand, name);
+  for (const name of ["Format", "Partition", "Replace", "Open"]) assert.equal(risk(parseStep("click e1"), { look: screen([line(name)], { windows }) }, line(name)), undefined, name);
+  for (const name of ["Swap", "Stake", "Exchange BTC", "Resend", "Stop streaming", "End stream", "Write changes", "Direct print", "OK, put it up for sale", "מחיקת קובץ"]) for (const app of ["firefox", "gimp"]) assert.ok(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app, title: "x", focused: true }] }) }, button("e1", name))?.hand, `${name} in ${app}`);
+  assert.ok(risk(parseStep("click e1"), { look: screen([button("e1", "Download & Write")], { windows }) }, button("e1", "Download & Write"))?.hand);
+  const dialog: Control = { ref: "e2", role: "dialog", name: "Delete permanently", box: [400, 270, 460, 240] }, look = screen([dialog, button("e3", "Cancel")], { windows: [{ id: "a1", app: "ryofiles", title: "Ryofiles", focused: true }] });
+  for (const on of [undefined, dialog]) assert.ok(risk(parseStep('click 610,468 "OK"'), { look }, on, "OK")?.hand);
+});
+
 test("a file's name in a button hides no verb", () => {
   for (const name of ["Run 'main.py'", "Upload photo.jpg", "Share report.pdf", "Shred file.txt", "Flash ubuntu-24.04.iso", "Restore backup.tar.gz"]) assert.ok(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name))?.hand, name);
   for (const name of ["Upload...", "Share…", "Print..."]) assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name)), undefined, name);
