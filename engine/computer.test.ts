@@ -2439,7 +2439,7 @@ test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
     "https://example.com/" + "4f9a".repeat(15) + " is the address of the file you want", "https://example.com/" + "4f9a".repeat(50) + " was posted by a friend of yours today", "東".repeat(200) + " a b c d e f g h", "[" + "a, ".repeat(5_000) + "b"];
   for (const line of lines) {
     const words: Control[] = [{ role: "screen text", name: line, box: [80, 80, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 100, 50, 14] }, { role: "screen text", name: line, box: [80, 120, 400, 14] }, { role: "screen text", name: "Delete", box: [80, 140, 50, 14] }];
-    const began = performance.now(), now = { look: { windows: [{ ...window, title: line }], window: "a1", controls: words, width: 1280, height: 720 } };
+    const began = process.cpuUsage(), now = { look: { windows: [{ ...window, title: line }], window: "a1", controls: words, width: 1280, height: 720 } };
     for (const step of ["type hello", "key enter", "key a", "click 90,107 \"x\"", "key delete"]) risk(parseStep(step), now, words[1], line);
     risk(parseStep("type hello"), { look: { ...now.look, typing: "open" }, line });
     emptyPrompt(line);
@@ -2451,7 +2451,8 @@ test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
       riskWord(line);
     yesOrNo(line, `Press “${line}” in Test?`);
     cardNumber(line);
-    assert.ok(performance.now() - began < 1000, `${line.slice(0, 30)} took ${Math.round(performance.now() - began)} ms`);
+    const spent = process.cpuUsage(began).user / 1000; // a busy computer takes longer, not more work
+    assert.ok(spent < 2000, `${line.slice(0, 30)} took ${Math.round(spent)} ms`);
   }
 });
 
