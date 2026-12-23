@@ -634,6 +634,20 @@ test("of several rows the agent hears when another one was deleted than the one 
   }
 });
 
+test("a file that the owner saved is seen by the mark that went from its title", async () => {
+  for (const [dirty, clean, dot] of [["*~/.bashrc - Mousepad", "~/.bashrc - Mousepad", false], [".bashrc (~/) - Text Editor", ".bashrc (~/) - Text Editor", true], [".bashrc * — Kate", ".bashrc — Kate", false]] as const) {
+    let saved = false, told = "";
+    const hands = fakeHands([]);
+    hands.look = async () => screen([{ ref: "e1", role: "text", name: "", value: "alias a=b", states: ["multi-line", "editable"] }, ...dot && !saved ? [{ ref: "e2", role: "label", name: "•" }] : []], { windows: [{ id: "a1", app: "editor", title: saved ? clean : dirty, focused: true }] });
+    assert.equal((await computerTask("Save it", { ...setup([turn(act("key ctrl+s")), (context: any) => { told = said(context); return done("Saved."); }]), hands, wait: 2000 })).hand, true, dirty);
+    await new Promise(resolve => setTimeout(resolve, 60));
+    assert.equal(computerStatus()?.hand, true, "not before");
+    saved = true;
+    await computerSettled();
+    assert.match(told, /they seem to have done it/, dirty);
+  }
+});
+
 test("what the owner sent is not taken for unsent text, and a command they had typed is seen to go", async () => {
   const chat = fakeHands([], {}, [screen([], { windows: [{ id: "a1", app: "discord", title: "Ana", focused: true }], picture: image as any })]);
   chat.words = async () => [{ role: "screen text", name: "Message Ana", box: [90, 95, 60, 12] }];

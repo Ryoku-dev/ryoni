@@ -517,11 +517,14 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   const seen = (controls: Control[]) => parts.reduce((sum, word) => sum + controls.filter(c => c.role === "screen text" && c.name?.includes(word)).length, 0);
   // Delete takes what was selected
   const picked = before.filter(c => c.name && c.states?.includes("selected") && !/tab$/.test(c.role));
+  // editors mark a file that is not saved yet, in the title or as a dot beside it
+  const unsaved = (look: Look, controls: Control[]) => /^[*●•]|[*●•](?=\s|$)/.test(look.windows.find(w => w.id === window)?.title?.trim() ?? "") || controls.some(c => /^[*●•]$/.test(c.name?.trim() ?? ""));
+  const saves = /\bsave\b/i.test(hand) && unsaved(run.look!, before);
   const gone = (look: Look, controls: Control[]) => {
     // another tab is only looked at
     const was = tab(before), renamed = look.windows.find(w => w.id === window)?.title !== title;
     if (was && tab(controls) !== was && controls.some(c => /tab$/.test(c.role) && c.name === was) || renamed && !tab(controls) && before.some(c => c.role === "document web")) return false;
-    return count(controls) < count(before) || (field ? holds(before) && !holds(controls) : seen(before) > 0 && seen(controls) * 2 <= seen(before)) || picked.some(p => !controls.some(c => c.role === p.role && c.name === p.name)) || !!typing && !emptyPrompt(before[0]?.name) && emptyPrompt(controls[0]?.name);
+    return saves && !unsaved(look, controls) || count(controls) < count(before) || (field ? holds(before) && !holds(controls) : seen(before) > 0 && seen(controls) * 2 <= seen(before)) || picked.some(p => !controls.some(c => c.role === p.role && c.name === p.name)) || !!typing && !emptyPrompt(before[0]?.name) && emptyPrompt(controls[0]?.name);
   };
   const watch = async () => {
     for (let times = 0, pace = Math.min(hold, 700), picture: string | undefined; run.answer === mine; pace = Math.min(pace * 1.05, 5000)) {
