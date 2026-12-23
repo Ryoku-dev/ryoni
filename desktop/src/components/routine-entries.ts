@@ -60,11 +60,13 @@ export function nextScheduled(entries: readonly ScheduleEntry[]) {
  * A Retry starts the task without its routine, so its run carries no routineId. A run counts when it
  * has one or its task belongs to a routine, and only the newest run of each task is listed.
  */
+/** A Retry carries no routine id, so a run of a routine's task counts as that routine's run too. */
+export const fromRoutine = (run: Run, routines: readonly Routine[]) => !!run.routineId || routines.some(routine => routine.taskId === run.taskId);
+
 export function recentRoutineRuns(runs: readonly Run[], routines: readonly Routine[], botFilter?: string) {
-  const taskIds = new Set(routines.map(routine => routine.taskId));
   const newest = new Map<string, Run>();
   for (const run of runs) {
-    if ((!run.routineId && !taskIds.has(run.taskId)) || (botFilter && run.botId !== botFilter)) continue;
+    if (!fromRoutine(run, routines) || (botFilter && run.botId !== botFilter)) continue;
     if (run.at > (newest.get(run.taskId)?.at ?? -1)) newest.set(run.taskId, run);
   }
   return [...newest.values()].sort((a, b) => b.at - a.at);

@@ -2,7 +2,7 @@
 import "./sidebar-dom-stub";
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { nextScheduled, recentRoutineRuns, scheduleEntries, scheduleState } from "./src/components/routine-entries";
+import { fromRoutine, nextScheduled, recentRoutineRuns, scheduleEntries, scheduleState } from "./src/components/routine-entries";
 import { routineRowWords, routineState, unsavedRoutine, workTasks } from "./src/lib/bot-routines";
 import type { Bot, Routine, Run, Task } from "./src/model";
 
@@ -61,4 +61,11 @@ test("Recent runs shows the newest run of a routine's task, so a good Retry repl
   const other = run("o", 1_500, { taskId: "t9", routineId: undefined });
   assert.deepEqual(recentRoutineRuns([failed, retried, other], [routine]).map(item => item.id), ["new"]);
   assert.deepEqual(recentRoutineRuns([failed, retried], [routine], "nobody"), []);
+});
+
+test("a good Retry of a routine's task gets the routine's result line on the bot's home", () => {
+  const retried = run("new", 2_000, { routineId: undefined }), other = run("o", 1_500, { taskId: "t9", routineId: undefined });
+  assert.equal(fromRoutine(retried, [routine]), true, "a Retry has no routine id but is still that routine's run");
+  assert.equal(fromRoutine(run("old", 1_000), []), true);
+  assert.equal(fromRoutine(other, [routine]), false);
 });

@@ -123,6 +123,7 @@ const fixture = String.raw`
       { id: "ask", at: now - 500, role: "user", text: "Any nightly failures today?" },
       { id: "reply", at: now - 400, role: "bot", text: "Two, both on the ARM image. The x86 run passed.", model },
       { id: "timer", at: now - 200, role: "bot", run: "scheduled", routine: "Check nightly builds", text: "Nightly check: two ARM failures, x86 passed.", model },
+      { id: "now", at: now - 100, role: "bot", run: "manual", routine: "Check nightly builds", text: "Checked again: still two ARM failures.", model },
     ] });
   }
   if (view.startsWith("action-chip")) {
@@ -1874,9 +1875,10 @@ async function check(capture) {
   // A scheduled run says it came from the schedule, in the thread where it landed.
   async function scheduleMarker() {
     await load("schedule-mark,ryoku-dark");
-    const marks = await read(() => [...document.querySelectorAll(".message-meta small")].map(el => el.textContent).filter(text => text.includes("schedule")));
-    assert.deepEqual(marks, ["From schedule: Check nightly builds"], "the routine is named, not just flagged");
-    assert.equal(await read(() => document.querySelectorAll(".bot-message").length), 2);
+    const marks = await read(() => [...document.querySelectorAll(".message-meta small")].map(el => el.textContent).filter(text => /schedule|Run now/.test(text)));
+    // Run now carries the routine's name too, but it did not come from the schedule
+    assert.deepEqual(marks, ["From schedule: Check nightly builds", "Run now: Check nightly builds"], "the routine is named, not just flagged");
+    assert.equal(await read(() => document.querySelectorAll(".bot-message").length), 3);
     await picture("schedule-marker");
   }
 

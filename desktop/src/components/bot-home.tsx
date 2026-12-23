@@ -21,6 +21,7 @@ import { BotConnectors } from "./bot-connectors";
 import { BotFileBrowser } from "./bot-file-browser";
 import { BotLibrary } from "./bot-library";
 import { BotTimerRow } from "./bot-timer";
+import { fromRoutine } from "./routine-entries";
 import "./bot-home.css";
 
 interface HomeProps {
@@ -121,7 +122,7 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
         <BotPanelSection title="Recent runs" fold={fold("runs")} className="home-section">
           {runs.map(run => {
           const reply = threads.find(item => item.id === run.threadId)?.messages.find(message => message.id === run.id);
-          const note = run.routineId ? runResult(bot, reply?.activity) : "";
+          const note = fromRoutine(run, routines) ? runResult(bot, reply?.activity) : "";
           return <button key={run.id} className="home-row home-run" onClick={() => openRun(run)} title={note || undefined}>
             {run.failed ? <WarningCircleIcon className="home-run-failed" size={13} /> : <Clock3 size={13} />}
             <span><b>{tasks.find(task => task.id === run.taskId)?.title || "Task run"}</b>{note && <small className="home-run-note">{note}</small>}</span>

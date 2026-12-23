@@ -6,7 +6,7 @@ import { initialWorkspace } from "./test-workspace";
 import { repeatedRuns } from "./src/lib/calendar";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
-import { routineLimit, chatWords, pausedRunWords, routineWords, runResult, runNote, runWords, scheduleMark } from "./src/lib/bot-runs";
+import { routineLimit, chatWords, pausedRunWords, routineWords, runResult, runNote, runWords, runMark, scheduleMark } from "./src/lib/bot-runs";
 import { goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
@@ -346,6 +346,14 @@ test("A goal says its status in plain words, with no bare fraction", () => {
 test("a scheduled answer is marked with the routine the owner named", () => {
   assert.equal(scheduleMark("Check nightly builds"), "From schedule: Check nightly builds");
   assert.equal(scheduleMark(), "From schedule", "a run saved before the name existed still says where it came from");
+});
+
+test("a Run now answer is marked Run now, not From schedule", () => {
+  assert.equal(runMark("manual", "Check nightly builds"), "Run now: Check nightly builds");
+  assert.equal(runMark("scheduled", "Check nightly builds"), "From schedule: Check nightly builds");
+  assert.equal(runMark("scheduled"), "From schedule");
+  assert.equal(runMark("manual"), null, "a plain manual message carries no mark");
+  assert.equal(runMark(undefined), null);
 });
 
 test("a held bot names itself and the way out", () => {

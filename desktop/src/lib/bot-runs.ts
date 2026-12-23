@@ -125,5 +125,11 @@ export function routineLimit(bot: Bot) {
 /** A routine's answer lands in the same thread as the owner's messages, so it says where it came from. */
 export const scheduleMark = (name?: string) => name ? `From schedule: ${name}` : "From schedule";
 
+/** Run now also carries its routine's name, but it did not come from the schedule. */
+export function runMark(run?: string, routine?: string) {
+  if (run === "scheduled") return scheduleMark(routine);
+  return routine ? `Run now: ${routine}` : null;
+}
+
 /** A greyed-out Run now needs the reason beside it, not a tooltip nobody opens. */
 export const pausedRunWords = (name: string) => `${name} is paused. Resume it to run this now.`;
