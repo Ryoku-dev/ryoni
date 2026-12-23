@@ -25,7 +25,7 @@ const fixture = `
   const answer = extra => ({ shortcut: { keys: "SUPER + ALT + Space", ready: true, available: true }, browsers: [s.chromium, s.firefox], ...extra });
   window.ryoni = { currentEnvironment: () => null, oniHelper: async (action, arg) => {
     if (action === "preferences") return s.missing ? { missing: true } : s.stopped ? { error: "Oni Helper is installed but not running.", stopped: true }
-      : { preferences: { enabled: true, browser: true, configured: s.configured, harness: "pi", provider: "openai", model: "gpt-5.4" } };
+      : { preferences: { enabled: true, browser: true, configured: s.configured, harness: "pi", provider: s.provider ?? "openai", model: s.model ?? "gpt-5.4" } };
     if (action === "exclusions") return { exclusions: { sites: [], apps: [] } };
     if (action === "integrations") { s.reads++; return answer(); }
     if (action === "browser-install") { Object.assign(s.firefox, { registered: true, installed: true, automatic: false, state: "palette-only" });
@@ -152,6 +152,20 @@ test("Connect, Disconnect and the model picker leave the scroll where it was", a
 test("before a model is chosen the page names no placeholder answerer", async t => {
   const r = await inPage(t, `async ({ el }) => ({ text: (await el("#oni-default")).closest("section").textContent })`);
   assert.doesNotMatch(r.text, /answers with/);
+});
+
+test("a model chosen in the Oni popup shows on the page at the next focus", async t => {
+  const r = await inPage(t, `async ({ wait, el }) => {
+    Object.assign(window.__s, { configured: true });
+    document.hasFocus = () => true;
+    window.dispatchEvent(new Event("focus")); await wait(500);
+    const before = (await el("#oni-default")).closest("section").textContent;
+    Object.assign(window.__s, { provider: "anthropic", model: "claude-sonnet-4.6" });
+    window.dispatchEvent(new Event("focus")); await wait(800);
+    return { before, after: document.querySelector("#oni-default").closest("section").textContent };
+  }`);
+  assert.match(r.before, /gpt-5\.4|GPT-5\.4/i);
+  assert.match(r.after, /claude/i, "the row still shows the old model");
 });
 
 test("the model picker opens under its button", async t => {

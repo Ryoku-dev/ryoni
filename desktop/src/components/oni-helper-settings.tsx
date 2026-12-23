@@ -80,6 +80,9 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     // A helper that stopped under an open page is only seen by asking it again; the
     // load below turns a stopped or missing answer into the Start or Install view.
     const watch = () => void window.ryoni?.oniHelper("preferences").then(reply => {
+      // The popup can change the model too, so the row follows what the helper holds.
+      const held = reply?.preferences;
+      if (held && (held.harness !== prefs.harness || held.provider !== prefs.provider || held.model !== prefs.model || held.configured !== prefs.configured)) setPrefs(held);
       if (reply && !reply.preferences && (reply.stopped || reply.missing || reply.outdated)) setRefresh(value => value + 1);
     }, () => undefined);
     const timer = setInterval(() => { if (document.visibilityState === "visible") watch(); }, 20000);
