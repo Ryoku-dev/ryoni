@@ -1025,8 +1025,8 @@ test("no other spelling of a step gets past the rules", async () => {
   assert.equal(run("double e1", look("nautilus", []), {}, { ref: "e1", role: "list item", name: "a.txt" }), undefined);
   // codes and cards
   const field = (name: string): Control => ({ ref: "e1", role: "entry", name, box: [80, 200, 200, 30] });
-  for (const name of ["Authentication code", "6-digit code", "Enter code", "Code", "SMS code", "CVV2", "Sicherheitscode", "Código de verificación", "验证码", "API key", "Seed phrase", "Card number", "Пин-код"]) stops(name, run("set e1 493021", look("firefox", [page]), {}, field(name)));
-  for (const name of ["Postal code", "Kod pocztowy", "Posta kodu", "Kode pos", "SWIFT code", "Zip code", "ZIP", "Promo code", "Country code", "Code postal", "Código postal", "Code editor", "Source code", "Search code", "Barcode", "City", "Decode", "Key", "Company"]) assert.equal(run("set e1 0150", look("firefox", [page]), {}, field(name)), undefined, name);
+  for (const name of ["Authentication code", "6-digit code", "Enter code", "Code", "SMS code", "CVV2", "Sicherheitscode", "Código de verificación", "验证码", "API key", "Seed phrase", "رمز التحقق", "קוד אימות", "Mã xác nhận", "ओटीपी", "Security answer", "MM/YY", "Card number", "Пин-код"]) stops(name, run("set e1 493021", look("firefox", [page]), {}, field(name)));
+  for (const name of ["Postal code", "Kod pocztowy", "Posta kodu", "Kode pos", "الرمز البريدي", "Mã bưu chính", "SWIFT code", "Zip code", "ZIP", "Promo code", "Country code", "Code postal", "Código postal", "Code editor", "Source code", "Search code", "Barcode", "City", "Decode", "Key", "Company"]) assert.equal(run("set e1 0150", look("firefox", [page]), {}, field(name)), undefined, name);
   // a terminal is not set, and editing keys are not typed
   const shell = look("org.gnome.Console", [], { typing: "open" });
   stops("set", run("set e1 ls", shell, { line: "~ $" }, { ref: "e1", role: "terminal" }));
@@ -2120,7 +2120,7 @@ test("a key is one that exists, spelled as it is", () => {
 test("the button that closes a filled form is the owner's, whatever it is called", () => {
   const page: Control = { ref: "e90", role: "document web", name: "x" };
   const click = (name: string, filled: boolean, title = "x") => risk(parseStep("click e1"), { look: screen([page, button("e1", name)], { windows: [{ id: "a1", app: "firefox", title, focused: true }] }), filled }, button("e1", name))?.hand;
-  for (const name of ["Contact us", "Contact support", "Support us", "Add question", "Download", "Watch now", "Read now", "See results", "View results", "Short", "Help", "Queue", "Add to Queue", "Export", "Support", "Library"]) { assert.ok(click(name, true), name); assert.equal(click(name, false), undefined, name); }
+  for (const name of ["Contact us", "Contact support", "Support us", "Add question", "Download", "Watch now", "Read now", "See results", "View results", "Short", "Help", "Queue", "Add to Queue", "Open PR", "Edit comment", "Export", "Support", "Library"]) { assert.ok(click(name, true), name); assert.equal(click(name, false), undefined, name); }
   for (const name of ["Select 5 stars", "select to rate item five star.", "Download ($4.99)", "View (€5)", "Next (charges your card)"]) assert.ok(click(name, false), name);
   for (const name of ["Bold (Ctrl+B)", "Reviews (1,204)", "View (opens in a new tab)", "Next", "Add another row", "Add photo", "Add to cart", "Choose date", "15 January", "Show more", "Read more", "Bold", "Bulleted list", "Size M", "Next month", "Close", "Search"]) assert.equal(click(name, true), undefined, name);
   assert.equal(click("Download", true, "Poster – Figma"), undefined);
@@ -2141,6 +2141,37 @@ test("typing that a new window cut short still counts as typed", async () => {
   const reply = await computerTask("Write it", { ...options, hands, wait: 2000 });
   assert.match(reply.question ?? "", /small arrow/);
   assert.equal(ran.filter(line => line.startsWith("click")).length, 1);
+  computerControl("cancel");
+  await computerSettled();
+});
+
+test("a program is known however the file manager names it", () => {
+  const windows = [{ id: "a1", app: "org.gnome.Nautilus", title: "Downloads", focused: true }];
+  const row = (name: string, more = {}): Control => ({ ref: "e2", role: "table cell", name, box: [80, 100, 90, 90], ...more });
+  const run = (line: string, controls: Control[], focused?: Control) => risk(parseStep(line), { look: screen(controls, { windows }), focused }, controls[0])?.hand;
+  for (const name of ["setup.AppImage. File", "setup.sh", "install.run, 3 MB"]) {
+    assert.ok(run("double e2", [row(name)]), name);
+    assert.ok(run("key enter", [row(name)], row(name)), name);
+    assert.ok(run("key enter", [row(name, { states: ["selected"] })], { ref: "e1", role: "grid", name: "Content View" }), `${name} selected`);
+    assert.ok(run("key enter", [row(name)], { ref: "e1", role: "search box", name: "" }), `${name} found`);
+  }
+  for (const line of ["double e2", "key enter"]) assert.equal(run(line, [row("notes.txt. File", { states: ["selected"] })]), undefined, line);
+  assert.ok(run("key enter", []), "it does not say what is selected");
+});
+
+test("a file's name in a button hides no verb", () => {
+  for (const name of ["Run 'main.py'", "Upload photo.jpg", "Share report.pdf", "Shred file.txt", "Flash ubuntu-24.04.iso", "Restore backup.tar.gz"]) assert.ok(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name))?.hand, name);
+  for (const name of ["Upload...", "Share…", "Print..."]) assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", name)], { windows: [{ id: "a1", app: "org.some.App", title: "x", focused: true }] }) }, button("e1", name)), undefined, name);
+});
+
+test("a shortcut is judged on the window that is in front by now", async () => {
+  const ran: string[] = [], page: Control = { ref: "e9", role: "document web", name: "Edit post" };
+  let front = 0;
+  const options = setup([turn(act("key escape")), async () => { front = 1; await new Promise(done => setTimeout(done, 1100)); return turn(act("key ctrl+s")); }, done("ok")]), hands = fakeHands(ran);
+  hands.look = async () => front ? screen([page], { windows: [{ id: "a2", app: "firefox", title: "Edit Post ‹ Blog — WordPress", focused: true }], window: "a2" }) : screen([button("e1", "Bold")], { windows: [{ id: "a1", app: "libreoffice-writer", title: "Letter", focused: true }] });
+  const reply = await computerTask("Save it", { ...options, hands, wait: 4000 });
+  assert.match(reply.question ?? "", /ctrl\+s/);
+  assert.ok(!ran.some(line => line.includes("ctrl+s")));
   computerControl("cancel");
   await computerSettled();
 });

@@ -579,7 +579,9 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const keys = step.do === "key" || step.do === "type", places = step.do === "drag" || "target" in step && "at" in step.target;
   const front = run.look?.windows.find(w => w.focused)?.id, clipboard = step.do === "key" && pastes(step.keys) || undefined;
   // the owner may have filled something in while the model was thinking, and a step before can have moved what is clicked
-  const old = "target" in step && step.do !== "hover" && (Date.now() - run.readAt! > 1000 || run.moved && step.do !== "set");
+  const old = "target" in step && step.do !== "hover" && (Date.now() - run.readAt! > 1000 || run.moved && step.do !== "set")
+    // another window can have come to the front, where the same shortcut saves in public or runs
+    || step.do === "key" && (Date.now() - run.readAt! > 1000 || run.moved && /(?:ctrl|alt|control|option)\+|^f\d/i.test(step.keys));
   if (!run.look || clipboard || old || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
     || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure && Date.now() - run.readAt! < 600) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || step.do === "type" && run.look.typing)
     await takeLook(run, { settle: !!run.moved, picture: keys && !!run.look?.typing || undefined, clipboard }, signal);
