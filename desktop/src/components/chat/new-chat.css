@@ -15,7 +15,7 @@
 .new-chat-crew .bot-portrait { --portrait-size: var(--crew); margin-inline: calc(var(--crew) * -.03); }
 .new-chat-crew :is(:nth-child(2), :nth-child(4)) { --portrait-size: calc(var(--crew) * 1.18); }
 .new-chat-crew :nth-child(3) { --portrait-size: calc(var(--crew) * 1.7); z-index: 1; }
-.new-chat-welcome { list-style: decimal; padding-inline-start: 24px; color: var(--muted); max-width: fit-content; }
+.new-chat-welcome { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 6px; list-style: none; padding: 0; color: var(--muted); max-width: 640px; }
 .new-chat-welcome button { height: auto; min-height: 28px; white-space: normal; text-align: start; }
 .new-chat-intro h2 { font-size: clamp(21px, 4.5cqw, 28px); line-height: 1.25; font-weight: 570; letter-spacing: -.035em; }
 .omp-conversation[data-welcome] .composer-footer { margin-block-end: auto; background: none; flex: none; }
@@ -52,6 +52,13 @@
   .omp-conversation[data-welcome] .composer-tools .new-chat-harness { padding-inline: 5px; }
   .omp-conversation[data-welcome] .composer-group .ProseMirror { font-size: 14px; padding: 13px 12px; }
 }
+/* The welcome has a line of text and example questions, so the block sits higher. Short windows keep the text only. */
+@media (min-height: 700px) {
+  .omp-conversation[data-welcome] { padding-block-end: 28vh; }
+}
+@media (max-height: 839px) {
+  .new-chat-welcome { display: none; }
+}
 @media (max-height: 560px) {
   .omp-conversation[data-welcome] { padding-block-end: 0; }
   .new-chat-intro { gap: 7px; margin-block-end: 7px; }
@@ -65,4 +72,5 @@
 .omp-conversation[data-welcome] .omp-composer-end button[data-variant=default] {
   font-size: 13px; font-weight: 530;
 }
-.new-chat-about { max-width: 46ch; text-align: center; color: var(--muted); font-size: 13px; line-height: 1.5; text-wrap: balance; }
+.new-chat-about { max-width: 62ch; text-align: center; color: var(--muted); font-size: 12.5px; line-height: 1.5; text-wrap: balance; }
+.new-chat-intro:has(.new-chat-about) { gap: clamp(10px, 1.8vh, 18px); }
