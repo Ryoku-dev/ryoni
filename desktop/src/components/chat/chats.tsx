@@ -769,11 +769,11 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
 
   async function action(name: "fork" | "rename" | "navigate" | "clear", value?: string) {
     const response = await call({ op: "omp-chat-action", chatId: selected, action: name, value });
-    if (!response?.ompNewChat) { setError("Could not change this conversation."); return false; }
+    if (!response?.ompNewChat) { setError("Could not change this conversation."); return undefined; }
     show(response.ompNewChat);
     if (response.ompChat) setDetail(response.ompChat);
     setDialog(undefined);
-    return true;
+    return response;
   }
 
   async function showHistory() {
@@ -1146,10 +1146,14 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
     setError("");
     setStopped(undefined);
     follow.current = true;
+    setNotice("");
     try {
       const response = await call({ op: "omp-send", chatId: selected, text });
-      if (response?.ompChat && selectedId.current === selected) setDetail(response.ompChat);
-      else if (selectedId.current === selected) setError(`${harnessName} did not start this turn. Try again.`);
+      if (response?.ompChat) { if (selectedId.current === selected) setDetail(response.ompChat); }
+      else if (selectedId.current === selected) {
+        const current = await call({ op: "omp-chat", chatId: selected });
+        if (selectedId.current === selected) setError(current?.ompChat?.error || `${harnessName} did not start this turn. Try again.`);
+      }
     } finally {
       sendLock.current = false;
       setSending(false);
@@ -1157,14 +1161,27 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
   }
 
   // Both move the chat back to just before the message, so the old turn is replaced and not stacked.
+  // The engine also hands the question back as a draft replacement; claim its version here so the
+  // poll does not overwrite the merged draft or put a resent question back in the composer.
+  function claimReplacement(response: Awaited<ReturnType<typeof action>>) {
+    const version = response?.ompChat?.replacementVersion;
+    if (version != null) latest.current = `${selected}/${version}`;
+    return response?.ompChat?.replacement;
+  }
+
   async function editAndResend(message: OmpTranscriptMessage) {
-    if (!await action("navigate", message.id)) return;
-    updateDraft(draft.trim() ? `${message.text}\n\n${draft}` : message.text);
+    const response = await action("navigate", message.id);
+    if (!response) return;
+    const question = claimReplacement(response) || message.text;
+    updateDraft(draft.trim() ? `${question}\n\n${draft}` : question);
     requestAnimationFrame(() => input.current?.focus());
   }
 
   async function tryAgain(message: OmpTranscriptMessage) {
-    if (await action("navigate", message.id)) await sendPlain(message.text);
+    const response = await action("navigate", message.id);
+    if (!response) return;
+    claimReplacement(response);
+    await sendPlain(message.text);
   }
 
   async function stopCurrentTurn() {

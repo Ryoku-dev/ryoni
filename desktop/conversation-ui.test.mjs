@@ -285,6 +285,13 @@ const fixture = String.raw`
       window.gone = (window.gone ?? []).filter(id => !request.chatIds.includes(id));
       return { ...result, ompChats: shown(), ompRestored: request.chatIds.map(id => ({ id, title: id, cwd: chat.cwd, deletedAt: now, own: true })) };
     }
+    if (request.op === "omp-cancel" && window.stoppedDraft) return { ...result, ompStoppedDraft: window.stoppedDraft };
+    if (request.op === "omp-chat-action" && request.action === "navigate") {
+      // Like the engine, navigate hands the question back as a draft replacement that every poll repeats.
+      window.replaced = { replacement: messages.find(row => row.id === request.value)?.text, replacementVersion: (window.replaced?.replacementVersion ?? 0) + 1 };
+      return { ...result, ompChat: { ...result.ompChat, ...window.replaced }, ompNewChat: chat };
+    }
+    if (window.replaced && result.ompChat) result.ompChat = { ...result.ompChat, ...window.replaced };
     if (request.op === "omp-chat-action") return { ...result, ompNewChat: chat };
     if (request.op === "omp-chat-new") {
       window.created = true;
@@ -1640,9 +1647,18 @@ async function check(capture) {
     const retry = await read(() => ({ nav: window.actions.find(a => a.op === "omp-chat-action"), send: window.actions.find(a => a.op === "omp-send") }));
     assert.deepEqual([retry.nav.action, retry.nav.value], ["navigate", "question"], "Try again rewinds to the question the reply answered");
     assert.equal(retry.send.text, "Could you check the focus order in the new menu? Show me how to fix it.", "and asks it again word for word");
+    await wait(1500);
+    assert.equal(await read(() => document.querySelector(".ProseMirror")?.textContent), "", "the resent question does not come back into the composer");
     await load("omp,ryoku-dark");
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Keep this draft");
+    });
+    await wait(500);
     await read(() => [...document.querySelectorAll('[aria-label="Edit and resend"]')].at(-1).click());
     await until(() => document.querySelector(".ProseMirror")?.textContent.startsWith("What about this case?"));
+    await wait(1500);
+    assert.ok(await read(() => document.querySelector(".ProseMirror")?.textContent.includes("Keep this draft")), "the owner's draft stays below the question");
     const edit = await read(() => window.actions.find(a => a.op === "omp-chat-action"));
     assert.deepEqual([edit.action, edit.value], ["navigate", "follow"], "Edit and resend rewinds to that message");
     assert.ok(await read(() => !window.actions.some(a => a.op === "omp-send")), "nothing is sent until the owner sends it");
@@ -1656,6 +1672,7 @@ async function check(capture) {
     await click('[aria-label^="Stop "]');
     await until(() => document.querySelector(".omp-stopped-turn")?.innerText.startsWith("Stopped"));
     assert.equal(await read(() => document.querySelector(".omp-stopped-turn button")?.innerText), "Continue");
+    assert.equal(await read(() => document.querySelector(".omp-stopped-turn button")?.dataset.variant), "outline", "Send stays the one solid button");
     assert.equal(await read(() => document.querySelector(".omp-status-note")?.innerText ?? "none"), "none", "a plain stop adds nothing to the composer");
     assert.equal(await read(() => document.querySelector(".omp-composer").getBoundingClientRect().height), height, "the composer does not change height");
     await until(() => !!document.querySelector('.composer-tools [aria-label="Send"]') || !!document.querySelector(".ProseMirror"));
@@ -1668,6 +1685,14 @@ async function check(capture) {
     await until(() => window.actions.some(a => a.op === "omp-send"));
     assert.equal(await read(() => document.querySelector(".omp-status-note")?.innerText ?? "none"), "none", "the stopped note goes when the next send starts");
     assert.equal(await read(() => !!document.querySelector(".omp-stopped-turn")), false, "the Stopped row goes when the next send starts");
+    await load("approval");
+    await find(".omp-dialog");
+    await read(() => { window.stoppedDraft = "Also check the footer"; });
+    await click('[aria-label^="Stop "]');
+    await until(() => document.querySelector(".omp-status-note")?.innerText === "Pending messages returned to the composer.");
+    await click(".omp-stopped-turn button");
+    await until(() => window.actions.some(a => a.op === "omp-send" && a.text === "Continue"));
+    await until(() => !document.querySelector(".omp-status-note"));
   }
 
   async function composerIdentity() {
