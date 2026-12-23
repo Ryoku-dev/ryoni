@@ -400,7 +400,7 @@ export function ompTimeline(messages: OmpTranscriptMessage[], forkIndex: number,
 export function StoppedTurn({ onContinue }: { onContinue: () => void }) {
   return <div className="omp-stopped-turn" role="status">
     <span>Stopped</span>
-    <Button type="button" size="xs" onClick={onContinue}>Continue</Button>
+    <Button type="button" size="xs" variant="outline" onClick={onContinue}>Continue</Button>
   </div>;
 }
 
