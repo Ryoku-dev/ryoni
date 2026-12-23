@@ -368,7 +368,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
               {selected && id === "ryoni" && ember?.button && <Button size="sm" variant="outline" onClick={() => void openEmber()}>{ember.button}</Button>}
               {problem ? destination && <Button size="sm" variant="outline" onClick={() => navigate(destination)}>
                 {destination === "credentials" ? "OMP › Accounts" : "Other agents"}</Button> :
-                <ModelPicker call={call} settingsMenu={{ initial: id, choices }} model={current} modelLocked={!!pending}
+                <ModelPicker call={call} settingsMenu={{ initial: id, choices }} placement="bottom" model={current} modelLocked={!!pending}
                   open={open === id} setOpen={show => setOpen(show ? id : undefined)} triggerText={selected ? "Change model" : "Choose model"}
                   manage={() => navigate("harnesses")} credentials={() => navigate("credentials")}
                   onPick={async ({ harness, provider, id }) => {

@@ -49,7 +49,7 @@ const fixture = `
 `;
 
 // Runs body (an async function source) in the page and returns what it returns.
-async function inPage(t, body, { width = 1100, height = 640, dark = true, look = "" } = {}) {
+async function inPage(t, body, { width = 1100, height = 640, dark = true, look = "", screen = "1440x900" } = {}) {
   const home = await mkdtemp(join(tmpdir(), "oni-page-"));
   t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
   const entry = join(import.meta.dirname, "oni-page-test-entry.tsx");
@@ -76,7 +76,7 @@ async function inPage(t, body, { width = 1100, height = 640, dark = true, look =
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
   `);
-  const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1440x900x24 -nolisten tcp", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
+  const output = execFileSync("xvfb-run", ["-a", "-s", `-screen 0 ${screen}x24 -nolisten tcp`, electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 120_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
   const result = JSON.parse(output.trim().split("\n").pop());
@@ -149,5 +149,22 @@ test("Connect, Disconnect and the model picker leave the scroll where it was", a
 test("before a model is chosen the page says which one answers", async t => {
   const r = await inPage(t, `async ({ el }) => ({ text: (await el("#oni-default")).closest("section").textContent })`);
   assert.match(r.text, /Until you choose, Oni Helper answers with Pi/);
+});
+
+test("the model picker opens under its button", async t => {
+  const r = await inPage(t, `async ({ wait, el }) => {
+    const open = [...document.querySelectorAll("button")].find(b => b.textContent === "Choose model");
+    // Mid-window there is room on both sides, so only the chosen side decides.
+    const pane = document.querySelector(".settings-page-scroll");
+    open.scrollIntoView({ block: "start" }); pane.scrollTop -= 100; await wait(200);
+    const a = open.getBoundingClientRect();
+    open.click();
+    await el(".omp-model-popup"); await wait(400);
+    const p = document.querySelector(".omp-model-popup").getBoundingClientRect();
+    return { trigger: { top: a.top, bottom: a.bottom, left: a.left, right: a.right }, pop: { top: p.top, bottom: p.bottom, left: p.left, right: p.right } };
+  }`, { width: 1300, height: 1400, screen: "1440x1500" });
+  const { trigger, pop } = r;
+  assert.ok(pop.top >= trigger.bottom - 2 && pop.top - trigger.bottom < 24, `the picker is not under its button: ${JSON.stringify(r)}`);
+  assert.ok(Math.abs(pop.right - trigger.right) < 6, `the picker is not aligned to its button: ${JSON.stringify(r)}`);
 });
 
