@@ -31,7 +31,8 @@ export function pickerRows(rows: OmpModelRow[], harness: HarnessId, query: strin
 
 /** Without Ember on, Ryoni's list ends with one row that opens the Ryoku Account page. It shows where
  *  Settings › Models offers the Ember row. The only availability signal is the account server's country
- *  refusal, and that arrives only after Ember was turned on once, so it hides the row only then. */
+ *  refusal, and that arrives only after Ember was turned on once. It mostly matters just after a Hub
+ *  sign-out, while the cached note is still there: a guard, not the main switch. */
 export function offersEmberSignIn(status: HarnessStatus | undefined, query: string, provider: string) {
   return status?.id === "ryoni" && !query.trim() && !provider && !status.connections?.includes("ember")
     && !/in your country/.test(status.emberNote ?? "");

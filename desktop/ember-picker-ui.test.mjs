@@ -59,7 +59,7 @@ test("people without Ember see one quiet Ryoku Ember row that opens the account 
         await until(() => rows().length >= 3);
         const row = await until(() => emberRows()[0]);
         const style = row && getComputedStyle(row);
-        // Tab from the search field walks the rows and reaches the Ember row
+        // The row is a native button with a tab stop, so Tab reaches it; focus it directly here
         document.querySelector('input[aria-label="Search models"]').focus();
         let tabbable = false;
         for (const el of document.querySelectorAll("button, input")) if (el === row && el.tabIndex >= 0 && !el.disabled) tabbable = true;
