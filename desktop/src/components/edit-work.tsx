@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { ArrowLeftIcon, PlayIcon } from "@phosphor-icons/react";
 import { cadences, weekdays, type Bot, type Cadence, type Routine, type Task } from "../model";
 import { nextRoutineOccurrence, scheduleError } from "../lib/automation-timing";
-import { pausedRunWords } from "../lib/bot-runs";
+import { pausedRunWords, routineLimit } from "../lib/bot-runs";
 import { unsavedRoutine } from "../lib/bot-routines";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { ChoiceSelect } from "../ui/choice-select";
@@ -81,7 +81,8 @@ export function RoutineEditor({ routine, tasks, owner, owners, initialPrompt = "
       <form id="routine-editor" className="settings-fields" onSubmit={submit}>
         {assigned && <div className="profile-preview">
           <BotPortrait character={characterOf(assigned)} />
-          <div><strong>{assigned.name}</strong><p role="status">{nextRun(draft, assigned)}</p></div>
+          <div><strong>{assigned.name}</strong><p role="status">{nextRun(draft, assigned)}</p>
+            {routineLimit(assigned) && <p>{routineLimit(assigned)}</p>}</div>
         </div>}
         {owners && <label className="field"><span>Assigned bot</span>
           <ChoiceSelect aria-label="Assigned bot" value={draft.botId} onValueChange={botId => {

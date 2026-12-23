@@ -132,6 +132,8 @@
 .home-run > span { display: grid; gap: 1px; }
 .home-run > span > b { font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .home-run > span > small { max-width: none; }
+/* The blocked line says what the run could not do, so it wraps instead of cutting off. */
+.home-run > span > .home-run-note { white-space: normal; }
 .bot-timer-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 2px 6px; min-width: 0; padding: 6px; color: var(--muted); font-size: 12px; }
 .bot-timer-row > svg { grid-area: 1 / 1; margin-top: 3px; }
 .bot-timer-row > div { grid-area: 2 / 2 / auto / -1; display: grid; gap: 1px; min-width: 0; }

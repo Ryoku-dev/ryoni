@@ -108,9 +108,18 @@ export function runResult(bot: Bot, activities: { kind?: string; name?: string; 
   // The phrases are already past tense, so no "Used" in front. An errored step is said, not hidden.
   const failed = activities.some(row => row.kind === "tool" && row.state === "error");
   const access = routineAccess(botAccess(bot));
-  const blocked = [!access.shell && "no commands, this bot reads only",
+  const blocked = [!access.shell && (botAccess(bot) === "ask" ? "no commands, it asks first and nobody is there to answer" : "no commands, this bot reads only"),
     access.screen === "off" && "no screen control, nobody is there to answer"].filter(Boolean).join("; ");
   return [used.length ? cap(`${used.slice(0, 3).join(", ")}${used.length > 3 ? ", more" : ""}`) : "", failed ? "A step failed" : "", `Runs alone: ${blocked}.`].filter(Boolean).join(". ");
+}
+
+/** One sentence for the automation form: a bot that is not Full cannot run commands on its own. */
+export function routineLimit(bot: Bot) {
+  const permission = botAccess(bot);
+  if (permission === "full") return "";
+  return permission === "ask"
+    ? "This bot asks before each command and nobody is there to answer, so scheduled runs can only read files and search the web."
+    : "This bot reads only, so scheduled runs can only read files and search the web.";
 }
 
 /** A routine's answer lands in the same thread as the owner's messages, so it says where it came from. */

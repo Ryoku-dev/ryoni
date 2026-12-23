@@ -6,7 +6,7 @@ import { initialWorkspace } from "./test-workspace";
 import { repeatedRuns } from "./src/lib/calendar";
 import { botSchedules, botTeams } from "./src/lib/bot-groups";
 import { botSections } from "./src/lib/bot-rows";
-import { chatWords, pausedRunWords, routineWords, runResult, runNote, runWords, scheduleMark } from "./src/lib/bot-runs";
+import { routineLimit, chatWords, pausedRunWords, routineWords, runResult, runNote, runWords, scheduleMark } from "./src/lib/bot-runs";
 import { goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
@@ -313,6 +313,14 @@ test("A routine result names the tools it used and the ones it was never given",
   assert.equal(runResult(full, used), "Ran a command, searched the web. A step failed. Runs alone: no screen control, nobody is there to answer.");
   assert.match(runResult(quiet), /^Runs alone: no commands, this bot reads only; no screen control/);
   assert.match(runResult(full, [{ kind: "reasoning", name: "think", state: "complete" }]), /^Runs alone:/);
+});
+
+test("Setup says what an Ask bot cannot do in a routine, and Full bots get no warning", () => {
+  const ask = { permission: "ask" } as Bot, full = { permission: "full" } as Bot, quiet = { permission: "read-only" } as Bot;
+  assert.match(routineLimit(ask), /asks before each command.*nobody is there.*files and search the web/);
+  assert.match(routineLimit(quiet), /reads only/);
+  assert.equal(routineLimit(full), "");
+  assert.match(runResult(ask), /no commands, it asks first and nobody is there to answer/);
 });
 
 test("A goal says its status in plain words, with no bare fraction", () => {

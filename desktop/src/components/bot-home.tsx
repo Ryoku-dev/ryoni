@@ -124,7 +124,7 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
           const note = run.routineId ? runResult(bot, reply?.activity) : "";
           return <button key={run.id} className="home-row home-run" onClick={() => openRun(run)} title={note || undefined}>
             {run.failed ? <WarningCircleIcon className="home-run-failed" size={13} /> : <Clock3 size={13} />}
-            <span><b>{tasks.find(task => task.id === run.taskId)?.title || "Task run"}</b>{note && <small>{note}</small>}</span>
+            <span><b>{tasks.find(task => task.id === run.taskId)?.title || "Task run"}</b>{note && <small className="home-run-note">{note}</small>}</span>
             <small>{run.failed ? "Failed" : formatTime(run.at)}</small>
           </button>;
         })}
