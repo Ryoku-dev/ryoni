@@ -36,7 +36,7 @@ function fileRequest(title: string, input: string): RequestSummary | undefined {
     scope: "Allow all file edits in this chat", fields, touch: FILES, undo: UNDO_FILE, changes: edits };
 }
 
-/** A Ryoni tool without a card of its own: its plain name and each plain parameter, never a JSON blob. */
+/** Any other tool without a card of its own: its plain name and each plain parameter, never a JSON blob. */
 function hostRequest(tool: string, input: string): RequestSummary | undefined {
   const params = JSON.parse(input);
   if (!params || typeof params !== "object" || Array.isArray(params)) return;
@@ -59,7 +59,7 @@ export function toolRequest(title?: string, text?: string): RequestSummary | und
   }
   try {
     if (title === "Allow tool: edit" || title === "Allow tool: write") return fileRequest(title, input);
-    if (title?.startsWith("Allow tool: ryoni_") && title !== "Allow tool: ryoni_browser") return hostRequest(title.slice("Allow tool: ".length), input);
+    if (title?.startsWith("Allow tool: ") && title !== "Allow tool: ryoni_browser") return hostRequest(title.slice("Allow tool: ".length), input);
     if (title !== "Allow tool: ryoni_browser") return;
     const { action, ...params } = JSON.parse(input);
     const question = actions.get(action);

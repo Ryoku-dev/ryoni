@@ -13,6 +13,10 @@ test("a Ryoni tool without its own card reads as plain fields, not as a JSON blo
   assert.equal(request?.title, "Allow this action?");
   assert.deepEqual(request?.fields, [["Tool", "Checking assignments"], ["Action", "create"], ["Bot id", "scout"], ["Goal", "Check the build"]]);
   assert.equal(toolRequest("Allow tool: ryoni_tasks", "Arguments: not json"), undefined);
+  const fetch = toolRequest("Allow tool: web_fetch", 'Arguments: {"url":"https://example.org/a"}');
+  assert.equal(fetch?.title, "Allow this action?", "a tool outside Ryoni's own still gets the card with its one solid Allow");
+  assert.deepEqual(fetch?.fields, [["Tool", "Reading a web page"], ["Url", "https://example.org/a"]]);
+  assert.equal(fetch?.scope, "Allow this action in this chat");
   assert.equal(toolRequest("Allow tool: bash", "Arguments: npm run check")?.title, "Run this command?");
 });
 
