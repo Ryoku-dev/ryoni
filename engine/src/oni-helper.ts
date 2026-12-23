@@ -20,11 +20,11 @@ class HelperError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
 const invalid = new HelperError("invalid", "Oni Helper could not read this selection. Try a shorter selection or a smaller image.");
-const unavailable = new HelperError("unavailable", "Choose an available model in Ryoni Settings › Oni Helper.");
-const failed = new HelperError("failed", "The model could not finish this reply. Retry or choose another model in Ryoni Settings › Oni Helper.");
+const unavailable = new HelperError("unavailable", "Choose another model from the model menu.");
+const failed = new HelperError("failed", "The model could not finish this reply. Retry or choose another model from the model menu.");
 
-const emberSignin = new HelperError("ember-signin", "Sign in to your Ryoku Account in Ryoku Settings, or choose another model in Ryoni Settings › Oni Helper.");
-const imagesRequired = new HelperError("images", "Choose a model that accepts images in Ryoni Settings › Oni Helper.");
+const emberSignin = new HelperError("ember-signin", "Sign in to your Ryoku Account in Ryoku Settings, or choose another model from the model menu.");
+const imagesRequired = new HelperError("images", "Choose a model that accepts images from the model menu.");
 const toolsFailed = new HelperError("tools", "Card Studio tools are unavailable. Update Ryoku and try again.");
 
 // Provider errors may echo the selection or credentials. Only show fixed messages.
@@ -33,20 +33,20 @@ function providerProblem(error: unknown) {
   if (reason === "Choose a model with image support for this attachment.") return imagesRequired;
   if (reason === "Pi did not open the requested model without a session." || reason === "Codex did not open a thread without a session.") return unavailable;
   if (/credit balance (?:is )?too low|insufficient (?:credits?|balance)|out of credits/i.test(reason))
-    return new HelperError("credit", "The API credit balance is too low. Add credit or choose another provider in Ryoni Settings › Oni Helper.");
+    return new HelperError("credit", "The API credit balance is too low. Add credit or choose another provider from the model menu.");
   const refusal = emberRefusal(reason);
   if (refusal?.reason === "limit_reached")
-    return new HelperError("limit", `${refusal.message} Until then, choose Ryoni Auto in Ryoni Settings › Oni Helper.`);
+    return new HelperError("limit", `${refusal.message} Until then, choose Ryoni Auto from the model menu.`);
   if (/accept the current account terms|consent_required/i.test(reason))
     return new HelperError("terms", "Accept the updated Ryoku Ember terms at ai.ryoku.dev/account, then retry.");
   if (/comes with ryoku ember|not_entitled/i.test(reason))
-    return new HelperError("entitlement", "Ember comes with Ryoku Ember. See ai.ryoku.dev/pricing or choose another model in Ryoni Settings › Oni Helper.");
+    return new HelperError("entitlement", "Ember comes with Ryoku Ember. See ai.ryoku.dev/pricing or choose another model from the model menu.");
   // Ryoku's own server wrote these for the person, so they carry nothing of the selection.
   if (refusal) return new HelperError(refusal.reason, refusal.message);
   if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthenticated|unauthorized|not logged in|\b40[13]\b/i.test(reason))
-    return new HelperError("signin", "Sign in to the model provider again or choose another provider in Ryoni Settings › Oni Helper.");
+    return new HelperError("signin", "Sign in to the model provider again or choose another provider from the model menu.");
   if (/rate[_ -]limit|too many requests|quota|usage limit|\b429\b/i.test(reason))
-    return new HelperError("limit", "The provider’s usage limit was reached. Retry later or choose another model in Ryoni Settings › Oni Helper.");
+    return new HelperError("limit", "The provider’s usage limit was reached. Retry later or choose another model from the model menu.");
 }
 
 // The harnesses accept a single RPC prompt. Keep role boundaries explicit and the entire
@@ -220,7 +220,8 @@ const tierNeeds = { auto: "Connect a free provider in Ryoni", free: "Connect a f
 
 /**
  * The models Oni Helper's own menu offers. The pool tiers come from Ryoni's saved pool, not its
- * runtime, so no gateway starts. A harness slower than 4 s answers with what it last said.
+ * runtime, so no gateway starts. Pi and OMP are read side by side: one slower than 4 s answers
+ * with what it last said, so the daemon's 8 s limit is never reached. Ember needs only the Account.
  */
 async function models() {
   const rows: Frame[] = [];
@@ -228,17 +229,18 @@ async function models() {
     const ready = new Set((await poolModelsFor().catch(() => [])).map(row => row.id));
     for (const id of ["auto", "free", "paid"] as const)
       rows.push({ harness: "ryoni", provider: "pool", model: id, name: poolModels[id].name, group: "ryoni", default: id === "auto", vision: false, local: false, why: ready.has(id) ? "" : tierNeeds[id] });
-    rows.push({ harness: "ryoni", provider: "ember", model: "ember", name: "Ryoku Ember", group: "ember", default: false, vision: true, local: false, why: "" });
   }
+  rows.push({ harness: "ryoni", provider: "ember", model: "ember", name: "Ryoku Ember", group: "ember", default: false, vision: true, local: false, why: "" });
   const known = knownHarnesses();
-  for (const id of ["pi", "omp"] as const) {
-    if (harnessOff(id) || known.find(row => row.id === id)?.installed === false) continue;
-    const signal = AbortSignal.timeout(4_000);
-    const late = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
-    const listed = await Promise.race([readyModels(id, signal), late]).catch(() => harnessModels(id));
-    for (const row of listed) rows.push({ harness: id, provider: row.provider, model: row.id, name: row.name || row.id, group: id,
+  const signal = AbortSignal.timeout(4_000);
+  const late = new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+  late.catch(() => {});
+  const harnesses = (["pi", "omp"] as const).filter(id => !harnessOff(id) && known.find(row => row.id === id)?.installed !== false);
+  const lists = await Promise.all(harnesses.map(id => Promise.race([readyModels(id, signal), late]).catch(() => harnessModels(id))));
+  harnesses.forEach((id, i) => {
+    for (const row of lists[i]) rows.push({ harness: id, provider: row.provider, model: row.id, name: row.name || row.id, group: id,
       default: !!row.default, vision: false, local: row.provider === "local", why: "" });
-  }
+  });
   return rows;
 }
 

@@ -418,7 +418,7 @@ test("Oni Helper gives the account server's reason for refusing Ember, not advic
       [403, "account_on_hold", "This account is on hold. Write to contact@ryoku.dev.", /^This account is on hold\. Write to contact@ryoku\.dev\.$/],
       [403, "consent_required", "Accept the current Account terms at ai.ryoku.dev/account first.", /Accept the updated Ryoku Ember terms/],
       [403, "not_entitled", "Ember's assistant comes with Ryoku Ember. See what it gives you at ai.ryoku.dev/pricing.", /Ember comes with Ryoku Ember/],
-      [429, "limit_reached", "This month's Ember allowance is used up. It renews on 2027-01-01.", /renews on 2027-01-01\. Until then, choose Ryoni Auto in Ryoni Settings › Oni Helper\.$/],
+      [429, "limit_reached", "This month's Ember allowance is used up. It renews on 2027-01-01.", /renews on 2027-01-01\. Until then, choose Ryoni Auto from the model menu\.$/],
     ]) {
       answer = [status, { type: "forbidden", message, reason }];
       for (const input of [{ ...request, messages: [{ role: "user", content: "hello" }], harness: "ryoni" }, studio("ryoni")]) {
@@ -789,10 +789,33 @@ test("Oni Helper's model list leaves out a harness that is turned off", async ()
   assert.deepEqual([...new Set(rows.map(row => row.group))], ["ryoni", "ember", "omp"]);
 });
 
+// Ember needs only the Account, and the daemon always offers it, so Ryoni's own harness being off keeps it
+test("Oni Helper's model list keeps Ember when the Ryoni harness is turned off", async () => {
+  const { rows } = await helperModels({ off: ["ryoni"], status: [cached("omp", [{ provider: "anthropic", id: "claude-x" }])] });
+  const groups = new Set(rows.map(row => row.group));
+  assert.ok(groups.has("ember") && !groups.has("ryoni"), [...groups].join());
+});
+
+// these show in the popup, which has its own model menu now
+test("Oni Helper's run errors point to the popup's model menu, not Ryoni Settings", async () => {
+  const source = await readFile(new URL("./src/oni-helper.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(source, /Ryoni Settings › Oni Helper/);
+  assert.match(source, /Choose another model from the model menu\./);
+});
+
 test("Oni Helper's model list answers with cached rows when a harness does not", async () => {
   const { code, rows, took } = await helperModels({ slow: true, status: [cached("omp", [{ provider: "anthropic", id: "claude-x" }])] }, "/usr/bin:/bin");
   assert.equal(code, 0);
-  assert.ok(took > 3_500 && took < 9_000, "waited " + took + " ms");
+  // Pi and OMP wait side by side under one 4 s limit, well inside the daemon's 8 s
+  assert.ok(took > 3_500 && took < 6_000, "waited " + took + " ms");
   // Pi never answered and has no cached rows; OMP's cached rows stand
   assert.deepEqual([...new Set(rows.map(row => row.group))], ["ryoni", "ember", "omp"]);
+});
+
+// with nothing cached both harnesses are asked; read one after the other, two slow ones passed the daemon's 8 s
+test("Oni Helper's model list waits for Pi and OMP side by side", async () => {
+  const { code, rows, took } = await helperModels({ slow: true }, "/usr/bin:/bin");
+  assert.equal(code, 0);
+  assert.ok(took > 3_500 && took < 6_000, "waited " + took + " ms");
+  assert.deepEqual([...new Set(rows.map(row => row.group))], ["ryoni", "ember"]);
 });
