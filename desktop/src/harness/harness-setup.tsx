@@ -114,7 +114,7 @@ export function HarnessSetup({ row, call, refresh }: { row: HarnessStatus; call:
   </div>;
 }
 
-function OpenCodeProviders({ setup, waiting, busy, begin, signOut }: {
+export function OpenCodeProviders({ setup, waiting, busy, begin, signOut }: {
   setup?: Setup; waiting: boolean; busy: boolean; begin: (provider: string, method?: string, key?: string) => Promise<void>; signOut: (provider: string) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
@@ -125,11 +125,11 @@ function OpenCodeProviders({ setup, waiting, busy, begin, signOut }: {
   const matches = setup.providers.filter(item => !item.saved && (!words || `${item.name} ${item.id}`.toLowerCase().includes(words))).slice(0, 12);
   const chosen = setup.providers.find(item => item.id === picked);
   return <>
-    <p>OpenCode keeps its own sign-ins, apart from Ryoni’s providers.{setup.providers.some(item => item.id === "opencode" && item.connected) && " Its free models need none: pick OpenCode in any chat."}</p>
+    <p>OpenCode keeps its own sign-ins, apart from Ryoni’s providers. Its free models need none: pick OpenCode in any chat.</p>
     {saved.length > 0 && <ul className="harness-signed">{saved.map(item => <li key={item.id}>{item.name}
       <Button size="icon-micro" variant="ghost-muted" aria-label={`Sign OpenCode out of ${item.name}`} disabled={busy} onClick={() => void signOut(item.id)}><XIcon /></Button></li>)}</ul>}
-    <label className="acp-search"><MagnifyingGlassIcon aria-hidden="true" />
-      <input value={query} onChange={event => setQuery(event.target.value)} placeholder={`Search ${setup.providers.length} providers OpenCode knows`} aria-label="Search OpenCode's providers" /></label>
+    {setup.providers.length > 0 && <label className="acp-search"><MagnifyingGlassIcon aria-hidden="true" />
+      <input value={query} onChange={event => setQuery(event.target.value)} placeholder={`Search ${setup.providers.length} providers OpenCode knows`} aria-label="Search OpenCode's providers" /></label>}
     <div className="harness-choices">{matches.map(item => <button type="button" key={item.id} aria-pressed={picked === item.id} onClick={() => setPicked(item.id)}>
       {item.name}{item.connected && <small>connected</small>}</button>)}</div>
     {chosen && !waiting && <div className="harness-provider">
