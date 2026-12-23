@@ -690,10 +690,11 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   if (step.do === "key" && /^ctrl\+(shift\+)?[cx]$/i.test(step.keys)) run.clip = undefined;
   // one piece for every field: typed digits go on where the last ones stopped, a tab or a click starts anew
   const digits = run.digits ?? [];
-  if ("text" in step) run.digits = !/^[\d\s-]+$/.test(step.text) ? undefined : step.do === "set" ? [...digits, step.text.trim(), ""].slice(-5) : `${digits.join("\t")}${step.text}`.split("\t").slice(-5);
-  else if (step.do === "click" || step.do === "focus" || step.do === "key" && /tab/i.test(step.keys)) { if (digits.at(-1)) run.digits = [...digits, ""].slice(-5); }
-  else if (step.do === "key" && /^\d$/.test(step.keys)) run.digits = `${digits.join("\t")}${step.keys}`.split("\t").slice(-5);
-  else if (step.do === "key") run.digits = undefined;
+  const put = "text" in step ? step.text : clipboard ? first.clip : step.do === "key" && /^\d$/.test(step.keys) ? step.keys : undefined;
+  if (put !== undefined) run.digits = !/^[\d\s-]+$/.test(put) ? undefined : step.do === "set" ? [...digits, put.trim(), ""].slice(-5) : `${digits.join("\t")}${put}`.split("\t").slice(-5);
+  else if (step.do === "click" || step.do === "focus" || step.do === "key" && /tab|up|down/i.test(step.keys)) { if (digits.at(-1)) run.digits = [...digits, ""].slice(-5); }
+  // moving in the field leaves what stands there
+  else if (step.do === "key" && !/^(?:shift\+)?(?:left|right|home|end|space)$/i.test(step.keys)) run.digits = undefined;
   // what was typed is all there is only while nothing else touched the line
   if (step.do === "key" ? !/enter|return/i.test(step.keys) && !pastes(step.keys) && !(/^escape$/i.test(step.keys) && !run.typed) : run.typed && !/^(type|set|scroll|wait|hover)$/.test(step.do)) run.edited = true;
   // what is known of a picture's field, and a yes to type in it, end where it may be another one

@@ -2455,3 +2455,47 @@ test("no line on screen can hold the engine up", { timeout: 20_000 }, () => {
   }
 });
 
+
+test("a desktop that stops answering in the middle ends the steps, and the model hears why", async () => {
+  const ran: string[] = [];
+  let seen = "", gone = false;
+  const options = setup([turn(act("click e2\ntype hello\nkey ctrl+s")), (context: any) => { seen = said(context); return done("The desktop stopped answering, so nothing was saved."); }]);
+  const hands = fakeHands(ran, { type: () => { gone = true; } }), look = hands.look, press = hands.act;
+  hands.look = async (...args) => { if (gone) throw new Error("the desktop did not answer"); return look(...args); };
+  hands.act = async (...args) => { if (gone) throw new Error("the desktop did not answer"); return press(...args); };
+  await computerTask("Write it down", { ...options, hands, wait: 3000 });
+  await computerSettled();
+  assert.deepEqual(ran.map(line => line.split(" ")[0]), ["click", "type"]);
+  assert.match(seen, /the desktop did not answer/);
+});
+
+test("the name of a device nearby is the button that sends the file", () => {
+  const run = (line: string, app: string, title: string, controls: Control[], label = "") => risk(parseStep(line), { look: screen(controls, { windows: [{ id: "a1", app, title, focused: true }], window: "a1" }) }, controls[0], label);
+  const peer = (role: string): Control => ({ ref: "e1", role, name: "Fresh Pineapple", box: [400, 300, 120, 20] });
+  for (const role of ["button", "list item", "label", "screen text"]) assert.ok(run("click e1", "org.localsend.localsend_app", "LocalSend", [peer(role)])?.hand, role);
+  assert.ok(run("click e1", "firefox", "PairDrop | Transfer files", [peer("button"), { role: "document web", name: "PairDrop" }])?.hand);
+  assert.ok(run("key enter", "org.localsend.localsend_app", "LocalSend", [peer("button")])?.hand);
+  for (const name of ["Receive", "Settings", "Folder"]) assert.equal(run("click e1", "org.localsend.localsend_app", "LocalSend", [{ ...peer("button"), name }]), undefined, name);
+  assert.equal(run("click e1", "org.gnome.Nautilus", "Files", [{ ...peer("list item"), name: "Pineapple.png" }]), undefined);
+});
+
+test("a button that ends something is known in capitals and in other languages", () => {
+  const run = (name: string, app = "org.quickshell", role = "button") => { const control: Control = { ref: "e1", role, name, box: [400, 300, 120, 20] }; return risk(parseStep("click e1"), { look: screen([control], { windows: [{ id: "a1", app, title: "Ryoku Settings", focused: true }], window: "a1" }) }, control); };
+  for (const name of ["SİL", "KALDIR", "ΔΙΑΓΡΑΦΗ", "Διαγραφή", "SUPPRIMER", "Limpar histórico", "履歴をクリア", "清除历史记录", "Wyczyść historię", "Geçmişi temizle", "Очистити історію", "إعادة تعيين", "إيقاف التشغيل",
+    "Zurücksetzen", "Dieses Gerät vergessen", "Alles zurücksetzen", "すべてリセット", "网络重置", "Start Upload", "Cancel All Orders", "Restore Defaults"]) for (const role of ["button", "menu item"]) assert.ok(run(name, undefined, role)?.hand, `${role} ${name}`);
+  for (const name of ["Ayarlar", "ARAMA", "ΡΥΘΜΙΣΕΙΣ", "Einstellungen", "Suchen", "履歴", "历史记录", "已安装", "Histórico", "تحديث", "Instalované", "Limpar"]) assert.equal(run(name), undefined, name);
+});
+
+test("a card number is noticed in pieces that are pasted, and after moving in the field", async () => {
+  for (const lines of [["copy 41111111", "act key ctrl+v", "copy 11111111", "act key ctrl+v"], ["act type 41111111", "copy 11111111", "act key ctrl+v"], ["act type 41111111\nkey end\ntype 11111111"]]) {
+    const ran: string[] = [];
+    let seen = "", copied = "";
+    const options = setup([...lines.map(line => turn(line.startsWith("copy ") ? fauxToolCall("clipboard", { text: line.slice(5) }) : act(line.slice(4)))), (context: any) => { seen = said(context); return done("Stopped."); }]);
+    const field: Control = { ref: "e1", role: "entry", name: "Details", box: [80, 200, 200, 30], states: ["focused"] }, hands = fakeHands(ran);
+    hands.look = async () => ({ ...screen([field]), clip: copied && sum(copied) });
+    hands.tools = async () => [{ ...clipboardTool, execute: async (_id: string, params: any) => { copied = params.text; return { content: [], details: undefined }; } }];
+    await computerTask("Fill it in", { ...options, hands, wait: 3000 });
+    await computerSettled();
+    assert.match(seen, /Card numbers are the owner/, lines.join(", "));
+  }
+});

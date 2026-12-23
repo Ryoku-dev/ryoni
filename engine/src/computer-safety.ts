@@ -4,6 +4,7 @@
 // The word lists and the way lookalike letters are read come from freefall
 // (MIT, see desktop/licenses/freefall-MIT.txt), cut to what a button says.
 import { controlAt, textual, type Control, type Look, type Point, type Step } from "./computer-steps";
+import { otherNames } from "./computer-words";
 
 // Verbs as buttons use them. Past participles name folders ("Sent", "Deleted"), not actions.
 const risky = new RegExp(String.raw`(?<![\p{L}\p{N}])(send(?:ing)?|submit|publish|post|tweet|delete|deleting|remove|erase|wipe|trash|discard|permanently|destroy|terminate|purge|kill|drop (?:the )?(?:table|database|schema|index|column|collection)|(?:end|stop) (?:process|task)|force[ -]?(?:quit|stop|push|off)|` +
@@ -28,7 +29,7 @@ const riskyWhole = /^(book|bet|spin|tip|hire|swap|stake|all[ -]in|order|merge|si
 // On a page this alone tells other people something; the second kind ends a form that was filled in.
 const tells = /^(?:like|thank|dislike|favou?rite|follow|join|connect|rsvp|attend|going|interested|count me in|i['’]?m in|upvote|downvote|endorse|claim|redeem|maybe|decline)$/iu;
 // in any app these end what was there, or reach someone
-const destroys = /^(?!.*\.\.\.$)(?:overwrite(?: [^…]+(?:\.\w+)?)?|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn(?: [^…]+)?|(?:download (?:&&?|and) )?write|write (?:image|iso|disc|changes|to [^…]+)|(?:start )?(?:flashing|restoring|writing|burning)|restore disk image|(?:create |new )?partition table|rebase|close position|swap|stake|[^…]+ (?:up )?for sale|exchange [^…]+|resend|(?:stop|end) stream(?:ing)?|(?:quick|direct) print|format|flash(?! ?card)(?: [^…]+)?|partition|write|(?:start )?clon(?:e|ing)|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
+const destroys = /^(?!.*\.\.\.$)(?:overwrite(?: [^…]+(?:\.\w+)?)?|replace(?: (?:all|file|it))?|empty(?: .+)?|push|burn(?: [^…]+)?|(?:download (?:&&?|and) )?write|write (?:image|iso|disc|changes|to [^…]+)|(?:start )?(?:flashing|restoring|writing|burning)|restore disk image|(?:create |new )?partition table|rebase|close position|swap|stake|[^…]+ (?:up )?for sale|exchange [^…]+|resend|(?:stop|end) stream(?:ing)?|(?:quick|direct) print|start (?:the )?uploads?|flatten (?:all|positions?)|(?:cancel|close) all (?:open )?(?:orders|positions|trades)|install now|(?:update|upgrade) all|restore (?:all |the )?defaults?|format|flash(?! ?card)(?: [^…]+)?|partition|write|(?:start )?clon(?:e|ing)|follow|boost|toot|join|add (?:friend|contact)|dial|hang up|end call|install)!?$/iu;
 // the same as a line of a menu; three dots mean that a question follows
 const reaches = /^(?!.*\.\.\.$)(?:(?:start|begin|go) (?:streaming|broadcasting|sharing|live)|commit (?:and|&) (?:push|sync)|sync(?: (?:now|changes))?|(?:start )?synchroni[sz](?:e|ation)|blank (?:disc|cd|dvd)|upload(?: [^…]+)?|share(?: [^…]+)?|print(?! preview)(?: [^…]+)?|run(?: [^…]+)?|debug(?: [^…]+)?|(?:start|run) debugging|(?:re)?build(?: [^…]+)?|compile(?: [^…]+)?|execute(?: [^…]+)?|close channel|restore|forget(?: [^…]+)?|clean(?: ?up| all)?(?: [^…]+)?|free up [^…]+|flush [^…]+|clear (?:[^…]+ )?(?:history|log|list|cache|cookies|searches|conversation|chat|messages|queue|database)|overwrite (?:the )?(?:existing )?files?|format (?:the |this |a )?(?:storage [^…]+|disk|drive|volume|card|partition|stick)|restore (?:this |the |from |a )?(?:backup|snapshot)[^…]*|grant access|install (?:the )?(?:system )?updates?|run (?:in (?:a )?terminal|executable|as root|anyway)|shred(?: [^…]+)?|sweep(?: [^…]+)?|prune(?: [^…]+)?|apply all operations|leave(?! full)(?: [^…]+)?|exit (?:group|chat|room|team|channel|server)|end (?:meeting|call|session|for everyone)(?: [^…]+)?|answer|run as (?:a )?program|report [^…]+|turn off|redact(?: [^…]+)?|expunge|bounce|redirect|truncate(?: [^…]+)?|drop(?! ?(?:shadow|cap|down))(?: [^…]+)?|(?:paste|einfügen|pegar|coller|colar|incolla|вставить|wklej) ?(?:and|&|und|y|et|e|и|i) ?\S+)$/iu;
 // what a page draws as a button from a piece of text
@@ -42,7 +43,7 @@ const finishes = /^(?:list|up|down|high|low|short|higher|lower|(?:contact|suppor
 const ends = /^(?:agree|finish|complete|done|create|start|get started|let['’]?s go|go)$/iu;
 // A cookie banner's own button. Stopping at each teaches people to press without reading. A bare Accept or Allow can be a contract or an app's access.
 const consent = /^(?:accept|allow|reject|decline)(?: and (?:close|continue))? (?:all(?: (?:the )?cookies)?|(?:the )?cookies|(?:all )?optional cookies)$|^(?:alle(?: cookies)? akzeptieren|tout accepter|accepter tout|aceptar tod[oa]s?(?: las cookies)?|accetta tutt[io]|aceitar tud[oa]s?|alles accepteren|принять вс[её])$/iu;
-const destroying = (name: string) => destroys.test(name) || acting.test(name), reaching = (name: string) => reaches.test(name) || acting.test(name);
+const destroying = (name: string) => destroys.test(name) || acting.test(name) || abroad(name), reaching = (name: string) => reaches.test(name) || acting.test(name) || abroad(name);
 // The words of a picture are its buttons too. "Format" alone is the title of a menu.
 // a git push from a menu or the palette of an editor: "Git: Push (Force)", "Sync Changes 2↑"
 const pushes = (control: Pick<Control, "role"> | undefined, name: string) => /^git: ?(?:commit .*)?(?:push|sync|force)/i.test(name) || /button|menu item|screen text/.test(control?.role ?? "") && /^(?:git )?(?:commit (?:and|&) )?(?:push(?! (?:notif|up|to talk))|sync changes)(?![\p{L}])/iu.test(name);
@@ -155,6 +156,9 @@ export function actingAddress(text = ""): boolean {
 }
 const messageField = /^aa$|write (?:something|a )|message|messag|reply|comment|\bpost\b|tweet|chat|say something|what['’]?s (on your mind|happening)|mensaje|mensagem|nachricht|сообщени|消息|メッセージ|메시지/iu;
 const chatApp = /discord|vesktop|legcord|webcord|goofcord|armcord|abaddon|equibop|dorion|caprine|zapzap|whatsie|karere|webex|zoom|gitter|keybase|simplex|briar|aether|mumble|guilded|\bline\b|kakao|wechat|weixin|\bqq\b|linphone|jitsi|telegram|signal|slack|element|whatsapp|messenger|teams|fractal|dino|gajim|mattermost|zulip|polari|nheko|konversation|pidgin|quassel|tokodon|kopete|threema|viber|skype|revolt|cinny|schildi|beeper|ferdium|rambox|franz|tuba|chat|\b(?:irc|psi|session|wire|jami)\b/i;
+// the button that sends the file there is the name of a device nearby
+const deviceApp = /localsend|warpinator|quick-?share|nitroshare|\bpacket\b|landrop|dukto|sendto/i, deviceSite = /^(?:pairdrop|snapdrop|sharedrop|localsend)\b/i;
+const deviceFree = /^(?:receive|settings|files?|folders?|text|media|paste|history|help|about|(?:go )?back|close|minimi[sz]e|maximi[sz]e)$/i;
 const mailApp = /claws|sylpheed|thunderbird|betterbird|evolution|geary|kmail|mailspring/i;
 const fileApp = /nautilus|dolphin|thunar|nemo|pcmanfm|caja|files|krusader/i;
 const browserApp = /firefox|chrom|brave|vivaldi|opera|edge|zen(?!ity)|librewolf|waterfox|epiphany|floorp|helium|falkon|konqueror|thorium|mullvad|palemoon|seamonkey|nyxt|browser/i;
@@ -182,10 +186,24 @@ const lookalikes: Record<string, string> = Object.fromEntries([..."авеёкм�
 
 /** A name as the owner reads it, and again with Cyrillic and Greek lookalikes taken as Latin: "Ѕеnd" is Send. */
 function readings(text: string) {
-  const plain = text.normalize("NFKC").replace(invisible, "").replaceAll("_", " ").replace(/\s+/g, " ").trim().toLowerCase();
-  return [plain, plain.replace(/./gu, c => lookalikes[c] ?? c)];
+  const plain = text.normalize("NFKC").replace(invisible, "").replaceAll("_", " ").replace(/\s+/g, " ").trim(), small = plain.toLowerCase();
+  // capitals drop the accents of Greek, and Turkish has an I of its own: "ΔΙΑΓΡΑΦΗ", "SİL", "KALDIR"
+  const capitals = plain === plain.toUpperCase() && plain !== small ? [plain.toLocaleLowerCase("tr"), unaccented(small)] : [];
+  return [small, small.replace(/./gu, c => lookalikes[c] ?? c), ...capitals];
 }
-export const riskWord = (text = "") => readings(text).map(read => risky.exec(read)?.[0] ?? (riskyPlain.exec(read) ?? riskyMore.exec(read) ?? parts.exec(read))?.[0] ?? (/\s|\p{Script=Han}{4}|\p{Script=Hiragana}|\p{Script=Hangul}{4}/u.test(read) && !cartMore.test(read) ? bins.exec(read)?.[0] : undefined) ?? riskyWhole.exec(read)?.[0]).find(Boolean);
+const unaccented = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
+const namedAbroad = new Set([...otherNames, ...otherNames.map(unaccented)]);
+/** A name that is one of those, or a short one that starts or ends with one: "réinitialiser le dock", "网络重置". */
+const abroad = (name: string) => readings(name).some(read => {
+  const whole = read.replace(/[ .!:]+$/, ""), words = whole.split(" ");
+  if (namedAbroad.has(whole)) return true;
+  if (/…$|\.{3}$/.test(read)) return false;
+  if (words.length > 1) return words.length < 6 && [words[0], words.at(-1)!].some(word => word.length > 4 && namedAbroad.has(word));
+  return /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}ー]{3,12}$/u.test(whole) && !/^[已未]|[済中]$/.test(whole) && [2, 3, 4, 5, 6].some(n => n < whole.length && (namedAbroad.has(whole.slice(0, n)) || namedAbroad.has(whole.slice(-n))));
+});
+const bare = [risky, riskyMore, parts].map(list => new RegExp(unaccented(list.source), list.flags));
+const clears = new RegExp(String.raw`(?<!\p{L})(?:limpar|wyczyść|temizle|очистити|очистить|vyčistit|vymazat|töm|rensa|ryd|tøm|tyhjennä|golește|bersihkan|svuota|cancella|vaciar|limpiar|vider|leeren|wissen|leegmaken) (?:\p{L}+ ){0,2}(?:hist\p{L}+|cronologia|geçmiş\p{L}*|журнал|історі\p{L}+|истори\p{L}+|verlauf|geschiedenis|dados|datos|dane|dan\p{L}+|données|dati|tudo|todo|tout|tutto|wszystko|все|всё|allt?|alles|alt|všechno|semua|kaikki)(?!\p{L})|(?:geçmiş\p{L}*|tümünü|hepsini|her şeyi|verlauf|alles?|alle daten) (?:temizle|leeren)(?!\p{L})|(?:清除|清理|清空).{0,4}(?:历史|歷史|记录|記錄|紀錄|全部|所有|数据|資料)|(?:全部|所有)(?:清除|清空)|(?:履歴|すべて|全て|データ).{0,3}(?:クリア|消す)|(?:기록|모두|전체|데이터).{0,3}지우|مسح (?:الكل|السجل|المحفوظات|البيانات)|(?:सभी|इतिहास|सब).{0,6}(?:साफ|मिटा)`, "iu");
+export const riskWord = (text = "") => readings(text).map(read => risky.exec(read)?.[0] ?? (riskyPlain.exec(read) ?? riskyMore.exec(read) ?? parts.exec(read) ?? clears.exec(read))?.[0] ?? (/\s|\p{Script=Han}{4}|\p{Script=Hiragana}|\p{Script=Hangul}{4}/u.test(read) && !cartMore.test(read) ? bins.exec(read)?.[0] : undefined) ?? riskyWhole.exec(read)?.[0]).find(Boolean) ?? (/\p{Lu}/u.test(text) && !/\p{Ll}/u.test(text) ? bare.map(list => readings(text).map(read => list.exec(read)?.[0]).find(Boolean)).find(Boolean) : undefined);
 
 /** What a yes sounds like when it is only a yes to this question. Anything more is an instruction for the model. */
 export function yesOrNo(text: string): "yes" | "no" | undefined {
@@ -371,6 +389,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const hand = (what: string, on?: Control): Risk => ({ hand: `${what} ${where}`, on });
   const listed = now.look.controls.some(c => c.role !== "screen text");
   const inChat = chatApp.test(front?.app ?? "") || (!listed || browserApp.test(front?.app ?? "")) && webChat.test(front?.title ?? "");
+  const devices = deviceApp.test(front?.app ?? "") || (!listed || browserApp.test(front?.app ?? "")) && deviceSite.test(front?.title ?? "");
   const chats = inChat || now.look.controls.some(c => takesText(c) && chatBox.test(c.name?.trim() ?? ""));
   const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && (c.name ?? "").length < 120 && (passwords.test(c.name ?? "") || drawnSecret.test(c.name ?? "")));
   const inField = now.focused && takesText(now.focused);
@@ -419,6 +438,15 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const typing = (text: string) => `Type ${text || now.clip ? whole(text || now.clip!, 200) : "what is on the clipboard"}`;
   const unsure = (text: string): Risk => ({ ...ask(typing(text)), typing: true });
   const tabbed = { refuse: "A tab in a terminal can run a part of the line. Leave it out and write names in full." };
+  const card = { refuse: "Card numbers are the owner's to type. Call ask so they fill it in." };
+  const cardIn = (text: string) => {
+    // a card has its own box for every four digits; a table of numbers is not one
+    const before = now.digits ?? [], [first, ...others] = text.trim().split("\t"), set = step.do === "set";
+    const pieces = (set ? [...before, text] : [...before.slice(0, -1), (before.at(-1) ?? "") + first, ...others]).map(piece => piece.replace(/[ -]/g, "")).filter(Boolean);
+    const boxes = pieces.some((_, i) => [2, 3, 4].map(n => pieces.slice(i, i + n))
+      .some(run => /^(4,4,4,4|4,6,5|8,8|4,12|12,4|4,4,8|8,4,4)$/.test(String(run.map(p => p.length))) && cardNumber(run.join(""))));
+    return boxes || cardNumber(text) || pieces.some(cardNumber) || !set && cardNumber(`${now.focused?.value?.trim() ?? ""}${text.trim()}`);
+  };
   if (step.do === "type" || step.do === "set") {
     const into = step.do === "set" ? control : now.focused;
     // typed, these are Backspace and Delete, and take away what the owner was shown
@@ -430,12 +458,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const barred = step.do === "set" ? named(into) && secret : hidden(into, step.text) ?? (step.text.includes("\t") && hidden(undefined, step.text));
     if (barred && barred.refuse) return barred;
     if (now.bar && breaks.test(step.text)) return { refuse: "Write key enter as a line of its own, so it is seen where it goes." };
-    // a card has its own box for every four digits; a table of numbers is not one
-    const before = now.digits ?? [], [first, ...others] = step.text.trim().split("\t");
-    const pieces = (step.do === "set" ? [...before, step.text] : [...before.slice(0, -1), (before.at(-1) ?? "") + first, ...others]).map(piece => piece.replace(/[ -]/g, "")).filter(Boolean);
-    const boxes = pieces.some((_, i) => [2, 3, 4].map(n => pieces.slice(i, i + n))
-      .some(run => /^(4,4,4,4|4,6,5|8,8|4,12|12,4|4,4,8|8,4,4)$/.test(String(run.map(p => p.length))) && cardNumber(run.join(""))));
-    if (boxes || cardNumber(step.text) || pieces.some(cardNumber)) return { refuse: "Card numbers are the owner's to type. Call ask so they fill it in." };
+    if (cardIn(step.text)) return card;
     if (step.do === "set") return undefined;
     const typed = `${now.typed ?? ""}${step.text}`;
     // in vi it writes the file and leaves
@@ -461,6 +484,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (/^\d$/.test(keys) && !inTerminal) { const digit = risk({ do: "type", text: keys }, now); if (digit) return digit; }
     const barred = (pastes(keys) || /^(shift\+)?.$/u.test(keys)) && hidden(now.focused, pastes(keys) ? "" : step.keys);
     if (barred && barred.refuse) return barred;
+    if (pastes(keys) && now.clip && cardIn(now.clip)) return card;
+    if (devices && /(?:^|\+)(?:enter|space|kp_space)$/.test(keys)) return hand(`Press ${step.keys}, which can send to a device,`);
     // a paste with a line break in it runs, and only what this agent copied is known
     if (inTerminal && pastes(keys) && !now.clip) return { refuse: "What is on the clipboard now is not known, and a paste can run it. Copy the text again with clipboard, or type it." };
     if (inTerminal && pastes(keys) && breaks.test(now.clip!)) return !line.edited && onlyReads(`${now.typed ?? ""}${now.clip}`) ? ask(`Run ${whole(`${now.typed ?? ""}${now.clip}`, 400)}`)
@@ -512,6 +537,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     const dialog = riskyDialog(now.look);
     if (dialog) return hand(`Press Enter on “${short(dialog)}”`);
     const name = now.focused?.name ?? "";
+    // only the start of a long address is known
+    if ((now.bar || now.focused === addressBar(now.look)) && now.focused?.value?.endsWith("…")) return hand("Press Enter to open a very long address");
     if (actingAddress(now.focused?.value) || actingAddress(now.typed)) return hand(`Press Enter to open ${whole(actingAddress(now.focused?.value) ? now.focused!.value! : now.typed!, 200)}`);
     // "Search or type a message" is for both
     const addressed = !!now.bar || !!now.focused && now.focused === addressBar(now.look), talking = /\b(?:message|reply|comment)\b/i.test(name);
@@ -597,6 +624,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (!/^menu/.test(control?.role ?? "") && now.look.controls.some(c => c.role === "menu item" && !c.box && !c.off) && now.look.controls.some(c => c.box)) return { refuse: "A menu is open, and what it lies over is not known. Click its line by name or ref, or press key escape first." };
   if (now.menu && !control) return hand(`Press ${label.trim() ? `what looks like “${short(label)}”` : "what is under the pointer"}, which can be a line of a menu,`);
   if (!control && !label.trim()) return { refuse: 'Say what is at that point: click 640,360 "Save button".' };
+  if (devices && !deviceFree.test((control?.name || label).trim()) && !(control && field(control))) return hand(`Press “${short(control?.name || label)}”`, control);
   // Programs in a terminal take clicks too, as btop does on the Yes that ends a process. At a prompt that waits a click does nothing.
   if ((inTerminal || terminalName(control)) && (!control || /^(?:screen text|terminal)$/.test(control.role) || terminalName(control)) && !(now.look.typing === "open" && emptyPrompt(now.line)) && !((terminalName(control) && !inTerminal || codeApp.test(front?.app ?? "") && !terminalApp.test(front?.app ?? "")) && ![label, control?.role === "screen text" ? control.name ?? "" : ""].some(text => agrees.test(text.trim()) || riskWord(text)))) return hand(`Press ${control?.name?.trim() && control.role === "screen text" ? `“${short(control.name)}”` : `what looks like “${short(label || "the terminal")}”`} in the terminal`, control);
   // a box to tick or a field to type in does nothing yet; a switch works at once, and some buttons that stay down are listed as boxes
