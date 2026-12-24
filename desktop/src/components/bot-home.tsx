@@ -17,6 +17,7 @@ import { Button } from "../ui/button";
 import type { Activity } from "./sidebar";
 import type { UserTimer } from "../bot-automation-api";
 import type { EngineCall } from "../engine-api";
+import { BotMovedNotice } from "./bot-moved-notice";
 import { BotConnectors } from "./bot-connectors";
 import { BotFileBrowser } from "./bot-file-browser";
 import { BotLibrary } from "./bot-library";
@@ -48,6 +49,7 @@ interface HomeProps {
   openRoutine: (routine: Routine) => void;
   openRun: (run: Run) => void;
   togglePause: () => void;
+  dismissMoved: () => void;
 }
 
 type Section = "work" | "routines" | "runs";
@@ -55,7 +57,7 @@ type Section = "work" | "routines" | "runs";
 /** Pause means nothing on a bot that has never worked or been scheduled, so it waits until there is something to hold. */
 export const canPause = (bot: Bot, tasks: Task[], routines: Routine[]) => !!bot.paused || routines.length > 0 || tasks.some(task => task.botId === bot.id && task.running);
 
-export function BotHome({ bot, inherited, call, threads, openThread, openChats, view, tasks, routines, runs, timer, timerPending, changeTimer, addAutomation, configure, workspaceConnectors, openFolder, openFile, currentFile, openTask, openRoutine, openRun, togglePause }: HomeProps) {
+export function BotHome({ bot, inherited, call, threads, openThread, openChats, view, tasks, routines, runs, timer, timerPending, changeTimer, addAutomation, configure, workspaceConnectors, openFolder, openFile, currentFile, openTask, openRoutine, openRun, togglePause, dismissMoved }: HomeProps) {
   const [closed, setClosed] = useState<Section[]>([]);
   const fold = (name: Section) => ({
     open: !closed.includes(name),
@@ -83,6 +85,7 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
           <div><strong>{bot.name}</strong><span>{manager ? "Manager" : bot.jobTitle || "Worker"}{bot.paused && <b className="home-paused">Paused</b>}</span></div>
         </div>
         {bot.purpose && <p>{bot.purpose}</p>}
+        <BotMovedNotice bot={bot} dismiss={dismissMoved} />
         <div className="home-profile">
           <button type="button" onClick={() => configure("model")}><CpuIcon /><span>Model</span><small>{modelLabel(model.provider, model.model) || providerName(model.provider)}</small><ChevronRight /></button>
           <button type="button" onClick={() => configure("access")}><ShieldCheckIcon /><span>Default access</span><small>{permissionLabels[botAccess(bot)]}</small><ChevronRight /></button>

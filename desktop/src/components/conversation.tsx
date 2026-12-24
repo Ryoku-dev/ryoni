@@ -15,6 +15,7 @@ import { VoiceComposerControl, type VoiceSubmitHandle } from "./voice-composer-c
 import { ChatAccessMenu, type ChatAccessChoice } from "./chat-access-menu";
 import type { OmpImage } from "../chat-images-api";
 import { OfferRyoniAuto, useResolvedBotModel } from "./model-fields";
+import { BotMovedNotice } from "./bot-moved-notice";
 import type { VisualBrowserPreferences } from "../visual-browser-api";
 import type { EngineCall } from "../engine-api";
 import type { ComposerMentionRef } from "../composer-mentions-api";
@@ -110,8 +111,7 @@ interface Props {
   providers: () => void;
   /** Opens Settings and the part that says what an agent may do. */
   privacy: () => void;
-  credentials: () => void;
-  harnesses: () => void;
+  dismissMoved: () => void;
   voiceSettings?: () => void;
   helperSettings: () => void;
 }
@@ -537,6 +537,7 @@ export function Conversation(props: Props) {
             : <OfferRyoniAuto call={props.call} setup={{ providers: props.providers, models: () => setModelOpen(true) }}
               choose={({ harness, provider, model }) => props.onModel({ harness, provider, id: model })} />}
         </div>}
+        <BotMovedNotice bot={bot} dismiss={props.dismissMoved} />
         <form className="composer" ref={composerForm} onSubmit={submit}>
           {replyBox}
           <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">

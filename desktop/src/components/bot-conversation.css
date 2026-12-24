@@ -17,6 +17,7 @@
 .connector-source code { display: block; white-space: pre-wrap; padding-block: 10px; user-select: text; }
 .bot-conversation .bot-chat-intro { padding-top: 12px; }
 .bot-model-start { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; color: var(--muted); font-size: 13px; padding: 0 3px 7px; }
+.bot-moved { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0; padding: 0 3px 7px; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .bot-model-start > span { flex: 1 1 170px; line-height: 1.4; text-wrap: balance; }
 .bot-model-start > div { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
 .bot-conversation .bot-chat-intro > .bot-portrait { --portrait-size: 108px; isolation: isolate; }

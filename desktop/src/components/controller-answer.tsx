@@ -12,7 +12,7 @@ type Actions = { open: (bot: Bot) => void; configure?: (bot: Bot) => void; defau
 function WorkerLink({ bot, description, href, open, configure, defaultModel }: WorkerCard & Actions) {
   const [hover, setHover] = useState(false);
   const link = href && parseRyoniChatLink(href);
-  const model = bot.provider === "auto" ? defaultModel || "OMP default" : bot.model || bot.provider;
+  const model = bot.provider === "auto" ? defaultModel || "Ryoni default" : bot.model || bot.provider;
   const chat = () => link ? window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: link })) : open(bot);
   return <div className="controller-worker" onPointerEnter={() => setHover(true)} onPointerLeave={() => setHover(false)}>
     <button type="button" className="worker-open" onClick={chat} aria-label={"Chat with " + bot.name}>
