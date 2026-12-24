@@ -120,11 +120,14 @@ export function openTaskFlow(store: Store, active: Set<string>, work: (task: Flo
           return { ...ws, tasks: ws.tasks.map(row => row === task ? updated : row) };
         }); break;
         case "task-stop": case "task-archive": case "task-delete": {
-          for (const task of read().tasks) if (task.id === request.taskId || task.flow?.parentId === request.taskId) {
-            stopping.push(controllerTurn(task.id), ...task.running ? [task.running.threadId] : []);
-          }
-          await save(ws => request.op === "task-stop" ? flow.stopFlow(ws, request.taskId)
-            : request.op === "task-archive" ? flow.archiveGoal(ws, request.taskId) : flow.deleteFlow(ws, request.taskId));
+          await save(ws => {
+            // Read here, behind any write that is just starting one of them, or that turn would run on.
+            for (const task of ws.tasks) if (task.id === request.taskId || task.flow?.parentId === request.taskId) {
+              stopping.push(controllerTurn(task.id), ...task.running ? [task.running.threadId] : []);
+            }
+            return request.op === "task-stop" ? flow.stopFlow(ws, request.taskId)
+              : request.op === "task-archive" ? flow.archiveGoal(ws, request.taskId) : flow.deleteFlow(ws, request.taskId);
+          });
           stopping.forEach(cancelBotLive);
         }
       }

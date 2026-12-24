@@ -426,3 +426,31 @@ test("work in a chat can be deleted at every stage: it stops first and never com
     turn.finish();
   }
 });
+
+test("a delete that meets a bot just starting still stops its turn", async () => {
+  const { openTaskFlow } = await import("./src/task-flow-runtime");
+  const { startBotLive } = await import("./src/bot-live");
+  const { createFlow, flowTask, moveFlow } = await import("./src/task-flow");
+  const { initialWorkspace } = await import("../desktop/test-workspace");
+  for (const op of ["task-delete", "task-stop"] as const) {
+    const made = createFlow({ ...initialWorkspace(), tasks: [] }, { text: "Sort the notes" });
+    let workspace = { ...made.workspace, tasks: [{ ...moveFlow(flowTask(made.workspace, made.result), "ready"), botId: made.workspace.bots.find(bot => bot.id !== "controller" && !bot.paused)!.id }] } as import("../desktop/src/model").Workspace;
+    // The real store's order: one write at a time, and nobody sees a change before it is on disk.
+    let queue = Promise.resolve();
+    const write = (change: (state: { workspace: typeof workspace }) => { workspace?: typeof workspace; result: unknown }) => {
+      const job = queue.then(async () => { const next = change({ workspace }); await delay(10); if (next.workspace) workspace = next.workspace; return next.result; });
+      queue = job.then(() => undefined);
+      return job;
+    };
+    let turn: ReturnType<typeof startBotLive> | undefined;
+    const flows = openTaskFlow({ read: () => ({ revision: 1, workspace }), onChange: () => () => {}, write } as never, new Set(), async task => {
+      await write(state => ({ result: undefined, workspace: { ...state.workspace, tasks: state.workspace.tasks.map(row => ({ ...row, running: { at: Date.now(), threadId: `starting-${op}` } })) } }));
+      turn = startBotLive(`starting-${op}`);
+      return !!task;
+    });
+    flows.tick();
+    await flows.handle({ op, taskId: made.result });
+    assert.ok(turn?.signal.aborted, `${op} stops the turn that was just starting`);
+    turn.finish();
+  }
+});

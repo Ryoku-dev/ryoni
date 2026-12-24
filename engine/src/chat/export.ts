@@ -20,6 +20,19 @@ const scrub = (source: string) => source.split("\n").map(line => {
   catch { return ""; }
 }).join("\n");
 
+/** Ryoni's own notes to a running goal are hidden in the chat, so the export leaves them out too.
+ *  What came after one hangs on what came before it, or the path to the last message would break. */
+function withoutNotes(source: string) {
+  const gone = new Map<string, string | null>();
+  return source.split("\n").flatMap(line => {
+    let row: { type?: string; customType?: string; id?: string; parentId?: string | null };
+    try { row = JSON.parse(line); } catch { return [line]; }
+    const parentId = row.parentId && gone.has(row.parentId) ? gone.get(row.parentId)! : row.parentId;
+    if (row.type === "custom_message" && row.customType === "ryoni-goal" && row.id) { gone.set(row.id, parentId ?? null); return []; }
+    return [parentId === row.parentId ? line : JSON.stringify({ ...row, parentId })];
+  }).join("\n");
+}
+
 /** OMP finds a chat's subagent and advisor transcripts in the folder named after its file, so a copy
  *  has to bring its own. They carry the same desktop blocks: a subagent starts from the owner's turn. */
 async function copyNeighbours(from: string, to: string) {
@@ -72,11 +85,11 @@ export async function exportChat(path: string, cwd: string, output: string, nati
   const source = await readFile(path, "utf8");
   const render = (input: string) => (harnessOff("omp") ? Promise.reject(new Error("off")) : exec("omp", ["--export", input, output], { env: ompEnvironment(cwd), timeout: 30_000 }))
     .catch(() => { throw new OmpError("This kind of export uses OMP, which is missing or turned off. Export as Markdown instead."); });
-  if (!source.includes("<ryoku-desktop>")) { await (nativeHtml ? nativeHtml() : render(path)); return; }
+  if (!source.includes("<ryoku-desktop>") && !source.includes('"ryoni-goal"')) { await (nativeHtml ? nativeHtml() : render(path)); return; }
   const dir = await mkdtemp(join(tmpdir(), "ryoni-export-"));
   try {
     const copy = join(dir, basename(path));
-    await writeFile(copy, scrub(leaf ? onBranch(source, leaf) : source), { mode: 0o600 });
+    await writeFile(copy, scrub(withoutNotes(leaf ? onBranch(source, leaf) : source)), { mode: 0o600 });
     await copyNeighbours(`${dirname(path)}/${basename(path).replace(/\.jsonl$/, "")}`, `${dir}/${basename(path).replace(/\.jsonl$/, "")}`);
     await render(copy);
   } finally { await rm(dir, { recursive: true, force: true }); }

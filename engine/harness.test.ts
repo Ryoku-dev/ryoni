@@ -471,6 +471,17 @@ test("the rounds Ryoni starts are no message: not in the chat, the title, a hand
   assert.doesNotMatch(handover(await chat.entries(), "goal-hidden", false), /still open/);
   assert.equal(turnsOf(messages, () => true).length, 1, "learning counts one owner message");
   assert.doesNotMatch(JSON.stringify((await chat.client.request<{ text: string }>("get_last_assistant_text"))), /still open/);
+
+  await writeFile(join(root, "omp"), '#!/bin/sh\ncase "$1" in\n  --export) exec /bin/cp -- "$2" "$3" ;;\n  *) echo "$PWD" ;;\nesac\n', { mode: 0o755 });
+  assert.match(await readFile(chat.path, "utf8"), /still open/, "the chat file keeps the note for the record");
+  const output = join(root, "goal-hidden.html");
+  await chat.client.request("export_html", { outputPath: output });
+  await rm(join(root, "omp"), { force: true });
+  const exported = await readFile(output, "utf8"), rows = exported.trim().split("\n").map(line => JSON.parse(line) as { id?: string; parentId?: string | null; type: string; customType?: string });
+  assert.doesNotMatch(exported, /still open/, "an export does not carry what the chat hides");
+  assert.match(exported, /All tidy/);
+  const ids = new Set(rows.map(row => row.id));
+  assert.deepEqual(rows.filter(row => row.parentId && !ids.has(row.parentId)), [], "and every row still hangs on one that is there");
 });
 
 test("Stop, Pause and Clear end the loop, and Resume picks it up", async () => {
