@@ -2,7 +2,8 @@ import type { LearnedScope, LearnedStore } from "../../../desktop/src/learning-a
 import { OmpError } from "../harness/omp/client";
 import type { Digest } from "./digest";
 import { control, covered, hasSecret, invented, quoted, restsOn, sameNote, tooPersonal, turned } from "./ground";
-import { changeLine, learnedLine, linesOf, placeLimit, readPlace, wasUndone, type Place, type Source } from "./notes";
+import { strangeStep } from "./procedure";
+import { changeLine, learnedLine, linesOf, placeLimit, readPlace, skillUndone, wasUndone, type Place, type Source } from "./notes";
 import type { RawOps, ReviewInput } from "./review";
 import { learnSkill, skillsFor, type SkillAt } from "./skills";
 import type { SavedItem } from "./state";
@@ -14,8 +15,6 @@ const room: Record<LearnedStore, number> = { you: 2000, project: 3000, chat: 200
 /** A note about this one conversation: what somebody asked, or what is going on now. */
 const passing = /\b(?:asked|is asking|wants to know|requested|inquired|wondered|currently|right now|at the moment|this (?:chat|conversation|session)|the assistant)\b/i;
 const piped = /\b(?:curl|wget)\b[^\n]*\|\s*(?:sudo\s+)?(?:ba|z|fi|da)?sh\b/i;
-const links = /https?:\/\/\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|dev|app|co|ai|xyz|ru|cn|info|me|top)\b/gi;
-const programs = /^(?:sudo|npm|npx|pnpm|yarn|bun|deno|node|python3?|pip3?|uv|git|gh|make|cargo|go|docker|podman|bash|sh|zsh|curl|wget|rm|ssh|scp|rsync|chmod|chown|eval|nc|pacman|yay|paru|apt|brew|systemctl)\s/;
 
 export interface Shelf { place: Place; text: string; lines: { ref?: string; text: string }[]; full: boolean }
 
@@ -33,15 +32,6 @@ export async function shelf(place: Place): Promise<Shelf> {
   return { place, text, lines, full: !journal && (ownSize(place, text) > room[place.store] * 0.8 || text.length > placeLimit(place) * 0.9) };
 }
 export const shelfInput = (shelves: Shelf[]): ReviewInput["notes"] => shelves.map(({ place, lines, full }) => ({ store: place.store, lines, full }));
-
-/** The commands a skill tells an agent to run must be ones that ran here or that the owner named. */
-function unknownCommand(body: string, known: string) {
-  const fenced = [...body.matchAll(/```([\w-]*)\n([\s\S]*?)```/g)].filter(([, kind]) => /^(?:|sh|bash|shell|zsh|fish|console|terminal)$/.test(kind)).flatMap(([, , code]) => code.split("\n"));
-  const inline = [...body.replace(/```[\s\S]*?```/g, "").matchAll(/`([^`\n]+)`/g)].map(match => match[1]).filter(code => programs.test(code));
-  return [...fenced, ...inline].map(line => line.trim().replace(/^\$\s+/, "")).filter(line => line && !line.startsWith("#"))
-    .flatMap(line => line.split(/\s*(?:&&|\|\||;|\|)\s*/)).map(part => part.split(/\s+/).filter(word => word !== "sudo" && !/^\w+=/.test(word) && !/^[<[{]/.test(word)).slice(0, 2).join(" "))
-    .find(start => start && !known.includes(start.toLowerCase()));
-}
 
 const string = (value: unknown) => typeof value === "string" ? value : "";
 const cleanNote = (value: unknown) => string(value).replace(/\s+/g, " ").replace(/^(?:[-*•]\s*)+/, "").trim();
@@ -108,10 +98,11 @@ export async function applyOps(ops: RawOps, { digest, shelves, source, scopes, o
     const worked = digest.tools.findLast(tool => tool.name === "bash")?.ok !== false;
     if (!quoted(evidence, digest.owner) && !(worked && quoted(evidence, digest.commands))) drop("no correction and no finished procedure proves it");
     if ((body.match(/^\s*(?:\d+[.)]|[-*])\s+\S/gm) ?? []).length < 2) drop("a skill needs steps");
-    const known = [...digest.owner, ...digest.commands, existing?.body ?? ""].join("\n").toLowerCase();
-    if (piped.test(body) || (body.match(links) ?? []).some(link => !known.includes(link.toLowerCase().replace(/[.,;:)`]+$/, "")))) drop("the skill names an address nobody here gave");
-    const strange = unknownCommand(body, known);
-    if (strange) drop(`the skill names a command that never ran: ${strange}`);
+    if (piped.test(body)) drop("the skill runs what an address sends");
+    const ran = digest.tools.filter(tool => tool.ok && tool.name === "bash" && tool.detail).map(tool => tool.detail);
+    const strange = strangeStep({ description: string(op.description), body }, { commands: ran, files: digest.commands, owner: digest.owner, cwd: at.scope === "project" ? at.cwd : undefined, before: existing });
+    if (strange) drop(`the skill names ${strange}`);
+    if (skillUndone(name, body)) drop("the owner took this skill back");
     const item = await learnSkill({ ...at, name }, { description: string(op.description).slice(0, 160), body }, source, ownerFolders);
     if (item) saved.push(item);
   } catch (error) { dropped.push(reason(error)); }

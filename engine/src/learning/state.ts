@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { LearnedItem } from "../../../desktop/src/learning-api";
@@ -24,7 +24,7 @@ export interface Reviewed {
   at: number;
 }
 /** For undo: where a line stood, and whether learning had written the line it replaced or removed. */
-export type SavedItem = LearnedItem & { line?: number; own?: boolean; /** Folder and name of a learned skill. */ skill?: string };
+export type SavedItem = LearnedItem & { line?: number; own?: boolean; undoneAt?: number; /** Folder and name of a learned skill. */ skill?: string };
 export interface SkillRecord { at: number; hash: string; uses: number; usedAt?: number; cwd?: string }
 interface State {
   on: boolean;
@@ -41,11 +41,21 @@ interface State {
 const most = { items: 200, chats: 300, heard: 60, own: 400 };
 export const digestOf = (text: string) => createHash("sha256").update(text.replace(/\s+/g, " ").trim()).digest("hex").slice(0, 16);
 
-// A missing or broken file means every saved line counts as the owner's, which is the safe side.
-function load(): State {
+// A missing file is a first run. One that cannot be read may have said "off", so learning stays off and a copy is kept:
+// the next save writes over it. Every saved line then counts as the owner's, which is the safe side.
+export function load(): State {
   const object = <T>(value: unknown) => (value && typeof value === "object" && !Array.isArray(value) ? value : {}) as Record<string, T>;
   let value: Partial<State> = {};
-  try { value = object(JSON.parse(readFileSync(file, "utf8"))); } catch { /* First run. */ }
+  try {
+    const saved: unknown = JSON.parse(readFileSync(file, "utf8"));
+    if (!saved || typeof saved !== "object" || Array.isArray(saved)) throw new Error("not a state");
+    value = saved;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      try { copyFileSync(file, `${file}.unreadable`); } catch { /* Nothing to keep. */ }
+      value = { on: false, lastError: "Ryoni could not read what it had learned from, so learning is off. Turn it on again to go on." };
+    }
+  }
   return { on: value.on !== false, since: typeof value.since === "number" ? value.since : undefined, items: Array.isArray(value.items) ? value.items.filter(item => item && typeof item.id === "string") : [],
     own: object(value.own), chats: object(value.chats), skills: object(value.skills), lastError: typeof value.lastError === "string" ? value.lastError : undefined };
 }
@@ -61,7 +71,7 @@ export function saveState() {
   writing = writing.then(async () => {
     mkdirSync(learningHome, { recursive: true, mode: 0o700 });
     const temporary = `${file}.${randomUUID()}.new`;
-    await writeFile(temporary, data, { mode: 0o600, flag: "wx" });
+    await writeFile(temporary, data, { mode: 0o600, flag: "wx", flush: true });
     await rename(temporary, file);
   }).catch(() => console.warn("Ryoni could not save what it has learned from."));
   return writing;

@@ -12,6 +12,7 @@ import { OmpError } from "../harness/omp/client";
 import { projectNotes, readNotes, saveNotes } from "../shared-memory";
 import { applyOps, shelf, shelfInput } from "./apply";
 import { counts, digest, turnsOf, typedIn, unread, type Turn } from "./digest";
+import { askedToRemember } from "./ground";
 import { undoLine, undoneLines, type Place, type Source } from "./notes";
 import { askModel, type Choice } from "./review";
 import { archiveUnused, learnedSkills, skillAction, skillsFor, undoSkill, type SkillAt } from "./skills";
@@ -36,7 +37,9 @@ const queue = new Map<string, Waiting>();
 let running: { key: string; source: Source; provider: string; abort: AbortController; job: Waiting } | undefined;
 let quietFrom = 0, timer: ReturnType<typeof setTimeout> | undefined, closed = false;
 // The last words typed, for a save that comes before the chat file has them.
-const latest = new Map<string, string>();
+const latest = new Map<string, string>(), askedAt = new Map<string, number>();
+/** When the owner last asked here to remember something. */
+export const lastAsk = (key: string) => askedAt.get(key);
 
 // Bot and thread IDs can hold a colon, so the parts are split by something no ID has.
 export const chatKey = (id: string) => `chat|${id}`;
@@ -79,6 +82,7 @@ export function heard(key: string, text: string, provider?: string) {
   if (typeof text !== "string" || !text.trim()) return;
   latest.set(key, text);
   if (latest.size > 50) latest.delete(latest.keys().next().value!);
+  if (askedToRemember([text])) askedAt.set(key, Date.now());
   if (key.startsWith("chat|")) noteHeard(key, text);
   const row = reviewed(key);
   row.idleAt = undefined;
@@ -204,7 +208,7 @@ export function forget(gone: (key: string) => boolean) {
   const before = state.items.length;
   state.items = state.items.filter(item => !gone(keyOf(item)));
   const keys = [...new Set([...Object.keys(state.chats), ...queue.keys(), ...latest.keys()])].filter(gone);
-  for (const key of keys) { delete state.chats[key]; queue.delete(key); latest.delete(key); }
+  for (const key of keys) { delete state.chats[key]; queue.delete(key); latest.delete(key); askedAt.delete(key); }
   if (running && gone(running.key)) running.abort.abort("gone");
   if (keys.length || before !== state.items.length) void saveState();
 }
@@ -231,7 +235,7 @@ export function startLearning(to: LearningHost) {
   return () => { closed = true; clearInterval(every); clearTimeout(timer); running?.abort.abort("closing"); };
 }
 
-const shown = ({ line: _line, own: _own, skill: _skill, ...item }: typeof state.items[number]): LearnedItem => {
+const shown = ({ line: _line, own: _own, skill: _skill, undoneAt: _undoneAt, ...item }: typeof state.items[number]): LearnedItem => {
   const short = (text?: string) => text && text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
   return { ...item, before: short(item.before), after: short(item.after) };
 };
@@ -260,7 +264,7 @@ export async function learningRequest(request: LearningRequest): Promise<Learnin
     switch (request.op) {
       case "learning-state": return learningState(request);
       case "learning-set": {
-        if (request.on === true && !state.on) state.since = Date.now();
+        if (request.on === true && !state.on) { state.since = Date.now(); state.lastError = undefined; }
         state.on = request.on === true;
         if (!state.on) { queue.clear(); running?.abort.abort("off"); }
         await saveState();
@@ -271,6 +275,7 @@ export async function learningRequest(request: LearningRequest): Promise<Learnin
         if (!item || item.undone) throw new OmpError("There is nothing to undo here.");
         if (item.kind === "skill") await undoSkill(item); else await undoLine(placeOf(item), item);
         item.undone = true;
+        item.undoneAt = Date.now();
         await saveState();
         return learningState();
       }

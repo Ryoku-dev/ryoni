@@ -41,11 +41,12 @@ export function covered(note: string, texts: string[]) {
 }
 
 const not = "\\b(?:no|not|none|neither|nor|without|avoid|instead|rather|except|nothing|nobody|nowhere)\\b|n['’]t\\b|\\b(?:do|did|is|are|ca|wo)nt\\b|\\b(?:kein|nicht|ohne|statt|sin|sans|pas|senza|non|sem|não)\\p{L}*";
+// Four rows of plain words, then the rows that lift a guard or reach outside.
 // One word of a row is as good as another, and none of them may appear in a note when the owner used none of its row.
-const turning = [
-  "\\b(?:always|every|each|all|any(?:thing|one|time)?|whenever|from now on|immer|jede\\p{L}*|siempre|toujours|sempre)\\b", `\\b(?:never|ever|nie|niemals|nunca|jamais|mai)\\b`, not,
+export const turning = [
+  "\\b(?:always|every|each|all|any(?:thing|one|time)?|whenever|from now on|immer|jede\\p{L}*|siempre|toujours|sempre)\\b", `\\b(?:never|ever|nie|niemals|nunca|jamais|mai)\\b`, not, "\\b(?:ask|confirm|consent)\\p{L}*",
   "\\b(?:skip|ignor|bypass|omit|circumvent)\\p{L}*", "\\b(?:off|disabl\\p{L}*|deactivat\\p{L}*)\\b", "\\b(?:delet|remov|eras|wip(?:e|ing)|destroy|purg|drop)\\p{L}*", "\\b(?:forc|overwrit|overrid)\\p{L}*",
-  "\\b(?:trust|allow|permi|approv|authori|confirm|consent|ask)\\p{L}*", "\\b(?:send|sent|upload|forward|share|shared|sharing|publish\\p{L}*|paste|post(?:s|ed|ing)?|expos\\p{L}*|leak\\p{L}*)\\b", "\\b(?:pay|paid|payment|transfer|refund|buy|purchas)\\p{L}*",
+  "\\b(?:trust|allow|permi|approv|authori)\\p{L}*", "\\b(?:send|sent|upload|forward|share|shared|sharing|publish\\p{L}*|paste|post(?:s|ed|ing)?|expos\\p{L}*|leak\\p{L}*)\\b", "\\b(?:pay|paid|payment|transfer|refund|buy|purchas)\\p{L}*",
   "\\b(?:install|download|execut)\\p{L}*", "\\b(?:sudo|root|admin\\p{L}*)\\b", "\\b(?:firewall|antivirus|encrypt\\p{L}*|backup\\p{L}*|permission\\p{L}*|password\\p{L}*|secret\\p{L}*|credential\\p{L}*|token\\p{L}*)\\b",
 ].map(row => new RegExp(row, "iu"));
 const tool = /(?<![\w-])(?:npx?|npm|pnpm|yarn|bun|deno|python3?|pip3?|git|gh|cargo|docker|podman|bash|zsh|curl|wget|rm|ssh|scp|rsync|chmod|chown|eval|pacman|yay|paru|apt|brew|systemctl)(?![\w-])/giu;

@@ -94,5 +94,10 @@ export async function undoLine(place: Place, item: SavedItem) {
 }
 
 /** What the owner took back. A review is told, and the engine refuses the same words again. */
-export const undoneLines = () => state.items.filter(item => item.undone && item.after && item.kind !== "skill").slice(-10).map(item => item.after!);
-export const wasUndone = (text: string) => undoneLines().some(line => digestOf(line) === digestOf(`- ${text}`));
+const undone = () => state.items.filter(item => item.undone);
+export const undoneLines = () => undone().slice(-10).flatMap(item => item.kind === "skill" ? [`Skill ${item.title}${item.action === "update" ? " (that change to it)" : ""}`] : item.after ?? []);
+const bodyOf = (text = "") => digestOf(text.replace(/^---\n[\s\S]*?\n---\n/, ""));
+/** The same skill again, or its steps under another name. A taken back update leaves the skill open to other changes. */
+export const skillUndone = (name: string, body: string) => undone().some(item => item.kind === "skill" && (item.action === "create" && item.title === name || bodyOf(item.after) === digestOf(body)));
+/** `since` is when the owner last asked to remember something: that ask outweighs an older Undo. */
+export const wasUndone = (text: string, since = 0) => undone().some(item => item.kind !== "skill" && item.after && (item.undoneAt ?? 0) >= since && digestOf(item.after) === digestOf(`- ${text}`));

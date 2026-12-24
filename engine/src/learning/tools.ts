@@ -10,8 +10,9 @@ import { parseMasked, maskSecrets, tellsSecret, toldSecrets } from "../secret-ma
 import { OmpError } from "../harness/omp/client";
 import { covered } from "./ground";
 import { checkSaid } from "./apply";
-import { saidInChat } from "./learning";
-import { changeLine, learnedLine, linesOf, readPlace, type Place } from "./notes";
+import { chatKey, lastAsk, saidInChat } from "./learning";
+import { state } from "./state";
+import { changeLine, learnedLine, linesOf, readPlace, wasUndone, type Place } from "./notes";
 
 type ChatAt = { id: string; cwd: string; harness?: string };
 const isChat = ({ cwd, harness }: ChatAt) => isChatChat({ local: cwd === homedir(), harness });
@@ -33,12 +34,14 @@ export function memoryTool(getChat: () => ChatAt): HostTool {
       const said = await saidInChat(id), source = { chatId: id, cwd: at };
       if (input.action === "forget") {
         const line = `- ${note}`;
-        // A line the owner wrote goes only when the owner spoke about it here.
-        if (linesOf(await readPlace(place)).includes(line) && !learnedLine(place, line) && covered(note, said) < 0.3) throw new OmpError("The user wrote this note. Remove it only when they ask for that.");
+        // A line goes only when the owner spoke about it here. "Forget that" means the last one saved in this chat.
+        const about = said.some(message => covered(note, [message]) >= 0.3) || learnedLine(place, line) && /^\W*(?:no\W+)?(?:please\s+)?(?:forget|remove|undo|delete)\s+(?:that|this|it)\b/i.test(said.at(-1) ?? "") && state.items.findLast(item => item.chatId === id)?.after === line;
+        if (linesOf(await readPlace(place)).includes(line) && !about) throw new OmpError(learnedLine(place, line) ? "The user did not speak about this note here. Remove it only when they ask for that." : "The user wrote this note. Remove it only when they ask for that.");
         await changeLine(place, { action: "remove", old: line }, source);
         return "Removed.";
       }
       checkSaid(note, said);
+      if (wasUndone(note, lastAsk(chatKey(id)))) throw new OmpError("The user took this back. Save it again only when they ask for it.");
       return await changeLine(place, { action: "add", text: note }, source) ? "Saved. The user sees it here and can undo it." : "This note is already saved.";
     },
   };
