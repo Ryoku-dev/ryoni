@@ -66,7 +66,7 @@ import { AgentTranscript } from "./agent-transcript";
 import type { OmpWorkspacePort } from "../../projects/workspace-api";
 import { AgentRow, OmpConversationDetails } from "./conversation-details";
 import { ChatWelcome, HarnessMenu, markWelcomed, NewChatArt, useNewChat, welcomed } from "./new-chat";
-import { isChatChat, type ChatKind } from "../../chat/chat-kind";
+import { chatFolder, isChatChat, type ChatKind } from "../../chat/chat-kind";
 import { AddProject, CodeStart, projectFacts, useProjectFacts } from "./code-start";
 import { AgentLabel, PlanBanner, PlanToggle } from "./agent-label";
 import { ModelPicker } from "./model-picker";
@@ -253,7 +253,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     : rememberedProject ?? visibleProjects(chats, bots.workspace.ompProjects, bots.workspace.hiddenOmpProjects)[0];
   const activeProject = chatTab ? undefined : draftProject ?? (typeof scope === "string" ? scope : scope === null ? undefined : current?.cwd ?? bots.workspace.ompProjects?.[0]);
   // A no-project chat works in its own folder, so the status strip and its reveal follow that folder.
-  const statusPath = chatTab ? undefined : forgeView ? activeProject : current?.workdir ?? current?.cwd ?? activeProject;
+  const statusPath = chatTab ? undefined : forgeView ? activeProject : chatFolder(current) ?? activeProject;
   const statusChat = forgeView ? undefined : current?.id;
   const workspaceStatus = workspaceSnapshot?.path === statusPath && workspaceSnapshot?.chatId === statusChat
     ? workspaceSnapshot?.status : undefined;
@@ -1363,9 +1363,10 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const waiting = asked.some(item => item.secret) ? "input" : waitingForApproval || activeDialog?.approval ? "approval" : activeDialog ? "input" : undefined;
   const origin = current?.forkedFrom;
   const sourceChat = origin && chats?.find(chat => chat.id === origin.id);
+  const folder = chatFolder(current);
   const shownIn = useMemo(() => ({ call, chatId: selected, browse: browseUrl, showPanel: panel.show,
-    project: current?.cwd ? { cwd: current.cwd, open: openFile } : undefined, approval: waiting === "approval",
-  }), [call, selected, browseUrl, panel.show, current?.cwd, openFile, waiting]);
+    project: folder ? { cwd: folder, open: openFile } : undefined, approval: waiting === "approval",
+  }), [call, selected, browseUrl, panel.show, folder, openFile, waiting]);
   const forkDivider = origin ? <OmpForkOrigin key="fork-origin" origin={origin} open={sourceChat ? () => show(sourceChat) : undefined} /> : null;
   const messages = historyRows ?? detail?.messages ?? [];
   // A saved entry carries the harness's own id. A live or rebuilt row has a colon in it and cannot be rewound to.
@@ -1417,7 +1418,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     changes ? "Review the current Git diff. Flag regressions, missed edge cases and missing tests with file references." : "",
     "What can you help me with in this chat?",
   ].filter(Boolean).slice(0, 3);
-  const cwd = current?.cwd ?? "";
+  const cwd = chatFolder(current) ?? "";
   const panelChoices: PanelChoice[] = [
     { kind: "browser" }, { kind: "terminal" }, { kind: "files" },
     ...(chatTab ? [] : [{ kind: "diff", unavailable: workspaceStatus && !workspaceStatus.git ? "Not a Git repository" : undefined } as const]),
