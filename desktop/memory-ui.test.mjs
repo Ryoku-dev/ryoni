@@ -7,6 +7,7 @@ import { runFixture } from "./electron-fixture.mjs";
 const fixture = `
   import { createRoot } from "react-dom/client";
   import { MemorySettings } from "./src/components/memory-settings";
+  import { WorkspaceModal } from "./src/ui/workspace-modal";
   import { TooltipProvider } from "./src/ui/tooltip";
   import "./src/styles.css";
   window.saves = [];
@@ -28,10 +29,11 @@ const fixture = `
       if (request.id === "b") return state({ learningError: "It was edited since, so there is nothing to undo." });
       items = items.map(item => item.id === request.id ? { ...item, undone: true } : item);
     }
-    return state();
+    return state(request.op === "learning-skill-read" ? { learningSkill: { ...skills[0], body: "1. Build it." } } : {});
   };
-  createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}><button id="away">Away</button>
-    <div className="settings-page"><MemorySettings call={call} project="/w/shop" bots={[]} /></div></TooltipProvider>);
+  createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
+    <WorkspaceModal label="Settings" close={() => { window.closed = true; }} onKeyDown={() => {}}><button id="away">Away</button>
+      <div className="settings-page" style={{ overflow: "auto" }}><MemorySettings call={call} project="/w/shop" bots={[]} /></div></WorkspaceModal></TooltipProvider>);
 `;
 
 test("Memory saves on blur, stops at a newer text, and undoes in place", async t => {
@@ -52,7 +54,13 @@ test("Memory saves on blur, stops at a newer text, and undoes in place", async t
     const undone = await read(() => document.querySelector(".memory-change").textContent);
     await press("Undo");
     const refused = await read(() => document.querySelectorAll(".memory-change")[1].querySelector("[role=alert]").textContent);
-    done({ saved, conflict, kept, undone, refused, rows: await read(() => document.querySelector("[data-setting=learned-skills]").textContent) });
+    const rows = await read(() => document.querySelector("[data-setting=learned-skills]").textContent);
+    await press("Open");
+    const opened = await read(() => document.querySelector(".learned-skill")?.textContent);
+    web.sendInputEvent({ type: "keyDown", keyCode: "Escape" }); web.sendInputEvent({ type: "keyUp", keyCode: "Escape" });
+    await wait(400);
+    const escaped = await read(() => ({ skill: !!document.querySelector(".learned-skill"), settings: !!document.querySelector(".settings-page"), closed: !!window.closed }));
+    done({ opened, escaped, rows, saved, conflict, kept, undone, refused });
   ` });
   assert.deepEqual(seen.saved, { notes: "- Uses pnpm, never yarn", count: 1, status: "Saved" });
   assert.equal(seen.conflict.notes, "- Uses pnpm, never yarn\n- Speaks Spanish", "the newer text was not written over");
@@ -61,5 +69,7 @@ test("Memory saves on blur, stops at a newer text, and undoes in place", async t
   assert.deepEqual(seen.kept, { notes: "- Uses pnpm, never yarn!", conflict: false });
   assert.match(seen.undone, /Uses pnpm.*Undone/);
   assert.match(seen.refused, /edited since/);
+  assert.match(seen.opened, /Build it/);
+  assert.deepEqual(seen.escaped, { skill: false, settings: true, closed: false }, "Escape closes the skill, not Settings under it");
   assert.match(seen.rows, /release-shop.*shop · Used 3 times, last just now/);
 });
