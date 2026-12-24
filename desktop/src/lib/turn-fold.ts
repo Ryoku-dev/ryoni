@@ -75,7 +75,7 @@ export function labelsForActivity(all: readonly OmpActivity[], failed = 0) {
     if (item.name === "web_search" && item.summary) return "Searched for " + item.summary;
   }
   const phrases = [
-    ["bash", "Ran % command"], ["read", "Read % file"], ["edit write", "Changed % file"],
+    ["edit write", "Edited % file"], ["bash", "Ran % command"], ["read", "Read % file"],
     ["web_search web_images web_fetch", "Used % web tool"], ["find grep ryoni_prowl", "Ran % search"],
   ];
   const browser = items.filter(row => row.name === "ryoni_browser").length;
@@ -83,6 +83,8 @@ export function labelsForActivity(all: readonly OmpActivity[], failed = 0) {
   const visible = browser || browserSites.length ? [browserLabel(browserSites)] : [];
   const numbered = (phrase: string, count: number) => phrase.replace("%", String(count)) + (count === 1 ? "" : phrase.endsWith("search") ? "es" : "s");
   let other = items.length - browser;
+  // An edit is what the owner looks for, so it comes first and never costs the other kinds their place.
+  const most = items.some(item => item.name === "edit" || item.name === "write") ? 3 : 2;
   for (const [names, phrase] of phrases) {
     const tools = names.split(" ");
     const matches = items.filter(item => tools.includes(item.name));
@@ -91,7 +93,7 @@ export function labelsForActivity(all: readonly OmpActivity[], failed = 0) {
     const files = phrase.endsWith(" file") && matches.every(item => item.summary && !item.summary.endsWith("…"));
     const count = files ? new Set(matches.map(item => item.summary!.replace(/^\.\//, ""))).size : matches.length;
     visible.push(numbered(phrase, count));
-    if (visible.length === 2) break;
+    if (visible.length === most) break;
   }
   if (other) visible.push(numbered(visible.length ? "% other action" : "% tool action", other));
   const line = visible.join(" · ");

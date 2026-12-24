@@ -27,7 +27,7 @@ test("a file the turn wrote folds into its step group and is counted with it", (
   const group = rows.find(item => "worked" in item);
   assert.ok(group && "worked" in group);
   assert.ok(!rows.some(item => "activity" in item && item.activity.some(step => step.id === "w")), "the write does not sit after the group");
-  assert.match(labelsForActivity(group.worked.flatMap(item => "message" in item ? item.message.activity ?? [] : [])), /Changed 1 file/);
+  assert.match(labelsForActivity(group.worked.flatMap(item => "message" in item ? item.message.activity ?? [] : [])), /Edited 1 file/);
 });
 
 test("a denied step is counted as denied, never as failed", () => {
@@ -41,8 +41,11 @@ test("activity counts distinct files without hiding other calls", () => {
   const file = (id: string, summary: string, name = "read") => ({ ...tool(id, "complete", name), summary });
   const reads = [file("1", "Menu.tsx"), file("2", "./Menu.tsx")];
   const edits = [file("3", "Menu.tsx", "edit"), file("4", "Menu.tsx", "write")];
-  assert.equal(labelsForActivity([...reads, ...edits]), "Read 1 file · Changed 1 file");
-  assert.equal(labelsForActivity([...reads, file("5", "other/Menu.tsx"), ...edits, tool("run")]), "Ran 1 command · Read 2 files · 2 other actions");
+  assert.equal(labelsForActivity([...reads, ...edits]), "Edited 1 file · Read 1 file");
+  assert.equal(labelsForActivity([...reads, file("5", "other/Menu.tsx"), ...edits, tool("run")]), "Edited 1 file · Ran 1 command · Read 2 files");
+  const many = [...Array(6)].map((_, at) => tool(`run${at}`)).concat(["a.ts", "b.ts", "c.ts", "d.ts"].map(name => file(name, name, "edit")),
+    [...Array(2)].map((_, at) => tool(`todo${at}`, "complete", "todo")), reads);
+  assert.equal(labelsForActivity(many), "Edited 4 files · Ran 6 commands · Read 1 file · 2 other actions");
   assert.equal(labelsForActivity([file("1", "truncated…"), file("2", "truncated…")]), "Read 2 files");
   assert.equal(labelsForActivity([tool("a"), tool("b")]), "Ran 2 commands");
 });
