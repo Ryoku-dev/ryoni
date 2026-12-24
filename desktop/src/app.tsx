@@ -665,6 +665,7 @@ export function App() {
   const openedTask = editor?.type === "task" ? workspace.tasks.find(item => item.id === editor.task.id) : undefined;
   const settingsPage = editor?.type === "settings" ? (
     <AppSettings welcome={() => showIntro("replay")} key={editor.visit ?? editor.section} workspace={workspace} close={closeEditor} project={ompProject} initialSection={editor.section}
+      openBotNotes={bot => setEditor({ type: "bot", bot, initialTab: "memory" })}
       credentialsChanged={() => setCredentialsChanged(true)} call={call} change={update => setWorkspace(state => ({ ...state, ...update(state) }))} />
   ) : editor?.type === "bot" && !workspace.bots.some(item => item.id === editor.bot.id) ? (
     <NewBotDialog bot={editor.bot} firstDraft={editor.firstDraft} scheduling={!!editor.schedule} roster={workspace.bots} inherited={workspace.preferences.sharedModel} call={call} close={closeEditor} save={saveBot} />

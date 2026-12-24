@@ -4,7 +4,7 @@ import { PlayIcon } from "@phosphor-icons/react";
 import { lazy, Suspense, useState } from "react";
 import type { EngineCall } from "../engine-api";
 import { HarnessSettings } from "../harness/harness-settings";
-import { SharedNotes } from "./shared-notes";
+import { MemorySettings } from "./memory-settings";
 import { ProviderConnections } from "./provider-connections";
 import { VoiceSettings } from "./voice-settings";
 import { OniHelperSettings } from "./oni-helper-settings";
@@ -46,13 +46,14 @@ const ompTabs: Partial<Record<string, string>> = { credentials: "accounts", omp:
 
 type AppPreferences = Pick<Workspace, "theme" | "preferences" | "ryokuDefaults" | "ryokuInvite">;
 
-export function AppSettings({ welcome, workspace, close, change, call, project, credentialsChanged, initialSection }: {
+export function AppSettings({ welcome, workspace, close, change, call, project, credentialsChanged, initialSection, openBotNotes }: {
   workspace: AppPreferences & Pick<Workspace, "bots" | "ompProjects" | "hiddenOmpProjects">;
   welcome: () => void;
   close: () => void;
   call: EngineCall;
   project?: string;
   initialSection?: string;
+  openBotNotes?: (bot: Workspace["bots"][number]) => void;
   credentialsChanged: () => void;
   change: (update: (value: AppPreferences) => AppPreferences) => void;
 }) {
@@ -197,7 +198,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         <TabsContent value="code-search" className="settings-fields"><ProwlSettings call={call} project={project} enabled={workspace.preferences.prowlEnabled !== false}
           change={prowlEnabled => change(value => ({ ...value, preferences: { ...value.preferences, prowlEnabled } }))} /></TabsContent>
         <TabsContent value="skills" className="settings-fields"><OmpSkillsPanel call={call} cwd={project} /></TabsContent>
-        <TabsContent value="memory" className="settings-fields"><SharedNotes call={call} project={project} /></TabsContent>
+        <TabsContent value="memory" className="settings-fields"><MemorySettings call={call} project={project} projects={workspace.ompProjects}
+          bots={workspace.bots} openBot={openBotNotes} /></TabsContent>
       </Suspense>
     </SettingsPage>
   );

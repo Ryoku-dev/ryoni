@@ -15,7 +15,7 @@ const fixture = `
   import "./src/styles.css";
   // loadFile encodes the query, so a deep link like "general#privacy-keys" arrives escaped.
   const [section, mode] = decodeURIComponent(location.search.slice(1)).split("&");
-  // "fail" answers the shared notes read with an error, the way a restarting engine does.
+  // "fail" answers the notes read with an error, the way a restarting engine does.
   const deletedAt = Date.now();
   let trash = [
     { id: "garden", title: "New conversation", draftPreview: "Plan the beds", cwd: "/workspace/garden", deletedAt, own: true },
@@ -215,11 +215,11 @@ test("Settings keeps navigation light and opens search results and legacy links"
       // Notes that failed to read stay an error the owner can act on, not a loader.
       await win.loadFile(__dirname + '/index.html', { search: 'memory&fail' });
       await wait(300);
-      const failed = await read(() => document.querySelector('.shared-notes [role=alert]')?.textContent ?? null);
-      await read(() => [...document.querySelectorAll('.shared-notes-scope button')].at(-1)?.click());
+      const failed = await read(() => document.querySelector('.memory-page [role=alert]')?.textContent ?? null);
+      await read(() => document.querySelector('.memory-page button')?.click());
       await wait(350);
       const notes = { failed, ...await read(() => ({
-        alert: document.querySelector('.shared-notes [role=alert]')?.textContent ?? null,
+        alert: document.querySelector('.memory-page [role=alert]')?.textContent ?? null,
         skeleton: !!document.querySelector('.settings-page-content .settings-skeleton'),
       })) };
       await win.loadFile(__dirname + '/index.html', { search: 'chat' });
@@ -340,8 +340,8 @@ test("Settings keeps navigation light and opens search results and legacy links"
   assert.match(privacy.text, /DuckDuckGo, then Exa/);
   // Notes that failed to read stay an error the owner can act on, not a loader.
   assert.deepEqual(focused, { pressed: true, inPage: true, pulsed: true });
-  assert.deepEqual(notes, { failed: "Could not read the shared notes.",
-    alert: "Could not read the shared notes.", skeleton: false });
+  assert.deepEqual(notes, { failed: "Could not read what Ryoni remembers.",
+    alert: "Could not read what Ryoni remembers.", skeleton: false });
   assert.equal(prompt.actions, 0, "Delete now asks before contacting the engine");
   assert.match(prompt.text, /Delete “Plan the beds” for good\?\s+This cannot be undone\./);
   assert.equal(prompt.focus, "Cancel");

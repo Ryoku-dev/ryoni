@@ -49,7 +49,7 @@ export type LearningRequest =
   | { op: "learning-now"; chatId: string }
   | ({ op: "learning-skill-read" | "learning-skill-archive" | "learning-skill-restore" | "learning-skill-delete" } & SkillRef)
   | ({ op: "learning-skill-save"; body: string; description?: string; expected?: string } & SkillRef)
-  /** Chat notes and project journals, which the shared notes page does not list. */
+  /** Chat notes and project journals, which `shared-memory` does not list. */
   | { op: "learning-notes" }
   | { op: "learning-notes-save"; store: "chat" | "journal"; cwd?: string; text: string; expected?: string };
 
