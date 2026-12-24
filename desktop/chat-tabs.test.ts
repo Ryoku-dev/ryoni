@@ -10,6 +10,8 @@ import { harnessGroups, runningIn, builtInLabel, installedLabel } from "./src/ha
 import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-start";
 import { ChatWelcome } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
+import { GoalRow, goalState } from "./src/components/chat/goal";
+import { useChatTasks } from "./src/components/chat-tasks";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
@@ -74,8 +76,8 @@ test("the Chat welcome is a general assistant's and mentions no project or code"
 });
 
 test("/compact is offered on Ryoni only", () => {
-  assert.ok(matchCommands([], "/compact", true, false, true).some(item => item.name === "compact"));
-  assert.ok(!matchCommands([], "/compact", true, false, false).some(item => item.name === "compact"));
+  assert.ok(matchCommands([], "/compact", false, true).some(item => item.name === "compact"));
+  assert.ok(!matchCommands([], "/compact", false, false).some(item => item.name === "compact"));
 });
 
 test("Ryoni is built in and first; other agents say where they run", () => {
@@ -86,4 +88,41 @@ test("Ryoni is built in and first; other agents say where they run", () => {
   assert.equal(installedLabel, "Installed on this computer");
   assert.equal(runningIn("ryoni"), undefined);
   assert.match(runningIn("claude") ?? "", /^Running in Claude/u);
+});
+
+test("/goal says what it does in every harness, and takes a budget", () => {
+  const goal = matchCommands([], "/goal").find(item => item.name === "goal");
+  assert.equal(goal?.description, "Keep this chat working until a goal is done");
+  assert.equal(matchCommands([], "/goal set")[0].input?.hint, "[--budget tokens] <objective>");
+});
+
+test("the goal row says what is going on and offers the one thing to do about it", () => {
+  const goal = { id: "g", objective: "Build <the> parser", status: "active" as const, tokensUsed: 1200, round: 3 };
+  const html = (change: object = {}, asking = false) => renderToStaticMarkup(createElement(GoalRow, { goal: { ...goal, ...change }, asking, disabled: false, action() {} }));
+  assert.match(html(), /Working · round 3[\s\S]*aria-label="Pause goal"[\s\S]*aria-label="Clear goal"/u);
+  assert.doesNotMatch(html(), /tokens|Resume goal/u, "tokens are only shown with a budget");
+  assert.match(html({}, true), /data-waiting="true"[\s\S]*Waiting for you/u);
+  assert.match(html({ status: "paused" }), /Paused[\s\S]*aria-label="Resume goal"/u);
+  assert.match(html({ status: "paused", waiting: true, reason: "The name of the site" }), /Waiting for you[\s\S]*The name of the site/u);
+  assert.match(html({ status: "budget-limited", tokenBudget: 1000 }), /Budget reached[\s\S]*Resume goal[\s\S]*1,200 of 1,000 tokens used/u);
+  assert.equal(goalState({ ...goal, retryAt: 10_000 }, false, 0), "Trying again soon");
+  assert.match(goalState({ ...goal, retryAt: 600_000 }, false, 0), /^Trying again at /u);
+  assert.equal(goalState({ ...goal, retryAt: 10_000 }, false, 20_000), "Working · round 3");
+});
+
+test("work in a chat can be deleted at every stage, with one control", () => {
+  const task = (stage: string, flow: object = {}) => ({ id: "t", botId: "scout", title: "Fix the bar", status: "todo", action: "prompt",
+    flow: { stage, goal: true, request: "Fix the bar", sourceChat: "ryoni://chat/one", tries: 0, log: [{ at: 1, kind: "created" }], ...flow } });
+  function Cards({ row, inline }: { row: unknown; inline: boolean }) {
+    return useChatTasks({ inline, sourceChat: "ryoni://chat/one", tasks: [row], roster: [], approvals: [], threads: [], draft: "", autoReply: false,
+      call: async () => undefined, open() {}, quote() {}, returnToChat() {} } as never).assignments;
+  }
+  for (const inline of [true, false]) for (const row of [...["assign", "ready", "work", "check", "parts", "ask", "held", "done"].map(stage => task(stage)),
+    task("ask", { log: [{ at: 1, kind: "failed", text: "It broke." }] }), task("done", { report: "All fixed." })]) {
+    const html = renderToStaticMarkup(createElement(Cards, { row, inline }));
+    // A finished report leaves the chat only. Everything else is gone for good.
+    const kept = "report" in row.flow, label = kept ? /aria-label="Remove Fix the bar from this chat"/gu : /aria-label="Delete Fix the bar"/gu;
+    assert.equal(html.match(label)?.length, 1, row.flow.stage);
+    assert.equal(html.match(/Delete Fix|Remove Fix|Dismiss/gu)?.length, 1, "one control, not two");
+  }
 });

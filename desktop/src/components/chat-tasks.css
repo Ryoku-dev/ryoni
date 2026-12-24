@@ -8,6 +8,7 @@
 .chat-task { min-width: 0; padding: 4px 8px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line); }
 .chat-task-head, .chat-task-summary, .chat-task-controls, .chat-task-peek, .task-reply-box > div, .chat-task-parts { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .chat-task-summary { flex: 1; gap: 9px; padding: 4px; text-align: start; border-radius: var(--control-radius); }
+.chat-task-controls > span { font-size: 12px; white-space: nowrap; }
 .chat-task-summary:hover, .chat-task-peek:hover, .chat-task-parts button:hover { background: var(--hover); }
 .chat-task-summary > svg, .chat-task-peek > svg { flex: none; color: var(--muted); }
 .chat-task .bot-portrait { --portrait-size: 30px; }

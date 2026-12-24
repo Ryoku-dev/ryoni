@@ -5,6 +5,7 @@ import { ryoniChatLink, type RyoniLaunchTarget } from "../../chat-links-api";
 import { useExit } from "../../lib/use-exit";
 import { withBotActivity } from "../../lib/task-view";
 import { useChatTasks } from "../chat-tasks";
+import { GoalRow } from "./goal";
 import { ChatComposerInput, type ComposerInputHandle } from "../chat-composer-input";
 import { ChatAccessMenu, type ChatAccessChoice } from "../chat-access-menu";
 import { maxChatImages } from "../../chat-images-api";
@@ -37,7 +38,7 @@ import { chatMatchesProject, OmpProjectSidebar, visibleProjects } from "../proje
 import { OmpProjectMenu, type ProjectScope } from "../projects/project-menu";
 import { defaultAutoSettleDays, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity, type OmpThreadState } from "../../chat/thread-state";
 import { Tooltip } from "../../ui/tooltip";
-import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpSavedResponse, WorkedFor, OutsideFold, StoppedTurn } from "./transcript";
+import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpAnswerBody, OmpSavedResponse, WorkedFor, OutsideFold, StoppedTurn } from "./transcript";
 import { folderReplies, foldTurns } from "../../lib/turn-fold";
 import { cardChanges, changesBy } from "../../lib/turn-changes";
 import { AnswerSelection, FindInChat, withQuote } from "../chat-reading";
@@ -307,7 +308,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   // A lone "/" only opens the command menu, so the send button stays off until there is more.
   const canSend = hasMessage && (draft.trim() !== "/" || !!attachments.length);
   const canQueue = queueReady && !!draft.trim();
-  const commands = commandsOpen ? matchCommands(detail?.commands ?? [], draft.startsWith("/") ? draft : "/", harness === "omp", composing, harness === "ryoni") : [];
+  const commands = commandsOpen ? matchCommands(detail?.commands ?? [], draft.startsWith("/") ? draft : "/", composing, harness === "ryoni") : [];
 
   const refresh = useCallback(async (force = false, quiet = false) => {
     const request = ++catalogRequest.current;
@@ -915,17 +916,15 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const goalPrompt = detail?.goal?.objective ?? currentGoal?.flow.request;
   async function startGoal(objective: string, budget?: number) {
     if (commandLock.current || composing && (!nextChat.ready || !chats || creatingChat.current)) return false;
-    if (harness !== "omp" && budget !== undefined) {
-      setError("Token budgets are available for OMP goals. Remove --budget to start a monitored bot goal.");
-      return false;
-    }
     commandLock.current = true;
     setCommandPending(true);
     setError("");
+    // /goal goes out as a message, so what is attached to the box goes with it. OMP takes the words alone.
+    const attached = harness !== "omp" && !intent && (attachments.length || mentions.selected.length) ? { images: attachments, mentions: mentions.selected } : undefined;
     try {
       const chat = composing ? (await nextChat.start(activeProject))?.ompNewChat : current;
       if (!chat) { setError("Could not open the goal’s conversation. Your draft is still here."); return false; }
-      const response = await call({ op: "omp-chat-goal", chatId: chat.id, action: "create", objective, budget, botId: intent?.botId || undefined });
+      const response = await call({ op: "omp-chat-goal", chatId: chat.id, action: "create", objective, budget, botId: intent?.botId || undefined, ...attached });
       const started = !!(response?.taskId || response?.ompChat);
       if (!started) {
         setError("Could not start the goal. Check the selected bot and project, then try again.");
@@ -941,6 +940,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
         if (response?.ompChat) setDetail(response.ompChat);
         setChats(list => list?.map(item => item.id === entry.id ? entry : item));
       }
+      if (attached) { mentions.clear(); imageDraft.remove(attached.images.map(image => image.id)); }
+      setStopped(undefined);
       follow.current = true;
       return true;
     } finally {
@@ -951,6 +952,13 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
 
   async function setGoal(action: GoalAction, objective?: string, budget?: number) {
     if (action === "create") return !!objective && startGoal(objective, budget);
+    if (harness !== "omp" && detail?.goal) {
+      if (action === "get") return true;
+      // The work stops with the goal, and what was queued comes back into the box.
+      if (detail.goal.status === "active" && (action === "pause" || action === "drop")) { await stopCurrentTurn(action === "drop"); return true; }
+      setStopped(undefined);
+      return submitCommand({ op: "omp-chat-goal", chatId: selected, action }, "Could not update the goal. Try again.");
+    }
     if (harness !== "omp") {
       if (!currentGoal) { setNotice("This conversation has no active goal."); return true; }
       if (action === "get") { bots.openTask(currentGoal); return true; }
@@ -1017,7 +1025,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     const keyword = argument.toLowerCase() === "clear" ? "drop" : argument.toLowerCase();
     if (!argument || keyword === "show" || keyword === "status") {
       if (!argument && !detail?.goal && !currentGoal) draftGoal();
-      else if (harness !== "omp") await setGoal("get");
+      else if (harness !== "omp" && !detail?.goal) await setGoal("get");
       else {
         await setGoal("get");
         setDetailsChoice(true);
@@ -1281,13 +1289,13 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     await sendPlain(message.text);
   }
 
-  async function stopCurrentTurn() {
+  async function stopCurrentTurn(clearGoal = false) {
     if (stopLock.current || queueLock.current) return;
     stopLock.current = true;
     setStopping(true);
     setError("");
     try {
-      const response = await call({ op: "omp-cancel", chatId: selected });
+      const response = await call(clearGoal ? { op: "omp-chat-goal", chatId: selected, action: "drop" } : { op: "omp-cancel", chatId: selected });
       if (response?.ompChat && selectedId.current === selected) {
         setWire(undefined);
         setDetail(response.ompChat);
@@ -1547,6 +1555,10 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                   {message.skill && <SentSkill {...message.skill} />}<SentReferences references={message.references} /><SentChatImages images={message.images} chatId={selected} />{message.text && <PromptText text={message.text} />}
                 </div><PromptActions at={message.at} text={message.text} reuse={appendToDraft} edit={rewindable(message) ? () => void editAndResend(message) : undefined}
                   reference={message.promptId ? { kind: "omp", id: selected, prompt: message.promptId } : undefined} /></div>;
+                if (message.goalDone) return <details className="omp-goal-done" key={row.key}>
+                    <summary><Target size={13} aria-hidden="true" /><span>{message.text}</span><ChevronDown size={12} className="omp-result-chevron" /></summary>
+                    <p>{message.goalDone.objective}</p><OmpAnswerBody text={message.goalDone.evidence} />
+                  </details>;
                 if (message.role === "event") return <details className="omp-command-result" key={row.key} open={message.text.length < 300 || undefined}>
                     <summary><HarnessMark harness={harness} size={12} /><span>{message.text.split("\n")[0].slice(0, 110)}</span>
                       {message.text.includes("\n") && <ChevronDown size={12} className="omp-result-chevron" />}
@@ -1568,7 +1580,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               {queuedUser && <div className="user-message" aria-live="polite"><div className="user-bubble">
                 <SentChatImages images={detail?.queuedImages} chatId={selected} />{detail?.queued && <PromptText text={detail.queued} />}
               </div></div>}
-              {!historyRows && !busy && !waiting && stopped === selected && <StoppedTurn onContinue={() => void sendPlain("Continue")} />}
+              {!historyRows && !busy && !waiting && stopped === selected && !(harness !== "omp" && detail?.goal) && <StoppedTurn onContinue={() => void sendPlain("Continue")} />}
               {!historyRows && showLive && <OmpLiveResponse output={liveOutput} name={harnessName} chatId={selected} />}
               {!historyRows && (busy || waiting) && <div className="omp-live-footer">{(busy || waiting) && <LiveTurnStatus key={selected} waiting={waiting}
               output={stopping ? { busy: true, status: `Stopping ${harnessName}` } : liveOutput ?? { busy: true, status: sending ? "Sending message" : "Waiting for model output" }} />}</div>}
@@ -1630,6 +1642,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             {!showAssignment && !intent && assignments}
             {commandsOpen && <OmpCommands commands={commands} pick={selectCommand} cursor={cursor} setCursor={setCursor} />}
             {replyBox}
+            {!composing && harness !== "omp" && detail?.goal && <GoalRow goal={detail.goal} asking={!!waiting} disabled={stopping || commandPending} action={action => void setGoal(action)} />}
             <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
               {!!detail?.queuedMessages?.length && <OmpQueueList messages={detail.queuedMessages} pending={queuePending || stopping}
                 force={busy && detail.connected ? () => void queue("force_queue") : undefined}
@@ -1642,7 +1655,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 <Target size={14} /><span>New goal</span>
                 {harness !== "omp" && <ChoiceSelect compact aria-label="Bot for this goal" value={intent.botId ?? ""}
                   onValueChange={botId => setIntent({ ...intent, botId })}>
-                  <option value="">Choose automatically</option>
+                  <option value="">This chat</option>
                   {bots.workspace.bots.filter(takesTasks).map(bot =>
                     <option key={bot.id} value={bot.id} disabled={bot.paused}>{bot.name}{bot.paused ? " · Paused" : ""}</option>)}
                 </ChoiceSelect>}
@@ -1656,7 +1669,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 placeholder={intent ? "What should the finished result look like?" : composing ? chatTab ? "Ask anything, @ for context, / for commands" : "Describe a task, @ for context, / for commands" : chatTab ? "Reply, or type / for commands" : "Ask for changes, or type / for commands"}
                 onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret}
                 onChange={value => {
-                  updateDraft(value); setCommandsOpen(!intent && /^\/[^\s]*(?: [^\s]*)?$/.test(value) && (value.trim() === "/" || matchCommands(detail?.commands ?? [], value, harness === "omp", composing, harness === "ryoni").length > 0)); setCursor(0); setModelOpen(false);
+                  updateDraft(value); setCommandsOpen(!intent && /^\/[^\s]*(?: [^\s]*)?$/.test(value) && (value.trim() === "/" || matchCommands(detail?.commands ?? [], value, composing, harness === "ryoni").length > 0)); setCursor(0); setModelOpen(false);
                 }} onKeyDown={composerKeys} onPaste={(event, selection) => {
                   return (!intent && imageDraft.paste(event)) || mentions.paste(event, selection) || comfort.paste(event);
                 }} />

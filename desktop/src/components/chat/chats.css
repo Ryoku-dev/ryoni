@@ -133,6 +133,19 @@
 .omp-copy-row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 
+.omp-goal-row { display: flex; flex-wrap: wrap; align-items: center; column-gap: 7px; margin-block-end: 6px; padding: 3px 5px 3px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--muted); font-size: 12px; line-height: 1.45; }
+.omp-goal-row > svg { flex: none; }
+.omp-goal-row > button { flex: none; }
+.omp-goal-row > .omp-goal-text { flex: 1 1 0; min-width: 0; padding-block: 3px; overflow: hidden; color: var(--ink); text-align: start; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--control-radius); }
+.omp-goal-row > .omp-goal-text[aria-expanded=true] { max-height: 30vh; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.omp-goal-row > small { flex: none; font-size: 12px; }
+.omp-goal-row[data-waiting] > small { color: var(--warning); }
+.omp-goal-row > p { flex-basis: 100%; min-width: 0; margin: 0; padding: 0 5px 4px 21px; overflow-wrap: anywhere; }
+.omp-goal-done { color: var(--muted); font-size: 12px; }
+.omp-goal-done summary { display: inline-flex; align-items: center; gap: 6px; list-style: none; cursor: pointer; border-radius: var(--control-radius); }
+.omp-goal-done summary::-webkit-details-marker { display: none; }
+.omp-goal-done[open] .omp-result-chevron { rotate: 180deg; }
+.omp-goal-done > p { margin-block: 6px; color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
 .omp-composer-intent { align-self: stretch; min-height: 25px; display: flex; align-items: center; gap: 6px; border-bottom: 1px solid var(--line); padding: 2px 5px 2px 8px; color: var(--muted); font-size: 11px; font-weight: 570; }
 .omp-composer-intent > span { flex: 1; }
 

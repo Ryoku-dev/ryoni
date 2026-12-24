@@ -8,7 +8,7 @@ export const desktopCommands = [
   { name: "resume", description: "Find a saved conversation" },
   { name: "fork", description: "Continue a copy of this conversation" },
   { name: "btw", description: "Ask a side question here", input: { hint: "[question]" } },
-  { name: "goal", description: "Set or manage the conversation’s goal", input: { hint: "[objective]" }, subcommands: [
+  { name: "goal", description: "Keep this chat working until a goal is done", input: { hint: "[objective]" }, subcommands: [
     { name: "set", description: "Set an objective and start working", usage: "[--budget tokens] <objective>" },
     { name: "show", description: "Show the current goal" },
     { name: "pause", description: "Pause the current goal" },
@@ -38,19 +38,13 @@ export const desktopCommands = [
 // These commands work before there is a session for the conversation.
 export const draftCommands = new Set(["goal", "help", "new", "resume", "harness", "model", "effort", "login", "logout", "settings", "skills", "hotkeys"]);
 
-/** OMP handles token budgets directly. Other harnesses use monitored bot work. */
-export function matchCommands(commands: OmpCommand[], text: string, omp = true, draft = false, ryoni = false) {
+export function matchCommands(commands: OmpCommand[], text: string, draft = false, ryoni = false) {
   const query = text.trimStart().slice(1).toLowerCase();
   const all = new Map(commands.map(command => [command.name, command]));
   for (const command of desktopCommands) {
     if (draft && !draftCommands.has(command.name)) continue;
     // Shortening uses Ryoni's own compact call, which other agents do not have here.
     if (command.name === "compact" && !ryoni) continue;
-    if (command.name === "goal" && !omp) {
-      all.set(command.name, { ...command, description: "Start a goal and follow the bots here",
-        subcommands: command.subcommands?.map(item => item.name === "set" ? { ...item, usage: "<objective>" } : item) });
-      continue;
-    }
     const native = all.get(command.name);
     all.set(command.name, { ...command, ...native, aliases: [...new Set([...(command.aliases ?? []), ...(native?.aliases ?? [])])] });
   }

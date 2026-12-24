@@ -1,6 +1,6 @@
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckCircleIcon, PauseIcon, PlayIcon, QuotesIcon, TargetIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckCircleIcon, PauseIcon, PlayIcon, QuotesIcon, TargetIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
-import { useRecoverableDraft } from "../chat-recovery";
+import { useRecoverableDraft, writeRecovery } from "../chat-recovery";
 import { projectCitation } from "../chat/transcript-api";
 import { PromptText } from "./prompt-actions";
 import type { ConversationApproval } from "../conversation-tools-api";
@@ -134,6 +134,7 @@ function TaskCard({ inline, card, roster, threads, openBotFile, live, approvals,
 }) {
   const [expanded, setExpanded] = useState(false);
   const [pending, setPending] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const { task, parts, focus, approval } = card;
   const stage = approval ? "ask" : focus.flow.stage;
   const paused = stage === "held";
@@ -154,8 +155,15 @@ function TaskCard({ inline, card, roster, threads, openBotFile, live, approvals,
     if (pending) return;
     setPending(true);
     try {
-      await call(request);
+      return await call(request);
     } finally { setPending(false); }
+  }
+  // Every card can go. A finished report is taken out of the chat only, so it can still be read in Work history.
+  const running = !done && !paused && (approval || stage !== "ask");
+  async function remove() {
+    setConfirming(false);
+    if (report) { await submit({ op: "task-seen", taskId: task.id, hideFromChat: true }); return; }
+    if (await submit({ op: "task-delete", taskId: task.id })) for (const row of [task, ...parts]) writeRecovery("draft.task-" + row.id, null);
   }
   return <>
     {inline && <div className="user-message"><div className="user-bubble omp-goal-prompt">
@@ -170,7 +178,11 @@ function TaskCard({ inline, card, roster, threads, openBotFile, live, approvals,
           <span><strong>{inline ? bot?.id && bot.id !== controllerBotId ? bot.name : "Ryoni" : task.title}</strong><small role="status">{done && <CheckCircleIcon weight="fill" />} {label}</small></span>
           <ArrowSquareOutIcon size={14} />
         </button>
-        <div className="chat-task-controls">
+        {confirming ? <div className="chat-task-controls" role="group" aria-label="Delete this work">
+          <span>Stop and delete it?</span>
+          <Button type="button" size="xs" variant="ghost-muted" autoFocus onClick={() => setConfirming(false)}>Keep</Button>
+          <Button type="button" size="xs" variant="destructive-outline" disabled={pending} onClick={() => void remove()}>Delete</Button>
+        </div> : <div className="chat-task-controls">
           {approval ? <Button type="button" size="xs" onClick={() => open(focus)}>Review</Button>
             : paused ? <Button type="button" size="xs" variant="outline" disabled={pending}
               onClick={() => void submit({ op: "task-resume", taskId: focus.id })}><PlayIcon />Resume</Button>
@@ -179,9 +191,9 @@ function TaskCard({ inline, card, roster, threads, openBotFile, live, approvals,
           {excerpt && <Button type="button" size="xs" variant="outline" aria-label="Quote task result" disabled={included}
             title={report.length > quoteLimit ? "Add the first 4,000 characters to the draft" : "Add the report to the draft"}
             onClick={() => quote(excerpt)}><QuotesIcon />{included ? "In draft" : report.length > quoteLimit ? "Quote excerpt" : "Quote result"}</Button>}
-          {done && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Dismiss task result" disabled={pending}
-            title="Keep the report in work history" onClick={() => void submit({ op: "task-seen", taskId: task.id, hideFromChat: true })}><XIcon /></Button>}
-        </div>
+          <Button type="button" size="icon-xs" variant="ghost-muted" aria-label={report ? `Remove ${task.title} from this chat` : `Delete ${task.title}`} disabled={pending}
+            title={report ? "Remove from this chat. The report stays in Work history." : "Delete"} onClick={() => { if (running) setConfirming(true); else void remove(); }}><TrashIcon /></Button>
+        </div>}
       </div>
       {report && !inline && <button type="button" className="chat-task-peek" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
         <span>{expanded ? "Hide report" : plain(report.slice(0, 500)) || "Read report"}</span><CaretDownIcon size={14} />

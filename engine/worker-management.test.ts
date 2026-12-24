@@ -398,3 +398,31 @@ test("Controller manages workers on Ryoni with OMP missing", async t => {
     assert.doesNotMatch(JSON.stringify(roster), /Synthetic startup|changelog|Review formatting/);
   });
 });
+
+test("work in a chat can be deleted at every stage: it stops first and never comes back", async () => {
+  const { openTaskFlow } = await import("./src/task-flow-runtime");
+  const { startBotLive } = await import("./src/bot-live");
+  const { createFlow, flowTask, moveFlow } = await import("./src/task-flow");
+  const { initialWorkspace } = await import("../desktop/test-workspace");
+  const { withBotActivity } = await import("../desktop/src/lib/task-view");
+  const { stageLabels } = await import("../desktop/src/task-flow-api");
+  const chat = "sample-chat";
+  for (const stage of [...Object.keys(stageLabels), "failed"] as (keyof typeof stageLabels | "failed")[]) for (const goal of [true, false]) {
+    const made = createFlow({ ...initialWorkspace(), tasks: [] }, { text: "Sort the notes", sourceChat: "ryoni://chat/" + chat, goal });
+    const running = stage === "work" ? { at: Date.now(), threadId: `turn-${goal}` } : undefined;
+    let workspace = { ...made.workspace, tasks: [
+      { ...moveFlow(flowTask(made.workspace, made.result), stage === "failed" ? "ask" : stage, {}, ...(stage === "failed" ? [{ kind: "failed" as const, text: "It broke." }] : [])), running },
+      { ...moveFlow(flowTask(made.workspace, made.result), "held", { parentId: made.result, sourceChat: undefined }), id: "a-part" }] } as import("../desktop/src/model").Workspace;
+    const store = { read: () => ({ revision: 1, workspace }), onChange: () => () => {},
+      write: async (change: (state: { workspace: typeof workspace }) => { workspace?: typeof workspace; result: unknown }) => { const next = change({ workspace }); if (next.workspace) workspace = next.workspace; return next.result; } };
+    const turn = startBotLive(running?.threadId ?? `flow-${made.result}`);
+    const flows = openTaskFlow(store as never, new Set(), async () => { throw new Error("nothing may start"); });
+    await flows.handle({ op: "task-delete", taskId: made.result });
+    assert.deepEqual(workspace.tasks, [], `${stage} is gone with its parts`);
+    assert.ok(turn.signal.aborted, `${stage} stops`);
+    const late = flows.report(workspace, made.result, { text: "Sorted anyway." });
+    assert.deepEqual(late.tasks, [], "an answer that comes in late brings nothing back");
+    assert.equal(withBotActivity({}, late, [])[chat], undefined);
+    turn.finish();
+  }
+});

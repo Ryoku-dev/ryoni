@@ -246,7 +246,8 @@ const fixture = String.raw`
       requests.shift();
     }
     if (request.op === "omp-dialog-answer" && dialogs[0]?.id === request.dialogId) dialogs.shift();
-    if (request.op === "omp-cancel") dialogs.splice(0);
+    if (request.op === "omp-cancel") { dialogs.splice(0); if (window.goal) window.goal = { ...window.goal, status: "paused" }; }
+    if (request.op === "task-delete") window.state = { ...window.state, tasks: window.state.tasks.filter(row => row.id !== request.taskId) };
     window.actions.push(request);
     if (request.op === "paste-file") return new Promise(resolve => {
       window.resolvePaste = () => resolve({ workspace: window.state, active: [], revision: window.actions.length, pastedFile: "/tmp/draft.txt" });
@@ -256,7 +257,7 @@ const fixture = String.raw`
     if (request.op === "draft") window.state = { ...window.state, threads: window.state.threads.map(thread =>
       thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
     const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
-      ompChats: shown(), ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, commands: [{ name: "review", description: "Review this project" }] },
+      ompChats: shown(), ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (request.op === "omp-prompt-history") return { ...result, ompPromptHistory: messages.map(row => ({ ...row, promptId: request.prompt })) };
     if (request.op === "omp-chat-activity" && view === "project-ask") return { ...result, ompChatActivity: { [settled.id]: { attention: true } } };
@@ -357,6 +358,12 @@ const fixture = String.raw`
         flow: { ...row.flow, stage, question: undefined, log: request.op === "task-answer" ? [...row.flow.log,
           { at: Date.now(), kind: "answered", text: request.text }] : row.flow.log } } : row) };
       return { ...result, workspace: window.state, taskId: request.taskId };
+    }
+    // A goal runs in the chat itself. Only one handed to a bot becomes a card.
+    if (request.op === "omp-chat-goal" && !request.botId) {
+      window.goal = request.action === "create" ? { id: "goal", objective: request.objective, status: "active", tokensUsed: 0, round: 1 }
+        : request.action === "drop" ? undefined : { ...window.goal, status: request.action === "pause" ? "paused" : "active" };
+      return { ...result, ompChat: { ...result.ompChat, goal: window.goal } };
     }
     if (request.op === "omp-chat-goal" && request.action === "create") {
       request = { op: "task-create", text: request.objective, goal: true, botId: request.botId, sourceChat: "ryoni://chat/" + request.chatId };
@@ -1489,6 +1496,48 @@ async function check(capture) {
     assert.ok(await read(() => !window.actions.some(action => action.op === "omp-send")));
   }
 
+  /** "This chat" is what a goal gets unless the owner picks a bot. */
+  async function chooseBot() {
+    const field = '[aria-label="Bot for this goal"]';
+    assert.equal(await read(s => document.querySelector(s).innerText.trim(), field), "This chat");
+    await read(s => { const el = document.querySelector(s); el.focus(); el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true })); }, field);
+    await find(".choice-select-option");
+    await read(() => [...document.querySelectorAll(".choice-select-option")].find(el => el.innerText.includes("Scout")).click());
+    await until(s => document.querySelector(s).innerText.trim() === "Scout", field);
+  }
+
+  async function goalHere() {
+    for (const [width, height] of [[1440, 900], [760, 900]]) for (const look of ["ryoku-dark", "ryoku-light"]) {
+      win.setContentSize(width, height);
+      await load("main," + look);
+      const name = state => `goal-${state}-${width}-${look}`;
+      const show = async (change, text) => {
+        await read(change => { window.goal = { id: "goal", objective: "Build the parser for the notes format, with tests for every heading, list and table, and run them until they all pass", status: "active", tokensUsed: 100, round: 3, ...change }; }, change);
+        await until(text => document.querySelector(".omp-goal-row")?.innerText.includes(text), text);
+        assert.ok(await read(() => { const row = document.querySelector(".omp-goal-row"); return row.scrollWidth <= row.clientWidth && row.getBoundingClientRect().height > 24; }), "nothing runs out of the row");
+      };
+      await show({}, "Working · round 3");
+      await picture(name("working"));
+      await show({ status: "paused", waiting: true, reason: "The name of the site" }, "The name of the site");
+      await picture(name("waiting"));
+      await show({ retryAt: Date.now() + 600_000, reason: "Ryoni reached its usage limit." }, "Trying again at");
+      await picture(name("retry"));
+      await show({ status: "budget-limited", tokenBudget: 90 }, "Budget reached");
+      await picture(name("budget"));
+      await show({ status: "paused" }, "Paused");
+      await click(".omp-goal-text");
+      await picture(name("paused-open"));
+      await click('[aria-label="Resume goal"]');
+      await until(() => document.querySelector(".omp-goal-row")?.innerText.includes("Working"));
+      await click('.omp-goal-row [aria-label="Pause goal"]');
+      await until(() => document.querySelector(".omp-goal-row")?.innerText.includes("Paused"));
+      assert.ok(await read(() => !document.querySelector(".omp-stopped-turn")), "the row already offers Resume");
+      await click('.omp-goal-row [aria-label="Clear goal"]');
+      await until(() => !document.querySelector(".omp-goal-row"));
+      assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-cancel" || a.op === "omp-chat-goal").map(a => a.action ?? a.op)), ["resume", "omp-cancel", "drop"]);
+    }
+  }
+
   async function firstGoal() {
     win.setContentSize(1240, 800);
     await load("empty-goal,ryoku-dark");
@@ -1499,6 +1548,19 @@ async function check(capture) {
     });
     await until(() => !!document.querySelector('.composer-tools button[type=submit]:enabled'));
     await click('.composer-tools button[type=submit]');
+    // The goal stays in this chat: no bot, no card.
+    await find(".omp-goal-row");
+    assert.ok(await read(() => !document.querySelector(".chat-task") && !window.actions.some(a => a.op === "task-create")));
+    assert.match(await read(() => document.querySelector(".omp-goal-row").innerText), /Verify keyboard navigation[\s\S]*Working · round 1/);
+    await picture("goal-here");
+    await load("empty-goal,ryoku-dark");
+    await click('[aria-label="New goal"]');
+    await read(() => {
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "Verify keyboard navigation");
+    });
+    await chooseBot();
+    await click('[aria-label="Send"]');
     await find(".omp-goal-prompt");
     await find('[aria-label="Answer bot"]');
     const actions = await read(() => window.actions.filter(a => ["omp-chat-new", "omp-chat-goal", "omp-send"].includes(a.op)));
@@ -1941,7 +2003,7 @@ async function check(capture) {
     await click('.chat-task-question .chat-task-controls button:nth-of-type(2)');
     await find('[aria-label="Answer bot"]');
     await click('[aria-label="Return to chat"]');
-    await click(".chat-task-controls button");
+    await click(".chat-task-question .chat-task-controls button");
     await until(() => document.querySelector(".chat-task")?.innerText.includes("Working"));
     assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "Keep this thought");
     assert.deepEqual(await read(() => window.actions.filter(a => a.op.startsWith("task-")).map(a => [a.op, a.taskId])), [["task-resume", "failed-task"]]);
@@ -1989,6 +2051,7 @@ async function check(capture) {
       document.querySelector(".ProseMirror").focus();
       document.execCommand("insertText", false, "Review keyboard focus");
     });
+    await chooseBot();
     await picture("native-goal");
     await click('[aria-label="Set goal"]');
     await find('.chat-task [aria-label="Reply to Scout"]');
@@ -2156,7 +2219,7 @@ async function check(capture) {
     await click('[aria-label="Quote task result"]');
     await until(() => document.querySelector(".ProseMirror")?.textContent.includes("Next Tab goes"));
     assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /^Keep the original draft/);
-    await click('[aria-label="Dismiss task result"]');
+    await click('[aria-label="Remove Review the next Tab stop from this chat"]');
     await until(() => !document.querySelector(".chat-tasks"));
     assert.equal(await read(() => window.state.tasks.length), 1);
     assert.ok(await read(() => !window.actions.some(a => ["send", "omp-send"].includes(a.op))));
@@ -2693,6 +2756,8 @@ async function check(capture) {
   if (want("table")) await tableHeaders();
   if (want("attach")) await attachmentRemove();
   if (want("resend")) await resendAndRetry();
+  if (want("goals")) await goalHere();
+  if (process.env.RYONI_ONLY && want("goals")) { await firstGoal(); await nativeGoal(); await interruptedGoal(); await assignWork(); }
   if (process.env.RYONI_ONLY && want("stopped")) await stoppedNote();
   if (process.env.RYONI_ONLY) { app.exit(); return; }
   await firstDraft();
