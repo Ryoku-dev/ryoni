@@ -119,7 +119,9 @@ test("a chat that waits for its model says only that, with no work clock", () =>
   assert.match(held({}), /Working[^]*for 9m 37s[^]*No new output/);
   const dry = held({ retryAt: Date.now() + 600_000 });
   assert.match(dry, /Waiting for the model\. Trying again at \d/);
-  assert.doesNotMatch(dry + held({ output: { busy: true, status: "Waiting for the model, back at 14:32", updatedAt: 1 } }), /Working|No new output/);
+  assert.doesNotMatch(dry, /Working|No new output/);
+  assert.doesNotMatch(dry, /Try now/, "a bot's chat has nothing to press");
+  assert.match(held({ retryAt: Date.now() + 600_000, tryNow() {} }), /<button[^>]*>Try now<\/button>/);
 });
 
 test("the browser names the host in action and live status text", () => {

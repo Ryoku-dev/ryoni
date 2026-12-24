@@ -670,7 +670,8 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   await waitFor(() => chat.harness.told.length);
   chat.work();
   await limited("429 rate limit, try again in 0.02s");
-  assert.match(String(shown().at(-1)), /^Waiting for the model, back at \d\d:\d\d$/);
+  assert.equal(shown().at(-1), "Waiting for the model");
+  assert.ok(Number(chat.frames.findLast(frame => frame.type === "notice")!.retryAt) >= Date.now() - 1000, "the window writes the time its own way");
   assert.equal((await chat.client.request<{ isStreaming: boolean }>("get_state")).isStreaming, true, "Stop stays there");
   await waitFor(() => chat.harness.told.length === 2, "it did not go on");
   assert.equal(shown().at(-1), undefined, "the wait is over");
@@ -702,6 +703,51 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   chat.harness.events.end({ error: "429 Too Many Requests" });
   await unknown;
   await chat.client.close();
+});
+
+test("a guessed end is looked at again within minutes, by another chat's answer or by Try now, and a told time is kept", async t => {
+  const { goalWaits } = await import("./src/harness/goal"), waits = goalWaits.limits;
+  t.after(() => { goalWaits.limits = waits; });
+  const at = (chat: Awaited<ReturnType<typeof goalChat>>) => Number(chat.frames.findLast(frame => frame.type === "notice")?.retryAt) - Date.now();
+  const limited = async (chat: Awaited<ReturnType<typeof goalChat>>, error: string) => {
+    const before = chat.frames.filter(frame => frame.type === "notice" && frame.retryAt).length;
+    chat.harness.events.end({ error });
+    await waitFor(() => chat.frames.filter(frame => frame.type === "notice" && frame.retryAt).length > before, "it did not wait");
+  };
+  const guess = "No free provider could answer this chat. Kilo ran out of requests for now. Try again in about 60 minutes.";
+  const chat = await goalChat("guess-wait"), other = await goalChat("guess-other");
+  const turn = chat.client.turn("Rename the photos by date");
+  await waitFor(() => chat.harness.told.length);
+  const steps: number[] = [];
+  for (let count = 2; count < 9; count++) {
+    await limited(chat, guess);
+    steps.push(Math.round(at(chat) / 1000));
+    await chat.client.request("retry_now");
+    await waitFor(() => chat.harness.told.length === count, "Try now did not go on");
+  }
+  assert.ok(steps.every((step, index) => step <= 300 && step >= (steps[index - 1] ?? 1) - 1), `growing, and never over five minutes: ${steps}`);
+  await limited(chat, guess);
+  const answered = other.client.turn("Hello"); await waitFor(() => other.harness.told.length); other.harness.say("Hi."); await other.end(); await answered;
+  await waitFor(() => chat.harness.told.length === 9, "an answer from the same model did not wake it");
+  await limited(chat, "usage limit, try again in 60 minutes");
+  assert.ok(at(chat) > 59 * 60_000, "the provider's own time is kept");
+  const again = other.client.turn("Hello again"); await waitFor(() => other.harness.told.length === 2); await other.end(); await again;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(chat.harness.told.length, 9);
+  await chat.client.request("retry_now");
+  await waitFor(() => chat.harness.told.length === 10, "the owner can still try");
+  chat.harness.say("Renamed."); await chat.end(); await turn;
+  await chat.client.close();
+
+  const goal = await goalChat("guess-goal"), first = goal.start("Fetch the prices");
+  await waitFor(() => goal.harness.told.length);
+  await goal.end({ error: guess }); await first;
+  assert.ok((await goal.goal())!.retryAt! <= Date.now() + 300_000, "a goal does not sleep through it either");
+  const third = other.client.turn("Still there?"); await waitFor(() => other.harness.told.length === 3); await other.end(); await third;
+  await waitFor(() => goal.harness.told.length === 2, "the goal did not go on");
+  for (let round = 3; round < 13; round++) { await goal.end({ error: guess }); await goal.next(); }
+  assert.equal((await goal.goal())?.status, "active", "short tries do not use up the goal's patience");
+  await goal.client.close(); await other.client.close();
 });
 
 test("a message is never lost when the answer cannot start, and the next turn reads it", async () => {

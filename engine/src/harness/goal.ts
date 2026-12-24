@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { OmpGoal } from "../../../desktop/src/chat/chat-api";
-import { limitEnds, readableFailure } from "./process";
+import { limitEnds, limitGuessed, readableFailure } from "./process";
 import { text, type ToolResult } from "./adapter";
 import { refusesGoal } from "./ryoni/pace";
 import type { OfferedTool } from "./tool-server";
@@ -34,6 +34,8 @@ const roundsPerRun = 100;
 export const goalWaits = { limits: [5_000, 20_000, 60_000, 180_000, 600_000, 1_200_000], other: [5_000, 20_000] };
 /** How long a chat waits by itself for a limit whose end is known. */
 export const longestWait = 2 * 3_600_000;
+/** A guessed end is looked at again after growing steps, at most five minutes apart. A provider's own time is waited out. */
+export const guessWait = (tries: number) => Math.min(goalWaits.limits[Math.min(tries + 1, goalWaits.limits.length - 1)], 300_000);
 const passes = /rate.?limit|too many requests|quota|usage limit|\b429\b|overload|capacity|unavailable|busy|time(?:d)? ?out|connection|network|socket|econn|fetch failed|terminated|\b50\d\b/i;
 
 /** The objective is the owner's text. It may not close its own block and start giving orders. */
@@ -142,7 +144,8 @@ export function goalRunner(name: string, changed: () => void, store?: Omit<GoalS
       if (error !== undefined || aborted) {
         const waits = passes.test(error ?? "") ? goalWaits.limits : goalWaits.other, wait = waits[goal.failures], why = readableFailure(name, error);
         const end = limitEnds(error) ?? 0, now = Date.now();
-        if (wait === undefined) pause(why);
+        if (limitGuessed(error) && goal.failures < longestWait / 300_000) update({ ...goal, failures: goal.failures + 1, retryAt: now + guessWait(goal.failures), reason: `${why.split(". ")[0].replace(/\.$/, "")}.` });
+        else if (wait === undefined) pause(why);
         else update({ ...goal, failures: goal.failures + 1, retryAt: Math.max(now + wait, end <= now + longestWait ? end : 0), reason: `${why.split(". ")[0].replace(/\.$/, "")}.` });
         return { held: true };
       }

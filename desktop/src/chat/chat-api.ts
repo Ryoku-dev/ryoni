@@ -118,6 +118,8 @@ export interface OmpTodoPhase {
 
 export interface OmpLiveState {
   status?: string;
+  /** It waits for a limit and tries again then. */
+  retryAt?: number;
   busy: boolean;
   startedAt?: number;
   updatedAt?: number;
@@ -182,7 +184,7 @@ export type OmpChatRequest =
   | { op: "omp-chat-goal"; chatId: string; action: "get" | "create" | "pause" | "resume" | "drop" | "work"; objective?: string; budget?: number; botId?: string; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
   | { op: "omp-chat-subagents"; chatId: string; agentId?: string; action?: "steer" | "cancel"; text?: string; before?: string }
   | { op: "omp-chat-export"; chatId: string; outputPath: string }
-  | { op: "omp-chat-action"; chatId: string; action: "fork" | "rename" | "history" | "navigate" | "clear" | "resume" | "compact" | "plan"; value?: string }
+  | { op: "omp-chat-action"; chatId: string; action: "fork" | "rename" | "history" | "navigate" | "clear" | "resume" | "compact" | "plan" | "retry"; value?: string }
   | { op: "omp-chat-queue"; chatId: string; action: "steer" | "follow_up" | "force_steer" | "remove"; text: string; queue?: "steering" | "followUp" }
   | { op: "omp-chat-queue"; chatId: string; action: "force_queue" };
 

@@ -556,6 +556,13 @@ served = await serve("free", { model: "free", stream: true, messages: [] }, new 
 assert.equal(served.ok, false);
 assert.equal(served.ok === false && served.status, 429);
 assert.match(served.ok === false ? served.error : "", / Try again in 2 minutes\.$/, "the chat can wait for the first one that is back");
+// A limit without a time is Ryoni's own guess, and the chat has to know that it is one.
+const silent = await fake((_, response) => response.writeHead(429, { "content-type": "application/json" }).end('{"error":{"message":"Too many requests"}}'));
+gemini.baseUrl = silent.url;
+await poolRequest({ op: "pool-set", provider: "gemini", key: "AIza-fresh" });
+served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
+assert.match(served.ok === false ? served.error : "", / Try again in about 2 minutes\.$/);
+silent.close();
 
 const monthly = await fake((_, response) => response.writeHead(429, { "content-type": "application/json" })
   .end('{"error":{"message":"You are using a Trial key, which is limited to 1000 API calls / month"}}'));

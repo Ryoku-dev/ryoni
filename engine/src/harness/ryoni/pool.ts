@@ -15,7 +15,7 @@ import { OmpError } from "../omp/client";
 type Member = { key?: string; on: boolean; models: string[]; found?: PoolCatalogModel[]; foundAt?: number; direct?: boolean };
 type Config = { token: string; order: string[]; members: Record<string, Member> };
 type Usage = { day: string; requests: number; input: number; output: number; failures: number; served: number };
-type Rest = { until: number; strikes: number; reason: string; rejected?: boolean };
+type Rest = { until: number; strikes: number; reason: string; rejected?: boolean; guess?: boolean };
 export type Route = { provider: PoolCatalogProvider; model: string; key: string };
 
 let dir = "";
@@ -102,16 +102,21 @@ function resting(route: Route) {
 
 /** How long a provider rests after a failure: what it asked for, or a doubling backoff. */
 export function restFor(status: PoolAttempt["status"], headers: Headers | undefined, strikes: number) {
-  const after = headers?.get("retry-after");
-  const asked = after ? (/^\d+(\.\d+)?$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now()) : NaN;
-  if (Number.isFinite(asked) && asked > 0) return Math.min(asked, 6 * 3600_000);
-  const reset = headers && resetIn(headers);
-  if (status === 429 && reset) return Math.min(reset, 6 * 3600_000);
+  const told = toldRest(status, headers);
+  if (told) return told;
   if (status === 402) return 24 * 3600_000;
   if (status === 401 || status === 403) return 3600_000;
   if (status === 404) return 6 * 3600_000;
   // a 429 with no hint: 90 s, then 3, 6, 12 minutes up to an hour; anything else 10 s doubling to 15 minutes
   return status === 429 ? Math.min(90_000 * 2 ** strikes, 3600_000) : Math.min(10_000 * 2 ** strikes, 15 * 60_000);
+}
+
+function toldRest(status: PoolAttempt["status"], headers: Headers | undefined) {
+  const after = headers?.get("retry-after");
+  const asked = after ? (/^\d+(\.\d+)?$/.test(after) ? Number(after) * 1000 : Date.parse(after) - Date.now()) : NaN;
+  if (Number.isFinite(asked) && asked > 0) return Math.min(asked, 6 * 3600_000);
+  const reset = headers && resetIn(headers);
+  if (status === 429 && reset) return Math.min(reset, 6 * 3600_000);
 }
 
 // Groq writes "1m30.5s", others plain seconds or a timestamp
@@ -410,7 +415,7 @@ function strike(route: Route, status: PoolAttempt["status"], headers: Headers | 
     || (status === 429 && /per month|\/\s*month|monthly|trial key/i.test(error));
   const key = restKey(route, whole), before = rests.get(key);
   const strikes = before && before.until > Date.now() - 10 * 60_000 ? before.strikes + 1 : 0;
-  rests.set(key, { until: Date.now() + restFor(status, headers, strikes), strikes, reason: error, rejected: status === 401 || status === 403 });
+  rests.set(key, { until: Date.now() + restFor(status, headers, strikes), strikes, reason: error, rejected: status === 401 || status === 403, guess: !toldRest(status, headers) || undefined });
   flush();
   return whole;
 }
@@ -461,9 +466,11 @@ function poolFailure(model: PoolModelId, attempts: PoolAttempt[]) {
   const say = (names: string[]) => names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
     : names.length < 2 ? names[0] : names.length === 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   // The chat waits by itself when it knows when the first of them is back.
-  const back = attempts.filter(attempt => attempt.status === 429).map(attempt => rests.get(`${attempt.provider}/${attempt.model}`)?.until ?? rests.get(attempt.provider)?.until ?? Infinity);
-  const seconds = Math.max(1, Math.ceil((Math.min(...back) - Date.now()) / 1000)), minutes = Math.ceil(seconds / 60);
-  return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.${Number.isFinite(minutes) ? ` Try again in ${minutes > 1 ? `${minutes} minutes` : seconds > 1 ? `${seconds} seconds` : "1 second"}.` : ""}`;
+  const resting = attempts.filter(attempt => attempt.status === 429).map(attempt => rests.get(`${attempt.provider}/${attempt.model}`) ?? rests.get(attempt.provider));
+  const seconds = Math.max(1, Math.ceil((Math.min(...resting.map(rest => rest?.until ?? Infinity)) - Date.now()) / 1000)), minutes = Math.ceil(seconds / 60);
+  // "about" is a promise to the chat's own wait: nobody told us this time, so it may look again sooner.
+  const about = resting.some(rest => rest?.guess) ? "about " : "";
+  return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.${Number.isFinite(minutes) ? ` Try again in ${about}${minutes > 1 ? `${minutes} minutes` : seconds > 1 ? `${seconds} seconds` : "1 second"}.` : ""}`;
 }
 export const outputCap = (error: string) => Number(/max[ _](?:completion[ _])?tokens.{0,80}?(\d{3,7})/i.exec(error)?.[1]) || undefined;
 /** A rough count, a token being about four characters of JSON. */

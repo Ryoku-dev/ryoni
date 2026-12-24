@@ -10,10 +10,10 @@ import { count, list, record, string, text as textContent, type Choice, type Har
 import { displayUserText } from "../chat/transcript";
 import { branchTo, ChatWriter, copyChat, newChatId, readChat, renameChat, type ChatEntry } from "./chat-file";
 import type { NativeSession } from "./chat-state";
-import { goalRunner, goalTool, goalWaits, goalWrapUp, longestWait, type GoalStore } from "./goal";
+import { goalRunner, goalTool, goalWaits, goalWrapUp, guessWait, longestWait, type GoalStore } from "./goal";
 import { handover } from "./handover";
 import { OmpDisconnected, OmpError, type OmpClient, type OmpFrame } from "./omp/client";
-import { clockTime, limitEnds, readableFailure } from "./process";
+import { limitEnds, limitGuessed, readableFailure } from "./process";
 import { offerTools, type OfferedTool } from "./tool-server";
 
 export interface ChatClientOptions {
@@ -54,6 +54,9 @@ const ownTool = (name: string) => /^mcp__ryoni__(\w+)$/.exec(name)?.[1] ?? /(?:^
 const plain = (value: string) => [{ type: "text", text: value }];
 const answering = "Answer the question about this conversation in a few sentences. Do not continue its work, run commands or change anything.";
 
+/** Chats of this engine, so an answer for one can end another's wait on a guess for the same model. */
+const waiters = new Set<{ lane: () => string; wake: () => void }>();
+
 /** Runs any harness behind the same requests and frames OMP has, so chats, bots, tasks, tools and approvals need no second path.
  *  Ryoni writes the chat itself. What the harness saves on its own is only used to resume faster. */
 export async function openChatClient(adapter: HarnessAdapter, options: ChatClientOptions): Promise<OmpClient> {
@@ -77,6 +80,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   let settle = () => {};
   // The owner's message being answered, and the wait for a limit it met.
   let owed: { said: string; images: ChatImageBlock[] } | undefined, limit: { since: number; tries: number; timer?: ReturnType<typeof setTimeout> } | undefined;
+  let guessed = false;
   const closed = new Promise<void>(resolve => { settle = resolve; });
 
   const emit = (frame: OmpFrame) => { for (const listener of listeners) listener(frame); };
@@ -186,6 +190,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     reclaimSteering();
     writeHeard();
     tools.clear();
+    guessed = limitGuessed(result.error);
+    if (!result.error && !result.aborted) for (const other of [...waiters]) if (other !== waiter && other.lane() === lane()) other.wake();
     const more = !result.aborted && !result.error && !stopping && (steering.length || followUp.length);
     const goal = goals.settled({ ...result, stopping, more: !!more });
     if (goal.done) { const data = goal.done; save(() => writer.append("custom", { customType: "ryoni-goal-done", data })); }
@@ -214,17 +220,26 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
 
   /** An owner's chat waits out a limit that ends soon and then goes on, the way a goal does. The turn stays open, so Stop ends the wait. */
   function waitForLimit(error: string) {
-    const now = Date.now(), end = limitEnds(error, now), { since, tries } = limit ?? { since: now, tries: 0 };
+    const now = Date.now(), { since, tries } = limit ?? { since: now, tries: 0 };
+    const end = limitGuessed(error) ? now + guessWait(tries) : limitEnds(error, now);
     if (!options.goal || !owed || !end || end > since + longestWait) return false;
-    const at = Math.max(end, now + goalWaits.limits[Math.min(tries, goalWaits.limits.length - 1)]);
-    limit = { since, tries: tries + 1, timer: setTimeout(() => {
-      limit!.timer = undefined;
-      emit({ type: "notice" });
-      deliver("", [], "limit").catch(failure => events.end({ error: failure instanceof Error ? failure.message : undefined }));
-    }, at - now) };
-    emit({ type: "notice", message: `Waiting for the model, back at ${clockTime(at)}`, limit: readableFailure(name, error) });
+    const at = limitGuessed(error) ? end : Math.max(end, now + goalWaits.limits[Math.min(tries, goalWaits.limits.length - 1)]);
+    limit = { since, tries: tries + 1, timer: setTimeout(retryNow, at - now) };
+    emit({ type: "notice", message: "Waiting for the model", retryAt: at, limit: readableFailure(name, error) });
     return true;
   }
+
+  /** The wait is over: its time came, the owner said so, or the model answered another chat. */
+  function retryNow() {
+    if (!limit?.timer) { if (goals.value?.retryAt) goOn(); return; }
+    clearTimeout(limit.timer);
+    limit.timer = undefined;
+    emit({ type: "notice" });
+    deliver("", [], "limit").catch(failure => events.end({ error: failure instanceof Error ? failure.message : undefined }));
+  }
+  const lane = () => [adapter.id, model?.provider, model?.id].join("/");
+  const waiter = { lane, wake: () => { if (guessed) retryNow(); } };
+  waiters.add(waiter);
 
   const events: HarnessEvents = {
     step: writeHeard,
@@ -558,6 +573,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       return {};
     },
     steer: data => steer(String(data.message)),
+    retry_now: () => { retryNow(); return {}; },
     follow_up: data => {
       const said = String(data.message);
       // A goal has no "after this turn" the owner could mean: it goes on until it is done, so the round that runs reads it.
@@ -682,6 +698,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       if (streaming) { stopping = true; flush("aborted"); }
       closedHere = true;
       clearTimeout(limit?.timer);
+      waiters.delete(waiter);
       dismiss();
       toolServer.stop();
       await Promise.all([stopRun(), ...[...sides.values()].map(side => side.close().catch(() => undefined))]);

@@ -32,6 +32,7 @@ export function GoalRow({ goal, said, asking, disabled, action }: {
     <Target size={14} aria-hidden="true" />
     <button type="button" className="omp-goal-text" aria-expanded={full} title={full ? "Show one line" : "Show the whole goal"} onClick={() => setFull(!full)}>{goal.objective}</button>
     <small role="status">{state}</small>
+    {active && !!goal.retryAt && goal.retryAt > Date.now() && <Button type="button" size="xs" variant="ghost-muted" disabled={disabled} onClick={() => action("resume")}>Try now</Button>}
     {active ? <Button type="button" size="icon-xs" variant="ghost-muted" disabled={disabled} aria-label="Pause goal" title="Pause goal" onClick={() => action("pause")}><Pause /></Button>
       : <Button type="button" size="icon-xs" variant="ghost-muted" disabled={disabled} aria-label="Resume goal" title="Resume goal" onClick={() => action("resume")}><Play /></Button>}
     <Button type="button" size="icon-xs" variant="ghost-muted" disabled={disabled} aria-label="Clear goal" title="Clear goal" onClick={() => action("drop")}><X /></Button>

@@ -1622,7 +1622,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               </div></div>}
               {!historyRows && !busy && !waiting && stopped === selected && !(harness !== "omp" && detail?.goal) && <StoppedTurn onContinue={() => void sendPlain("Continue")} />}
               {!historyRows && showLive && <OmpLiveResponse output={liveOutput} name={harnessName} chatId={selected} />}
-              {!historyRows && (busy || waiting) && <div className="omp-live-footer">{(busy || waiting) && <LiveTurnStatus key={selected} waiting={waiting} retryAt={stopping || sending ? undefined : detail?.goal?.retryAt}
+              {!historyRows && (busy || waiting) && <div className="omp-live-footer">{(busy || waiting) && <LiveTurnStatus key={selected} waiting={waiting} retryAt={stopping || sending ? undefined : detail?.goal?.retryAt ?? liveOutput?.retryAt}
+              tryNow={() => void submitCommand({ op: "omp-chat-action", chatId: selected, action: "retry" }, "Could not try again. Send the message once more.")}
               output={stopping ? { busy: true, status: `Stopping ${harnessName}` } : liveOutput ?? { busy: true, status: sending ? "Sending message" : "Waiting for model output" }} />}</div>}
               {opening && !messages.length && !busy && !waiting && <div className="omp-live-footer">
                 <LiveTurnStatus key="opening" output={{ busy: true, status: "Sending message" }} /></div>}

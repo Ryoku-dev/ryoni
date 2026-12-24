@@ -169,7 +169,7 @@ export function applyOmpEvent(detail: OmpChatDetail, frame: OmpFrame, commandOut
       if (body?.trim()) commandOutput(body);
       return;
     }
-    case "notice":
+    case "notice": detail.retryAt = typeof frame.retryAt === "number" ? frame.retryAt : undefined; detail.status = copy(frame.message); return;
     case "extension_error": detail.status = copy(frame.message ?? frame.error); return;
     case "btw_record": {
       const question = nativeQuestions([frame.record])[0];
