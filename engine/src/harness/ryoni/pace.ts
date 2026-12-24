@@ -19,19 +19,32 @@ export const paceLine = "You have made many tool calls without replying. If the 
 export const asksToKeepGoing = (text: string) =>
   /\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop|\bkeep\s+(?:going|working|at\s+it)\b|\buntil\b[^.?!\n]{0,40}\b(?:done|finished|complete[d]?|works?|working|pass(?:es)?|fixed|ready)\b/i.test(text);
 
-const work = /\b(?:add|build|change|check|clean|code|complete|convert|create|debug|design|do|draw|finish|fix|generate|go through|implement|improve|install|make|migrate|move|optimi[sz]e|polish|port|program|redesign|refactor|remove|rename|repair|replace|research|review|rewrite|set up|solve|sort|test|translate|update|work(?:ing)? on|write)\b|\buntil\s+(?!(?:it|you|this|that|we|i)\b)[^.!\n]{2,40}\b(?:done|finished|complete[d]?|works?|pass(?:es)?|fixed|ready|migrated|converted|planned)\b/i;
+const work = /\b(?:add|build|change|check|clean|code|complete|convert|create|debug|design|do|draw|finish|fix(?:ed)?|generate|go through|implement|improve|install|make|migrate|move|optimi[sz]e|polish|port|program|redesign|refactor|remove|rename|repair|replace|research|review|rewrite|set up|solve|sort|test|translate|update|work(?:ing)? on|write)\b|\buntil\s+(?!(?:it|you|this|that|we|i)\b)[^.!\n]{2,40}\b(?:done|finished|complete[d]?|works?|pass(?:es)?|fixed|ready|migrated|converted|planned)\b/i;
 const noStop = /\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop(?:ping)?\b/gi;
 // Said to Ryoni, so it opens its part of the sentence: "we keep working on Friday" and "who would never stop" do not.
 const opens = "(?:^|[.,;!\\n]|\\s[-–—]|\\b(?:and|then|but|so))\\s*(?:(?:please|just|then|and|also|now|really|ok(?:ay)?)[\\s,]+)*";
-const until = "(?:until|till|til|before|unless)\\b";
+const until = "(?:until|till|til|before|unless)\\b(?!\\s+(?:that|then)\\b)";
+// "never stop" and "without stopping" are how people describe a pump or a gym, so they only count with an end.
+const end = "(?:until|till|til)\\b";
 const orders = new RegExp([
-  `${opens}(?:do\\s+n\\w{1,2}|don['’]?t|never)\\s+stop(?:\\s+(?:working|going|now|halfway|early|for\\s+(?:me|questions?|anything)|to\\s+ask\\b[^.!?\\n]*))?(?=\\s*(?:$|[.,;!\\n]|(?:and|then)\\b)|\\s+${until})`,
+  `${opens}(?:do\\s+n\\w{1,2}|don['’]?t)\\s+stop(?:\\s+(?:working|going|now|halfway|early|for\\s+(?:me|questions?|anything)|to\\s+ask\\b[^.!?\\n]*))?(?=\\s*(?:$|[.,;!\\n]|(?:and|then)\\b)|\\s+${until})`,
   `${opens}(?:keep|continue|carry\\s+on)\\s+(?:going|working|at\\s+it|on\\s+it)\\b[^.!?\\n]{0,60}?\\b${until}`,
   `${opens}(?:do\\s+n\\w{1,2}|don['’]?t|never)\\s+(?:come|get|report)\\s+back\\b[^.!?\\n]{0,30}?\\b${until}`,
-  `\\bwithout\\s+(?:ever\\s+)?stopping(?=\\s*(?:$|[.,;!\\n])|\\s+${until})`,
+  `${opens}never\\s+stop(?:\\s+(?:working|going))?\\s+${end}`,
+  `${opens}(?!it\\b|he\\b|she\\b|they\\b|the\\b|we\\b)\\w[^,.;!?\\n]*?(?<!\\b(?:runs?|running|plays?|playing|moves?|moving|rings?|loops?)\\s)\\bwithout\\s+(?:ever\\s+)?stopping\\s+${end}`,
 ].join("|"), "i");
-/** What the owner wants written or built is not an order: quoted words, and what a text or a label should say. */
-const ownWords = (text: string) => text.replace(/"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»|`[^`\n]*`/g, " it ").replace(/\b(?:saying|says|that\s+reads|telling|titled|labell?ed|called|named|with\s+the\s+(?:text|words|title|label))\b[^.!?\n]*/gi, " ");
+// Where the owner's own text begins: "saying …", "change the heading to …", "translate: …", "write a note …".
+const textKinds = "(?:texts?|slogans?|ads?|e-?mails?|notes?|letters?|messages?|tweets?|captions?|headings?|headlines?|titles?|names?|labels?|posters?|banners?|speech|quotes?)";
+const theirText = new RegExp([
+  `\\b(?:saying|says|that\\s+reads|telling|titled|labell?ed|called|named|with\\s+the\\s+(?:${textKinds}|words?|line))\\b[^.!?\\n]*`,
+  `\\b(?:change|set|rename|replace|update)\\b[^,.!?\\n]*?\\b(?:${textKinds}|buttons?|words?|songs?)\\b[^,.!?\\n]*?\\b(?:to|with|as)\\b[^.!?\\n]*`,
+  `\\b(?:translate|say|reply|answer|tell|write)\\b[^.!?\\n:]*:[^\\n]*`,
+  `\\b(?:write|draft|compose|make|design|create|add)\\s+(?:(?:me|us|him|her|them)\\s+)?(?:an?|the|my|our|this|some)\\s+(?:\\w+\\s+)?${textKinds}\\b(?!\\s+\\w+(?:er|or)s?\\b)[^\\n]*`,
+].join("|"), "gi");
+// A thing that plays or runs is what does not stop: "make the music loop, don't stop".
+const runs = /\b(?:videos?|music|songs?|clips?|players?|servers?|timers?|alarms?|clocks?|fans?|lamps?|robots?|animations?|streams?|sounds?)\b[^.!?\n]*\b(?:plays?|loops?|runs?|rings?|repeats?|spins?|blinks?|moves?)\b[^.!?\n]*/gi;
+/** What the owner wants written or built is not an order to Ryoni. */
+const ownWords = (text: string) => text.replace(/"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»|`[^`\n]*`/g, " it ").replace(theirText, " ").replace(runs, " ");
 /** The owner asks for work and tells Ryoni not to stop, so the message is a goal. A question never is, nor is "don't stop the server".
  *  Narrower than asksToKeepGoing: a goal goes on by itself and spends, the other only drops a reminder. */
 export const startsGoal = (text: string) => {
