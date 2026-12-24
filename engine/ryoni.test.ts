@@ -2243,6 +2243,32 @@ test("a turn that keeps probing is asked once to answer with what it has, and no
   } finally { await client.close(); }
 });
 
+test("work the owner asked for is never told to stop and ask", { timeout: 90_000 }, async t => {
+  const { paceLine } = await import("./src/harness/ryoni/pace");
+  const probes = Array.from({ length: 13 }, (_, i) => ({ name: "bash", args: { command: `test -e work-${i}` } }));
+  const asked = async (name: string, cwd: string, text: string, first: ModelStep[] = []) => {
+    const { model, requests } = await localModel(t, [...first, ...probes, "answer"]);
+    const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: name, cwd, path: join(root, `${name}.jsonl`) }, model, instructions: "Check.", access: "full", models: () => [model], remember() {} });
+    try { await client.prompt(text); } finally { await client.close(); }
+    return requests.some(request => JSON.stringify(request.messages).includes(paceLine));
+  };
+  const project = join(root, "pace-project");
+  await mkdir(project, { recursive: true });
+  assert.equal(await asked("pace-code", project, "Why does the login test fail?"), false, "a project is read before it is changed");
+  assert.equal(await asked("pace-build", root, "Build me a small app that shows the weather."), false, "a build");
+  assert.equal(await asked("pace-until", root, "Can you sort my printer out? Keep going until it's done."), false, "the owner said not to stop");
+  assert.equal(await asked("pace-edit", root, "Can you tidy this up?", [{ name: "write", args: { path: "pace-edit.txt", content: "x" } }]), false, "it already changed a file");
+  assert.equal(await asked("pace-look", root, "Which bar styles do I have?"), true, "plain probing still ends");
+});
+
+test("the owner's words for not stopping are understood", async () => {
+  const { asksToKeepGoing } = await import("./src/harness/ryoni/pace");
+  for (const yes of ["don't stop until the tests pass", "do not stop", "do nto stop and keep going until is done", "keep going", "dont stop", "work on it until it's finished", "continue until everything works", "please finish it all without stopping"])
+    assert.ok(asksToKeepGoing(yes), yes);
+  for (const no of ["which bar styles do I have?", "stop the music", "why did it stop?", "what is done so far?"])
+    assert.ok(!asksToKeepGoing(no), no);
+});
+
 test("a bot on assigned work gets a wider budget than a chat", async () => {
   const { createPace, paceLine } = await import("./src/harness/ryoni/pace");
   let at = 0;
