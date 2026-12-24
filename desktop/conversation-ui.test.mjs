@@ -138,6 +138,8 @@ const fixture = String.raw`
     messages[1].activity.push({ id: "prowl", name: "ryoni_prowl", kind: "tool", state: "complete", summary: "menu focus order", prowl: { operation: "Search", references } });
     messages.pop();
   }
+  if (view === "work-card") ws.tasks = [{ id: "old-goal", title: "Fix the bar", botId: "scout", status: "todo", action: "prompt", detail: "Fix the bar",
+    flow: { stage: "work", goal: true, request: "Fix the bar", sourceChat: "ryoni://chat/" + chat.id, tries: 0, log: [{ at: now, kind: "created" }] } }];
   if (view === "failed-goal") {
     bot.purpose = "Check the acme/widgets GitHub repo for issues and PRs every 10 mins.";
     const title = "Check the open issues", error = "Tool call validation failed: attempted to call tool 'web<|channel|>commentary' which was not in request.tools";
@@ -257,7 +259,7 @@ const fixture = String.raw`
     if (request.op === "draft") window.state = { ...window.state, threads: window.state.threads.map(thread =>
       thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
     const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
-      ompChats: shown(), ompChat: { ...chat, messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
+      ompChats: shown(), ompChat: { ...chat, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (request.op === "omp-prompt-history") return { ...result, ompPromptHistory: messages.map(row => ({ ...row, promptId: request.prompt })) };
     if (request.op === "omp-chat-activity" && view === "project-ask") return { ...result, ompChatActivity: { [settled.id]: { attention: true } } };
@@ -1535,6 +1537,30 @@ async function check(capture) {
       await click('.omp-goal-row [aria-label="Clear goal"]');
       await until(() => !document.querySelector(".omp-goal-row"));
       assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-cancel" || a.op === "omp-chat-goal").map(a => a.action ?? a.op)), ["resume", "omp-cancel", "drop"]);
+      // A bot that still works on something asks once, in the card, before it is stopped and gone.
+      await load("work-card," + look);
+      await click('[aria-label="Delete Fix the bar"]');
+      await until(() => document.querySelector(".chat-task")?.innerText.includes("Stop and delete it?"));
+      assert.equal(await read(() => document.activeElement.textContent), "Keep", "the keyboard lands on the safe choice");
+      assert.ok(await read(() => { const row = document.querySelector(".chat-task"); return row.scrollWidth <= row.clientWidth + 1; }));
+      await picture(name("delete-confirm"));
+      await click('.chat-task [aria-label="Delete this work"] button:first-of-type');
+      await find('[aria-label="Delete Fix the bar"]');
+      await click('[aria-label="Delete Fix the bar"]');
+      await click('.chat-task [aria-label="Delete this work"] button:last-of-type');
+      await until(() => !document.querySelector(".chat-task"));
+      await load("work-card," + look);
+      await click('[aria-label="Pause assignment"]');
+      await until(() => document.querySelector(".chat-task")?.innerText.includes("Resume"));
+      await click('[aria-label="Delete Fix the bar"]');
+      await until(() => !document.querySelector(".chat-task"));
+      assert.equal(await read(() => window.actions.filter(a => a.op === "task-delete").length), 1, "stopped work goes at once");
+      await read(() => { window.finished = { id: "goal-done", role: "event", at: Date.now(), text: "Goal done", goalDone: { objective: "Build the parser", evidence: "**npm test**: 12 passed\n- every heading, list and table has a test" } }; });
+      await find(".omp-goal-done");
+      await picture(name("done"));
+      await click(".omp-goal-done summary");
+      await read(() => document.querySelector(".omp-goal-done").scrollIntoView({ block: "center" }));
+      await picture(name("done-open"));
     }
   }
 
