@@ -1539,7 +1539,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             setBelowTop(node.scrollTop > 1);
           }}>
             <div className="reading-thread" ref={readingThread}>
-              {showAssignment ? assignments : goalPrompt && !historyRows && !messages.some(message => message.role === "user") &&
+              {/* Only OMP keeps its goal out of the messages. Elsewhere the owner's own message shows it. */}
+              {showAssignment ? assignments : goalPrompt && (harness === "omp" || !detail?.goal) && !historyRows && !messages.some(message => message.role === "user") &&
                 <div className="user-message"><div className="user-bubble omp-goal-prompt">
                   <span><Target size={13} /> Goal</span><PromptText text={goalPrompt} />
                 </div></div>}

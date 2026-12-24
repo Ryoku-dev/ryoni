@@ -1578,6 +1578,7 @@ async function check(capture) {
     await find(".omp-goal-row");
     assert.ok(await read(() => !document.querySelector(".chat-task") && !window.actions.some(a => a.op === "task-create")));
     assert.match(await read(() => document.querySelector(".omp-goal-row").innerText), /Verify keyboard navigation[\s\S]*Working · round 1/);
+    assert.ok(await read(() => !document.querySelector(".omp-goal-prompt")), "the owner's message is the only bubble, not a second copy");
     await picture("goal-here");
     await load("empty-goal,ryoku-dark");
     await click('[aria-label="New goal"]');

@@ -8,6 +8,7 @@ const tools: Record<string, Phrase> = {
   ryoni_bots: ["Managing bots", "Managed bots"], ryoni_automations: ["Managing bot automations", "Managed bot automations"],
   ryoni_workspace: ["Looking at your workspace", "Looked at your workspace"],
   ryoni_teams: ["Managing teams", "Managed teams"], ryoni_memory: ["Checking memory", "Checked memory"],
+  ryoni_goal: ["Checking the goal", "Checked the goal"],
   ryoni_github_open: ["Opening GitHub", "Opened GitHub"], ryoni_connector_access: ["Changing connector access", "Changed connector access"], ryoni_ryoport: ["Using Ryoport", "Used Ryoport"],
   ryoni_ryoku: ["Using Ryoku desktop controls", "Used Ryoku desktop controls"], ryoni_prowl: ["Searching the code", "Searched the code"],
   ryoni_show: ["Showing a result", "Showed a result"], ryoni_secret: ["Asking for a secret", "Asked for a secret"],

@@ -185,6 +185,7 @@ test("the turn header counts the steps that failed", () => {
 test("a running step reads in the present tense and a finished one in the past", () => {
   assert.equal(toolPhrase("bash", undefined, true), "Running a command");
   assert.equal(toolPhrase("bash", undefined, false), "Ran a command");
+  assert.equal(toolPhrase("ryoni_goal", undefined, false), "Checked the goal");
   assert.equal(toolPhrase("web_search", undefined, true), "Searching the web");
   assert.equal(actionPhrase("click", true), "clicking");
   assert.equal(actionPhrase("click", false), "clicked");
