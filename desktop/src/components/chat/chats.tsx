@@ -238,8 +238,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   useEffect(() => { setDetailsChoice(undefined); }, [selected]);
   useEffect(() => { if (todosOpen) setDetailsChoice(choice => choice === false ? undefined : choice); }, [todosOpen]);
   const defaultChat = current ?? chats?.find(chat => !bots.workspace.hiddenOmpProjects?.includes(chat.cwd));
-  // Code opens on the project it was last used in. Chat has no project at all.
-  const rememberedProject = chatTab ? undefined : [lastCodeProject()].find(path => path && visibleProjects(chats, bots.workspace.ompProjects, bots.workspace.hiddenOmpProjects).includes(path));
+  // Code opens on the project it was last used in, even after its last chat is deleted. Chat has no project at all.
+  const rememberedProject = chatTab ? undefined : [lastCodeProject()].find(path => path && !bots.workspace.hiddenOmpProjects?.includes(path));
+  // Viewing a project's chat makes it the project Code opens on next time.
+  const viewedProject = !chatTab && current && !current.local ? current.cwd : undefined;
+  useEffect(() => { if (viewedProject) rememberCodeProject(viewedProject); }, [viewedProject]);
   const scope = chatTab ? null : chosenScope === false ? rememberedProject ?? (defaultChat?.local ? null : defaultChat?.cwd ?? bots.workspace.ompProjects?.[0]) : chosenScope;
   // A new Code session needs a project: the one in view, else the last one used, else the first one added.
   const draftProject = chatTab || selected ? undefined : typeof scope === "string" ? scope
@@ -1453,7 +1456,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       }} />}
       refresh={() => void refresh(true)} loading={loading} creating={creating} create={() => void openDraft()}
       addFolder={() => void addFolder()} clone={source => setProjectSetup(source ?? "clone")} createProject={() => setProjectSetup("create")} hide={cwd => void hideProject(cwd)} open={navOpen} close={() => toggleSidebar(open => setNavOpen(!!open), false)}>
-      {!chatTab && <ActiveBotSidebar actions={bots} />}
+      <ActiveBotSidebar actions={bots} />
     </OmpProjectSidebar>
     {projectSetup && <OmpProjectSetup mode={projectSetup} call={call} complete={addFolder} close={() => setProjectSetup(undefined)} />}
     <div className="workspace">
