@@ -141,6 +141,12 @@ export function splitWork(items: readonly OmpActivity[] = []) {
   return { work: items.filter(folds), kept: items.filter(row => !folds(row)) };
 }
 
+/** What a failed turn sends again: the message nothing answered yet, or "Continue" when part of the work is there. */
+export function retryTurn(messages: readonly OmpTranscriptMessage[], resendable: (message: OmpTranscriptMessage) => boolean) {
+  const last = messages.at(-1);
+  return last && last.role === "user" && resendable(last) ? last : messages.length ? "Continue" as const : undefined;
+}
+
 /** Puts the steps of each finished turn behind one row, leaving the answer. A turn still running does not end in plain text. */
 export function foldTurns(rows: TimelineRow[]): (TimelineRow | WorkedRow)[] {
   const result: (TimelineRow | WorkedRow)[] = [];

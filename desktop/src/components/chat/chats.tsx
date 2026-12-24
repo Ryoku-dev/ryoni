@@ -40,7 +40,7 @@ import { OmpProjectMenu, type ProjectScope } from "../projects/project-menu";
 import { defaultAutoSettleDays, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity, type OmpThreadState } from "../../chat/thread-state";
 import { Tooltip } from "../../ui/tooltip";
 import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpAnswerBody, OmpSavedResponse, WorkedFor, OutsideFold, StoppedTurn } from "./transcript";
-import { folderReplies, foldTurns } from "../../lib/turn-fold";
+import { folderReplies, foldTurns, retryTurn } from "../../lib/turn-fold";
 import { cardChanges, changesBy } from "../../lib/turn-changes";
 import { AnswerSelection, FindInChat, withQuote } from "../chat-reading";
 import { DraftWarning, useComposerComfort } from "../composer-comfort";
@@ -1376,6 +1376,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     && !message.images?.length && !message.id.includes(":");
   const lastReply = [...messages].reverse().find(message => message.role === "bot" && message.text);
   const askedFirst = lastReply ? messages.slice(0, messages.indexOf(lastReply)).reverse().find(message => message.role === "user") : undefined;
+  // Only a turn that broke can go again; "Could not export" and the like are not one.
+  const failedTurn = detail?.error && detail.connected && !busy && !waiting && !historyRows && (!error || error === detail.error) && detail.goal?.status !== "active"
+    ? retryTurn(messages, rewindable) : undefined;
   const retryFrom = askedFirst && rewindable(askedFirst) ? askedFirst : undefined;
   const queuedUser = !!(detail?.queued || detail?.queuedImages?.length) && !liveOutput?.streamParts?.some(part => part.kind === "prompt");
   const turns = useMemo(() => {
@@ -1633,6 +1636,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               const response = await call({ op: "omp-connect", chatId: selected, refresh: true });
               if (selectedId.current === selected && response?.ompChat) setDetail(response.ompChat);
             }}>Retry</Button>}
+            {failedTurn && <Button variant="outline" size="compact" disabled={sending}
+              onClick={() => void (failedTurn === "Continue" ? sendPlain(failedTurn) : tryAgain(failedTurn))}>Retry</Button>}
           </div>}
           {activeDialog && <div className="omp-active-dialog"><OmpDialogView key={activeDialog.id} dialog={activeDialog} ryoni={harness === "ryoni"}
             answer={async answer => {

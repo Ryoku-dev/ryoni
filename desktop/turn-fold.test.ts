@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, splitWork, labelsForActivity, stays, repeatPhrase, type TimelineRow } from "./src/lib/turn-fold";
+import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, splitWork, labelsForActivity, stays, repeatPhrase, retryTurn, type TimelineRow } from "./src/lib/turn-fold";
 import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, stepPath, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
@@ -28,6 +28,15 @@ test("a file the turn wrote folds into its step group and is counted with it", (
   assert.ok(group && "worked" in group);
   assert.ok(!rows.some(item => "activity" in item && item.activity.some(step => step.id === "w")), "the write does not sit after the group");
   assert.match(labelsForActivity(group.worked.flatMap(item => "message" in item ? item.message.activity ?? [] : [])), /Edited 1 file/);
+});
+
+test("Retry sends the unanswered message again, and goes on when part of the work is there", () => {
+  const said = (id: string, role: "user" | "bot") => ({ id, role, text: id, at: 1 });
+  const saved = (message: { id: string }) => !message.id.includes(":");
+  assert.deepEqual(retryTurn([said("old", "bot"), said("ask", "user")], saved), said("ask", "user"));
+  assert.equal(retryTurn([said("ask", "user"), said("half", "bot")], saved), "Continue");
+  assert.equal(retryTurn([said("live:1", "user")], saved), "Continue", "a row with no saved id cannot be sent from its place");
+  assert.equal(retryTurn([], saved), undefined);
 });
 
 test("a denied step is counted as denied, never as failed", () => {
