@@ -119,7 +119,9 @@ test("a chat that waits for its model says only that, with no work clock", () =>
   assert.match(held({}), /Working[^]*for 9m 37s[^]*No new output/);
   const dry = held({ retryAt: Date.now() + 600_000 });
   assert.match(dry, /Waiting for the model\. Trying again at \d/);
-  assert.doesNotMatch(dry + held({ output: { busy: true, status: "Waiting for the model, back at 14:32", updatedAt: 1 } }), /Working|No new output/);
+  assert.doesNotMatch(dry, /Working|No new output/);
+  assert.doesNotMatch(dry, /Try now/, "a bot's chat has nothing to press");
+  assert.match(held({ retryAt: Date.now() + 600_000, tryNow() {} }), /<button[^>]*>Try now<\/button>/);
 });
 
 test("the browser names the host in action and live status text", () => {
@@ -421,7 +423,9 @@ test("the button that opens the rest of the sources says what it does", () => {
 test("a table wraps inside its bubble, so a narrow chat beside the side browser never cuts the Source column", () => {
   const css = readFileSync("src/components/chat/transcript.css", "utf8");
   assert.match(css, /\.omp-markdown-table\s*\{[^}]*min-width:\s*0/u, "the wrapper may shrink below its table and scroll");
-  assert.match(css, /\.omp-markdown-table :is\(th, td\)\s*\{[^}]*overflow-wrap:\s*anywhere/u, "a long link in a cell breaks instead of widening the table");
+  assert.match(css, /\.omp-inline-source\s*\{[^}]*overflow-wrap:\s*anywhere/u, "a long link in a cell breaks instead of widening the table");
+  assert.match(css, /\.omp-markdown-table td code\s*\{[^}]*overflow-wrap:\s*anywhere/u, "and so does a long path");
+  assert.match(css, /\.omp-markdown-table :is\(th, td\)\s*\{[^}]*overflow-wrap:\s*break-word/u, "a plain word is never cut in two");
 });
 
 test("a search card shows its whole picture, so a logo is not cropped", () => {

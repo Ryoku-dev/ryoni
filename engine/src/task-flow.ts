@@ -66,9 +66,11 @@ export function assignmentSource(ws: Workspace, origin: TaskOrigin) {
 export function taskContext(ws: Workspace, sourceChat: string) {
   const tasks = ws.tasks.filter(isFlow).filter(task => task.flow.sourceChat === sourceChat &&
     !task.flow.hiddenFromChat && /^[a-z0-9_-]{1,90}$/i.test(task.id)).slice(-5).reverse();
-  if (!tasks.length) return;
+  const gone = (ws.deletedWork ?? []).filter(row => row.sourceChat === sourceChat).map(row => JSON.stringify(row.title));
+  const deleted = gone.length ? `The owner deleted this work: ${gone.join(", ")}. It is not finished. Do not assign it or its remaining parts again unless the owner asks.` : "";
+  if (!tasks.length) return deleted || undefined;
   const rows = tasks.map(task => `${task.flow.goal ? "goal" : "task"} ${task.id} (${flowFailed(task.flow) ? "failed" : task.flow.stage})`);
-  return `Ryoni work linked to this conversation, newest first: ${rows.join(", ")}. For a follow-up use ryoni_tasks action read with the relevant taskId. If asked what the bot found, answer from that report alone. Only inspect files, unrelated chats or run tools for independent verification if asked. Keep IDs private unless requested.`;
+  return (deleted && deleted + "\n") + `Ryoni work linked to this conversation, newest first: ${rows.join(", ")}. For a follow-up use ryoni_tasks action read with the relevant taskId. If asked what the bot found, answer from that report alone. Only inspect files, unrelated chats or run tools for independent verification if asked. Keep IDs private unless requested.`;
 }
 
 export function createFlow(ws: Workspace, input: { text: unknown; question?: unknown; botId?: unknown; project?: unknown; sourceChat?: unknown; goal?: boolean }, typed?: string) {
@@ -413,8 +415,20 @@ export function closeFlow(ws: Workspace, taskId: string): Workspace {
 
 export function deleteFlow(ws: Workspace, taskId: string): Workspace {
   const gone = new Set([taskId, ...partsOf(ws, taskId).map(part => part.id)]);
-  return { ...ws, tasks: ws.tasks.filter(task => !gone.has(task.id)), routines: ws.routines.filter(row => !gone.has(row.taskId)) };
+  const task = ws.tasks.find(row => row.id === taskId), sourceChat = task?.flow?.sourceChat;
+  const told = task && sourceChat && task.flow?.stage !== "done" ? [{ taskId, title: task.title, sourceChat }] : [];
+  return { ...ws, deletedWork: [...ws.deletedWork ?? [], ...told].slice(-20), tasks: ws.tasks.filter(task => !gone.has(task.id)), routines: ws.routines.filter(row => !gone.has(row.taskId)) };
 }
+
+/** A turn still running when the owner deleted its work would hand the rest out again. Nothing goes out before they write. */
+export function refuseDeletedWork(ws: Workspace, sourceChat: string | undefined, taskId?: unknown) {
+  const row = ws.deletedWork?.findLast(item => item.taskId === taskId || item.sourceChat === sourceChat && !item.lifted && !taskId);
+  if (row) throw new OmpError(`The owner deleted "${row.title}". Do not assign it or its remaining parts again. Tell the owner it was deleted, and wait for their next message.`);
+}
+
+/** The owner wrote in this chat, so its agent may hand out work again. A turn that carried the note is not told twice. */
+export const ownerWrote = (ws: Workspace, sourceChat: string, told: boolean): Workspace => ({ ...ws,
+  deletedWork: ws.deletedWork?.flatMap(row => row.sourceChat !== sourceChat ? [row] : told ? [] : [{ ...row, lifted: true }]) });
 
 /** Tasks from before Controller handled them. Scheduled work, connector events and goal assignments keep their own way of running. */
 export function adoptTasks(ws: Workspace): Workspace | undefined {

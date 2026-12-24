@@ -3,7 +3,7 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { OmpAnswerBody } from "./src/components/chat/transcript";
+import { OmpAnswerBody, OmpSavedResponse } from "./src/components/chat/transcript";
 import { ShownContext } from "./src/components/shown-media";
 
 const html = (text: string) => renderToStaticMarkup(createElement(OmpAnswerBody, { text }));
@@ -26,6 +26,18 @@ test("a file name in inline code opens in the project, other code stays plain", 
   assert.match(shown("Edit `src/lib/notes.md` first."), /<button[^>]*omp-inline-source[^>]*><code>src\/lib\/notes\.md<\/code>/u);
   assert.match(shown("See `/work/app/README.md`."), /<button[^>]*title="Open README\.md"/u);
   for (const text of ["`npm run test`", "`v1.2`", "`/etc/hosts.conf`", "`e.g`"]) assert.doesNotMatch(shown(text), /<button/u, text);
+});
+
+test("the name of a file made in this turn opens it, bare or bold", () => {
+  const reply = (text: string, name = "write", file = "plans/week menu.md") => renderToStaticMarkup(createElement(ShownContext.Provider,
+    { value: { call: async () => undefined, project: { cwd: "/work/app", open() {} } } }, createElement(OmpSavedResponse, { chatId: "c", message: { id: "m", role: "bot", text, at: 1,
+      activity: [{ id: "w", name, kind: "tool", state: "complete", resultFile: file }], sequence: [{ kind: "activity", id: "w" }, { kind: "text", text }] } })));
+  const opens = /<button[^>]*title="Open plans\/week menu\.md"[^>]*>(?:<svg.*?<\/svg>)?week menu\.md<\/button>/u;
+  for (const text of ["Saved as week menu.md.", "I made **week menu.md** for you.", "- week menu.md: the plan"]) assert.match(reply(text), opens, text);
+  assert.match(reply("Saved as menu.html", "write", "/work/app/menu.html"), /title="Open menu\.html"/u);
+  for (const text of ["See my week menu.md.bak", "`npm run week`", "[week menu.md](https://example.com/a)"]) assert.doesNotMatch(reply(text), opens, text);
+  assert.doesNotMatch(reply("Read week menu.md.", "read"), opens, "a file it only read stays plain");
+  assert.doesNotMatch(reply("Saved as notes.md.", "write", "/etc/notes.md"), /title="Open/u, "nor one outside the folder");
 });
 
 test("a right-to-left list keeps its marks on the right", () => {

@@ -424,6 +424,7 @@ test("work in a chat can be deleted at every stage: it stops first and never com
   const { withBotActivity } = await import("../desktop/src/lib/task-view");
   const { stageLabels } = await import("../desktop/src/task-flow-api");
   const chat = "sample-chat";
+  const { taskTool } = await import("./src/task-flow-runtime");
   for (const stage of [...Object.keys(stageLabels), "failed"] as (keyof typeof stageLabels | "failed")[]) for (const goal of [true, false]) {
     const made = createFlow({ ...initialWorkspace(), tasks: [] }, { text: "Sort the notes", sourceChat: "ryoni://chat/" + chat, goal });
     const running = stage === "work" ? { at: Date.now(), threadId: `turn-${goal}` } : undefined;
@@ -437,6 +438,11 @@ test("work in a chat can be deleted at every stage: it stops first and never com
     await flows.handle({ op: "task-delete", taskId: made.result });
     assert.deepEqual(workspace.tasks, [], `${stage} is gone with its parts`);
     assert.ok(turn.signal.aborted, `${stage} stops`);
+    // The chat's agent may still be working: what it hands out now would undo the owner's delete.
+    const again = (input: object) => taskTool(store as never, flows, () => ({ kind: "project", id: chat, title: "Notes", fullAccess: true })).run(input as never, new AbortController().signal);
+    if (stage !== "done") for (const input of [{ action: "create", text: "Sort the remaining notes" }, { action: "assign", botId: workspace.bots[0].id, prompt: "Sort the remaining notes" }, { action: "read", taskId: made.result }]) {
+      await assert.rejects(async () => await again(input), /The owner deleted/, `${stage}: ${input.action}`);
+    }
     const late = flows.report(workspace, made.result, { text: "Sorted anyway." });
     assert.deepEqual(late.tasks, [], "an answer that comes in late brings nothing back");
     assert.equal(withBotActivity({}, late, [])[chat], undefined);

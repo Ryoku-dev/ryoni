@@ -1028,7 +1028,7 @@ test("a plain message on a pool that ran out waits for the first route that is b
   try {
     assert.equal(await client.prompt("Rename the photos."), "Turn complete.");
     t.diagnostic(JSON.stringify(notices));
-    assert.ok(notices.some(said => /^Waiting for the model, back at \d\d:\d\d$/.test(String(said))), JSON.stringify(notices));
+    assert.ok(notices.some(said => /^Waiting for the model$/.test(String(said))), JSON.stringify(notices));
     assert.equal(notices.at(-1), undefined);
     assert.match(JSON.stringify(requests.at(-1)!.messages), /limit is over/);
   } finally { await client.close(); }

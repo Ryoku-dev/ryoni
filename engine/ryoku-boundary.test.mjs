@@ -47,7 +47,7 @@ const ryoku = {
 };
 
 async function engine(t, programs, preferences) {
-  const home = await mkdtemp(join(root, "home-")), socketPath = join(home, "engine.sock"), asked = [];
+  const home = await mkdtemp(join(root, "home-")), socketPath = join(home, "engine.sock"), asked = [], calls = [];
   await writeFile(join(home, "omp"), omp, { mode: 0o700 });
   for (const [name, body] of Object.entries(programs)) await writeFile(join(home, name), `#!${process.execPath}\n${body}`, { mode: 0o700 });
   const model = createServer(async (request, response) => {
@@ -56,8 +56,10 @@ async function engine(t, programs, preferences) {
     if (request.method !== "POST") { response.end(JSON.stringify({ data: [{ id: "fixture" }] })); return; }
     asked.push(JSON.parse(body));
     response.writeHead(200, { "content-type": "text/event-stream" });
-    const choice = delta => `data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: delta.content ? null : "stop" }] })}\n\n`;
-    response.end(choice({ role: "assistant", content: "Done" }) + choice({}) + "data: [DONE]\n\n");
+    const choice = (delta, finish = delta.content ? null : "stop") => `data: ${JSON.stringify({ id: "1", object: "chat.completion.chunk", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+    const call = calls.shift();
+    if (call) response.end(choice({ role: "assistant", tool_calls: [{ index: 0, id: `call-${calls.length}`, type: "function", function: { name: call[0], arguments: JSON.stringify(call[1]) } }] }, null) + choice({}, "tool_calls") + "data: [DONE]\n\n");
+    else response.end(choice({ role: "assistant", content: "Done" }) + choice({}) + "data: [DONE]\n\n");
   }).listen(0, "127.0.0.1");
   await once(model, "listening");
   const child = spawn(process.execPath, [join(root, "server.mjs")], { cwd: home, timeout: 60_000, stdio: ["ignore", 2, 2],
@@ -92,7 +94,7 @@ async function engine(t, programs, preferences) {
     assert.ok(await heard() > before, `${harness} was never asked`);
     return harness === "omp" ? (await calls()).join("\n") : JSON.stringify([asked.at(-1).messages, asked.at(-1).tools]);
   };
-  return { rpc, told, home };
+  return { rpc, told, home, calls, asked };
 }
 
 test("a chat's file opens through Ryoku, or is handed to Electron without it", { timeout: 60_000 }, async t => {
@@ -113,6 +115,41 @@ test("a chat's file opens through Ryoku, or is handed to Electron without it", {
     assert.deepEqual(await open("../omp", "editor"), [false, undefined], "nothing outside the chat's folder");
     for (let i = 0; throughRyoku && i < 100 && !(await readdir(home)).includes("opened"); i++) await delay(20);
     assert.equal(await readFile(join(home, "opened"), "utf8").catch(() => ""), throughRyoku ? `editor -- ${file}\n` : "");
+  }
+});
+
+test("a chat with Full access reads the owner's other chats without asking, any other chat asks", { timeout: 60_000 }, async t => {
+  const { rpc, home, calls, asked } = await engine(t, {});
+  const project = join(home, "project");
+  await mkdir(project);
+  const open = async permission => (await rpc("omp-chat-new", { harness: "ryoni", cwd: project, permission })).ompNewChat.id;
+  const settled = async (chatId, seen) => {
+    for (let i = 0; i < 500; i++) {
+      const { conversationApprovals = [] } = await rpc("get");
+      const mine = conversationApprovals.filter(row => row.origin.id === chatId);
+      if (mine.length) { seen.push(...mine.map(row => row.action)); await rpc("conversation-approval", { approvalId: mine[0].id, allow: false }); }
+      else {
+        const { ompChat } = await rpc("omp-chat", { chatId });
+        const question = ompChat?.dialogs?.[0];
+        if (question) { seen.push(question.title); await rpc("omp-dialog-answer", { chatId, dialogId: question.id, answer: { value: "Approve Once" } }); }
+        else if (!ompChat?.busy) return;
+      }
+      await delay(20);
+    }
+  };
+  const other = await open("ask");
+  await rpc("omp-send", { chatId: other, text: "The gate code is on the blue card." });
+  await settled(other, []);
+  for (const [permission, expected] of [["full", []], ["ask", ["Allow tool: ryoni_inspect_conversation", "read"]]]) {
+    const chatId = await open(permission), seen = [];
+    calls.push(["ryoni_inspect_conversation", { kind: "project", id: other }]);
+    await rpc("omp-send", { chatId, text: "What did I say in the other topic?" });
+    await delay(200);
+    await settled(chatId, seen);
+    assert.equal(calls.length, 0, "the model made its calls");
+    assert.deepEqual(seen, expected, permission);
+    const result = JSON.stringify(asked.at(-1).messages.filter(message => message.role === "tool").at(-1));
+    assert[permission === "full" ? "match" : "doesNotMatch"](result, /blue card/, `${permission}: ${result}`);
   }
 });
 

@@ -12,7 +12,7 @@ import { fileURLToPath } from "node:url";
 import { openTeamRuntime, toolReceipt } from "./team-runtime";
 import { openTaskFlow, questionTool, taskTool } from "./task-flow-runtime";
 import { ryoniChatLink } from "../../desktop/src/chat-links-api";
-import { assignmentSource, moveFlow, openingChoice, taskContext } from "./task-flow";
+import { assignmentSource, moveFlow, openingChoice, ownerWrote, taskContext } from "./task-flow";
 import { taskSource, withBotActivity } from "../../desktop/src/lib/task-view";
 import { chatNotifications } from "./chat-notifications";
 import { desktop, withoutDesktop } from "./desktop";
@@ -304,6 +304,12 @@ function chatRequest(request: OmpChatRequest): Promise<OmpChatReply> {
   }
 }
 
+async function heardAboutWork(sourceChat: string, told: boolean) {
+  if (store.read().workspace.deletedWork?.some(row => row.sourceChat === sourceChat)) {
+    await store.write(({ workspace }) => ({ workspace: ownerWrote(workspace, sourceChat, told), result: undefined }));
+  }
+}
+
 async function nativeChat(request: HarnessChatRequest) {
   const own = request.op === "omp-chat-goal" && harnessOf(request.chatId) !== "omp";
   if (own && (request.botId || request.action !== "create" && !await hasOwnGoal(request.chatId))) return monitoredGoal(request);
@@ -324,7 +330,10 @@ async function nativeChat(request: HarnessChatRequest) {
     productContext(said.text, { ryoku: !!ryoku, desktop: ryoku?.reachable }), ryoku?.text].filter(Boolean).join("\n\n") : undefined;
   const reply = await ompChatRequest(request, context);
   const sent = said ?? (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove" ? request : undefined);
-  if (sent) await writeNativeDraft(sent.chatId, "", false, sent.text);
+  if (sent) {
+    await writeNativeDraft(sent.chatId, "", false, sent.text);
+    await heardAboutWork(ryoniChatLink({ kind: "omp", id: sent.chatId }), !!linked);
+  }
   if ((request.op === "omp-cancel" || own) && reply.ompStoppedDraft) {
     await store.write(({ workspace }) => {
       const draft = [workspace.ompDrafts?.[request.chatId], reply.ompStoppedDraft].filter(Boolean).join("\n\n");
@@ -379,7 +388,7 @@ function normalizeForWrite(input: unknown, prior: Workspace, moving = false) {
   }
   // Handed-over tasks move only through their own requests, so an older copy in a window cannot rewind one.
   const handed = prior.tasks.filter(t => t.flow && workspace.bots.some(b => b.id === t.botId));
-  const next = { ...workspace, teams: prior.teams, archivedRooms: prior.archivedRooms, goals: prior.goals, doctorAdded: prior.doctorAdded,
+  const next = { ...workspace, teams: prior.teams, archivedRooms: prior.archivedRooms, goals: prior.goals, doctorAdded: prior.doctorAdded, deletedWork: prior.deletedWork,
     tasks: [...workspace.tasks.filter(t => !t.assignment && !t.flow && !assigned.has(t.id) && !prior.tasks.some(p => p.flow && p.id === t.id)), ...handed, ...prior.tasks.filter(t => t.assignment)],
     routines: [...workspace.routines.filter(r => !r.goalId && !managed.has(r.id) && !assigned.has(r.taskId)), ...prior.routines.filter(r => r.goalId)] };
   return { ...next, routines: syncSchedule(next, prior) };
@@ -595,7 +604,9 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
       return result({ threadId: setup.threadId, botTurnBusy: "conversation" });
     }
     if (!reserved) return result({ threadId: setup.thread.id, draftThread: setup.thread });
-    const linked = focus ? taskContext(store.read().workspace, ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id })) : undefined;
+    const here = ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id });
+    const linked = focus ? taskContext(store.read().workspace, here) : undefined;
+    if (focus) await heardAboutWork(here, !!linked);
     const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true, ryoku: !!await desktop() })].filter(Boolean).join("\n\n") || undefined;
     if (focus) heard(botKey(setup.bot.id, setup.thread.id), text);
     return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
@@ -631,10 +642,7 @@ exposeOmpConversationTools(async (cwd, harness, kind) => harness === "ryoni" && 
   ...botAutomationTools(store, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()), ownerText: ownerPrompt() }), undefined, flows.tick),
   teamTool(store, localOrigin(getChat())),
   taskTool(store, flows, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()), ownerText: ownerPrompt() })),
-  ...conversationTools(conversationEnvironment, () => {
-    const chat = getChat();
-    return { kind: "project", id: chat.id, title: chat.title, cwd: chat.cwd };
-  }),
+  ...conversationTools(conversationEnvironment, () => localOrigin(getChat())),
   ...(prowl && getChat().cwd !== homedir() ? [prowlTool(() => getChat().cwd, prowlEnabled)] : []),
   ...(visualBrowser ? [visualBrowserTool(() => `omp-${getChat().id}`, browserPreferences)] : []),
   ...(connectors ? botApps.tools({ kind: "project" }, () => ({ kind: "project", id: getChat().id, title: getChat().title, cwd: getChat().cwd })) : []),

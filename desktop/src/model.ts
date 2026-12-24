@@ -252,6 +252,8 @@ export interface Workspace {
   ompDrafts?: Record<string, string>;
   /** Chats the owner shared, by the conversation that may read them. Only the engine changes this. */
   sharedChats?: Record<string, SharedChat[]>;
+  /** Work the owner deleted before it was finished, until the chat that asked for it is told. Only the engine changes this. */
+  deletedWork?: { taskId: string; title: string; sourceChat: string; lifted?: boolean }[];
   /** Ryoni gave this Ryoku desktop its Doctor. Only the engine changes this. */
   doctorAdded?: boolean;
   /** Ryoni moved this workspace to the companion look default. Top level: an older build keeps it. */

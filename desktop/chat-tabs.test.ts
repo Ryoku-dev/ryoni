@@ -11,6 +11,7 @@ import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-
 import { ChatWelcome, rememberChoice, savedChoice } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
+import { topicsToPutAway } from "./src/chat/thread-state";
 import { settledTodos } from "./src/lib/conversation-details";
 import { lostReports } from "./src/task-flow-api";
 import { useChatTasks } from "./src/components/chat-tasks";
@@ -45,6 +46,9 @@ test("Chat has one ongoing conversation and never makes an empty chat by opening
   assert.match(chats, /autoSettleDays = chatTab \? null/u, "Chat topics are not settled by age");
   assert.match(chats, /!chatTab \|\| !chats \|\| selected \|\| freshTopic\.current|!chats \|\| selected \|\| freshTopic\.current/u, "the newest topic is picked when nothing is selected");
   assert.match(chats, /omp-chat-organize/u, "New topic settles the current one");
+  assert.match(chats, /className="chat-new-topic"[^>]*disabled=\{creating\}/u, "a new topic can start while this one works");
+  assert.deepEqual(topicsToPutAway(["here", "ongoing", "here", undefined], {}), ["here", "ongoing"]);
+  assert.deepEqual(topicsToPutAway(["here", "ongoing"], { here: { working: true }, ongoing: { attention: true } }), [], "one that works, waits or asks goes on in the list");
   // A chat is created by nextChat.start, and startChat and the send path call it.
   assert.equal((chats.match(/nextChat\.start\(/gu) ?? []).length, 2, "only the two send paths create chats");
   assert.equal((read("src/components/chat/new-chat.tsx").match(/omp-chat-new/gu) ?? []).length, 1);

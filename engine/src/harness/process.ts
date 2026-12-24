@@ -120,6 +120,9 @@ export function limitEnds(reason = "", now = Date.now()): number | undefined {
   return sound(at.getTime());
 }
 
+/** Ryoni's pool writes "about" when no provider said when its limit ends. Such a time is only a guess. */
+export const limitGuessed = (reason = "") => /\btry again in about\b/i.test(reason);
+
 /** "14:32", or "26 Dec at 14:32" when that is not today. */
 export function clockTime(at: number) {
   const date = new Date(at), time = date.toTimeString().slice(0, 5);

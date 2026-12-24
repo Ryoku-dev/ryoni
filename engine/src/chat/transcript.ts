@@ -448,7 +448,7 @@ function skillMessage(row: Record<string, unknown>, id: string, textLimit: numbe
     promptId: createHash("sha256").update(JSON.stringify([at, name, args])).digest("hex").slice(0, 32) };
 }
 
-type TranscriptEntry = { type: "message"; value: OmpTranscriptMessage } | { type: "result"; value: OmpActivity };
+type TranscriptEntry = { type: "message"; value: OmpTranscriptMessage } | { type: "result"; value: OmpActivity } | { type: "waited"; value: number };
 
 export function transcriptEntry(item: unknown, prefix: string, index: number, textLimit = 30000): TranscriptEntry | undefined {
   const entry = record(item), native = entry.type === "message" && Object.hasOwn(entry, "message"), row = native ? record(entry.message) : entry;
@@ -470,6 +470,10 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
     const at = typeof entry.timestamp === "number" ? entry.timestamp : Date.parse(String(entry.timestamp)) || 0;
     return { type: "message", value: { id: identifier(entry.id) || `${prefix}:compacted:${index}`, role: "event", at,
       text: "Earlier messages were shortened to keep this chat quick." } };
+  }
+  if (entry.type === "custom" && entry.customType === "ryoni-waited") {
+    const { ms } = record(entry.data);
+    return typeof ms === "number" && ms > 0 ? { type: "waited", value: ms } : undefined;
   }
   if (entry.type === "custom" && entry.customType === "ryoni-goal-done") {
     const { objective, evidence } = record(entry.data), at = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) || 0 : 0;
@@ -543,6 +547,9 @@ export function composeTranscript(rows: TranscriptEntry[], limit = 120): OmpTran
     if (row.type === "result") {
       const owner = calls.get(row.value.id);
       if (owner) owner.activity = mergeActivity(owner.activity ?? [], row.value);
+    } else if (row.type === "waited") {
+      const asked = result.findLast(message => message.role === "user");
+      if (asked) asked.waited = (asked.waited ?? 0) + row.value;
     } else {
       const message = { ...row.value };
       for (const task of message.activity ?? []) calls.set(task.id, message);

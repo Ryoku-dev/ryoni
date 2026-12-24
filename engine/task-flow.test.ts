@@ -6,7 +6,7 @@ import { taskLine, taskSource, withBotActivity } from "../desktop/src/lib/task-v
 import { inboxItems } from "../desktop/src/lib/inbox";
 import { partsOf } from "../desktop/src/task-flow-api";
 import { OmpError } from "./src/harness/omp/client";
-import { assignPrompt, openingChoice, decisionReply, archiveGoal, taskContext, failStep, workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
+import { assignPrompt, openingChoice, decisionReply, archiveGoal, taskContext, failStep, workPrompt, checkPrompt, adoptTasks, answerFlow, applyAssign, applyCheck, applyReport, applySum, assignFlow, createFlow, deleteFlow, ownerWrote, refuseDeletedWork, dueSteps, flowTask, moveFlow, recoverFlows, resumeFlow, stopFlow } from "./src/task-flow";
 
 import { initialWorkspace as freshWorkspace, normalizeWorkspace } from "../desktop/src/fixtures";
 
@@ -117,6 +117,22 @@ test("follow-ups get task references only for visible work in this chat", () => 
   assert.doesNotMatch(context, /Instructions|Unreviewed|private report|Other job/);
   assert.equal(taskContext(archiveGoal(other.workspace, own.result), here), undefined);
   assert.equal(taskContext(base, here), undefined);
+});
+
+test("a chat is told once that the owner deleted its work, and hands nothing out before the owner writes again", () => {
+  const here = "ryoni://chat/this-chat";
+  const own = createFlow(base, { text: "Bake twelve loaves", sourceChat: here, botId: first.id });
+  const gone = deleteFlow(own.workspace, own.result);
+  assert.throws(() => refuseDeletedWork(gone, here), /owner deleted "Bake twelve loaves"/);
+  assert.doesNotThrow(() => refuseDeletedWork(gone, "ryoni://chat/another-chat"));
+  assert.match(taskContext(gone, here) ?? "", /owner deleted this work.*Bake twelve loaves.*unless the owner asks/is);
+  // A message put into the running turn carries no hidden line, so the note waits for the next turn.
+  const steered = ownerWrote(gone, here, false);
+  assert.doesNotThrow(() => refuseDeletedWork(steered, here));
+  assert.match(taskContext(steered, here) ?? "", /Bake twelve loaves/);
+  assert.equal(taskContext(ownerWrote(steered, here, true), here), undefined, "told once");
+  const finished = moveFlow(flowTask(own.workspace, own.result), "done");
+  assert.equal(taskContext(deleteFlow({ ...own.workspace, tasks: [finished] }, own.result), here), undefined, "clearing away finished work says nothing");
 });
 
 test("a task needs only words, and Controller is asked who does it", () => {

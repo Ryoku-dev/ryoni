@@ -670,7 +670,8 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   await waitFor(() => chat.harness.told.length);
   chat.work();
   await limited("429 rate limit, try again in 0.02s");
-  assert.match(String(shown().at(-1)), /^Waiting for the model, back at \d\d:\d\d$/);
+  assert.equal(shown().at(-1), "Waiting for the model");
+  assert.ok(Number(chat.frames.findLast(frame => frame.type === "notice")!.retryAt) >= Date.now() - 1000, "the window writes the time its own way");
   assert.equal((await chat.client.request<{ isStreaming: boolean }>("get_state")).isStreaming, true, "Stop stays there");
   await waitFor(() => chat.harness.told.length === 2, "it did not go on");
   assert.equal(shown().at(-1), undefined, "the wait is over");
@@ -702,6 +703,96 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   chat.harness.events.end({ error: "429 Too Many Requests" });
   await unknown;
   await chat.client.close();
+});
+
+test("a wait for a limit is kept with the message it held up, and reading a folder lists it", async t => {
+  const { composeTranscript, transcriptEntry } = await import("./src/chat/transcript");
+  const { goalWaits } = await import("./src/harness/goal"), waits = goalWaits.limits;
+  goalWaits.limits = [40]; t.after(() => { goalWaits.limits = waits; });
+  const chat = await goalChat("limit-waited"), turn = chat.client.turn("Rename the photos");
+  await waitFor(() => chat.harness.told.length);
+  chat.harness.events.end({ error: "429 rate limit, try again in 0.02s" });
+  await waitFor(() => chat.harness.told.length === 2);
+  chat.harness.say("Renamed."); await chat.end(); await turn; await chat.client.close();
+  const [asked] = composeTranscript((await chat.entries()).flatMap((entry, at) => transcriptEntry(entry, "c", at) ?? []));
+  assert.ok(asked.role === "user" && asked.waited! >= 30 && asked.waited! < 5000, String(asked.waited));
+
+  const { repeatsOnce } = await import("./src/harness/ryoni/pace");
+  const [read] = repeatsOnce([{ name: "read", execute: async () => { throw new Error("EISDIR: illegal operation on a directory, read"); } } as never], new Map(), root);
+  await writeFile(join(root, "listed.md"), "Hi.");
+  const listing = await read.execute("1", { path: "." } as never, undefined, undefined, {} as never);
+  assert.match((listing.content[0] as { text: string }).text, /is a folder[\s\S]*^listed\.md$/m);
+  await assert.rejects(read.execute("2", { path: "listed.md" } as never, undefined, undefined, {} as never), /EISDIR/, "a file is read as before");
+});
+
+test("a guessed end is looked at again within minutes, by another chat's answer or by Try now, and a told time is kept", async t => {
+  const { goalWaits } = await import("./src/harness/goal"), waits = goalWaits.limits;
+  t.after(() => { goalWaits.limits = waits; });
+  const at = (chat: Awaited<ReturnType<typeof goalChat>>) => Number(chat.frames.findLast(frame => frame.type === "notice")?.retryAt) - Date.now();
+  const limited = async (chat: Awaited<ReturnType<typeof goalChat>>, error: string) => {
+    const before = chat.frames.filter(frame => frame.type === "notice" && frame.retryAt).length;
+    chat.harness.events.end({ error });
+    await waitFor(() => chat.frames.filter(frame => frame.type === "notice" && frame.retryAt).length > before, "it did not wait");
+  };
+  const guess = "No free provider could answer this chat. Kilo ran out of requests for now. Try again in about 60 minutes.";
+  const chat = await goalChat("guess-wait"), other = await goalChat("guess-other");
+  const turn = chat.client.turn("Rename the photos by date");
+  await waitFor(() => chat.harness.told.length);
+  const steps: number[] = [];
+  for (let count = 2; count < 9; count++) {
+    await limited(chat, guess);
+    steps.push(Math.round(at(chat) / 1000));
+    await chat.client.request("retry_now");
+    await waitFor(() => chat.harness.told.length === count, "Try now did not go on");
+  }
+  assert.ok(steps.every((step, index) => step <= 300 && step >= (steps[index - 1] ?? 1) - 1), `growing, and never over five minutes: ${steps}`);
+  await limited(chat, guess);
+  const answered = other.client.turn("Hello"); await waitFor(() => other.harness.told.length); other.harness.say("Hi."); await other.end(); await answered;
+  await waitFor(() => chat.harness.told.length === 9, "an answer from the same model did not wake it");
+  await limited(chat, "usage limit, try again in 60 minutes");
+  assert.ok(at(chat) > 59 * 60_000, "the provider's own time is kept");
+  const again = other.client.turn("Hello again"); await waitFor(() => other.harness.told.length === 2); await other.end(); await again;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(chat.harness.told.length, 9);
+  await chat.client.request("retry_now");
+  await waitFor(() => chat.harness.told.length === 10, "the owner can still try");
+  chat.harness.say("Renamed."); await chat.end(); await turn;
+  await chat.client.close();
+
+  const goal = await goalChat("guess-goal"), first = goal.start("Fetch the prices");
+  await waitFor(() => goal.harness.told.length);
+  await goal.end({ error: guess }); await first;
+  assert.ok((await goal.goal())!.retryAt! <= Date.now() + 300_000, "a goal does not sleep through it either");
+  const third = other.client.turn("Still there?"); await waitFor(() => other.harness.told.length === 3); await other.end(); await third;
+  await waitFor(() => goal.harness.told.length === 2, "the goal did not go on");
+  for (let round = 3; round < 13; round++) { await goal.end({ error: guess }); await goal.next(); }
+  assert.equal((await goal.goal())?.status, "active", "short tries do not use up the goal's patience");
+  await goal.client.close(); await other.client.close();
+});
+
+test("a message is never lost when the answer cannot start, and the next turn reads it", async () => {
+  const { openChatClient } = await import("./src/harness/chat-client");
+  const { readChat } = await import("./src/harness/chat-file");
+  const path = join(root, "no-provider.jsonl"), harness = scripted("codex");
+  let off = false, native: NativeSession | undefined;
+  const adapter = { ...harness.adapter, start: async (...input: Parameters<HarnessAdapter["start"]>) => { if (off) throw new Error("Codex is not signed in."); return harness.adapter.start(...input); } };
+  const open = () => openChatClient(adapter, { chat: { id: "no-provider", path, cwd: root }, instructions: "", models: () => [], native, remember: next => { native = next; } });
+  const said = async () => (await readChat(path)).branch.flatMap(entry => { const message = entry.message as { role?: string; content?: { text?: string }[] } | undefined; return message?.role === "user" ? [message.content?.[0].text] : []; });
+  let client = await open();
+  const first = client.turn("Which bakery opens early?"); await waitFor(() => harness.told.length); harness.say("Fern."); harness.events.end({}); await first;
+  await client.close();
+  off = true; client = await open();
+  await assert.rejects(client.turn("And on Sundays?"), /signed in/);
+  assert.deepEqual(await said(), ["Which bakery opens early?", "And on Sundays?"], "it stays in the chat");
+  // Retry goes back to just before the message and sends it again.
+  const { branch } = await readChat(path), entryId = branch.findLast(entry => (entry.message as { role?: string } | undefined)?.role === "user")!.id;
+  assert.equal((await client.request<{ editorText?: string }>("navigate_tree", { entryId })).editorText, "And on Sundays?");
+  await assert.rejects(client.turn("And on Sundays?"), /signed in/);
+  assert.deepEqual(await said(), ["Which bakery opens early?", "And on Sundays?"], "once, however often it fails");
+  off = false;
+  const next = client.turn("Or on Mondays?"); await waitFor(() => harness.told.length === 2);
+  assert.match(harness.told[1], /And on Sundays\?[\s\S]*Or on Mondays\?$/, "a new message instead of Retry carries it along");
+  harness.events.end({}); await next; await client.close();
 });
 
 test("a message during a goal goes into the running round, and the goal is not done before it is read", async () => {
@@ -830,12 +921,19 @@ test("a goal survives a restart paused, a fork starts without it, and Plan first
 test("only words said to Ryoni start a goal", async () => {
   const { resumesGoal, startsGoal } = await import("./src/harness/ryoni/pace");
   const starts = ["Fix every failing test and do not stop until they all pass", "do nto stop, port the whole module", "keep going until the migration is done", "Clean up the folder. Keep working until it's finished.",
-    "Fix the login tests and don't stop until they pass", "Port the tool to Rust. Don't stop.", "Write the guide without stopping", "Translate all the pages, and keep going until every page is done", "Please keep working on the menu until both weeks are planned",
+    "Fix the login tests and don't stop until they pass", "Port the tool to Rust. Don't stop.", "Write the guide without stopping until every chapter is there", "Translate all the pages, and keep going until every page is done", "Please keep working on the menu until both weeks are planned",
     "Do not come back until the build is green and the tests are fixed", "Refactor the parser. Don't come back to me before the tests pass", "Don't stop until the whole shop is migrated", "Build the site, then keep at it until it works on a phone", "Research the five hotels and never stop until you have a price for each",
-    "Update every dependency, don't stop to ask me", "Sort the archive; work without stopping until it is done", "Just keep going until all files are converted"];
+    "Update every dependency, don't stop to ask me", "Sort the archive; work without stopping until it is done", "Just keep going until all files are converted",
+    "do nto stop and keep going until is done", "Refactor the parser, don't stop until all tests pass", "Don't stop until you've fixed all the broken links", "Fix the music player and don't stop until it works", "Rewrite the email parser and don't stop until the tests pass",
+    "Translate all the docs into Spanish. Do not stop until all files are done.", "Write tests for every module and don't stop halfway"];
   const ordinary = ["Add a retry until the request works", "Add a spinner that shows until the page is ready", "Write a story about a man who would never stop running", "Do not change anything until the review is done", "Write an email saying we keep working on Friday",
     "How do I keep going until it works?", "keep going", "don't stop", "Fix the config but don't stop the server", "/goal fix it and don't stop", "Can you fix the tests and not stop until they pass?", "Wait until the build is done", "Fix the typo in the title", "What does keep working on it mean",
-    "Make the music player keep going until the list is finished", "Write a poster that says \"Don't stop until you win\"", "Add a button labelled Don't stop", "The tests don't stop when one is done, fix that", "Tell the team to keep working until the release is ready", "Change the loop so workers don't stop until the queue is done", "Update the docs: we keep going until May", "Make the timer run without stopping the music"];
+    "Make the music player keep going until the list is finished", "Write a poster that says \"Don't stop until you win\"", "Add a button labelled Don't stop", "The tests don't stop when one is done, fix that", "Tell the team to keep working until the release is ready", "Change the loop so workers don't stop until the queue is done", "Update the docs: we keep going until May", "Make the timer run without stopping the music",
+    // Each of these started paid rounds nobody asked for: a thing that runs, or the text the owner wants.
+    "Make the music loop and never stop", "Make the video play without stopping", "Update the readme: the sync job must run without stopping", "Check the fan, it runs without stopping", "Fix the robot so it moves without stopping",
+    "Translate: Don't stop, keep going until the end", "Change the heading to Dream big, don't stop", "Write a note to my son: do your homework and don't come back until it's done", "Write a slogan for a gym, never stop, never give up",
+    "Add a rule to the bot, never stop before midnight", "Test the alarm. It rings without stopping until I press the button", "Move the meeting to Friday and don't come back to me before that", "Write the ad text. Keep going until sunrise with our new coffee",
+    "Make the video play and don't stop", "Make the lamp blink without stopping until midnight", "Make sure the sync job runs without stopping until midnight", "Set the button text to Keep going until the end", "Write a tweet: keep going until it's done"];
   assert.ok(starts.length >= 15 && ordinary.length >= 15);
   assert.deepEqual(starts.filter(said => !startsGoal(said)), []);
   assert.deepEqual(ordinary.filter(said => startsGoal(said)), []);

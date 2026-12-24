@@ -155,7 +155,7 @@ export function watchOmpChat(id: string, send: (state: OmpLiveState) => void) {
       if (closed) return;
       const detail = session?.detail;
       send({ busy: !!(session && isWorking(session)), status: detail?.status, stream: detail?.stream,
-        startedAt: detail?.startedAt, updatedAt: detail?.updatedAt, writing: detail?.writing,
+        startedAt: detail?.startedAt, updatedAt: detail?.updatedAt, writing: detail?.writing, retryAt: detail?.retryAt,
         streamThinking: detail?.streamThinking, streamActivity: detail?.streamActivity, streamParts: detail?.streamParts });
     }, 32);
   }
@@ -769,7 +769,8 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   void (async () => {
     try {
       const synced = await syncHostTools(session).then(() => true, () => false);
-      const seen = synced && !command ? await (await desktop())?.turn(`omp:${chatId}`, !!session.hostDesktop) : undefined;
+      // The message goes out without the desktop line when that fails; it is not worth the owner's words.
+      const seen = synced && !command ? await desktop().then(host => host?.turn(`omp:${chatId}`, !!session.hostDesktop)).catch(() => undefined) : undefined;
       controller.signal.throwIfAborted();
       session.unsentDraft = undefined;
       await session.client.turn(turnContext(text, [seen?.block, mentionBlock(modelContext)]),
@@ -1082,6 +1083,10 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
       if (request.action === "plan") {
         if (harnessOf(chatId) !== "ryoni") throw new OmpError("Plan first is only available in Ryoni's own harness.");
         await updateChatHarness(chatId, { plan: request.value === "on" });
+        return { ompChat: await getDetail(chatId) };
+      }
+      if (request.action === "retry") {
+        await client.request("retry_now");
         return { ompChat: await getDetail(chatId) };
       }
       if (request.action === "rename" && session.pending && session.detail.status === "Opening conversation…") await session.opening;

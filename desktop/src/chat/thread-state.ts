@@ -70,3 +70,7 @@ export function normalizeOmpThreadStates(value: unknown): Record<string, OmpThre
   }
   return states;
 }
+
+/** A new topic puts these away. One that works, waits for its model or asks the owner goes on in the list. */
+export const topicsToPutAway = (ids: (string | undefined)[], activity: Record<string, { working?: boolean; attention?: boolean } | undefined>) =>
+  [...new Set(ids)].filter((id): id is string => !!id && !activity[id]?.working && !activity[id]?.attention);

@@ -140,6 +140,10 @@ export interface OmpTranscriptMessage extends Message {
   endedAt?: number;
   /** A goal this chat finished, with how the agent checked it. */
   goalDone?: { objective: string; evidence: string };
+  /** How long this message waited for a usage limit before its answer went on. */
+  waited?: number;
+  /** Files the turn wrote, set when its steps were folded away from the answer. */
+  made?: string[];
   /** Set when the turn's steps were folded away from the answer: the pages those steps read. */
   sources?: OmpSource[];
 }

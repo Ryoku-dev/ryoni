@@ -196,6 +196,7 @@ export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, o
         return JSON.stringify(await assignWorker(store, { ...from, ownerQuestion, ownerText }, { ...input, prompt: input.prompt || input.text }, signal, flows.tick));
       }
       if (input.action === "create") {
+        flow.refuseDeletedWork(ws, source.sourceChat);
         const request = { text: input.text || input.prompt, botId: input.botId || undefined, question: ownerQuestion ?? input.question,
           project: input.project || source.project, sourceChat: source.sourceChat };
         // Checked once before asking, so the owner never allows a task that cannot be made.
@@ -208,6 +209,7 @@ export function taskTool(store: Store, flows: ReturnType<typeof openTaskFlow>, o
         if (flow.needsAnswer(task)) return JSON.stringify({ taskId, status: "needs-you", next: flow.waitingForOwner });
         return JSON.stringify({ taskId, status: "handed over", next: "Work is monitored in this conversation. Report it as started. Use read to check the result before claiming completion." });
       }
+      flow.refuseDeletedWork(ws, source.sourceChat, String(input.taskId));
       const task = flow.flowTask(ws, String(input.taskId));
       if (input.action === "read") return JSON.stringify({ ...row(task), request: task.flow.request, step: flows.pulse().live[task.id]?.step, attempts: task.flow.tries,
         report: task.flow.report?.slice(0, 24_000), reviewed: task.flow.stage === "done" && task.flow.log.at(-1)?.botId === controllerBotId && task.flow.log.at(-1)?.kind === "accepted", feedback: task.flow.feedback, parts: partsOf(ws, task.id).map(row) });
