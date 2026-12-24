@@ -182,7 +182,8 @@ test("a new owner message puts a running review off and the review comes back", 
 });
 
 test("one retry, then the error is only in Settings and the count starts over", async () => {
-  const { turn } = await chat();
+  const { OmpError } = await import("./src/harness/omp/client");
+  const { id, turn } = await chat();
   answer = () => { throw new Error("socket closed"); };
   for (let at = 0; at < 10; at++) await turn(`Message ${at}`);
   await until(() => state.lastError);
@@ -192,6 +193,11 @@ test("one retry, then the error is only in Settings and the count starts over", 
   await turn("The next message");
   await delay(60);
   assert.equal(asked.length, 2, "it does not try again on every message");
+  answer = () => { throw new OmpError("Kilo Gateway ran out of requests for now."); };
+  await learning.learningRequest({ op: "learning-now", chatId: id });
+  await until(() => /ran out/.test(state.lastError ?? ""));
+  await idle();
+  assert.equal(asked.length, 3, "a used-up plan is not asked twice");
 });
 
 test("the digest holds no tool output, web text, attachment, paste or secret", async () => {

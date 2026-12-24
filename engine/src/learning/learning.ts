@@ -157,7 +157,8 @@ async function review(key: string, job: Waiting) {
       const skills = want.skill ? skillsFor(now.scopes).map(skill => ({ ...skill, body: (bodies -= skill.body.length) > 0 ? skill.body : "" })) : [];
       return { want, stores: now.places.map(place => place.store), digest: read.text, notes: shelfInput(shelves), skills, undone: undoneLines() };
     }, AbortSignal.any([abort.signal, AbortSignal.timeout(pace.limit)]));
-    const ops = await ask().catch(error => { if (abort.signal.aborted) throw error; return ask(); });
+    // A plan or a free route that ran out says no again, and the owner's next message needs the request more.
+    const ops = await ask().catch(error => { if (abort.signal.aborted || /\b429\b|ran out of|rate limit|quota|usage limit/i.test(String(error?.message))) throw error; return ask(); });
     abort.signal.throwIfAborted();
     // The chat was deleted, or learning was turned off, while the model was thinking.
     if (!state.on || state.chats[key] !== row) return;
