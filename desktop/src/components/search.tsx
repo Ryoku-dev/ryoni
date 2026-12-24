@@ -21,9 +21,9 @@ function describeDraft(detail: string, draft: string) {
 
 const emptyLimit: Record<string, number> = { "Recent chats": 6, Bots: 5, "Bot conversations": 4 };
 
-export function SearchWorkspace({ workspace, call, close, selectBot, selectThread, selectChat, newChat, newBotChat, newBot, newGoal, newTask, go, settings }: {
+export function SearchWorkspace({ workspace, call, close, selectBot, selectThread, selectChat, newChat, newCodeChat, newBotChat, newBot, newGoal, newTask, go, settings }: {
   workspace: Workspace; call: EngineCall; close: () => void; selectBot: (id: string) => void; selectThread: (id: string) => void;
-  selectChat: (id: string) => void; newChat: () => void; newBotChat: () => void; newBot: () => void; newGoal: () => void; newTask: () => void;
+  selectChat: (id: string) => void; newChat: () => void; newCodeChat: () => void; newBotChat: () => void; newBot: () => void; newGoal: () => void; newTask: () => void;
   go: (activity: Activity) => void; settings: (section?: string) => void;
 }) {
   async function summonHelper() {
@@ -42,6 +42,7 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
   const rows = useMemo(() => {
     const choices: Choice[] = [
       { id: "new-chat", group: "Actions", label: "New chat", keys: "Ctrl N", icon: <NotePencilIcon />, run: newChat },
+      { id: "new-code-chat", group: "Actions", label: "New coding chat", words: "code project", icon: <NotePencilIcon />, run: newCodeChat },
       { id: "new-bot-chat", group: "Actions", label: "New bot conversation", icon: <ChatTeardropTextIcon />, run: newBotChat },
       { id: "new-task", group: "Actions", label: "New task", icon: <ClipboardTextIcon />, run: newTask },
       { id: "new-goal", group: "Actions", label: "New goal", icon: <FlagIcon />, run: newGoal },
@@ -59,7 +60,8 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
         return [{ id: thread.id, group: "Bot conversations", label: thread.title, ...describeDraft(bot?.name || "Bot", draft),
           icon: <ChatTeardropTextIcon />, run: () => selectThread(thread.id) }];
       }),
-      { id: "omp", group: "Go to", label: "Chats", icon: <ChatTeardropTextIcon />, run: () => go("omp") },
+      { id: "go-chat", group: "Go to", label: "Chat", icon: <ChatTeardropTextIcon />, run: () => go("chat") },
+      { id: "go-code", group: "Go to", label: "Code", words: "projects coding", icon: <ChatTeardropTextIcon />, run: () => go("code") },
       { id: "inbox", group: "Go to", label: "Inbox", words: "review approvals questions waiting", icon: <TrayIcon />, run: () => go("inbox") },
       { id: "chats", group: "Go to", label: "Bot chats", words: "bots conversations", icon: <RobotIcon />, run: () => go("chats") },
       { id: "bots", group: "Go to", label: "Team map", words: "bots diagram canvas", icon: <RobotIcon />, run: () => go("bots") },

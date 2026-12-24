@@ -9,6 +9,8 @@ export interface OmpProjectInfo {
   branch?: string;
   worktrees?: number;
   origin?: string;
+  /** The rules file Ryoni reads in this folder, AGENTS.md first. */
+  rules?: "AGENTS.md" | "CLAUDE.md";
 }
 
 export type OmpProjectRequest =

@@ -51,7 +51,7 @@ const liveListeners = new Map<string, Set<() => void>>();
 let onAttention: (id: string) => void = () => undefined;
 type HostFeatures = { prowl: boolean; visualBrowser: boolean; connectors: boolean; ryoku?: RyokuFeatures };
 type ChatTools = (getChat: () => OmpChat, features: HostFeatures, ownerPrompt: () => string | undefined, turn: () => number | undefined, signal: AbortSignal) => Promise<HostTool[]>;
-let conversationHost: { preamble: (cwd: string, harness?: HarnessId) => string | Promise<string>; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
+let conversationHost: { preamble: (cwd: string, harness?: HarnessId, kind?: "chat" | "code") => string | Promise<string>; features: () => Promise<HostFeatures>; tools: ChatTools } | undefined;
 let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefined;
 let saveInitialAccess: (chatId: string, access: ProjectChatAccess) => Promise<void> = async () => {};
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this request.";
@@ -97,7 +97,7 @@ export async function dropChatSession(chatId: string) {
   errors.delete(chatId);
 }
 
-export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId) => string | Promise<string>, tools: ChatTools, features: () => Promise<HostFeatures>,
+export function exposeOmpConversationTools(preamble: (cwd: string, harness?: HarnessId, kind?: "chat" | "code") => string | Promise<string>, tools: ChatTools, features: () => Promise<HostFeatures>,
   access: (chatId: string) => ProjectChatAccess | undefined, initialize: typeof saveInitialAccess) {
   conversationHost = { preamble, tools, features };
   chatAccess = access;
@@ -453,7 +453,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   let resumed = !!exists;
   // A chat that OMP wrote needs OMP; say so plainly when it is missing or off.
   if (harness === "omp" && !fresh) usableHarness("omp");
-  const client = fresh ?? (harness === "omp" ? undefined : await openHarnessChat(entry, access, await conversationHost?.preamble(entry.cwd, harness) ?? "")) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(async error => {
+  const client = fresh ?? (harness === "omp" ? undefined : await openHarnessChat(entry, access, async kind => await conversationHost?.preamble(entry.cwd, harness, kind) ?? "")) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(async error => {
     if (!exists || recovery) throw error;
     resumed = false;
     return openOmp(cwd, [...(conversationHost ? ["--append-system-prompt", await conversationHost.preamble(cwd)] : []),
@@ -666,7 +666,7 @@ async function getDetail(chatId: string): Promise<OmpChatDetail> {
     messages.splice(index + 1, 0, event);
   }
   return {
-    ...session?.detail, harness: harnessOf(chatId), model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
+    ...session?.detail, harness: harnessOf(chatId), plan: chatHarness(chatId)?.plan, model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
     connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId), learned: learnedIn(chatId),
   };
 }
@@ -740,13 +740,13 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
 }
 
 export async function newOmpChat(cwd = homedir(), title?: string, harness = defaultHarness(), model?: OmpChatModel, effort?: string,
-  permission: ProjectChatAccess | "default" = "full") {
+  permission: ProjectChatAccess | "default" = "full", plan = false) {
   if (permission !== "ask" && permission !== "full" && permission !== "default") throw new OmpError("Choose a chat access level.");
   const access = permission === "default" ? undefined : permission;
   const path = await projectDirectory(cwd);
   if (harness !== "omp") {
     if (harness === "ryoni") await checkRyoniModel(model);
-    const entry = await newHarnessEntry(path, title, usableHarness(harness) as Exclude<HarnessId, "omp">, model, effort);
+    const entry = await newHarnessEntry(path, title, usableHarness(harness) as Exclude<HarnessId, "omp">, model, effort, plan);
     if (access) await saveInitialAccess(entry.id, access);
     rememberOmpChat(entry);
     return publicEntry(entry);
@@ -807,7 +807,7 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
     const model = nativeModel(request.model);
     if (request.model && !model) throw new OmpError("Choose a provider and model.");
     const harness = request.harness ?? request.model?.harness;
-    return { ompNewChat: await newOmpChat(request.cwd, undefined, harness, model, copy(request.thinkingLevel, 40), request.permission) };
+    return { ompNewChat: await newOmpChat(request.cwd, undefined, harness, model, copy(request.thinkingLevel, 40), request.permission, request.plan === true) };
   }
   if (request.op === "omp-model-picker") {
     const current = request.chatId ? harnessOf(request.chatId) : "omp", harness = request.harness ?? current;
@@ -973,6 +973,12 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
       return {};
     }
     case "omp-chat-action": {
+      // Plan first only changes the next tool call, so it needs no ready session.
+      if (request.action === "plan") {
+        if (harnessOf(chatId) !== "ryoni") throw new OmpError("Plan first is only available in Ryoni's own harness.");
+        await updateChatHarness(chatId, { plan: request.value === "on" });
+        return { ompChat: await getDetail(chatId) };
+      }
       if (request.action === "rename" && session.pending && session.detail.status === "Opening conversation…") await session.opening;
       if (!session.bound || session.pending || session.detail.busy) throw new OmpError("Wait for the conversation to be ready.");
       if (request.action === "history") return { ompHistory: await history(client) };
@@ -986,6 +992,9 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
         session.events.length = 0;
         session.roster.clear();
         session.subagents.clear();
+      } else if (request.action === "compact") {
+        await client.request("compact");
+        forgetDesktop(`omp:${chatId}`);
       } else if (request.action === "resume") {
         await client.request("resume");
       } else if (request.action === "fork" || request.action === "navigate") {

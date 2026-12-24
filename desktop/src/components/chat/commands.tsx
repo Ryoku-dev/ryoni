@@ -21,6 +21,7 @@ export const desktopCommands = [
   { name: "queue", description: "Queue a follow-up message", input: { hint: "<message>" } },
   { name: "restart", description: "Reconnect the native session" },
   { name: "clear", description: "Clear the model’s context in this session" },
+  { name: "compact", description: "Shorten this chat to keep it quick" },
   { name: "tree", description: "Browse and switch conversation branches" },
   { name: "rename", description: "Change the conversation name" },
   { name: "harness", description: "Choose a harness" },
@@ -38,11 +39,13 @@ export const desktopCommands = [
 export const draftCommands = new Set(["goal", "help", "new", "resume", "harness", "model", "effort", "login", "logout", "settings", "skills", "hotkeys"]);
 
 /** OMP handles token budgets directly. Other harnesses use monitored bot work. */
-export function matchCommands(commands: OmpCommand[], text: string, omp = true, draft = false) {
+export function matchCommands(commands: OmpCommand[], text: string, omp = true, draft = false, ryoni = false) {
   const query = text.trimStart().slice(1).toLowerCase();
   const all = new Map(commands.map(command => [command.name, command]));
   for (const command of desktopCommands) {
     if (draft && !draftCommands.has(command.name)) continue;
+    // Shortening uses Ryoni's own compact call, which other agents do not have here.
+    if (command.name === "compact" && !ryoni) continue;
     if (command.name === "goal" && !omp) {
       all.set(command.name, { ...command, description: "Start a goal and follow the bots here",
         subcommands: command.subcommands?.map(item => item.name === "set" ? { ...item, usage: "<objective>" } : item) });

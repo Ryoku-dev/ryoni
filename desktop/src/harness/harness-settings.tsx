@@ -11,6 +11,7 @@ import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { connectionNames } from "./connection-names";
 import { harnessNames, type HarnessId, type HarnessStatus } from "./harness-api";
+import { builtInLabel, harnessGroups, installedLabel } from "./harness-labels";
 import { useHarnesses } from "./use-harnesses";
 import { AcpAgents } from "./acp-agents";
 import { HarnessSetup, openSetupNext, setupHarnesses } from "./harness-setup";
@@ -61,30 +62,12 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
     return ok;
   }
   const usable = harnesses.filter(row => row.installed && row.enabled);
-
-  return <>
-    <SettingsGroup>
-      <div className="field settings-row" data-setting="new-chat-agent"><span>New chats use<small>You can switch agents without losing the conversation.</small></span>
-        <ChoiceSelect aria-label="New chats use" value={defaultHarness} disabled={!harnesses.length || !!busy}
-          onValueChange={id => void run("default", { op: "harness-default", id: id as HarnessId }, "Could not change what new chats use.")}>
-          {usable.map(row => {
-            const needsSetup = (row.id === "ryoni" || row.id === "acp") && !row.models.length;
-            return <option key={row.id} value={row.id} disabled={needsSetup}
-              data-detail={needsSetup ? row.id === "acp" ? "Add an agent first" : "Add a provider first" : undefined}>{harnessNames[row.id]}</option>;
-          })}
-        </ChoiceSelect></div>
-    </SettingsGroup>
-    <div className="harness-list-head"><h2>On this computer</h2>
-      <Button size="icon-sm" variant="ghost-muted" aria-label="Check again" title="Check again" disabled={!!busy}
-        onClick={() => void run("refresh", { op: "harnesses", refresh: true }, "Could not check which agents are available.")}><ArrowsClockwiseIcon className={busy === "refresh" ? "animate-spin motion-reduce:animate-none" : undefined} /></Button></div>
-    {error && <p className="harness-error" role="alert">{error}</p>}
-    <SettingsGroup className="harness-list">
-      {!harnesses.length && !error && <SettingsSkeleton rows={4} />}
-      {harnesses.map(row => { const setup = setupHarnesses.includes(row.id) && row.installed && row.enabled; return <Fragment key={row.id}>
+  const { builtIn, installed } = harnessGroups(harnesses);
+  const renderRow = (row: HarnessStatus) => { const setup = setupHarnesses.includes(row.id) && row.installed && row.enabled; return <Fragment key={row.id}>
       <div className="harness-row field settings-row" data-off={!row.installed || !row.enabled || undefined}>
         <div>
           <span className="harness-mark"><HarnessMark harness={row.id} size={18} /></span>
-          <strong>{harnessNames[row.id]}</strong><span className="harness-facts">{facts(row)}</span>
+          <strong>{harnessNames[row.id]}</strong>{row.id === "ryoni" && <span className="harness-built-in">{builtInLabel}</span>}<span className="harness-facts">{facts(row)}</span>
           <small>{about[row.id]}</small>
           {row.problem && row.enabled && <p role="status">{row.problem}</p>}
           {!setup && row.installed && row.enabled && !row.problem && row.signIn && row.signedIn === false && <p className="harness-next">To sign in, run <Command>{row.signIn}</Command></p>}
@@ -103,7 +86,32 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
         </span>
       </div>
       {setup && setupOpen === row.id && <HarnessSetup row={row} call={call} refresh={() => void request({ op: "harnesses" })} />}
-      </Fragment>; })}
+      </Fragment>; };
+
+  return <>
+    <SettingsGroup>
+      <div className="field settings-row" data-setting="new-chat-agent"><span>New chats use<small>You can switch agents without losing the conversation.</small></span>
+        <ChoiceSelect aria-label="New chats use" value={defaultHarness} disabled={!harnesses.length || !!busy}
+          onValueChange={id => void run("default", { op: "harness-default", id: id as HarnessId }, "Could not change what new chats use.")}>
+          {usable.map(row => {
+            const needsSetup = (row.id === "ryoni" || row.id === "acp") && !row.models.length;
+            return <option key={row.id} value={row.id} disabled={needsSetup}
+              data-detail={needsSetup ? row.id === "acp" ? "Add an agent first" : "Add a provider first" : row.id === "ryoni" ? "Built in" : undefined}>{harnessNames[row.id]}</option>;
+          })}
+        </ChoiceSelect></div>
+    </SettingsGroup>
+    <div className="harness-list-head"><h2>Ryoni</h2></div>
+    {error && <p className="harness-error" role="alert">{error}</p>}
+    <SettingsGroup className="harness-list" aria-label="Ryoni, built in">
+      {!harnesses.length && !error && <SettingsSkeleton rows={1} />}
+      {builtIn.map(renderRow)}
+    </SettingsGroup>
+    <div className="harness-list-head"><h2>{installedLabel}</h2>
+      <Button size="icon-sm" variant="ghost-muted" aria-label="Check again" title="Check again" disabled={!!busy}
+        onClick={() => void run("refresh", { op: "harnesses", refresh: true }, "Could not check which agents are available.")}><ArrowsClockwiseIcon className={busy === "refresh" ? "animate-spin motion-reduce:animate-none" : undefined} /></Button></div>
+    <SettingsGroup className="harness-list" aria-label={installedLabel}>
+      {!harnesses.length && !error && <SettingsSkeleton rows={3} />}
+      {installed.map(renderRow)}
     </SettingsGroup>
     <AcpAgents call={call} changed={() => void request({ op: "harnesses" })} />
     <section className="settings-subsection" aria-labelledby="shared-model-heading">

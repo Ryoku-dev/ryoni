@@ -47,7 +47,7 @@ test("the welcome shows until the first message is sent, then never again", () =
   markWelcomed();
   assert.equal(welcomed(), true);
   const chats = readFileSync("src/components/chat/chats.tsx", "utf8");
-  assert.match(chats, /composing && firstChat \?/u, "the chat view only passes the welcome while no message has gone out");
+  assert.match(chats, /composing && firstChat && !chats\?\.length \?/u, "the chat view only passes the welcome while no message has gone out");
 });
 
 const row = (provider: string, id: string): OmpModelRow => ({ provider, id, name: id } as OmpModelRow);

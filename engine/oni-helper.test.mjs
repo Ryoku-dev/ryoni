@@ -648,8 +648,11 @@ test("the engine advertises Oni capabilities and gates live Studio tools with de
   for (let i = 0; i < 200 && !(await readdir(home)).includes("engine.sock"); i++) await delay(20);
   assert.deepEqual((await rpc("harnesses")).oniHelper, { harnesses: ["ryoni", "pi", "omp", "claude", "codex"], tools: ["card-studio"] });
   await rpc("harness-connect", { id: "ryoni", provider: "local", baseUrl: "http://127.0.0.1:" + model.address().port + "/v1", model: "fixture", contextWindow: 65536 });
-  const open = async harness => {
-    const { ompNewChat: { id: chatId } } = await rpc("omp-chat-new", { harness, cwd: home });
+  // A Code chat has every tool at hand; a Chat chat loads Studio by name.
+  const project = join(home, "project");
+  await mkdir(project);
+  const open = async (harness, cwd = project) => {
+    const { ompNewChat: { id: chatId } } = await rpc("omp-chat-new", { harness, cwd });
     await rpc("omp-connect", { chatId });
     return chatId;
   };
@@ -740,6 +743,11 @@ test("the engine advertises Oni capabilities and gates live Studio tools with de
   assert.notEqual(last.pid, third.pid);
   await rpc("omp-disconnect", { chatId });
   assert.ok(await gone(last.pid), "Studio server remained after the chat closed");
+  const talk = await open("ryoni", home), before = seen.length;
+  await rpc("omp-send", { chatId: talk, text: "Which tools are available?" });
+  for (let i = 0; i < 500 && (seen.length === before || (await rpc("omp-chat", { chatId: talk })).ompChat?.busy); i++) await delay(20);
+  assert.deepEqual(studioTools([seen[before]]), []);
+  assert.ok(seen[before].tools.find(tool => tool.function.name === "load_tool").function.parameters.properties.name.enum.includes("studio_get"));
 });
 
 // Oni Helper's model menu reads this list. It starts no engine and needs no question.

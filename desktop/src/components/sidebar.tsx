@@ -1,5 +1,5 @@
 import {
-  ChatsCircleIcon, TrayIcon, RobotIcon as Bot, CalendarDotsIcon as CalendarClock, ClipboardTextIcon as ClipboardList, StethoscopeIcon,
+  ChatCircleTextIcon, CodeIcon, TrayIcon, RobotIcon as Bot, CalendarDotsIcon as CalendarClock, ClipboardTextIcon as ClipboardList, StethoscopeIcon,
   TreeStructureIcon, UsersThreeIcon, DotsThreeIcon, TargetIcon, SidebarSimpleIcon as PanelLeftClose, HardDrivesIcon, GearSixIcon as Settings, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
@@ -12,10 +12,12 @@ import { DesktopTaskAction } from "./computer-task";
 import { RailUpdate } from "./desktop-updates";
 import { BotSidebarGroup, type BotSidebarActions } from "./bot-sidebar-group";
 
-export type Activity = "dashboard" | "inbox" | "chats" | "bots" | "goals" | "tasks" | "routines" | "omp";
+/** "chat" and "code" are the two tabs of Ryoni's own chats. "chats" is the bots' conversations. */
+export type Activity = "dashboard" | "inbox" | "chats" | "bots" | "goals" | "tasks" | "routines" | "chat" | "code";
 
 const sections = [
-  { id: "omp", label: "Chats", caption: "Chats", icon: ChatsCircleIcon },
+  { id: "chat", label: "Chat", caption: "Chat", icon: ChatCircleTextIcon },
+  { id: "code", label: "Code", caption: "Code", icon: CodeIcon },
   { id: "inbox", label: "Inbox", caption: "Inbox", icon: TrayIcon },
   { id: "bots", label: "Bots", caption: "Bots", icon: Bot },
   { id: "routines", label: "Schedule", caption: "Schedule", icon: CalendarClock },
@@ -39,7 +41,7 @@ export function ActivityRail({ activity, waiting, onSelect, onSettings, environm
         {sections.map(({ id, label, caption, icon: Icon }) => <div className="rail-item" data-section-gap={id === "inbox" || undefined} key={id}>
             <Button className="rail-action" variant="ghost-muted" size="icon" title={label} tooltipSide="right"
               aria-label={id === "inbox" && waiting ? `Inbox, ${waiting} waiting` : label} aria-current={activity === id || (id === "bots" && (activity === "chats" || activity === "goals" || activity === "tasks")) ? "page" : undefined}
-              data-drag-open={id === "omp" || id === "bots" || undefined} onClick={() => onSelect(id === "bots" && contextDragging() ? "chats" : id)}>
+              data-drag-open={id === "chat" || id === "code" || id === "bots" || undefined} onClick={() => onSelect(id === "bots" && contextDragging() ? "chats" : id)}>
               <Icon weight="fill" />
               <span>{caption}</span>
             </Button>

@@ -44,6 +44,7 @@ import { defaultReading, ReadingContext } from "./components/chat-reading";
 import { DesktopTasks } from "./components/computer-task";
 import { SpeechProvider } from "./components/read-aloud";
 import { readLastView, saveLastView, writeRecovery } from "./chat-recovery";
+import { chatKindOf, type ChatKind } from "./chat/chat-kind";
 import { useWorkspace } from "./use-workspace";
 import { RyokuHost, useRyokuNative } from "./integrations/ryoku/use-ryoku-native";
 import { dayKey, weekday } from "./lib/calendar";
@@ -77,15 +78,29 @@ export function App() {
   const [goalView, setGoalView] = useState<GoalView>();
   const [boardGoal, setBoardGoal] = useState("");
   const [boardTask, setBoardTask] = useState("");
-  const [activity, setActivity] = useState<Activity>(() => readLastView().activity);
-  const [previousActivity, setPreviousActivity] = useState<Activity>("omp");
-  const [ompChat, setOmpChat] = useState(() => readLastView().chat);
-  useLayoutEffect(() => { saveLastView(activity, ompChat); }, [activity, ompChat]);
-  const [chatWanted, setChatWanted] = useState(false);
-  const selectOmpChat = useCallback((id: string) => {
-    setOmpChat(id);
-  }, []);
+  const [lastView] = useState(readLastView);
+  const [activity, setActivity] = useState<Activity>(lastView.activity);
+  const [previousActivity, setPreviousActivity] = useState<Activity>("chat");
+  // Chat and Code each keep their own chat, so switching tabs never moves a chat from one to the other.
+  const [selection, setSelection] = useState<Record<ChatKind, string>>({ chat: lastView.chat, code: lastView.code });
+  const showingOmp = activity === "chat" || activity === "code";
+  const ompKind: ChatKind = activity === "chat" ? "chat" : "code";
+  const ompChat = selection[ompKind];
+  useLayoutEffect(() => { saveLastView(activity, selection.chat, selection.code); }, [activity, selection]);
+  const [chatWanted, setChatWanted] = useState<ChatKind | false>(false);
+  const selectOmpChat = useCallback((id: string) => setSelection(current => ({ ...current, [ompKind]: id })), [ompKind]);
   const chatCreated = useCallback(() => setChatWanted(false), []);
+  // A view saved by an older version holds one chat: it opens in the tab that chat belongs to.
+  useEffect(() => {
+    if (!lastView.legacy) return;
+    void call({ op: "omp-chats" }).then(reply => {
+      const entry = reply?.ompChats?.find(chat => chat.id === lastView.legacy);
+      if (!entry) return;
+      const kind = chatKindOf(entry);
+      setSelection(current => ({ ...current, [kind]: entry.id }));
+      setActivity(current => current === "code" || current === "chat" ? kind : current);
+    });
+  }, [call, lastView.legacy]);
   const [linkedChat, setLinkedChat] = useState<Extract<RyoniLaunchTarget, { kind: "omp" }>>();
   const [ompProject, setOmpProject] = useState<string>();
   const [credentialsChanged, setCredentialsChanged] = useState(false);
@@ -133,13 +148,13 @@ export function App() {
   // The chat header says what this run can use and when the bot next works on its own.
   const runLine = bot && showingChat ? runNote(workspace, bot, thread, timers) : undefined;
 
-  useNotifications({ workspace, active, viewing: editor ? undefined : showingChat ? thread?.id : activity === "omp" ? ompChat : activity === "tasks" ? workspace.tasks.find(task => task.id === boardTask)?.threadId ?? boardTask : undefined, approvals: conversationApprovals, call, openTask: task => openTask(task), openInbox: () => { setEditor(undefined); selectActivity("inbox"); },
+  useNotifications({ workspace, active, viewing: editor ? undefined : showingChat ? thread?.id : showingOmp ? ompChat : activity === "tasks" ? workspace.tasks.find(task => task.id === boardTask)?.threadId ?? boardTask : undefined, approvals: conversationApprovals, call, openTask: task => openTask(task), openInbox: () => { setEditor(undefined); selectActivity("inbox"); },
     managed: engineChatAlerts && !environment,
     saveMode: chatAlerts => setWorkspace(state => state.preferences.chatAlerts === undefined ? { ...state, preferences: { ...state.preferences, chatAlerts } } : state),
     openThread: (id, message) => { setCompactHome(false); selectThread(id, message); } });
 
   useEffect(() => {
-    if (!timerScope || timerPending || activity === "omp" && editor?.type !== "bot") return;
+    if (!timerScope || timerPending || showingOmp && editor?.type !== "bot") return;
     let active = true;
     let pending = false;
     const botIds = timerScope.split("\0");
@@ -171,11 +186,11 @@ export function App() {
       setEditor({ type: "settings", section: view === "ryoku-settings" ? "ryoku" : "oni-helper", visit });
     } else if (view === "new-chat") {
       setLinkedChat(undefined);
-      selectActivity("omp");
-      setChatWanted(true);
+      selectActivity(ompKind === "code" && showingOmp ? "code" : "chat");
+      setChatWanted(ompKind === "code" && showingOmp ? "code" : "chat");
     }
     else if (view === "new-task") addTask();
-    else selectActivity(view === "chats" ? "omp" : view);
+    else selectActivity(view === "chats" ? ompKind : view);
   });
   useEffect(() => {
     let active = true;
@@ -191,8 +206,13 @@ export function App() {
         return;
       }
       if (link.kind === "omp") {
+        // Every way into a chat comes through here, so this is where it lands in the right tab.
+        const known = (await call({ op: "omp-chats" }))?.ompChats?.find(chat => chat.id === link.id);
+        if (!active || request !== generation) return;
+        const kind = known ? chatKindOf(known) : ompKind;
+        setSelection(current => ({ ...current, [kind]: link.id }));
         setLinkedChat(link);
-        setActivity("omp");
+        setActivity(kind);
         setEditor(undefined);
         return;
       }
@@ -231,8 +251,8 @@ export function App() {
     if (!skipDesktopSetup) return;
     rememberWelcome();
     showIntro(null);
-    setActivity("omp");
-    setChatWanted(true);
+    setActivity("chat");
+    setChatWanted("chat");
   }, [skipDesktopSetup]);
 
   useEffect(() => {
@@ -338,7 +358,7 @@ export function App() {
   }
 
   function newGoal() {
-    if (activity === "omp") {
+    if (showingOmp) {
       setEditor(undefined);
       window.dispatchEvent(new Event("ryoni:new-goal"));
       return;
@@ -557,7 +577,7 @@ export function App() {
     setEditor(editor?.type === "routine" ? editor.back : editor?.type === "bot" ? editor.schedule?.back : undefined);
     if (editor?.type === "settings" && credentialsChanged) {
       setCredentialsChanged(false);
-      if (activity === "omp" && ompChat) void call({ op: "omp-connect", chatId: ompChat, refresh: true });
+      if (showingOmp && ompChat) void call({ op: "omp-connect", chatId: ompChat, refresh: true });
     }
   }
   const startBot = (firstDraft?: string, schedule?: BotEditor["schedule"]) => setEditor({ type: "bot", firstDraft, schedule, bot: { ...newBot(), character: nextCharacters(workspace.bots)[0] } });
@@ -577,7 +597,7 @@ export function App() {
     setNavOpen(matchMedia("(max-width: 760px)").matches && next === "chats" && next === activity && !navOpen);
   }
 
-  const returnTo = previousActivity !== activity ? previousActivity : activity === "chats" ? "bots" : "omp";
+  const returnTo = previousActivity !== activity ? previousActivity : activity === "chats" ? "bots" : "chat";
   const back = <Button size="icon-sm" variant="ghost-muted" aria-label="Back" title="Back"
     onClick={() => selectActivity(returnTo)}><ArrowLeftIcon /></Button>;
 
@@ -592,7 +612,7 @@ export function App() {
   // A conversation asks its own questions above its composer. Everything else waits in the Inbox, never as a card over another chat.
   const askedHere = showingChat ? conversationApprovals.filter(item => item.origin.kind === "bot" && item.origin.id === thread?.id)
     : activity === "tasks" || showingBots ? conversationApprovals.filter(item => showingBots && item.origin.kind === "bot" || workspace.tasks.some(task => task.running?.threadId === item.origin.id))
-    : activity === "omp" ? conversationApprovals.filter(item => item.origin.kind === "project" && item.origin.id === ompChat) : [];
+    : showingOmp ? conversationApprovals.filter(item => item.origin.kind === "project" && item.origin.id === ompChat) : [];
   const waitingChats = useWaitingChats(call);
   const waiting = inboxItems(workspace, conversationApprovals, waitingChats).length;
   const openBotThread = (id: string, message?: string) => {
@@ -635,7 +655,7 @@ export function App() {
     showIntro(null);
     if (path === "skip") return;
     setEditor(undefined);
-    if (path === "chat") { selectActivity("omp"); setChatWanted(true); }
+    if (path === "chat") { selectActivity("chat"); setChatWanted("chat"); }
     else if (path === "bot") createBot();
     else if (path === "controller") askController();
     else setEditor({ type: "settings", section: path });
@@ -670,7 +690,7 @@ export function App() {
     <PendingNotes approvals={conversationApprovals}>
     <DesktopTasks enabled={!!host.status?.shell && !environment}>
     <div className="app-shell" data-chat-size={workspace.preferences.reading?.size} data-chat-activity={workspace.preferences.reading?.activity}>
-      {(activity === "omp" || showingChat) && <button type="button" className="skip-link"
+      {(showingOmp || showingChat) && <button type="button" className="skip-link"
         onClick={() => document.querySelector<HTMLElement>(".composer-group .ProseMirror, .composer-group textarea")?.focus()}>Skip to message box</button>}
       <ActivityRail activity={activity} waiting={waiting} onSelect={next => selectActivity(next === "bots" && bot ? "chats" : next)} environment={environment?.name}
         openEnvironments={() => setEditor({ type: "settings", section: "environments" })}
@@ -679,8 +699,8 @@ export function App() {
       {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => toggleSidebar(open => setNavOpen(!!open), false)} onNewThread={chooseChat} />}
       {activity === "dashboard" ? <Suspense fallback={<main className="empty-workspace">Opening dashboard…</main>}><UsageDashboard call={call} workspace={workspace}
         openTask={openTask} openRoutine={editRoutine} navigate={selectActivity} openProwl={() => setEditor({ type: "settings", section: "prowl" })} /></Suspense>
-        : activity === "omp" ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView call={call} ryoku={host.status?.shell === true} selected={ompChat} select={selectOmpChat} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
-        newChat={chatWanted} newChatStarted={chatCreated} linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
+        : showingOmp ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView key={ompKind} kind={ompKind} call={call} ryoku={host.status?.shell === true} selected={ompChat} select={selectOmpChat} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
+        newChat={chatWanted === ompKind} newChatStarted={chatCreated} linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
         asked={askedHere} onApproved={onApproved} companionCard={<RyokuCompanionCard workspace={workspace} change={setWorkspace} call={call} />}
         waitingForApproval={conversationApprovals.some(item => item.origin.kind === "project" && item.origin.id === ompChat)}
         onSettings={section => setEditor({ type: "settings", section })} /></Suspense>
@@ -798,7 +818,7 @@ export function App() {
       </div>
       {editor?.type === "search" && <SearchWorkspace workspace={workspace} call={call} close={closeEditor} selectBot={inspectBot} selectThread={selectThread}
         selectChat={id => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id } }))}
-        newChat={() => { selectActivity("omp"); setChatWanted(true); }} newBotChat={chooseChat} newBot={createBot} newGoal={newGoal}
+        newChat={() => { selectActivity("chat"); setChatWanted("chat"); }} newCodeChat={() => { selectActivity("code"); setChatWanted("code"); }} newBotChat={chooseChat} newBot={createBot} newGoal={newGoal}
         newTask={() => addTask()}
         go={selectActivity} settings={section => setEditor({ type: "settings", section })} />}
       {editor?.type === "prompt-task" && <TaskComposer key={editor.source.id} workspace={workspace} call={call} focus

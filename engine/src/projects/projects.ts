@@ -1,5 +1,6 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { mkdir, realpath, rm, rmdir, stat, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { promisify } from "node:util";
@@ -95,9 +96,10 @@ export async function ompProjectInfo(cwd: string): Promise<OmpProjectInfo> {
   const [branch, list, origin] = await Promise.all([
     read(["branch", "--show-current"]), read(["worktree", "list", "--porcelain"]), read(["config", "--local", "--get", "remote.origin.url"]),
   ]);
+  const rules = (["AGENTS.md", "CLAUDE.md"] as const).find(name => existsSync(join(path, name)));
   return { branch: branch?.slice(0, 160) || (list ? "Detached HEAD" : undefined),
     worktrees: list?.split("\n").filter(line => line.startsWith("worktree ")).length,
-    origin: originLabel(origin) };
+    origin: originLabel(origin), rules };
 }
 
 export async function beginClone(repository: string, folder: string, name: string) {

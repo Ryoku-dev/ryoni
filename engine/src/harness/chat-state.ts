@@ -16,6 +16,8 @@ export interface ChatHarness {
   native?: Partial<Record<HarnessId, NativeSession>>;
   /** Where a chat with no project works. Ryoni makes the folder when the chat opens for a turn. */
   workdir?: string;
+  /** Plan first: the chat may read and plan but not edit, and asks before any shell command, until the owner starts building. */
+  plan?: boolean;
   /** Set once, when Ryoni writes the chat file. A delete only moves a chat it is present on. */
   origin?: "ryoni";
   used: number;

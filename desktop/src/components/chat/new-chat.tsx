@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import type { OmpModelRow } from "../../chat/chat-api";
 import type { EngineCall } from "../../engine-api";
 import { harnessNames, isHarness, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
+import { builtInLabel, harnessGroups, installedLabel } from "../../harness/harness-labels";
+import type { ChatKind } from "../../chat/chat-kind";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { environmentStorageKey } from "../../ssh-environment-api";
 import { Button } from "../../ui/button";
@@ -14,32 +16,42 @@ import { BotPortrait } from "../../ui/bot-portrait";
 import "./new-chat.css";
 
 type Choice = { harness: HarnessId; model?: OmpModelRow; effort?: string };
-const choiceKey = () => environmentStorageKey("ryoni.new-chat-choice");
-function savedChoice(): Choice | undefined {
-  try {
-    const choice = JSON.parse(sessionStorage.getItem(choiceKey()) ?? "null");
-    if (isHarness(choice?.harness) && (!choice.model || (typeof choice.model.id === "string" &&
-      typeof choice.model.provider === "string" && (!choice.model.thinking || Array.isArray(choice.model.thinking))))) return choice;
-  } catch { /* Start with the configured default. */ }
+/** Chat keeps one model choice. Code remembers the agent and model for each project, so a project reopens as it was left. */
+const choiceKey = (kind: ChatKind, project?: string) => environmentStorageKey(kind === "chat" ? "ryoni.chat-choice" : `ryoni.code-choice.${project ?? ""}`);
+function validChoice(choice: Choice | undefined, kind: ChatKind) {
+  return isHarness(choice?.harness) && (kind === "code" || choice!.harness === "ryoni") && (!choice!.model || (typeof choice!.model.id === "string" &&
+    typeof choice!.model.provider === "string" && (!choice!.model.thinking || Array.isArray(choice!.model.thinking)))) ? choice : undefined;
+}
+export function savedChoice(kind: ChatKind = "code", project?: string): Choice | undefined {
+  if (kind === "code" && !project) return undefined;
+  try { return validChoice(JSON.parse(localStorage.getItem(choiceKey(kind, project)) ?? "null"), kind); } catch { /* Start with the configured default. */ }
 }
 
 // A draft belongs to this window. Choosing a model here never changes the defaults
 // used by bots or by other chats.
-export function useNewChat(call: EngineCall, active: boolean) {
+export function useNewChat(call: EngineCall, active: boolean, scope: { kind?: ChatKind; project?: string } = {}) {
+  const kind = scope.kind ?? "code", project = scope.project;
   const { harnesses, defaultHarness } = useHarnesses(call, active);
-  const [choice, updateChoice] = useState(savedChoice);
+  const [choice, updateChoice] = useState(() => savedChoice(kind, project));
   const [permission, setPermission] = useState<"ask" | "full" | "default">("full");
+  const [plan, setPlan] = useState(false);
+  // A project of its own remembers its own agent and model.
+  const [seen, setSeen] = useState(project);
+  if (seen !== project) { setSeen(project); updateChoice(savedChoice(kind, project)); }
   function setChoice(next?: Choice) {
     updateChoice(next);
+    if (kind === "code" && !project) return;
     try {
-      if (next) sessionStorage.setItem(choiceKey(), JSON.stringify(next));
-      else sessionStorage.removeItem(choiceKey());
+      if (next) localStorage.setItem(choiceKey(kind, project), JSON.stringify(next));
+      else localStorage.removeItem(choiceKey(kind, project));
     } catch { /* The choice is still in memory. */ }
   }
-  const harness = choice?.harness ?? defaultHarness;
+  // Chat always runs on Ryoni's own harness; only the model is a choice.
+  const usable = choice && (kind === "chat" || !harnesses.length || harnesses.some(row => row.id === choice.harness && row.installed && row.enabled)) ? choice : undefined;
+  const harness = kind === "chat" ? "ryoni" : usable?.harness ?? defaultHarness;
   const status = harnesses.find(row => row.id === harness);
   const [ompDefault, setOmpDefault] = useState<OmpModelRow>();
-  const showOmpDefault = active && harness === "omp" && !choice?.model && status?.installed;
+  const showOmpDefault = active && harness === "omp" && !usable?.model && status?.installed;
   useEffect(() => {
     if (!showOmpDefault) return;
     let live = true;
@@ -54,34 +66,38 @@ export function useNewChat(call: EngineCall, active: boolean) {
   // Keep the last implicit pick if it disappears, so we don't silently send with another model.
   // A newly available default can replace a fallback, but never an explicit choice.
   const [pinned, setPinned] = useState<typeof fallback>();
-  const pin = active && harness === "ryoni" && !choice?.model;
+  const pin = active && harness === "ryoni" && !usable?.model;
   useEffect(() => {
     setPinned(previous => pin ? preferred ?? previous ?? fallback : undefined);
   }, [pin, preferred, fallback]);
   const shown = preferred ?? (pin && pinned ? pinned : fallback);
-  const model = choice?.model ?? (harness === "omp" ? ompDefault : shown && {
+  const model = usable?.model ?? (harness === "omp" ? ompDefault : shown && {
     provider: shown.provider, id: shown.id, name: shown.name, thinking: shown.efforts, thinkingLevel: shown.effort,
   });
   // Removing a provider must not silently send a saved draft to another one.
   const missingModel = harness === "ryoni" && status?.enabled && !status.models.some(row => row.provider === model?.provider && row.id === model.id);
-  const target = harness === "ryoni" ? model : choice?.model;
+  const target = harness === "ryoni" ? model : usable?.model;
+  // Plan first exists only on Ryoni's own harness and only in Code.
+  const planning = plan && kind === "code" && harness === "ryoni";
   const start = (cwd?: string) => call({
     op: "omp-chat-new", cwd, harness, permission,
     model: target && { provider: target.provider, id: target.id, name: target.name },
-    thinkingLevel: choice?.effort,
+    thinkingLevel: usable?.effort, plan: planning || undefined,
   });
   return {
     harnesses, harness, model, start, permission, setPermission,
     ready: !!status?.installed && status.enabled && !missingModel,
     missingModel,
-    custom: !!choice?.model,
+    custom: !!usable?.model,
+    plan: planning, setPlan, canPlan: kind === "code" && harness === "ryoni",
     choose: (id: HarnessId) => setChoice({ harness: id }),
     pick: (row: OmpModelRow) => setChoice({ harness, model: row }),
     effort: model?.thinking?.length ? {
-      levels: model.thinking, value: choice?.effort ?? model.thinkingLevel,
+      levels: model.thinking, value: usable?.effort ?? model.thinkingLevel,
       change: async (effort: string) => { setChoice({ harness, model, effort }); return true; },
     } : undefined,
-    reset: () => { setChoice(undefined); setPermission("full"); },
+    // The agent and model stay with the project; what resets is this draft's own access and plan.
+    reset: () => { if (kind === "chat") setChoice(undefined); setPermission("full"); setPlan(false); },
   };
 }
 
@@ -103,6 +119,21 @@ const examples = {
 };
 
 /** The welcome says only what is true now: free models when the pool has one answering, the chat's real access. */
+const chatExamples = { ryoku: ["Help me write a short email.", "What look is my desktop using?", "Plan a week of dinners."],
+  other: ["Help me write a short email.", "What can you do on this computer?", "Plan a week of dinners."] };
+
+/** Chat is for anything, so its welcome says that and offers a few ordinary starts. */
+export function ChatWelcome({ draft, again, ryoku, pool }: { draft: (text: string) => void; again?: boolean; ryoku?: boolean; pool?: { ready: boolean; keyless?: boolean } }) {
+  const free = pool?.ready ? pool.keyless ? " Free models are on, so you need no key." : " Free models are on." : "";
+  return <div className="new-chat-intro">
+    <h2>{again ? "A new topic" : "What can I help with?"}</h2>
+    <p className="new-chat-about">{again ? "The last one is under Earlier topics." : `Ask anything, or have Ryoni look something up, read a file or make one. Your conversation carries on where you left it.${free}`}</p>
+    <ol className="new-chat-welcome" aria-label="Try a question">
+      {chatExamples[ryoku ? "ryoku" : "other"].map(text => <li key={text}><Button type="button" variant="ghost-muted" size="sm" onClick={() => draft(text)}>{text}</Button></li>)}
+    </ol>
+  </div>;
+}
+
 export function NewChatArt({ draft, ryoku, pool, access = "default" }: {
   draft?: (text: string) => void; ryoku?: boolean; pool?: { ready: boolean; keyless?: boolean }; access?: Permission | "default";
 }) {
@@ -128,13 +159,18 @@ export function HarnessMenu({ harness, harnesses, choose, manage, disabled, open
       <HarnessMark harness={harness} size={16} /><span>{harnessNames[harness]}</span><CaretDownIcon />
     </Button></Menu.Trigger>
     <Menu.Portal><Menu.Content className="omp-thread-menu new-chat-harness-menu" side="top" align="start" sideOffset={8} collisionPadding={8} aria-label="Harness">
-      <Menu.Label>Harness</Menu.Label>
       {!harnesses.length && <span role="status">Checking harnesses…</span>}
-      {harnesses.filter(row => row.installed && row.enabled).map(row =>
-        <Menu.Item key={row.id} onSelect={() => { if (row.id !== harness) choose(row.id); }}>
-          <HarnessMark harness={row.id} size={16} />{harnessNames[row.id]}
+      {(() => {
+        const { builtIn, installed } = harnessGroups(harnesses.filter(row => row.installed && row.enabled));
+        const item = (row: HarnessStatus, note?: string) => <Menu.Item key={row.id} onSelect={() => { if (row.id !== harness) choose(row.id); }}>
+          <HarnessMark harness={row.id} size={16} />{harnessNames[row.id]}{note && <small className="new-chat-harness-note">{note}</small>}
           {row.id === harness && <CheckIcon className="omp-thread-menu-arrow" aria-label="Selected" />}
-        </Menu.Item>)}
+        </Menu.Item>;
+        return <>
+          {builtIn.map(row => item(row, builtInLabel))}
+          {!!installed.length && <Menu.Group aria-label={installedLabel}><Menu.Label>{installedLabel}</Menu.Label>{installed.map(row => item(row))}</Menu.Group>}
+        </>;
+      })()}
       <Menu.Separator />
       <Menu.Item onSelect={manage}><GearSixIcon />Manage harnesses</Menu.Item>
     </Menu.Content></Menu.Portal>

@@ -19,7 +19,7 @@ const fixture = `
   const call = async () => ({});
   const workspace = { preferences: { sharedModel: { harness: "ryoni", provider: "pool", model: "auto" } }, bots: [], theme: "dark", hiddenOmpProjects: [] };
   function Harness() {
-    const [activity, setActivity] = useState("chats");
+    const [activity, setActivity] = useState("code");
     return <TooltipProvider delay={0}>
       <ActivityRail activity={activity} waiting={0} onSelect={setActivity} onSettings={() => {}} openDoctor={() => {}} />
       <AppSettings workspace={workspace} call={call} close={() => {}} welcome={() => {}} credentialsChanged={() => {}}
@@ -80,9 +80,9 @@ test("the moving selection stays inside the row it marks", async t => {
         \`window.__track=\${JSON.stringify(track)};window.__row=\${JSON.stringify(row)};window.__words=\${JSON.stringify(words)};\` +
         "(" + watch + ")(() => { const el = document.querySelector(" + JSON.stringify(selector) + ");" +
         (mousedown ? "el.dispatchEvent(new MouseEvent('mousedown', { button: 0, bubbles: true }));" : "el.click();") + " }, " + label + ")");
-      // The rail: Chats -> Inbox is a neighbour step, Chats -> Schedule jumps over two rows.
+      // The rail: Code -> Inbox is a neighbour step, Code -> Schedule jumps over two rows.
       const rail = await run(".activity-sections", ".rail-action[aria-current=page]", ".rail-action span", '.rail-action[aria-label="Inbox"]', 700);
-      await read(() => document.querySelector('.rail-action[aria-label="Chats"]').click());
+      await read(() => document.querySelector('.rail-action[aria-label="Code"]').click());
       await wait(500);
       const far = await run(".activity-sections", ".rail-action[aria-current=page]", ".rail-action span", '.rail-action[aria-label="Schedule"]', 700);
       // The Settings nav: Models -> Oni Helper crosses the group heading above it.

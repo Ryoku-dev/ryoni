@@ -54,6 +54,8 @@ const fixture = String.raw`
     ];
   }
   if (view === "bot-project") bot.project = "/workspace/garden";
+  // The first chat a new owner starts is a Chat chat: no project, on Ryoni.
+  if (view === "empty-goal" || view === "first-send") Object.assign(chat, { cwd: "/home/tester", local: true, workdir: "/home/tester/Ryoni/First chat" });
   if (view === "folder" || view === "offer") {
     // A chat with no project keeps its own folder. Home is only where it started.
     Object.assign(chat, { cwd: "/home/tester", local: true, workdir: "/home/tester/Ryoni/Keyboard navigation", title: "Keyboard navigation" });
@@ -232,7 +234,7 @@ const fixture = String.raw`
     target: "Lena", detail: 'Allow tool: ryoni_tasks\nArguments: {"action":"create","goal":"Check the build"}',
   }] : [];
   const nextChat = { ...chat, id: "next-chat", title: "New conversation", updated: now - 500 };
-  const shown = () => view === "empty-goal" && !window.created ? []
+  const shown = () => (view === "empty-goal" || view === "first-send") && !window.created ? []
     : (view === "delete" && mode !== "delete-solo" ? [chat, nextChat, settled] : view === "project-ask" ? [chat, settled] : [chat]).filter(row => !(window.gone ?? []).includes(row.id));
   const engine = async request => {
     if (request.op === "conversation-approval" && request.approvalId === requests[0]?.id) {
@@ -399,7 +401,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" || welcome ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -785,8 +787,8 @@ async function check(capture) {
     // Once a first message has gone out, a new chat is a plain new chat.
     await read(() => localStorage.setItem("ryoni.first-message-sent", "1"));
     await load("welcome-new-chat");
-    await until(() => document.querySelector(".new-chat-intro h2")?.innerText === "What are we working on?");
-    assert.equal(await read(() => !!document.querySelector(".new-chat-welcome, .new-chat-about")), false, "the welcome does not come back");
+    await until(() => document.querySelector(".new-chat-intro h2")?.innerText === "What can I help with?");
+    assert.equal(await read(() => !!document.querySelector(".new-chat-crew")), false, "the first-run welcome does not come back");
     await read(() => localStorage.removeItem("ryoni.first-message-sent"));
     await load("welcome-blocked");
     await click(".welcome-other button:first-of-type");
@@ -893,7 +895,7 @@ async function check(capture) {
     assert.doesNotMatch(inbox, /Allow this action\?|Allow tool: bash/);
     assert.match(inbox, /npm run check/);
     await fill(".memory-suggestion", "Start with screen readers.");
-    await click('.activity-rail [aria-label="Chats"]');
+    await click('.activity-rail [aria-label="Code"]');
     await click('.activity-rail [aria-label^="Inbox"]');
     await find(".inbox-row .memory-suggestion");
     assert.equal(await read(() => document.querySelector(".memory-suggestion").value), "Start with screen readers.");
@@ -1107,46 +1109,26 @@ async function check(capture) {
       [["visible", "Approve Once"], ["truncated", "Deny"], ["command", "Deny"], ["edit", "Deny"], ["write", "Deny"], ["unknown", "Deny"]]);
   }
 
-  // A chat's own folder stays reachable next to the workspace strip, and both follow that folder.
+  // Chat has no project chip or strip; a project chat in Code keeps its strip and its path.
   async function chatFolderChip() {
     const folder = "/home/tester/Ryoni/Keyboard navigation";
     win.setContentSize(1440, 900);
     // An earlier scenario left a project scope behind, and this chat has no project at all.
     await read(() => { for (const key of Object.keys(localStorage)) if (key.includes("project-scope")) localStorage.removeItem(key); });
     await load("folder,ryoku-dark");
-    await find(".omp-workspace-strip");
-    const chip = await read(() => {
-      const el = document.querySelector(".chat-folder-trigger");
-      return el?.getAttribute("aria-label");
-    });
-    assert.ok(chip, "the No project chip is there while the workspace strip is showing");
-    assert.equal(chip, "No project, chat folder", "it reads as the chat's own folder and shows no path");
-    const strip = await read(() => {
-      const el = document.querySelector(".omp-workspace-folder");
-      return { text: el.textContent.trim(), title: el.getAttribute("title") };
-    });
-    assert.deepEqual(strip, { text: "~/Ryoni/Keyboard navigation", title: folder }, "the strip folds home and keeps the full path as its title");
-    await until(() => (window.statusCwds ?? []).length > 0);
-    assert.deepEqual(await read(() => [...new Set(window.statusCwds)]), [folder], "the strip asks about the chat folder, never home");
-    await read(() => document.querySelector(".chat-folder-trigger").focus());
-    await key("Enter");
-    await find('[aria-label="Chat folder"] [role=menuitem]');
-    const items = await read(() => [...document.querySelectorAll('[aria-label="Chat folder"] [role=menuitem]')].map(el => el.textContent.trim()));
-    assert.deepEqual(items, ["Open folder", "Save as project"]);
-    await read(() => { document.querySelector('[aria-label="Chat folder"] [role=menuitem]').click(); });
-    await until(() => (window.revealed ?? []).length > 0);
-    assert.deepEqual(await read(() => window.revealed), [folder], "Open folder shows the chat folder");
-    await read(() => document.querySelector('.omp-workspace-folder').click());
-    await until(() => (window.revealed ?? []).length > 1);
-    assert.deepEqual(await read(() => window.revealed), [folder, folder], "and so does the strip's own reveal");
-    // The reply that wrote a file offers the same folder in its footer.
+    await find('[aria-label="Open the chat folder"]');
+    // Chat has no project, so it shows no folder chip, no workspace strip and no Git.
+    assert.deepEqual(await read(() => [!!document.querySelector(".chat-folder-trigger"), !!document.querySelector(".omp-workspace-strip"), !!document.querySelector(".omp-workspace-folder")]),
+      [false, false, false], "Chat shows no project chip or strip");
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    assert.equal(await read(folder => (window.statusCwds ?? []).includes(folder), folder), false, "Chat never asks for its folder's Git status");
+    // The reply that wrote a file still offers the folder it wrote into.
     await read(() => document.querySelector('[aria-label="Open the chat folder"]').click());
-    await until(() => (window.revealed ?? []).length > 2);
-    assert.deepEqual(await read(() => window.revealed.at(-1)), folder, "the footer opens the chat folder too");
+    await until(() => (window.revealed ?? []).length > 0);
+    assert.deepEqual(await read(() => window.revealed.at(-1)), folder, "the footer opens the chat folder");
     for (const look of ["ryoku-dark", "wallpaper-light"]) {
       await read(() => { window.revealed.length = 0; });
       await load("folder," + look);
-      await find(".chat-folder-trigger");
       await find('[aria-label="Open the chat folder"]');
       await picture("folder-look-" + look);
     }
@@ -1162,16 +1144,8 @@ async function check(capture) {
       return JSON.stringify(shown);
     });
     assert.deepEqual(JSON.parse(cut), { title: "Groq · GPT-OSS 120B · free", parts: ["Groq", "GPT-OSS 120B", "free"], cut: true });
-    await read(() => document.querySelector('.chat-folder-trigger').focus());
-    await key("Enter");
-    await find('[aria-label="Chat folder"] [role=menuitem]');
-    await picture("folder-menu-ryoku-dark");
-    await read(() => { [...document.querySelectorAll('[aria-label="Chat folder"] [role=menuitem]')].at(-1).click(); });
-    await until(() => window.actions.some(action => action.op === "omp-project-add"));
-    assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-project-add").map(a => a.cwd)), [folder],
-      "Save as project offers the chat folder");
     await picture("chat-folder-chip");
-    // A project chat keeps the path it was given, unfolded.
+    // A project chat keeps the path it was given, unfolded, in Code.
     await read(() => { for (const key of Object.keys(localStorage)) if (key.includes("project-scope")) localStorage.removeItem(key); });
     await load("folder-project,ryoku-dark");
     await find(".omp-workspace-strip");
@@ -1501,7 +1475,7 @@ async function check(capture) {
     assert.equal(await read(() => document.querySelector(".ProseMirror").textContent), "");
     assert.equal(await read(() => document.querySelector(".omp-thread-title").textContent), "Finish this later");
     assert.equal(await read(() => document.querySelector(".omp-thread-draft").textContent), "Draft");
-    await fill('[aria-label="Find a chat"]', "finish this");
+    await fill('[aria-label="Find a topic"]', "finish this");
     await click('.omp-project-chat[aria-label="Draft, Finish this later"]');
     await until(() => document.querySelector(".ProseMirror").textContent === "Finish this later");
     await read(() => {
@@ -2250,7 +2224,7 @@ async function check(capture) {
           await new Promise(resolve => requestAnimationFrame(() => resolve()));
           return { animations: marker.getAnimations().length, travel: rail.dataset.travel ?? "" };
         };
-        const outward = await select("Chats");
+        const outward = await select("Code");
         // Interrupt after the first painted frame. Reversing at t=0 has no distance to travel.
         await new Promise(resolve => setTimeout(resolve, 55));
         return [outward, await select("Bots")];
@@ -2690,7 +2664,7 @@ async function check(capture) {
     await find('.omp-thread-menu [data-destructive]');
     await click('.omp-thread-menu [data-destructive]');
     await click('.overlay-footer [data-variant="destructive"]');
-    await find('.new-chat-intro');
+    await find('.code-start');
     await find('.omp-chat-toast');
     assert.ok(await read(() => document.activeElement !== document.body), "header delete leaves focus on a usable control");
     const top = await read(() => document.querySelector('.omp-composer').getBoundingClientRect().top);

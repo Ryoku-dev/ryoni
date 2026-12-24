@@ -25,6 +25,8 @@ export interface ChatClientOptions {
   instructions: string;
   builtins?: HarnessStart["builtins"];
   persona?: boolean;
+  kind?: HarnessStart["kind"];
+  plan?: HarnessStart["plan"];
   assigned?: boolean;
   /** The typed part of a bot turn, before the worker brief or history is added. */
   ownerText?: string | (() => string);
@@ -242,7 +244,11 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     commands(next) { commands = next; emit({ type: "available_commands_update", commands }); },
     todos(phases) { todos = phases; emit({ type: "tool_execution_end", toolName: "todo", result: { details: { phases } } }); },
     status(message) { emit({ type: "notice", message }); },
-    compacted(manual, result) { emit({ type: manual ? "manual_compaction_end" : "auto_compaction_end", result }); },
+    compacted(manual, result) {
+      // A quiet line in the chat says it happened, and it stays when the chat is opened again.
+      save(() => writer.append("custom", { customType: "ryoni-compacted", data: { manual } }));
+      emit({ type: manual ? "manual_compaction_end" : "auto_compaction_end", result });
+    },
     async approve({ title, detail, lasting }) {
       const tool = ownTool(title) ?? title;
       if (approved.has(tool)) return "always";
@@ -272,7 +278,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   };
 
   const launch = (resume?: string, spent?: number) => adapter.start({ cwd: options.workdir ?? chat.cwd, resume, spent, model, effort, access: options.access, instructions: options.instructions,
-    builtins: options.builtins ?? "all", persona: options.persona, assigned: options.assigned, ephemeral: options.ephemeral, strict: options.ephemeral, signal: options.signal, tools: toolServer, skills: options.skills ?? [] }, events);
+    builtins: options.builtins ?? "all", persona: options.persona, kind: options.kind, plan: options.plan, assigned: options.assigned, ephemeral: options.ephemeral, strict: options.ephemeral, signal: options.signal, tools: toolServer, skills: options.skills ?? [] }, events);
 
   /** Starts the harness, or resumes its own session for this chat, and works out what it has not seen yet. */
   async function ready() {
@@ -529,6 +535,13 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };
       options.remember(undefined, id);
       return { editorText };
+    },
+    compact: async () => {
+      if (streaming) throw new OmpError("Wait for the answer to finish before shortening this chat.");
+      const live = run ?? await ready();
+      if (!live.compact) throw new OmpError(`${name} cannot shorten a chat.`);
+      await live.compact();
+      return {};
     },
     clear_context: async () => { await writer.moveTo(null); await forget(); todos = []; context = {}; return {}; },
     export_html: async data => {

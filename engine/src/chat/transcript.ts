@@ -465,6 +465,11 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
     }
     return;
   }
+  if (entry.type === "custom" && entry.customType === "ryoni-compacted") {
+    const at = typeof entry.timestamp === "number" ? entry.timestamp : Date.parse(String(entry.timestamp)) || 0;
+    return { type: "message", value: { id: identifier(entry.id) || `${prefix}:compacted:${index}`, role: "event", at,
+      text: "Earlier messages were shortened to keep this chat quick." } };
+  }
   if (row.role === "custom" || row.type === "custom_message") {
     const value = skillMessage(row, identifier(entry.id) || `${prefix}:skill:${index}`, textLimit);
     return value && { type: "message", value };

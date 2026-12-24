@@ -122,6 +122,8 @@ export interface OmpLiveState {
 
 export interface OmpChatDetail extends OmpLiveState {
   harness?: HarnessId;
+  /** Plan first is on: the chat reads and plans, and cannot edit until the owner starts building. */
+  plan?: boolean;
   messages: OmpTranscriptMessage[];
   usage?: ChatUsage;
   connected?: boolean;
@@ -167,12 +169,12 @@ export type OmpChatRequest =
   | { op: "omp-chat-thinking"; chatId: string; level: string }
   | { op: "omp-dialog-answer"; chatId: string; dialogId: string; answer: OmpAnswer }
   | { op: "omp-dialog-link"; chatId: string; dialogId: string }
-  | { op: "omp-chat-new"; cwd?: string; permission?: "ask" | "full" | "default"; harness?: HarnessId; model?: OmpChatModel; thinkingLevel?: string }
+  | { op: "omp-chat-new"; cwd?: string; permission?: "ask" | "full" | "default"; harness?: HarnessId; model?: OmpChatModel; thinkingLevel?: string; plan?: boolean }
   | { op: "omp-chat-question"; chatId: string; action: "ask" | "history" | "stop"; question?: string; recordId?: string }
   | { op: "omp-chat-goal"; chatId: string; action: "get" | "create" | "pause" | "resume" | "drop" | "work"; objective?: string; budget?: number; botId?: string }
   | { op: "omp-chat-subagents"; chatId: string; agentId?: string; action?: "steer" | "cancel"; text?: string; before?: string }
   | { op: "omp-chat-export"; chatId: string; outputPath: string }
-  | { op: "omp-chat-action"; chatId: string; action: "fork" | "rename" | "history" | "navigate" | "clear" | "resume"; value?: string }
+  | { op: "omp-chat-action"; chatId: string; action: "fork" | "rename" | "history" | "navigate" | "clear" | "resume" | "compact" | "plan"; value?: string }
   | { op: "omp-chat-queue"; chatId: string; action: "steer" | "follow_up" | "force_steer" | "remove"; text: string; queue?: "steering" | "followUp" }
   | { op: "omp-chat-queue"; chatId: string; action: "force_queue" };
 
