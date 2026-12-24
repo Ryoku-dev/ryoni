@@ -159,6 +159,16 @@ test("a model picked in the middle of a chat is the one it opens with next time"
   for (const id of ["chat", "fork"]) assert.deepEqual([chatHarness(id)?.model, chatHarness(id)?.effort], [picked, "high"]);
 });
 
+test("a chat's own folder carries the owner's day, not the one in Greenwich", async t => {
+  const { chatWorkdir } = await import("./src/harness/chat-state"), zone = process.env.TZ;
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-12-24T12:00:00Z") });
+  process.env.TZ = "Pacific/Kiritimati";
+  assert.match(chatWorkdir("abcdef123456"), /\/2026-12-25-abcdef12$/);
+  process.env.TZ = "Pacific/Pago_Pago";
+  assert.match(chatWorkdir("abcdef123456"), /\/2026-12-24-abcdef12$/);
+});
+
 test("a draft can pick a harness, model and effort before a chat exists, without changing defaults", async t => {
   const preferred = { provider: "example", id: "preferred", name: "Preferred" };
   const fallback = { provider: "example", id: "fallback", default: true };

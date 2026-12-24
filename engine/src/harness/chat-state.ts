@@ -116,8 +116,8 @@ export function createRyoniChat(chatId: string, change: ChatChange) {
 
 /** Ryoni's own folders for chats that have no project. */
 export const chatWorkdirs = () => join(homedir(), "Ryoni", "Chats");
-/** Named by the day and the start of the chat id, so the owner can tell which chat made what. */
-export const chatWorkdir = (id: string) => join(chatWorkdirs(), `${new Date().toISOString().slice(0, 10)}-${id.slice(0, 8)}`);
+/** Named by the owner's own day and the start of the chat id, so they can tell which chat made what. */
+export const chatWorkdir = (id: string) => join(chatWorkdirs(), `${new Date().toLocaleDateString("en-CA")}-${id.slice(0, 8)}`);
 
 /** Take a folder back when the chat that made it holds nothing. Written files always stay. */
 async function dropEmpty(path: string) {
