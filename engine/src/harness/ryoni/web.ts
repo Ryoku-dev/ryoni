@@ -492,6 +492,8 @@ export interface PageFact {
   favicon?: ChatImageRef;
   price?: number;
   currency?: string;
+  /** Out of five, as the page's own data states it. */
+  rating?: number;
   /** The host of the page a price was read off. */
   host?: string;
   readAt?: string;
@@ -603,7 +605,7 @@ async function enrichSources(request: PageRequest, found: WebSource[], stop: Abo
       if (facts.rating !== undefined) source.rating = facts.rating;
       // Whatever the search learned is what a pick card may use without reading the page a second time.
       const known: PageFact = { readAt: source.readAt, host, ...(facts.unavailable && { unavailable: true }), ...(facts.pageDate && { pageDate: facts.pageDate }), ...(facts.products !== undefined && { products: facts.products }),
-        ...(facts.product && { product: facts.product }) };
+        ...(facts.product && { product: facts.product }), ...(facts.rating !== undefined && { rating: facts.rating }) };
       if (source.price !== undefined) { known.price = source.price; if (source.currency) known.currency = source.currency; }
       await Promise.all([
         listingImage(request, facts.image, page.url, `Search result image for ${host}`, signal)

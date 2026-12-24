@@ -6,7 +6,8 @@ import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { learnedByReply, learnedText, LearnedLine, useLearnedLines } from "./src/components/chat/learned-lines";
-import type { LearnedItem } from "./src/learning-api";
+import { noteLike } from "./src/components/learned-skill";
+import { markGone, type LearnedItem } from "./src/learning-api";
 
 const call = async () => undefined;
 const messages = [
@@ -62,6 +63,28 @@ test("the View dialog is not tied to another dialog of the chat", () => {
 test("an undone line says so and offers nothing more", () => {
   const html = renderToStaticMarkup(createElement(LearnedLine, { item: item({ undone: true }), call, undone() {} }));
   assert.match(html, /data-undone="true"/);
-  assert.match(html, />Undone</);
+  assert.match(html, />Undone: Uses pnpm</, "and names what was taken back");
   assert.doesNotMatch(html, /<button/);
+});
+
+test("a note or skill that was deleted since says so and offers no View or Undo", () => {
+  const skill = item({ id: "s", kind: "skill", action: "create", store: "skill", title: "post-style" }), note = item({ id: "n" });
+  assert.deepEqual(markGone([skill, note], () => true, () => "- Uses pnpm\n"), [skill, note], "both are still saved");
+  assert.equal(markGone([note], () => true, () => undefined)[0], note, "unknown is not gone");
+  const gone = markGone([skill, note], () => false, () => "- Uses npm\n");
+  const html = page(...gone);
+  assert.match(html, />Removed a skill: post-style</);
+  assert.match(html, />No longer in the notes: Uses pnpm</);
+  assert.doesNotMatch(html, /<button/);
+  assert.match(page(...markGone([note, item({ id: "m", title: "Answers in Spanish", after: "- Answers in Spanish" })], () => true, () => "- Uses pnpm")), /Remembered 1 thing</, "only what is left is counted");
+});
+
+test("a saved line shows no backticks", () => {
+  assert.equal(learnedText(item({ title: "Run `npm test` first" })), "Remembered: Run npm test first");
+});
+
+test("deleting a skill names the note that keeps its rule", () => {
+  const skill = { name: "post-style", description: "How posts are written", body: "1. Start posts with the weather.\n2. Never use exclamation marks in posts." };
+  assert.equal(noteLike(skill, ["- Closed on Mondays\n- Never use `exclamation` marks in posts"]), "Never use exclamation marks in posts");
+  assert.equal(noteLike(skill, ["- Closed on Mondays and Tuesdays", "- Uses pnpm"]), undefined);
 });

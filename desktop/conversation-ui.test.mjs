@@ -236,7 +236,8 @@ const fixture = String.raw`
     target: "Lena", detail: 'Allow tool: ryoni_tasks\nArguments: {"action":"create","goal":"Check the build"}',
   }] : [];
   const nextChat = { ...chat, id: "next-chat", title: "New conversation", updated: now - 500 };
-  const shown = () => (view === "empty-goal" || view === "first-send") && !window.created ? []
+  const tall = id => Array.from({ length: 40 }, (_, at) => ({ id: id + at, role: at % 2 ? "bot" : "user", at: now + at, text: "Line " + at + ". " + "Taller than the window. ".repeat(20) }));
+  const shown = () => mode === "tall" ? [chat, nextChat] : (view === "empty-goal" || view === "first-send") && !window.created ? []
     : (view === "delete" && mode !== "delete-solo" ? [chat, nextChat, settled] : view === "project-ask" ? [chat, settled] : [chat]).filter(row => !(window.gone ?? []).includes(row.id));
   const engine = async request => {
     if (request.op === "conversation-approval" && request.approvalId === requests[0]?.id) {
@@ -261,6 +262,8 @@ const fixture = String.raw`
     const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
       ompChats: shown(), ompChat: { ...chat, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
+    if (window.failed) result.ompChat.error = window.failed;
+    if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) return { ...result, ompChat: { ...result.ompChat, messages: tall(request.chatId) } };
     if (request.op === "omp-prompt-history") return { ...result, ompPromptHistory: messages.map(row => ({ ...row, promptId: request.prompt })) };
     if (request.op === "omp-chat-activity" && view === "project-ask") return { ...result, ompChatActivity: { [settled.id]: { attention: true } } };
     if (request.op === "omp-chat-activity" && view === "delete") return { ...result, ompChatActivity: window.chatActivity ?? {} };
@@ -1751,6 +1754,28 @@ async function check(capture) {
     assert.equal(await read(() => document.querySelector(".omp-session-title")?.innerText.split("\n")[0]), "New conversation", "a rename to New conversation shows the new name");
   }
 
+  async function opensAtTheEnd() {
+    win.setContentSize(1380, 930);
+    await load("tall,ryoku-dark");
+    await until(() => document.querySelector('[data-chat-id="next-chat"]'));
+    for (let turn = 0; turn < 6; turn++) for (const id of ["next-chat", "sample-chat"]) {
+      await click('[data-chat-id="' + id + '"]');
+      await wait(700);
+      const left = await read(() => { const pane = document.querySelector(".conversation-scroll"); return [pane.scrollHeight - pane.clientHeight, pane.scrollHeight - pane.clientHeight - pane.scrollTop]; });
+      assert.ok(left[0] > 1000 && left[1] < 44, "a chat opens at its last message, not at " + left);
+    }
+  }
+
+  async function failedTurn() {
+    win.setContentSize(1380, 930);
+    await load("omp,ryoku-dark");
+    await read(() => { window.failed = "Ryoni reached its usage limit. Try again later."; });
+    await until(() => document.querySelector(".omp-status")?.innerText.includes("Retry"));
+    await picture("failed-turn");
+    await click(".omp-status button");
+    await until(() => window.actions.some(a => a.op === "omp-send"));
+  }
+
   async function stoppedNote() {
     win.setContentSize(1440, 900);
     await load("approval");
@@ -2783,6 +2808,8 @@ async function check(capture) {
   if (want("table")) await tableHeaders();
   if (want("attach")) await attachmentRemove();
   if (want("resend")) await resendAndRetry();
+  if (want("end")) await opensAtTheEnd();
+  if (want("failed")) await failedTurn();
   if (want("goals")) await goalHere();
   if (process.env.RYONI_ONLY && want("goals")) { await firstGoal(); await nativeGoal(); await interruptedGoal(); await assignWork(); }
   if (process.env.RYONI_ONLY && want("stopped")) await stoppedNote();

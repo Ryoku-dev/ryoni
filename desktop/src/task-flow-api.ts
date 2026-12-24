@@ -78,4 +78,10 @@ export function chatGoal(tasks: Task[], sourceChat?: string) {
   const goals = tasks.filter(isFlow).filter(task => task.flow.goal && !task.flow.hiddenFromChat && task.flow.sourceChat === sourceChat);
   return goals.filter(task => task.flow.stage !== "done").at(-1) ?? goals.at(-1);
 }
+/** Reports that go with a task and its parts when it is deleted, in words. Empty when there are none. */
+export function lostReports(rows: readonly Task[]) {
+  const count = rows.filter(row => row.flow?.report?.trim()).length;
+  return count ? `${count} ${count === 1 ? "report" : "reports"}` : "";
+}
+
 export const partsOf = (ws: Workspace, id: string) => ws.tasks.filter((task): task is FlowTask => task.flow?.parentId === id);

@@ -6,6 +6,7 @@ import type { EngineCall } from "../../engine-api";
 import { providerName } from "../../model";
 import type { OmpChatModel, OmpModelRow } from "../../chat/chat-api";
 import { emberPlanPage, harnessMissing, harnessNames, modelHarness, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
+import { canRun } from "../../harness/harness-labels";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { openSetupNext, setupHarnesses } from "../../harness/harness-setup";
 import { Button } from "../../ui/button";
@@ -89,7 +90,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   const harness = forHarness ?? browsing;
   const listed = pickerRows(rows, harness, query, provider, all);
   const { harnesses } = useHarnesses(call, open);
-  const rail = settingsMenu?.choices ?? harnesses.filter(row => row.installed && row.enabled || row.id === inUse).map(row => row.id);
+  const rail = settingsMenu?.choices ?? harnesses.filter(row => canRun(row) || row.id === inUse).map(row => row.id);
   const shown = harnesses.find(row => row.id === harness);
   // Asking a missing OMP for models only makes the engine report that it could not start.
   const ompGone = harnessMissing(harnesses, "omp");

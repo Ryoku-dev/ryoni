@@ -232,7 +232,7 @@ export function OmpProjectSidebar({ kind = "code", chats, drafts, registered, hi
 
   const settled = <ThreadShelf key={`${scope}-settled`} name={chatTab ? "Earlier topics" : "Settled"} total={groups.settled.length} forceOpen={!!term} defaultOpen={chatTab}
     end={!!groups.settled.length && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
-      onClick={() => removeChats(groups.settled, () => search.current ?? undefined)}>{groups.settled.some(chatIsRyoniOwn) ? "Delete" : "Remove"} {chatTab ? "earlier topics" : "settled chats"}…</Button>}>
+      onClick={() => removeChats(groups.settled, () => search.current ?? undefined)}>{chatTab || groups.settled.some(chatIsRyoniOwn) ? "Delete" : "Remove"} {chatTab ? "earlier topics" : "settled chats"}…</Button>}>
     {list("settled", term ? groups.settled : groups.settled.slice(0, settledLimit))}
     {!term && groups.settled.length > settledLimit && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
       onClick={() => setSettledLimit(value => value + settledPageSize)}>Show more {chatTab ? "earlier topics" : "settled chats"}</Button>}

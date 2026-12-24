@@ -1,10 +1,12 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { chatFolder } from "../desktop/src/chat/chat-kind";
+import { projectCitation } from "../desktop/src/chat/transcript-api";
 import type { TerminalFrame } from "../desktop/src/workspace-tools-api";
 import { closeTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./src/terminal";
 import { workspaceDiff, workspaceFile, workspaceFiles } from "./src/workspace-tools";
@@ -88,6 +90,25 @@ test("project files list what Git sees, and reading stays inside the project", a
   await assert.rejects(workspaceFile(cwd, "../secret.txt"), /outside the project/);
   await assert.rejects(workspaceFile(cwd, "/etc/hostname"), /Choose a file/);
   await assert.rejects(workspaceFile(cwd, "src"), /regular file/);
+});
+
+test("a file a Chat chat wrote opens from its reply and from the Files panel", async t => {
+  const home = await mkdtemp(join(tmpdir(), "ryoni-tools-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const workdir = join(home, "Ryoni/Chats/2026-12-23-ab12");
+  await mkdir(workdir, { recursive: true });
+  await writeFile(join(workdir, "lunch_menu_plan.md"), "# Lunch\n");
+  const folder = chatFolder({ cwd: home, workdir })!;
+  // A reply names the file on its own, or with the whole path it was written to.
+  for (const href of ["lunch_menu_plan.md", join(workdir, "lunch_menu_plan.md")]) {
+    const { path } = projectCitation(href, folder)!;
+    assert.equal((await workspaceFile(folder, path)).text, "# Lunch\n", href);
+  }
+  assert.deepEqual((await workspaceFiles(folder)).files, ["lunch_menu_plan.md"], "and the panel lists that folder, not the home folder");
+  assert.equal(chatFolder({ cwd: home }), home, "a project chat keeps its project");
+  const view = readFileSync("src/components/chat/chats.tsx", "utf8");
+  assert.match(view, /const cwd = chatFolder\(current\)/u, "the Files panel is on that folder");
+  assert.match(view, /project: folder \? \{ cwd: folder, open: openFile \}/u, "and so are the links in a reply");
 });
 
 test("a terminal runs in its project, resizes, replays its output and closes", async t => {

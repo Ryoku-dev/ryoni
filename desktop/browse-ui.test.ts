@@ -114,6 +114,14 @@ test("browser errors, hostless steps and non-opening pending steps never show th
   assert.equal(opensPanel([screen]), screen);
 });
 
+test("a chat that waits for its model says only that, with no work clock", () => {
+  const held = (props: object) => renderToStaticMarkup(createElement(LiveTurnStatus, { output: { busy: true, startedAt: Date.now() - 577_000, updatedAt: Date.now() - 577_000 }, ...props }));
+  assert.match(held({}), /Working[^]*for 9m 37s[^]*No new output/);
+  const dry = held({ retryAt: Date.now() + 600_000 });
+  assert.match(dry, /Waiting for the model\. Trying again at \d/);
+  assert.doesNotMatch(dry + held({ output: { busy: true, status: "Waiting for the model, back at 14:32", updatedAt: 1 } }), /Working|No new output/);
+});
+
 test("the browser names the host in action and live status text", () => {
   assert.equal(actionPhrase("open · steamdb.info", true), "opening steamdb.info");
   assert.equal(actionPhrase("open · steamdb.info", false), "opened steamdb.info");

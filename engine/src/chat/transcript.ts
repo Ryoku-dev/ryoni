@@ -246,6 +246,7 @@ function projection(id: string, name: string, status: OmpActivityState, details:
     activity.summary = summary([action, input.name].filter(value => typeof value === "string").join(" · "));
   }
   if (name === "ryoni_doctor") activity.summary = summary([input.action, input.id ?? input.unit ?? input.source ?? input.page].filter(value => typeof value === "string").join(" "));
+  if (name === "ryoni_memory") activity.summary = summary(input.action);
   if (name === "ryoni_ryoku") activity.summary = summary(input.operation ?? input.query ?? input.section ?? input.action);
   if (activity.visual && name !== "ryoni_ryoport") {
     const code = input.code ?? input.script ?? input.expression;

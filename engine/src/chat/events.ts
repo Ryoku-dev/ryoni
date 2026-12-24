@@ -185,6 +185,8 @@ export function applyOmpEvent(detail: OmpChatDetail, frame: OmpFrame, commandOut
     case "queue_update": detail.queuedMessages = queuedMessages(frame.steering, frame.followUp); return;
     case "agent_start":
       detail.busy = true;
+      // A goal goes on by itself, so no send clears what the turn before it ended with.
+      detail.error = undefined;
       detail.updatedAt = Date.now();
       detail.startedAt ??= detail.updatedAt;
       return;

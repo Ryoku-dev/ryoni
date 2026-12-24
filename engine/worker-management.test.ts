@@ -399,6 +399,23 @@ test("Controller manages workers on Ryoni with OMP missing", async t => {
   });
 });
 
+test("a work card says what the bot does in words, never the raw command", async () => {
+  const { botLiveStep, startBotLive } = await import("./src/bot-live");
+  const turn = startBotLive("words");
+  let count = 0;
+  const step = (toolName: string, args: object) => {
+    turn.frame({ type: "tool_execution_start", toolCallId: `call-${++count}`, toolName, args } as never);
+    return botLiveStep("words")?.step;
+  };
+  try {
+    assert.equal(step("bash", { command: 'find / -name "posts-index.md" 2>/dev/null; ls -la ~' }), "Looking through files");
+    assert.equal(step("bash", { command: "cd /home/me/shop && npm test 2>&1 | tail -20" }), "Running the tests");
+    assert.equal(step("bash", { command: "python3 make.py --all" }), "Running a command");
+    assert.equal(step("read", { path: "notes/opening-hours.md" }), "Reading a file · notes/opening-hours.md");
+    assert.equal(step("ryoni_memory", { action: "remember", note: "Closed on Mondays" }), "Saving to memory");
+  } finally { turn.finish(); }
+});
+
 test("work in a chat can be deleted at every stage: it stops first and never comes back", async () => {
   const { openTaskFlow } = await import("./src/task-flow-runtime");
   const { startBotLive } = await import("./src/bot-live");

@@ -74,8 +74,10 @@ function takePrice(pick: ListedPick, facts: PageFact) {
   if (currency) pick.currency = currency; else delete pick.currency;
 }
 
-const score = (value: unknown) =>
-  typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 5 ? Math.round(value * 10) / 10 : undefined;
+/** Stars come off the pick's own page or not at all. On a page with several products they may be another one's. */
+function takeRating(pick: ListedPick, facts: PageFact) {
+  if (facts.rating !== undefined && usePicture(facts)) pick.rating = facts.rating;
+}
 
 /** Picks the harness drew from search results, whose name is only a result title. */
 const titled = new WeakSet<ListedPick>();
@@ -97,8 +99,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           url: { type: "string", minLength: 8, maxLength: 2000, description: "The page for this pick, exactly as web_search or web_read returned it. Ryoni only reads prices from known pages and can find missing pictures by name." },
           price: { type: "number", exclusiveMinimum: 0, maximum: 1000000000, description: "What it costs, when you know it." },
           currency: { type: "string", pattern: "^[A-Za-z]{3}$", description: "ISO 4217 code for the price, e.g. USD." },
-          rating: { type: "number", minimum: 0, maximum: 5, description: "Out of five, when one is listed." },
-          why: { type: "string", minLength: 4, maxLength: 220, description: "One short sentence on why this one made the list." },
+          why: { type: "string", minLength: 4, maxLength: 220, description: "One short sentence on why this one made the list. No star rating: Ryoni adds the one its page gives." },
           badge: { type: "string", maxLength: 28, description: "A short label, e.g. “Best value”." },
         } } },
     } },
@@ -111,12 +112,11 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
       const found: ListedPick[] = list(items).slice(0, mostPicks).flatMap(item => {
         const row = record(item), name = words(row.name, 120), why = words(row.why, 220), badge = words(row.badge, 28);
         const link = typeof row.url === "string" ? publicUrl(row.url.trim()) : undefined;
-        const cost = amount(row.price), rating = score(row.rating);
+        const cost = amount(row.price);
         if (!name || !why || !link || !readTarget(link.href) || credentialInLink(link)) return [];
         const made: ListedPick = { name, url: link.href, why,
           ...(badge && { badge }),
-          ...(cost !== undefined && { price: cost, priceSource: "model", ...(currencyCode(row.currency) && { currency: currencyCode(row.currency) }) }),
-          ...(rating !== undefined && { rating }) };
+          ...(cost !== undefined && { price: cost, priceSource: "model", ...(currencyCode(row.currency) && { currency: currencyCode(row.currency) }) }) };
         if (row.fromPage === true) titled.add(made);
         return [made];
       });
@@ -141,6 +141,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
             if (known.imageUrl) used.originals.add(listingKey(known.imageUrl));
           }
           if (usePrice(pick, known)) takePrice(pick, known);
+          takeRating(pick, known);
         }
         // A picture and a price are all a card reads a page for.
         const read = pages.readable(pick.url);
@@ -154,7 +155,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
           // A price read off the page is the one to show. The model's is a memory of one.
           if (facts.unavailable) gone.add(pick);
           const cost = amount(facts.price), known: PageFact = { host: page.url.hostname, readAt: new Date().toISOString(), ...(facts.unavailable && { unavailable: true }), ...(facts.pageDate && { pageDate: facts.pageDate }),
-            ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) };
+            ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }), ...(facts.rating !== undefined && { rating: facts.rating }) };
           if (cost !== undefined) { known.price = cost; const currency = currencyCode(facts.currency); if (currency) known.currency = currency; }
           if (usePage(pick, known)) {
             if (isProduct(known)) pick.product = true;
@@ -168,6 +169,7 @@ export function showPicksTool(request: PageRequest = requestPage, seen: ReadFact
               if (known.imageUrl) used.originals.add(listingKey(known.imageUrl));
             }
             if (usePrice(pick, known)) takePrice(pick, known);
+            takeRating(pick, known);
           }
           rememberRead(seen, at, known);
         } catch { /* A page that will not answer leaves this card without a picture. */ }

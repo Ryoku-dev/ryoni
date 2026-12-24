@@ -16,7 +16,7 @@ import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, reportsAnAction, stepPath, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, reportsAnAction, stepPath, titleOnly, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
 import type { OmpLiveState } from "../../chat/chat-api";
 import type { ChatImageRef } from "../../chat-images-api";
@@ -58,13 +58,14 @@ function name(row: OmpActivity, waiting = false) {
   if (stepAction(row, live)) return surfaces.get(row.name)
     ?? (row.visual === "computer" ? "Desktop" : row.visual === "machine" ? "Ryoport" : row.name === "ryoni_browser" ? "Visual browser" : "Browser");
   if (row.name === "bash") return row.children?.length ? (live ? "Running commands" : "Ran commands") : commandPhrase(live, row.summary, row.exit === undefined ? row.state : undefined, !!row.startedAt);
-  return toolPhrase(row.name, row.visual, live);
+  return toolPhrase(row.name, row.visual, live || row.state === "error" && row.name === "ryoni_memory", row.summary);
 }
 
 /** The muted part of a step line: the action in the tense it reads in, or what it acted on. */
 function target(row: OmpActivity, cwd?: string) {
   if (row.kind === "tool" && row.denied) return deniedPhrase(row.name);
   if (row.name === "ryoni_doctor") return doctorTarget(row.summary);
+  if (titleOnly.has(row.name)) return "";
   return stepAction(row, row.state === "running") || stepPath(row.name, row.summary, cwd);
 }
 
@@ -308,7 +309,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
     {metadata && <small className="omp-activity-count">{metadata}</small>}
     {needsStatusText
       ? <small className="omp-activity-status omp-activity-status-text"><Status size={13} aria-hidden="true" />{statusText}</small>
-      : <Status size={13} className="omp-activity-status" aria-label={statusText} role="img" />}
+      : !exit && <Status size={13} className="omp-activity-status" aria-label={statusText} role="img" />}
     {expanded && <ChevronRight size={12} className="omp-activity-chevron" />}
   </>;
   return <li className="omp-activity-item" data-state={row.state}>
@@ -342,7 +343,7 @@ function RepeatedSteps({ row, chatId }: { row: RepeatRow; chatId?: string }) {
         <Icon size={13} className="omp-activity-icon" />
         <strong>{name(tool)}</strong>
         <span className="omp-activity-summary">{repeatPhrase(row.items.length, row.action)}</span>
-        {!!tool.summary && !row.action && <span className="omp-activity-target" title={tool.summary}>{tool.summary}</span>}
+        {!!tool.summary && !row.action && !titleOnly.has(tool.name) && <span className="omp-activity-target" title={tool.summary}>{tool.summary}</span>}
         <small className="omp-activity-status omp-activity-status-text">
           {state === "error" ? <CircleAlert size={13} aria-hidden="true" /> : state === "cancelled" ? <CircleStop size={13} aria-hidden="true" /> : <Check size={13} aria-hidden="true" />}
           {detail}

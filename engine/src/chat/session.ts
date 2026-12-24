@@ -19,6 +19,9 @@ import { modelKey, openOmp, openOmpCatalog, OmpDisconnected, OmpError, OmpModelU
 import { projectDirectory } from "../projects/projects";
 import { engineHome } from "../paths";
 import { learnedIn } from "../learning/learning";
+import { learnedSkills } from "../learning/skills";
+import { readNotes } from "../shared-memory";
+import { markGone, type LearnedItem } from "../../../desktop/src/learning-api";
 import { approveOwnTool, installHostTools, type HostTool } from "./host-tools";
 import { mentionBlock, turnContext } from "../attachment-context";
 import { desktop, forgetDesktop } from "../desktop";
@@ -498,6 +501,8 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
     }
     if (frame.type === "agent_start" || frame.type === "session_settled") session.goalStarting = false;
     if (frame.type === "agent_start" && !session.interrupting) session.stopped = false;
+    // A goal can start a round by itself; an old saved error must not come back after it.
+    if (frame.type === "agent_start") saveChatError(session.entry.id);
     if (frame.type === "subagent_event" && frame.payload) childEvent(session, frame.payload as Parameters<typeof childEvent>[1]);
     if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") {
       onCompacted(session.entry.id);
@@ -696,6 +701,17 @@ export async function endOwnGoal(chatId: string) {
   else if (savedGoal(chatId)) saveChatGoal(chatId, undefined);
 }
 
+function stillSaved(items?: LearnedItem[]) {
+  if (!items) return;
+  const skills = items.some(item => item.kind === "skill") ? learnedSkills() : [], notes = new Map<string, string>();
+  return markGone(items, name => skills.some(skill => skill.name === name), ({ store, cwd }) => {
+    if (store === "bot" || store === "skill") return;
+    const key = `${store}:${cwd ?? ""}`;
+    if (!notes.has(key)) notes.set(key, readNotes(store, store === "project" || store === "journal" ? cwd : undefined));
+    return notes.get(key);
+  });
+}
+
 async function getDetail(chatId: string): Promise<OmpChatDetail> {
   const entry = await findOmpChat(chatId);
   const session = await sessions.get(chatId)?.catch(() => undefined);
@@ -710,7 +726,7 @@ async function getDetail(chatId: string): Promise<OmpChatDetail> {
   }
   return {
     ...session?.detail, goal: session ? session.detail.goal : savedGoal(chatId), harness: harnessOf(chatId), plan: chatHarness(chatId)?.plan, model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
-    connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId) ?? (session && isWorking(session) ? undefined : chatHarness(chatId)?.error), learned: learnedIn(chatId),
+    connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId) ?? (session && isWorking(session) ? undefined : chatHarness(chatId)?.error), learned: stillSaved(learnedIn(chatId)),
   };
 }
 

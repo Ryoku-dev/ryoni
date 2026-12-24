@@ -8,9 +8,11 @@ import { chatKindOf, isChatChat } from "./src/chat/chat-kind";
 import { parseLastView } from "./src/chat-recovery";
 import { harnessGroups, missingThere, runningIn, builtInLabel, installedLabel } from "./src/harness/harness-labels";
 import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-start";
-import { ChatWelcome } from "./src/components/chat/new-chat";
+import { ChatWelcome, rememberChoice, savedChoice } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
+import { settledTodos } from "./src/lib/conversation-details";
+import { lostReports } from "./src/task-flow-api";
 import { useChatTasks } from "./src/components/chat-tasks";
 
 const read = (path: string) => readFileSync(path, "utf8");
@@ -72,7 +74,23 @@ test("the Chat welcome is a general assistant's and mentions no project or code"
   const html = renderToStaticMarkup(createElement(ChatWelcome, { draft() {} }));
   assert.match(html, /What can I help with\?/u);
   assert.doesNotMatch(html, /project|repo|code/iu);
-  assert.match(renderToStaticMarkup(createElement(ChatWelcome, { draft() {}, again: true })), /A new topic/u);
+  const next = renderToStaticMarkup(createElement(ChatWelcome, { draft() {}, again: true }));
+  assert.match(next, /A new topic/u);
+  assert.doesNotMatch(next, /Earlier topics/u, "says where the last one is only when it is there");
+  assert.match(renderToStaticMarkup(createElement(ChatWelcome, { draft() {}, again: true, earlier: true })), /under Earlier topics/u);
+});
+
+test("the model and effort chosen in a tab stay for its next topic", () => {
+  const kept = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) } });
+  Object.assign(globalThis, { window: globalThis });
+  const choice = { harness: "ryoni" as const, model: { provider: "pool", id: "free", thinking: ["low", "high"] }, effort: "low" };
+  rememberChoice("chat", undefined, choice);
+  assert.deepEqual(savedChoice("chat"), choice);
+  assert.equal(savedChoice("code", "/work/shop"), undefined, "Code keeps its own");
+  rememberChoice("code", "/work/shop", { ...choice, effort: "high" });
+  assert.equal(savedChoice("code", "/work/shop")?.effort, "high");
+  assert.equal(savedChoice("chat")?.effort, "low");
 });
 
 test("/compact is offered on Ryoni only", () => {
@@ -88,8 +106,8 @@ test("Ryoni is built in and first; other agents say where they run", () => {
   assert.equal(installedLabel, "Installed on this computer");
   assert.equal(runningIn("ryoni"), undefined);
   assert.match(runningIn("claude") ?? "", /^Running in Claude/u);
-  assert.match(missingThere("claude"), /^Claude Code is a program installed on this computer\..*in Ryoni itself only\.$/u);
-  assert.match(missingThere("acp"), /^This agent is a program/u);
+  assert.match(missingThere("claude"), /^Claude Code is a separate program on this computer\. Only Ryoni itself /u);
+  assert.match(missingThere("acp"), /^This agent is a separate program/u);
 });
 
 test("the Code start names the path, branch and changes once", () => {
@@ -113,9 +131,31 @@ test("the goal row says what is going on and offers the one thing to do about it
   assert.match(html({ status: "paused" }), /Paused[\s\S]*aria-label="Resume goal"/u);
   assert.match(html({ status: "paused", waiting: true, reason: "The name of the site" }), /Waiting for you[\s\S]*The name of the site/u);
   assert.match(html({ status: "budget-limited", tokenBudget: 1000 }), /Budget reached[\s\S]*Resume goal[\s\S]*1,200 of 1,000 tokens used/u);
+  const needs = "The SSH username and the deploy path on the staging server";
+  const row = (said?: string) => renderToStaticMarkup(createElement(GoalRow, { goal: { ...goal, status: "paused", waiting: true, reason: needs }, said, asking: false, disabled: false, action: () => {} }));
+  assert.match(row(), /deploy path/);
+  assert.doesNotMatch(row("I need the SSH username, plus the deploy path on the staging server, before I can go on."), /<p>/, "the answer above already says it");
   assert.equal(goalState({ ...goal, retryAt: 10_000 }, false, 0), "Trying again soon");
   assert.match(goalState({ ...goal, retryAt: 600_000 }, false, 0), /^Trying again at /u);
   assert.equal(goalState({ ...goal, retryAt: 10_000 }, false, 20_000), "Working · round 3");
+});
+
+test("a list whose last step was never ticked is done once the answer or the goal is", () => {
+  type Detail = NonNullable<Parameters<typeof settledTodos>[0]>;
+  const say = (role: "user" | "bot" | "event", rest = {}) => ({ id: role, role, text: "Done.", at: 1, ...rest });
+  const todo = { activity: [{ id: "t", name: "todo", kind: "tool" as const, state: "complete" as const }] };
+  const chat = (rest: Partial<Detail>, ...states: string[]) => ({ busy: false, messages: [say("user"), say("bot", todo), say("bot")],
+    todoPhases: [{ name: "Tasks", tasks: states.map(status => ({ content: status, status })) }], ...rest }) as Detail;
+  const left = (detail: Detail, stopped = false) => settledTodos(detail, stopped).flatMap(phase => phase.tasks).filter(task => task.status !== "completed").length;
+  assert.equal(left(chat({}, "completed", "in_progress")), 0);
+  assert.equal(left(chat({ busy: true }, "completed", "in_progress")), 1, "still at work");
+  assert.equal(left(chat({ error: "Limit" }, "completed", "in_progress")), 1, "it broke");
+  assert.equal(left(chat({}, "completed", "in_progress"), true), 1, "the owner stopped it");
+  assert.equal(left(chat({ messages: [say("user"), say("bot", todo), say("user")] }, "in_progress")), 1, "nothing answered yet");
+  assert.equal(left(chat({}, "completed", "pending")), 1, "a step nobody began may wait for the owner");
+  const goal = [say("user"), say("bot", todo), say("event", { goalDone: { objective: "x", evidence: "y" } })];
+  assert.equal(left(chat({ messages: goal }, "completed", "in_progress", "pending")), 0, "a finished goal leaves no open step");
+  assert.equal(left(chat({ busy: true, messages: [...goal, say("user"), say("bot", todo)] }, "in_progress", "pending")), 2, "a new list is its own");
 });
 
 test("work in a chat can be deleted at every stage, with one control", () => {
@@ -133,4 +173,14 @@ test("work in a chat can be deleted at every stage, with one control", () => {
     assert.equal(html.match(label)?.length, 1, row.flow.stage);
     assert.equal(html.match(/Delete Fix|Remove Fix|Dismiss/gu)?.length, 1, "one control, not two");
   }
+});
+
+test("work that holds finished reports says so before it is deleted", () => {
+  const part = (id: string, report?: string) => ({ id, flow: { stage: report ? "done" : "ask", parentId: "t", report } });
+  assert.equal(lostReports([part("a"), part("b", "  ")] as never), "");
+  assert.equal(lostReports([part("a", "One.")] as never), "1 report");
+  assert.equal(lostReports([part("a", "One."), part("b"), part("c", "Two.")] as never), "2 reports");
+  const card = read("src/components/chat-tasks.tsx");
+  assert.match(card, /if \(running \|\| lost\) setConfirming\(true\)/u, "stopped work with reports asks too");
+  assert.match(read("src/app.tsx"), /lostReports\(\[task, \.\.\.partsOf\(workspace, task\.id\)\]\)/u, "so does the task board");
 });

@@ -9,7 +9,7 @@
 .live-turn-status[data-waiting] { color: var(--warning); }
 @media (max-width: 620px) { .live-turn-idle { display: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  .live-turn-status:not([data-waiting]) > svg { animation: live-turn-spin 1.4s linear infinite; }
+  .live-turn-status:not([data-waiting], [data-held]) > svg { animation: live-turn-spin 1.4s linear infinite; }
   @keyframes live-turn-spin { to { transform: rotate(360deg); } }
   /* The line breathes by opacity only while work is in flight. */
   .live-turn-status:not([data-waiting]) .live-turn-copy strong { animation: live-turn-breathe 1.7s ease-in-out infinite; }

@@ -35,7 +35,7 @@ export async function approveConversationAction(request: Omit<ConversationApprov
   // Only the engine can mark an owner-initiated turn as trusted. Separate
   // machine, desktop and connector grants still have their own consent flow.
   if (request.origin.kind === "project" && request.origin.fullAccess &&
-      ["assign", "hire", "configure", "team"].includes(request.action)) return;
+      ["assign", "hire", "configure", "team", "read"].includes(request.action)) return;
   if (request.origin.kind === "bot" && request.origin.fullAccess &&
       !["answer", "remember", "vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
   const allowed = await askOwner(request, signal);

@@ -76,7 +76,7 @@
 .omp-command-result summary svg { flex: none; color: var(--focus); }
 .omp-command-result summary span { text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
 .omp-command-result pre { overflow: auto; max-height: 240px; margin: 0; padding: 6px 8px; border-top: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
-.omp-active-dialog { width: min(100%,760px); max-height: 52%; overflow: auto; margin-inline: auto; padding: 5px 18px; }
+.omp-active-dialog { width: min(100%,784px); max-height: 52%; overflow: auto; margin-inline: auto; padding: 5px 24px; }
 .omp-status { display: flex; align-items: center; gap: 7px; color: var(--danger); }
 .omp-status > svg { flex: none; }
 .omp-status > button { margin-inline-start: auto; }
@@ -94,6 +94,7 @@
 @media (max-width: 760px) {
   .omp-effort-options { flex-basis: 118px; }
   .omp-composer .omp-composer-chip { max-width: 205px; }
+  .omp-active-dialog { padding-inline: 13px; }
 }
 @media (max-width: 580px) {
   .omp-provider-label { display: none; }

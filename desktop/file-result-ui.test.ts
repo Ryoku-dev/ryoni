@@ -4,7 +4,7 @@ import { strict as assert } from "node:assert";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { FileResultActions, OpenFailedNote } from "./src/components/chat/file-result-actions";
+import { FileResultActions, inChatFolder, OpenFailedNote } from "./src/components/chat/file-result-actions";
 
 test("a file that would not open shows a note, the path and a copy button", () => {
   const html = renderToStaticMarkup(createElement(OpenFailedNote, { path: "/home/a/report.md" }));
@@ -15,4 +15,10 @@ test("a file that would not open shows a note, the path and a copy button", () =
 
 test("before any failure the row shows no note", () => {
   assert.doesNotMatch(renderToStaticMarkup(createElement(FileResultActions, { path: "/home/a/report.md" })), /Could not open/u);
+});
+
+test("a path named on its own is looked up in the chat's folder", () => {
+  assert.equal(inChatFolder("menu.md", "/home/a/Ryoni/Chats/x"), "/home/a/Ryoni/Chats/x/menu.md");
+  assert.equal(inChatFolder("./menu.md", "/home/a/Ryoni/Chats/x"), "/home/a/Ryoni/Chats/x/menu.md");
+  assert.equal(inChatFolder("/etc/hosts", "/home/a"), "/etc/hosts");
 });

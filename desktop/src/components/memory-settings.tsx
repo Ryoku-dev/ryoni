@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type { EngineCall } from "../engine-api";
-import type { LearnedItem, LearningReply, LearningState } from "../learning-api";
+import { markGone, type LearnedItem, type LearningReply, type LearningState } from "../learning-api";
 import { ago } from "../lib/relative-time";
 import { doctorBotId, type Bot } from "../model";
 import { changedMeanwhile, sharedMemoryLimit, type SharedNotes } from "../shared-memory-api";
@@ -122,7 +122,8 @@ export function MemorySettings({ call, project, projects = [], bots, openBot }: 
   const known = [...new Set([...(project ? [project] : []), ...projects, ...shared.flatMap(note => note.cwd ?? []), ...(others ?? []).flatMap(note => note.cwd ?? [])])];
   const cwd = picked ?? known[0];
   const skills = learning?.skills.filter(row => !row.archived) ?? [], put = learning?.skills.filter(row => row.archived) ?? [];
-  const items = learning?.items ?? [], team = bots.filter(bot => bot.id !== doctorBotId);
+  const items = markGone(learning?.items ?? [], name => !!learning?.skills.some(saved => saved.name === name), item => item.store === "bot" || !others ? undefined
+    : textOf(item.store as Store, item.store === "project" || item.store === "journal" ? item.cwd : undefined)), team = bots.filter(bot => bot.id !== doctorBotId);
   const whereOf = (item: LearnedItem) => item.store === "bot" || item.botId ? bots.find(bot => bot.id === item.botId)?.name ?? "A bot" : item.store === "chat" ? "Chat"
     : item.store === "you" ? "About you" : item.cwd ? nameOf(item.cwd) : "Chat";
   const turn = async (on: boolean) => {
@@ -179,7 +180,7 @@ export function MemorySettings({ call, project, projects = [], bots, openBot }: 
     <h2 className="settings-subtitle">Recent changes</h2>
     <SettingsGroup data-setting="recent-learned">
       {items.slice(0, all ? undefined : 8).map(item => <Change key={item.id} item={item} where={whereOf(item)} call={call} undone={read}
-        open={item.kind === "skill" && learning?.skills.some(saved => saved.name === item.title) ? () => setSkill(item.title) : undefined} />)}
+        open={item.kind === "skill" ? () => setSkill(item.title) : undefined} />)}
       {!items.length && <p className="settings-empty">Nothing saved yet. Every note and skill Ryoni saves is listed here, newest first.</p>}
       {items.length > 8 && <div className="memory-more"><Button size="xs" variant="ghost-muted" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show fewer" : `Show all ${items.length}`}</Button></div>}
     </SettingsGroup>

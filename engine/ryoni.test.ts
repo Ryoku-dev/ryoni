@@ -2528,6 +2528,7 @@ test("Chat starts with fewer tools and a lighter prompt than Code, and still rea
   assert.ok(chat.bytes < code.bytes - 6_000, `Chat sends ${chat.bytes} B against ${code.bytes} B`);
   assert.doesNotMatch(chat.system, /ponytail|test-driven|ryoni_prowl|systematic-debugging/i);
   assert.match(code.system, /ponytail/i);
+  assert.match(chat.system, /an email, a message, a sign, a list\) in full in the reply, not in a file/u, "a short text is not hidden in a file");
   for (const name of ["read", "write", "bash", "load_tool", "web_search", "show_picks", "ryoni_memory"]) assert.ok(chat.names.includes(name), `Chat has ${name} at the start`);
   for (const name of ["edit", "ls", "task", "todo", "skill"]) assert.ok(!chat.names.includes(name), `${name} is not offered to Chat at the start`);
   for (const name of ["edit", "ls", "task", "todo"]) assert.ok(code.names.includes(name), `Code keeps ${name}`);
@@ -2714,4 +2715,12 @@ test("a goal in a Ryoni chat runs in that chat until it is done", { timeout: 60_
     await chat.until(now => !now.busy && !now.goal);
     assert.equal(chat.requests.length, 4);
   });
+});
+
+test("a turn that starts by itself takes down the error of the turn before it", async () => {
+  const { applyOmpEvent } = await import("./src/chat/events");
+  const detail = { error: "Ryoni reached its usage limit." } as Parameters<typeof applyOmpEvent>[0];
+  applyOmpEvent(detail, { type: "agent_start" }, () => {});
+  assert.equal(detail.error, undefined);
+  assert.equal(detail.busy, true);
 });

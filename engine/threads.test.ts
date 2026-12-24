@@ -120,6 +120,11 @@ test("the engine and the desktop make the same chat title", () => {
   ]) assert.equal(titleFromPrompt(prompt), shortTitle(prompt));
   assert.equal(titleFromPrompt("Would you review the highlighted change to the navigation menu?"), "Would you review the highlighted change");
   assert.equal(titleFromPrompt("Fix the login bug."), "Fix the login bug");
+  assert.equal(titleFromPrompt("Write a line for our shop door with the opening hours on it"), "Write a line for our shop door");
+  assert.equal(titleFromPrompt("Make every test pass and add a CHANGELOG.md entry for the release"), "Make every test pass");
+  assert.equal(titleFromPrompt("Read https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide and explain closures"), "Read developer.mozilla.org and explain");
+  assert.equal(titleFromPrompt("Read https://www.example.com/a/very/long/path/to/the/article.html?x=1. Then sum it up"), "Read example.com");
+  assert.equal(titleFromPrompt("What do I need for the"), "What do I need for the", "what the owner wrote whole stays as it is");
   assert.ok(!titleFromPrompt("Would you review the highlighted change to the navigation menu?").includes("…"));
 });
 
@@ -245,6 +250,27 @@ test("Stop while a conversation approval waits is not a denial", async () => {
   const error = await asked.then(() => undefined, (failure: Error) => failure);
   assert.ok(error, "the action does not run");
   assert.equal(isDenial(error.message), false, "and the row does not say Denied by you");
+});
+
+test("reading the owner's other chats asks nothing under Full access, and asks every time otherwise", async () => {
+  const { answerConversationApproval, approveConversationAction, pendingConversationApprovals } = await import("./src/conversation-approvals");
+  const read = (id: string, target: string, fullAccess: boolean) => approveConversationAction(
+    { action: "read", origin: { kind: "project", id, title: "Chat", fullAccess }, target, detail: "Share up to 8 messages." }, new AbortController().signal);
+  /** Answers every question this read asks and returns how many there were. */
+  const asked = async (allow: boolean, ...input: Parameters<typeof read>) => {
+    let done = false, count = 0;
+    const run = read(...input).then(() => "read", () => "refused").finally(() => { done = true; });
+    while (!done) {
+      for (const row of pendingConversationApprovals()) { count++; await answerConversationApproval(row.id, allow); }
+      await new Promise(resolve => setTimeout(resolve, 2));
+    }
+    return [count, await run];
+  };
+  assert.deepEqual(await asked(false, "full", "Local › Supplier email", true), [0, "read"]);
+  assert.deepEqual(await asked(false, "ask", "Local › Supplier email", false), [1, "refused"], "a no is not remembered as a yes");
+  assert.deepEqual(await asked(true, "ask", "Local › Supplier email", false), [1, "read"]);
+  // The request names a chat by its title only, so a kept yes would open every chat of that title.
+  assert.deepEqual(await asked(false, "ask", "Local › Supplier email", false), [1, "refused"], "a yes is for one read");
 });
 
 test("a new project folder starts on main with a basic .gitignore and no commit", async () => {

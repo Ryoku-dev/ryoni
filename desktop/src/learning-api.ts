@@ -15,6 +15,18 @@ export interface LearnedItem {
   threadId?: string;
   cwd?: string;
   undone?: boolean;
+  /** Deleted or edited away since, so there is nothing to open or take back. */
+  gone?: boolean;
+}
+
+/** Marks what is no longer saved. `text` is the notes file an item was written to, or undefined when it is not known. */
+export function markGone(items: LearnedItem[], hasSkill: (name: string) => boolean, text: (item: LearnedItem) => string | undefined) {
+  return items.map(item => {
+    if (item.undone) return item;
+    if (item.kind === "skill") return hasSkill(item.title) ? item : { ...item, gone: true };
+    const notes = item.after === undefined ? undefined : text(item);
+    return notes === undefined || notes.split("\n").includes(item.after!) ? item : { ...item, gone: true };
+  });
 }
 
 export type LearnedScope = "chat" | "code" | "project";
