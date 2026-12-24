@@ -145,6 +145,8 @@ test("finding a model shows what fits, suggests one size and downloads it", asyn
     const busy = await text(".local-sizes li:has(.local-best) .local-actions");
     await type(".local-search input", "zzz");
     await wait(700);
+    await read(() => { const { machine } = window.local; window.local = { ...window.local, machine: { ...machine, gpus: [{ ...machine.gpus[0], used: 3.2 * 1024 ** 3 }] } }; });
+    await wait(1500);
     done({ picks, hits, sizes, best, all, busy, none: await text(".local-note"), asked: await asked(), spills: await spills() });` });
   assert.equal(result.picks.length, 3, "an empty page opens on the suggestions");
   assert.match(result.hits[2], /Probably too big/);
@@ -152,6 +154,7 @@ test("finding a model shows what fits, suggests one size and downloads it", asyn
   assert.match(result.best[0], /^Q4_K_M/);
   assert.equal(result.all, 8);
   assert.match(result.busy[0], /Downloading/);
+  assert.ok(result.none.some(line => /Other apps hold 3\.2 GB of your graphics memory now/.test(line)), "why less is suggested than the card could take");
   assert.ok(result.none.some(line => /No GGUF model matches “zzz”/.test(line)));
   assert.deepEqual(result.asked.find(row => row.op === "local-download"), { op: "local-download", repo: "unsloth/Qwen3.5-9B-GGUF", quant: "Q4_K_M" });
   assert.equal(result.spills, 0);

@@ -123,6 +123,8 @@ export function LocalFind({ local, ask, openEngine }: { local: LocalStatus; ask:
   const [found, setFound] = useState<{ words: string; hits?: LocalHit[] }>();
   const [open, setOpen] = useState<string>();
   const words = query.trim();
+  // a game or a render running now makes every suggestion smaller than this computer deserves
+  const taken = discrete(local.machine).reduce((sum, gpu) => sum + (gpu.shared ? 0 : gpu.used), 0);
   useEffect(() => {
     if (source !== "hub" || words.length < 2) { setFound(undefined); return; }
     let live = true;
@@ -135,6 +137,7 @@ export function LocalFind({ local, ask, openEngine }: { local: LocalStatus; ask:
       <div className="reading-sizes" role="group" aria-label="Where to look">
         {([["hub", "Hugging Face"], ["strata", "Strata’s list"]] as const).map(([id, label]) => <button type="button" key={id} aria-pressed={source === id} onClick={() => { setSource(id); setQuery(""); }}>{label}</button>)}
       </div></div>
+    {taken > 2 * 1024 ** 3 && <p className="local-note">Other apps hold {memory(taken)} of your graphics memory now, so less fits. Close them to see what this computer can really run.</p>}
     {source === "strata" ? <StrataList local={local} ask={ask} words={words} />
       : words.length < 2 ? <section aria-label="Suggestions"><div className="settings-section-heading"><h2>Suggested for this computer</h2>
         <p>Current models that can use Ryoni’s tools, each in the size that suits the memory free now.{!local.engines[0].installed && " The first download brings the llama.cpp engine with it."}</p></div>
