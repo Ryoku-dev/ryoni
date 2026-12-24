@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { OmpGoal } from "../../../desktop/src/chat/chat-api";
 import { readableFailure } from "./process";
 import { text, type ToolResult } from "./adapter";
+import { refusesGoal } from "./ryoni/pace";
 import type { OfferedTool } from "./tool-server";
 
 /** What the chat keeps about its goal. The public part is what the row above the message box shows. */
@@ -75,8 +76,11 @@ export function goalRunner(name: string, changed: () => void, store?: Omit<GoalS
 
     /** A turn starts. `said` is the owner's message, or nothing when Ryoni goes on by itself. */
     begin(said?: string) {
-      // The answer to what the goal waits for is also the word to go on.
-      if (said !== undefined && goal?.status === "paused" && goal.waiting) this.resume();
+      // The answer to what the goal waits for is also the word to go on, unless it is a no.
+      if (said !== undefined && goal?.status === "paused" && goal.waiting) {
+        const no = refusesGoal(said);
+        if (no === "drop") this.drop(); else if (no) update({ ...goal, waiting: undefined }); else this.resume();
+      }
       calls = 0; sent = false;
       if (!active()) return;
       if (said !== undefined) { unheard = said; goal!.quiet = 0; }

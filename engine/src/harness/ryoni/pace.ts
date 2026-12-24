@@ -19,17 +19,41 @@ export const paceLine = "You have made many tool calls without replying. If the 
 export const asksToKeepGoing = (text: string) =>
   /\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop|\bkeep\s+(?:going|working|at\s+it)\b|\buntil\b[^.?!\n]{0,40}\b(?:done|finished|complete[d]?|works?|working|pass(?:es)?|fixed|ready)\b/i.test(text);
 
-const work = /\b(?:add|build|change|check|clean|code|complete|convert|create|debug|design|do|draw|finish|fix|generate|go through|implement|improve|install|make|migrate|move|optimi[sz]e|polish|port|program|redesign|refactor|remove|rename|repair|replace|research|review|rewrite|set up|solve|sort|test|translate|update|work(?:ing)? on|write)\b|\buntil\s+(?!(?:it|you|this|that|we|i)\b)[^.!\n]{2,40}\b(?:done|finished|complete[d]?|works?|pass(?:es)?|fixed|ready)\b/i;
+const work = /\b(?:add|build|change|check|clean|code|complete|convert|create|debug|design|do|draw|finish|fix|generate|go through|implement|improve|install|make|migrate|move|optimi[sz]e|polish|port|program|redesign|refactor|remove|rename|repair|replace|research|review|rewrite|set up|solve|sort|test|translate|update|work(?:ing)? on|write)\b|\buntil\s+(?!(?:it|you|this|that|we|i)\b)[^.!\n]{2,40}\b(?:done|finished|complete[d]?|works?|pass(?:es)?|fixed|ready|migrated|converted|planned)\b/i;
 const noStop = /\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop(?:ping)?\b/gi;
-/** The owner asks for work and says not to stop, so the message is a goal. A question never is, nor is "don't stop the server". */
+// Said to Ryoni, so it opens its part of the sentence: "we keep working on Friday" and "who would never stop" do not.
+const opens = "(?:^|[.,;!\\n]|\\s[-–—]|\\b(?:and|then|but|so))\\s*(?:(?:please|just|then|and|also|now|really|ok(?:ay)?)[\\s,]+)*";
+const until = "(?:until|till|til|before|unless)\\b";
+const orders = new RegExp([
+  `${opens}(?:do\\s+n\\w{1,2}|don['’]?t|never)\\s+stop(?:\\s+(?:working|going|now|halfway|early|for\\s+(?:me|questions?|anything)|to\\s+ask\\b[^.!?\\n]*))?(?=\\s*(?:$|[.,;!\\n]|(?:and|then)\\b)|\\s+${until})`,
+  `${opens}(?:keep|continue|carry\\s+on)\\s+(?:going|working|at\\s+it|on\\s+it)\\b[^.!?\\n]{0,60}?\\b${until}`,
+  `${opens}(?:do\\s+n\\w{1,2}|don['’]?t|never)\\s+(?:come|get|report)\\s+back\\b[^.!?\\n]{0,30}?\\b${until}`,
+  `\\bwithout\\s+(?:ever\\s+)?stopping(?=\\s*(?:$|[.,;!\\n])|\\s+${until})`,
+].join("|"), "i");
+/** What the owner wants written or built is not an order: quoted words, and what a text or a label should say. */
+const ownWords = (text: string) => text.replace(/"[^"\n]*"|“[^”\n]*”|„[^“”\n]*[“”]|«[^»\n]*»|`[^`\n]*`/g, " it ").replace(/\b(?:saying|says|that\s+reads|telling|titled|labell?ed|called|named|with\s+the\s+(?:text|words|title|label))\b[^.!?\n]*/gi, " ");
+/** The owner asks for work and tells Ryoni not to stop, so the message is a goal. A question never is, nor is "don't stop the server".
+ *  Narrower than asksToKeepGoing: a goal goes on by itself and spends, the other only drops a reminder. */
 export const startsGoal = (text: string) => {
-  const said = text.trim();
+  const said = text.trim(), order = ownWords(said);
   return !said.startsWith("/") && !/\?(?:\s|$)/.test(said) && !/^(?:how|what|why|which|when|where|who|is|are|can|could|does|do you|did|should|would|will|explain)\b/i.test(said)
-    && !/\b(?:wait|hold on|hold off)\b/i.test(said)
-    && asksToKeepGoing(said.replace(/\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop(?:ping)?\s+(?:the|my|your|any|this|that|these|those|its|our)\b/gi, " ")) && work.test(said.replace(noStop, " "));
+    && !/(?<!don['’]?t\s|not\s|without\s)\b(?:wait|hold on|hold off)\b/i.test(said)
+    && !/\b(?:story|stories|poems?|songs?|lyrics|jokes?|novel)\b/i.test(said)
+    && orders.test(order) && work.test(order.replace(noStop, " "));
 };
 /** Nothing but the word to go on: it picks a paused goal up again. */
 export const resumesGoal = (text: string) => /^(?:(?:ok(?:ay)?|yes|yeah|please|now|just|and)[\s,.]+)*(?:keep\s+(?:going|working|at\s+it)|go\s+on|carry\s+on|continue|resume|proceed|do(?:\s+not|n['’]?t)\s+stop)(?:\s+(?:with\s+)?(?:it|this|the\s+goal|working|please|until\s+(?:it['’]?s|it\s+is|you['’]?re|you\s+are)?\s*(?:all\s+)?(?:done|finished)))*[\s.!]*$/i.test(text.trim());
+
+/** What the owner's words do to the goal of a chat. A new instruction beats an old goal that stands still. */
+export function goalAction(text: string, status?: "active" | "paused" | "budget-limited"): "create" | "resume" | undefined {
+  if (status === "active") return;
+  return startsGoal(text) ? "create" : status && resumesGoal(text) ? "resume" : undefined;
+}
+const no = "(?:(?:no|nah|ok(?:ay)?|please|actually|then|well|sorry|just)[\\s,.]+)*";
+const dropped = new RegExp(`^${no}(?:never\\s?mind|forget\\s+(?:about\\s+)?(?:it|that|this|the\\s+goal)|(?:cancel|drop|scrap|abandon|clear|end)\\s+(?:it|that|this|the\\s+goal)|cancel|leave\\s+it)(?:[\\s,.!]+(?:never\\s?mind|forget\\s+(?:about\\s+)?it|cancel\\s+it|leave\\s+it|thanks?(?:\\s+you)?|please|it['’]?s\\s+(?:ok(?:ay)?|fine)|i(?:['’]?ll|\\s+will|\\s+can)\\s+do\\s+(?:it|that)\\s+(?:myself|later)))*[\\s.!]*$`, "i");
+const held = new RegExp(`^${no}(?:never\\s?mind|forget\\s+(?:it|that)|stop(?!\\s+(?:using|the|at|when|with|by|on)\\b)|pause|not\\s+(?:now|yet|today)|later|hold\\s+(?:on|off)|wait(?!\\s*,)|don['’]?t(?=[\\s.!]*$))\\b(?!['’])`, "i");
+/** The answer to a goal that waits can be a no: "never mind" ends the goal, "stop" or "not now" leaves it where it stands. */
+export const refusesGoal = (text: string): "drop" | "hold" | undefined => dropped.test(text.trim()) ? "drop" : held.test(text.trim()) || /^no\W*$/i.test(text.trim()) ? "hold" : undefined;
 
 // Reading the web is how a news or price question gets answered, not probing, so it counts against its own budget.
 const research = /^(?:web_|show_)/;

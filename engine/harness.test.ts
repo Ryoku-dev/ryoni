@@ -406,7 +406,10 @@ async function goalChat(id: string, saved: { goal?: Goal } = {}, extra: object =
   const end = async (result: { error?: string; aborted?: boolean } = {}) => { const before = settled(); harness.events.end(result); await waitFor(() => settled() > before, "the turn did not end"); };
   const next = async () => { const before = harness.told.length; await client.request("goal", { op: "continue" }); await waitFor(() => harness.told.length > before, "the goal did not go on"); return harness.told.at(-1)!; };
   const tool = (input: object) => harness.starts.at(-1)!.tools.owner ? harness.starts.at(-1)!.tools.owner!.call("ryoni_goal", input as Record<string, unknown>, new AbortController().signal) : callOver(harness.starts.at(-1)!.tools, "tools/call", { name: "ryoni_goal", arguments: input });
-  const start = async (objective: string, budget?: number) => { await client.request("goal", { op: "create", objective, token_budget: budget }); const turn = client.turn(objective); await waitFor(() => harness.told.length); return turn; };
+  const start = async (objective: string, budget?: number) => { await client.request("goal", { op: "create", objective, token_budget: budget }); const turn = client.turn(objective);
+    // The test may stop the turn before this wait ends, and nobody else listens for the refusal yet.
+    turn.catch(() => undefined);
+    await waitFor(() => harness.told.length); return turn; };
   return { client, harness, frames, goal, work, end, next, tool, start, path, saved, entries: async () => (await readChat(path)).branch };
 }
 /** What a harness in another process does: it lists and calls Ryoni's tools over the loopback server. */
@@ -656,12 +659,55 @@ test("a goal survives a restart paused, a fork starts without it, and Plan first
   assert.deepEqual([goal?.status, goal?.waiting], ["paused", true]);
 });
 
-test("plain words start or resume a goal only when they ask for work and say not to stop", async () => {
+test("only words said to Ryoni start a goal", async () => {
   const { resumesGoal, startsGoal } = await import("./src/harness/ryoni/pace");
-  for (const said of ["Fix every failing test and do not stop until they all pass", "do nto stop, port the whole module", "keep going until the migration is done",
-    "Clean up the folder. Keep working until it's finished."]) assert.ok(startsGoal(said), said);
-  for (const said of ["How do I keep going until it works?", "keep going", "don't stop", "Fix the config but don't stop the server", "/goal fix it and don't stop",
-    "Can you fix the tests and not stop until they pass?", "Wait until the build is done", "Fix the typo in the title", "What does keep working on it mean"]) assert.ok(!startsGoal(said), said);
+  const starts = ["Fix every failing test and do not stop until they all pass", "do nto stop, port the whole module", "keep going until the migration is done", "Clean up the folder. Keep working until it's finished.",
+    "Fix the login tests and don't stop until they pass", "Port the tool to Rust. Don't stop.", "Write the guide without stopping", "Translate all the pages, and keep going until every page is done", "Please keep working on the menu until both weeks are planned",
+    "Do not come back until the build is green and the tests are fixed", "Refactor the parser. Don't come back to me before the tests pass", "Don't stop until the whole shop is migrated", "Build the site, then keep at it until it works on a phone", "Research the five hotels and never stop until you have a price for each",
+    "Update every dependency, don't stop to ask me", "Sort the archive; work without stopping until it is done", "Just keep going until all files are converted"];
+  const ordinary = ["Add a retry until the request works", "Add a spinner that shows until the page is ready", "Write a story about a man who would never stop running", "Do not change anything until the review is done", "Write an email saying we keep working on Friday",
+    "How do I keep going until it works?", "keep going", "don't stop", "Fix the config but don't stop the server", "/goal fix it and don't stop", "Can you fix the tests and not stop until they pass?", "Wait until the build is done", "Fix the typo in the title", "What does keep working on it mean",
+    "Make the music player keep going until the list is finished", "Write a poster that says \"Don't stop until you win\"", "Add a button labelled Don't stop", "The tests don't stop when one is done, fix that", "Tell the team to keep working until the release is ready", "Change the loop so workers don't stop until the queue is done", "Update the docs: we keep going until May", "Make the timer run without stopping the music"];
+  assert.ok(starts.length >= 15 && ordinary.length >= 15);
+  assert.deepEqual(starts.filter(said => !startsGoal(said)), []);
+  assert.deepEqual(ordinary.filter(said => startsGoal(said)), []);
   for (const said of ["keep going", "Keep going!", "ok, continue", "go on", "don't stop", "keep going until it's done", "please resume the goal"]) assert.ok(resumesGoal(said), said);
   for (const said of ["continue the list with five more", "go on holiday", "keep going with the second chapter"]) assert.ok(!resumesGoal(said), said);
+});
+
+test("a new instruction beside a paused goal starts the new one, and only the bare word goes on with the old", async () => {
+  const { goalAction, refusesGoal } = await import("./src/harness/ryoni/pace");
+  for (const answer of ["Call it Fern", "No, call it Fern", "Wait, it is called Fern", "Cancel the old page and use Fern", "Stop using the old name, take Fern", "Yes"]) assert.equal(refusesGoal(answer), undefined, answer);
+  const words = "Fix the login tests and don't stop until they pass";
+  assert.equal(goalAction(words, "paused"), "create");
+  assert.equal(goalAction(words, "budget-limited"), "create");
+  assert.equal(goalAction(words), "create");
+  assert.equal(goalAction(words, "active"), undefined);
+  assert.equal(goalAction("keep going", "paused"), "resume");
+  assert.equal(goalAction("keep going"), undefined);
+  assert.equal(goalAction("Fix the typo", "paused"), undefined);
+});
+
+test("a refusal never sends a waiting goal on", async () => {
+  const wait = async (id: string, said: string) => {
+    const chat = await goalChat(id);
+    void chat.start("Publish the page").catch(() => undefined);
+    await waitFor(() => chat.harness.told.length);
+    chat.work();
+    await chat.tool({ action: "blocked", needs: "The name of the site" });
+    await chat.end();
+    void chat.client.turn(said).catch(() => undefined);
+    await waitFor(() => chat.harness.told.length === 2);
+    const goal = await chat.goal();
+    chat.harness.say("All right."); await chat.end();
+    await chat.client.request("goal", { op: "continue" });
+    assert.equal(chat.harness.told.length, 2, "nothing goes on");
+    assert.doesNotMatch(chat.harness.told[1], /<ryoni-goal>/);
+    return goal;
+  };
+  for (const [at, said] of ["never mind, forget it", "Forget it.", "No, cancel the goal", "nevermind, I'll do it myself"].entries()) assert.equal(await wait(`goal-refused-${at}`, said), undefined, said);
+  for (const [at, said] of ["stop", "Not now, thanks", "Stop, I need to think about the name first", "Never mind the name, show me the page first"].entries()) {
+    const goal = await wait(`goal-held-${at}`, said);
+    assert.deepEqual([goal?.status, goal?.waiting], ["paused", undefined], said);
+  }
 });

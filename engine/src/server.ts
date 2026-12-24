@@ -57,7 +57,7 @@ import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDire
 import { OmpError, ompOffMessage } from "./harness/omp/client";
 import { harnesses, harnessRequest } from "./harness/registry";
 import { typedPart } from "./learning/digest";
-import { resumesGoal, startsGoal } from "./harness/ryoni/pace";
+import { goalAction, resumesGoal, startsGoal } from "./harness/ryoni/pace";
 import { botKey, chatKey, compacted, forgetChats, forgetGoneBots, heard, learnedByThread, learningRequest, newTopic, ownerSaved, saidIn, settled, startLearning } from "./learning/learning";
 import { botRecallTool, memoryTool, recallTool } from "./learning/tools";
 import { memoryContext, saveNotes, sharedNotes } from "./shared-memory";
@@ -740,12 +740,11 @@ const ompLibraryOps = new Set(["omp-library", "omp-note", "omp-save-note", "omp-
 async function ownerGoal(request: HarnessChatRequest): Promise<HarnessChatRequest> {
   if (request.op !== "omp-send" || harnessOf(request.chatId) === "omp" || typeof request.text !== "string") return request;
   const text = typedPart(request.text), { chatId, images, mentions } = request;
-  const starts = startsGoal(text);
-  if (!starts && !resumesGoal(text)) return request;
+  if (!startsGoal(text) && !resumesGoal(text)) return request;
   const { ompChat } = await ompChatRequest({ op: "omp-chat", chatId });
-  const goal = ompChat?.goal;
-  if (goal?.status === "active" || !goal && !starts) return request;
-  return { op: "omp-chat-goal", chatId, action: goal ? "resume" : "create", objective: request.text.trim(), images, mentions };
+  const action = goalAction(text, ompChat?.goal?.status);
+  if (!action) return request;
+  return { op: "omp-chat-goal", chatId, action, objective: request.text.trim(), images, mentions };
 }
 
 /** Only the owner's window reaches this. A message an agent sends to a chat goes through chatRequest and is never learned from. */
