@@ -642,10 +642,7 @@ exposeOmpConversationTools(async (cwd, harness, kind) => harness === "ryoni" && 
   ...botAutomationTools(store, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()), ownerText: ownerPrompt() }), undefined, flows.tick),
   teamTool(store, localOrigin(getChat())),
   taskTool(store, flows, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()), ownerText: ownerPrompt() })),
-  ...conversationTools(conversationEnvironment, () => {
-    const chat = getChat();
-    return { kind: "project", id: chat.id, title: chat.title, cwd: chat.cwd };
-  }),
+  ...conversationTools(conversationEnvironment, () => localOrigin(getChat())),
   ...(prowl && getChat().cwd !== homedir() ? [prowlTool(() => getChat().cwd, prowlEnabled)] : []),
   ...(visualBrowser ? [visualBrowserTool(() => `omp-${getChat().id}`, browserPreferences)] : []),
   ...(connectors ? botApps.tools({ kind: "project" }, () => ({ kind: "project", id: getChat().id, title: getChat().title, cwd: getChat().cwd })) : []),
