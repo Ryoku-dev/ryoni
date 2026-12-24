@@ -6,13 +6,12 @@ import { clean, teamPost } from "./worker-teams";
 import { cleanupDelay } from "./team-lifecycle";
 
 function limits(input: TeamGoalLimits): TeamGoalLimits {
-  const { dueAt, turns, reserve, pace, tokens, dollars } = input;
+  const { dueAt, turns, pace, tokens, dollars } = input;
   if (!Number.isSafeInteger(dueAt) || dueAt <= Date.now() || dueAt > Date.now() + 10 * 366 * 86400_000) throw new OmpError("Choose a future deadline within ten years.");
   if (!["now", "spread"].includes(pace) || !Number.isSafeInteger(turns) || turns < 1 || turns > 500 ||
-      !Number.isFinite(reserve) || reserve < 0 || reserve > 99 ||
       (tokens !== undefined && (!Number.isSafeInteger(tokens) || tokens < 1)) ||
       (dollars !== undefined && (!Number.isFinite(dollars) || dollars <= 0))) throw new OmpError("Check the goal budget and usage limits.");
-  return { dueAt, turns, reserve, pace, tokens, dollars };
+  return { dueAt, turns, pace, tokens, dollars };
 }
 
 export function createGoal(ws: Workspace, brief: TeamBrief) {

@@ -324,7 +324,7 @@ test("Setup says what an Ask bot cannot do in a routine, and Full bots get no wa
 });
 
 test("A goal says its status in plain words, with no bare fraction", () => {
-  const goal = { id: "g", teamId: "t", title: "Ship", brief: "", dueAt: 0, pace: "now" as const, turns: 10, reserve: 0,
+  const goal = { id: "g", teamId: "t", title: "Ship", brief: "", dueAt: 0, pace: "now" as const, turns: 10,
     web: false, members: [], createdAt: 0, status: "paused" as const, usage: { turns: 1, tokens: 1, dollars: 0 } };
   const steps = ["done", "done", "working", "planned"].map((status, i) => ({
     id: `s${i}`, botId: "b", title: `Step ${i}`, detail: "", status: status as Task["status"], threadId: "",

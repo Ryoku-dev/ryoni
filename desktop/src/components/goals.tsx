@@ -55,7 +55,6 @@ function GoalDetail({ goal, team, workspace, call, openBoard, openResearch, chat
       <span><b>{usage.turns} / {goal.turns}</b> turns</span>
       <span><b>{usage.tokens.toLocaleString()}{goal.tokens ? " / " + goal.tokens.toLocaleString() : ""}</b> tokens{usage.missing ? " · partial" : ""}</span>
       <span><b>{usage.unpriced ? "Unpriced" : "$" + usage.dollars.toFixed(usage.dollars > 0 && usage.dollars < .01 ? 4 : 2)}{goal.dollars ? " / $" + goal.dollars : ""}</b> est.</span>
-      <span><b>{goal.reserve}%</b> reserve</span>
     </div>
     <div className="goal-buttons">
       <Button variant="outline" size="compact" onClick={openBoard}><KanbanIcon /> Board</Button>

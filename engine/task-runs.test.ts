@@ -54,7 +54,7 @@ test("the inbox lists what needs the owner once, and drops what was seen", () =>
 });
 
 test("a paused worker gets no team turn", () => {
-  const goal = { id: "goal", teamId: "team", status: "active", turns: 20, reserve: 10, dueAt: Date.now() + 86400000, usage: { turns: 0, tokens: 0, dollars: 0 } };
+  const goal = { id: "goal", teamId: "team", status: "active", turns: 20, dueAt: Date.now() + 86400000, usage: { turns: 0, tokens: 0, dollars: 0 } };
   const assigned = { ...task, assignment: { goalId: "goal", phase: "Build", research: false, criteria: "Passes", attempts: 0 } };
   const state = (paused: boolean) => ({ ...ws, bots: ws.bots.map(bot => bot.id === worker.id ? { ...bot, paused } : bot), tasks: [assigned], goals: [goal],
     teams: [{ id: "team", name: "Team", members: [], posts: [], replies: [] }] }) as unknown as Workspace;

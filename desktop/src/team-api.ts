@@ -35,7 +35,6 @@ export interface TeamGoalLimits {
   turns: number;
   dollars?: number;
   tokens?: number;
-  reserve: number;
 }
 export interface TeamBrief extends TeamGoalLimits {
   title: string;

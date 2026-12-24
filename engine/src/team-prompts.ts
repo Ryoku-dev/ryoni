@@ -1,8 +1,7 @@
 import { goalTasks, teamBot, type TeamTurn, type WorkerTeam } from "../../desktop/src/team-api";
 import { controllerBotId, type Workspace } from "../../desktop/src/model";
-import type { UsageAllowance } from "../../desktop/src/usage-api";
 
-export function teamPrompt(ws: Workspace, team: WorkerTeam, turn: TeamTurn, allowance: UsageAllowance[]) {
+export function teamPrompt(ws: Workspace, team: WorkerTeam, turn: TeamTurn) {
   const goal = ws.goals?.find(row => row.id === turn.goalId);
   const name = (id?: string) => id ? teamBot(ws.bots, id)?.name ?? id : "Owner";
   const roster = (goal?.members ?? team.members).map(m => {
@@ -24,8 +23,7 @@ This room ID is ${team.id}. Use ryoni_teams to create, edit, keep or delete team
   const task = tasks.find(t => t.id === turn.taskId);
   const remaining = goal.turns - goal.usage.turns;
   const limits = { deadline: new Date(goal.dueAt).toISOString(), pace: goal.pace, turnsLeftIncludingThisOne: remaining,
-    tokenBalance: goal.tokens && goal.tokens - goal.usage.tokens, dollarBalance: goal.dollars && goal.dollars - goal.usage.dollars,
-    keepPercent: goal.reserve, reportedAllowance: allowance.map(({ provider, label, usedPercent, remaining, resetsAt }) => ({ provider, label, usedPercent, remaining, resetsAt })) };
+    tokenBalance: goal.tokens && goal.tokens - goal.usage.tokens, dollarBalance: goal.dollars && goal.dollars - goal.usage.dollars };
   const accepted = tasks.filter(t => t.status === "done");
   const perReport = Math.min(3600, Math.floor(24000 / Math.max(1, accepted.length)));
   const prior = accepted.map(t => ({ title: t.title, worker: name(t.botId),
@@ -36,7 +34,7 @@ Completion requirements: ${goal.brief}
 Limits: ${JSON.stringify(limits)}
 Accepted evidence: ${JSON.stringify(prior)}
 Plan: ${goal.plan ?? "Awaiting research and planning"}
-Respect the deadline, remaining usage and reserve. Be economical and precise.`;
+Respect the deadline and the remaining usage. Be economical and precise.`;
   if (turn.kind === "plan") return `${brief}
 CONTROLLER PLAN. Only plan and delegate. Use the accepted research, user constraints and worker capabilities to design an ordered plan.
 Assign work exclusively to roster entries with role "worker", by exact id. Keep it feasible with at most ${Math.max(1, Math.floor((remaining - 1) / 2))} tasks total, reserving turns for review and corrections. Prefer multiple clear phases where useful. Each task depends on acceptance of the preceding task. Include concrete verification requirements and relative effort from 1 (short) to 5 (long) per task. When spread is selected Ryoni schedules the ordered steps across the remaining time. Explain pacing and budget choices briefly.

@@ -1,7 +1,6 @@
 import { controllerBotId, newThread, type Workspace } from "../../desktop/src/model";
 import type { TeamGoal, TeamRequest, TeamTurn } from "../../desktop/src/team-api";
 import type { OmpActivity } from "../../desktop/src/chat/transcript-api";
-import type { UsageAllowance } from "../../desktop/src/usage-api";
 import { agentReply } from "./agent";
 import { botAutomationTools } from "./bot-automation";
 import { cancelBotLive, startBotLive } from "./bot-live";
@@ -18,13 +17,6 @@ export function toolReceipt(activity: OmpActivity[] = []) {
   const count = new Map<string, number>();
   for (const item of activity) count.set(`${item.name} · ${item.state}`, (count.get(`${item.name} · ${item.state}`) ?? 0) + 1);
   return [...count].slice(0, 12).map(([name, times]) => `${name} × ${times}`).join(", ");
-}
-
-export function checkAllowance(rows: UsageAllowance[], provider: string, reserve: number) {
-  const blocked = rows.find(row => row.provider === provider && (!row.resetsAt || row.resetsAt > Date.now())
-    && (row.remaining === 0 || (row.usedPercent !== undefined && row.usedPercent >= 100 - reserve)
-      || (row.limit && row.remaining !== undefined && row.remaining / row.limit <= reserve / 100)));
-  if (blocked) throw new OmpError(`${provider} · ${blocked.label} reached the ${reserve}% reserve. Resume after the allowance resets or change limits.`);
 }
 
 export function measure(frame: OmpFrame, usage: TeamGoal["usage"]) {
@@ -59,15 +51,12 @@ export function openTeamRuntime(store: TeamStore, active: Set<string>, startTask
     try {
       const bot = ws.bots.find(b => b.id === turn.botId);
       if (!bot || !team) throw new OmpError("A worker is missing from this team.");
-      // Plan allowances came from OMP's own accounts. Ryoni bots keep the turn, token, dollar and deadline limits.
-      const allowances: UsageAllowance[] = [];
-      const beforePrompt = async (provider: string) => {
+      const beforePrompt = async () => {
         if (!goal) return;
         const current = store.read().workspace.goals?.find(g => g.id === goal.id);
         if (!current || current.status !== "active") throw new OmpError("Goal paused.");
         const reason = budgetStop(current);
         if (reason) throw new OmpError(reason);
-        checkAllowance(allowances, provider, current.reserve);
         usage.turns++;
       };
       const frame = (message: OmpFrame) => {
@@ -82,7 +71,7 @@ export function openTeamRuntime(store: TeamStore, active: Set<string>, startTask
       const ownerChat = turn.kind === "chat" && turn.botId === controllerBotId;
       const origin = { kind: "bot" as const, botId: bot.id, title: team.name, id: turn.id, fullAccess: ownerChat && bot.permission === "full" };
       const roomTool = ownerChat ? () => [teamTool(store, origin), ...botAutomationTools(store, () => origin, id => workers.add(id), startTasks)] : undefined;
-      const response = await agentReply(bot, ws.preferences.sharedModel, thread, teamPrompt(ws, team, turn, allowances), false, roomTool, undefined,
+      const response = await agentReply(bot, ws.preferences.sharedModel, thread, teamPrompt(ws, team, turn), false, roomTool, undefined,
         { ...live, signal, frame }, false, turn.kind === "work", undefined,
         { context: "This is a shared Ryoni team turn. Follow the assignment contract. Never initiate unrelated work.", desktop: false, interactiveHost: false,
           automation: false, team: { web: turn.kind === "research" && !!goal?.web, beforePrompt } });

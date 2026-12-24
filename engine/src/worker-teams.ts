@@ -67,10 +67,10 @@ export function teamTool(store: TeamStore, origin: ConversationApproval["origin"
         teams: ws.teams?.map(({ id, name, members, cleanupMinutes, deleteAt }) => ({ id, name, members, cleanupMinutes: cleanupMinutes ?? 0,
           deleteAt: deleteAt && new Date(deleteAt).toISOString(), openGoals: teamInUse(ws, id) })) ?? [],
         goals: ws.goals?.map(goal => {
-          const { id, title, status, teamId, dueAt, usage, reason, tokens, turns, dollars, reserve } = goal;
+          const { id, title, status, teamId, dueAt, usage, reason, tokens, turns, dollars } = goal;
           const tasks = goalTasks(ws, id);
           const next = tasks.find(t => t.status !== "done" && t.status !== "canceled");
-          return { id, title, status, teamId, researchTeamId: goal.researchTeamId, dueAt, usage, reason, limits: { tokens, turns, dollars, reserve },
+          return { id, title, status, teamId, researchTeamId: goal.researchTeamId, dueAt, usage, reason, limits: { tokens, turns, dollars },
             stage: goalStage(goal, tasks), total: tasks.length, accepted: tasks.filter(t => t.status === "done").length,
             next: next && { owner: next.botId, title: next.title, startsAt: next.assignment?.startsAt, feedback: next.assignment?.feedback?.slice(0, 500) } };
         }) ?? [],

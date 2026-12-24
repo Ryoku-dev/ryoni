@@ -48,7 +48,6 @@ export function GoalForm({ goal, teams, bots, initialTeam, addTeam, call, saved 
   const [turns, setTurns] = useState(String(goal?.turns ?? 20));
   const [tokens, setTokens] = useState(String(goal?.tokens ?? ""));
   const [dollars, setDollars] = useState(String(goal?.dollars ?? ""));
-  const [reserve, setReserve] = useState(String(goal?.reserve ?? 10));
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
   const team = teams.find(t => t.id === teamId && t.members.some(m => !m.research)) ?? teams.find(t => t.members.some(m => !m.research));
@@ -64,7 +63,7 @@ export function GoalForm({ goal, teams, bots, initialTeam, addTeam, call, saved 
   return <form className="goal-form" onSubmit={async event => {
     event.preventDefault();
     if (pending || !goal && !team) return;
-    const limits: TeamGoalLimits = { dueAt: +new Date(date), pace, turns: +turns, reserve: +reserve, dollars: dollars ? +dollars : undefined, tokens: tokens ? +tokens : undefined };
+    const limits: TeamGoalLimits = { dueAt: +new Date(date), pace, turns: +turns, dollars: dollars ? +dollars : undefined, tokens: tokens ? +tokens : undefined };
     setPending(true);
     const result = await call(goal ? { op: "team-control", id: goal.id, action: "limits", limits } :
       { op: "team-goal", brief: { title, brief, teamId: team!.id, web, researchTeamId: research?.id, cleanupMinutes, ...limits } });
@@ -116,7 +115,6 @@ export function GoalForm({ goal, teams, bots, initialTeam, addTeam, call, saved 
       <h3><CoinsIcon /> Budget and usage</h3>
       <div className="field-pair">
         <label className="field"><span>Max turns</span><input type="number" required min={goal ? 1 : reports * 2 + 3} max={500} value={turns} onChange={e => setTurns(e.target.value)} /></label>
-        <label className="field"><span>Keep in reserve (%)</span><input type="number" required min={0} max={99} value={reserve} onChange={e => setReserve(e.target.value)} /></label>
         <label className="field"><span>Cost limit (USD)</span><input type="number" min=".01" step=".01" placeholder="Optional" value={dollars} onChange={e => setDollars(e.target.value)} /></label>
         <label className="field"><span>Token limit</span><input type="number" min="1" placeholder="Optional" value={tokens} onChange={e => setTokens(e.target.value)} /></label>
       </div>

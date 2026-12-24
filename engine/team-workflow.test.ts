@@ -8,7 +8,7 @@ import { goalTasks, type TeamBrief, type TeamGoal } from "../desktop/src/team-ap
 import { claimTurn, finishTurn } from "./src/team-dispatch";
 import { budgetStop, controlGoal, createGoal, readPlan, readReview } from "./src/team-goals";
 import { teamPrompt } from "./src/team-prompts";
-import { checkAllowance, measure } from "./src/team-runtime";
+import { measure } from "./src/team-runtime";
 import { queueTeamChat, saveTeam, teamTool, type TeamStore } from "./src/worker-teams";
 import { answerConversationApproval, pendingConversationApprovals } from "./src/conversation-approvals";
 import { runnableTask } from "./src/schedule";
@@ -20,7 +20,7 @@ function setup(terms: Partial<TeamBrief> = {}) {
   const teamId = saved.result.teamId;
   const [first, second, researcher] = saved.workspace.teams[0].members.map(m => m.botId);
   const brief: TeamBrief = { title: "Build navigation", brief: "Check focus", dueAt: Date.now() + 86400000, pace: "now",
-    teamId, turns: 15, reserve: 12, web: false, ...terms };
+    teamId, turns: 15, web: false, ...terms };
   let ws: Workspace = createGoal(saved.workspace, brief).workspace;
   const goal = () => ws.goals![0];
   const tasks = () => goalTasks(ws, goal().id);
@@ -30,7 +30,7 @@ function setup(terms: Partial<TeamBrief> = {}) {
     assert.equal(result.kind, kind);
     assert.equal(result.botId, botId);
     assert.equal(claimTurn(workspace, teamId).result, undefined);
-    const prompt = teamPrompt(workspace, workspace.teams![0], result, []);
+    const prompt = teamPrompt(workspace, workspace.teams![0], result);
     ws = finishTurn(workspace, result, text, "", { ...goal().usage, turns: goal().usage.turns + 1, tokens: goal().usage.tokens + 5 });
     return prompt;
   };
@@ -108,12 +108,18 @@ test("three unsuccessful attempts stop the loop and keep the correction", () => 
   assert.equal(claimTurn(f.state(), f.teamId).result, undefined);
 });
 
-test("reserve, metering, incomplete accounting, deadlines and remaining turns", () => {
-  const limits = [{ provider: "local", usedPercent: 91, label: "week" }];
-  assert.throws(() => checkAllowance(limits, "local", 10));
-  checkAllowance(limits, "other", 10);
-  checkAllowance([{ ...limits[0], resetsAt: Date.now() - 1 }], "local", 10);
-  assert.throws(() => checkAllowance([{ provider: "local", label: "quota", limit: 50, remaining: 3 }], "local", 10));
+test("a goal saved with the old reserve still loads, and nothing asks for one", async () => {
+  const { normalizeWorkspace } = await import("../desktop/src/fixtures");
+  const f = setup(), saved = f.state();
+  const old = normalizeWorkspace(JSON.parse(JSON.stringify({ ...saved, goals: [{ ...saved.goals![0], reserve: 20 }] })))!;
+  assert.equal(old.goals!.length, 1);
+  const { workspace, result } = claimTurn(old, f.teamId);
+  assert.doesNotMatch(teamPrompt(workspace!, workspace!.teams![0], result!), /reserve\b|keepPercent|reportedAllowance/i);
+  const { dueAt, pace, turns } = old.goals![0];
+  assert.equal(controlGoal(old, { op: "team-control", id: old.goals![0].id, action: "limits", limits: { dueAt, pace, turns: turns + 5 } }).workspace.goals![0].turns, turns + 5);
+});
+
+test("metering, incomplete accounting, deadlines and remaining turns", () => {
   const usage: TeamGoal["usage"] = { turns: 1, tokens: 0, dollars: 0 };
   measure({ type: "message_end", message: { role: "assistant", usage: { input: 7, output: 2, cacheRead: 1, cost: { total: .25 } } } }, usage);
   assert.equal(usage.tokens, 10);
@@ -150,7 +156,7 @@ test("three team replies share prior messages while excluding outsiders and reta
   for (const id of [f.first, f.second, f.researcher]) {
     const { workspace, result } = claimTurn(ws, f.teamId);
     assert.equal(result?.botId, id);
-    const prompt = teamPrompt(workspace!, workspace!.teams![0], result!, []);
+    const prompt = teamPrompt(workspace!, workspace!.teams![0], result!);
     assert.match(prompt, /Team question/);
     if (id !== f.first) assert.match(prompt, /Shared observation/);
     ws = finishTurn(workspace!, result!, "Shared observation", "", f.goal().usage);
