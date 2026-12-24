@@ -30,19 +30,26 @@ export function answerConversationApproval(id: string, allow: boolean, note?: st
   return approval.answer({ allow, note: note === undefined ? undefined : reviewedNote(note) });
 }
 
+// A chat that may read another keeps that answer until Ryoni restarts, so paging back does not ask again.
+// ponytail: the request names a chat by its title only, as its card does, so two of one title share the answer.
+const readable = new Set<string>();
+
 export async function approveConversationAction(request: Omit<ConversationApproval, "id">, signal: AbortSignal) {
   signal.throwIfAborted();
   // Only the engine can mark an owner-initiated turn as trusted. Separate
   // machine, desktop and connector grants still have their own consent flow.
   if (request.origin.kind === "project" && request.origin.fullAccess &&
-      ["assign", "hire", "configure", "team"].includes(request.action)) return;
+      ["assign", "hire", "configure", "team", "read"].includes(request.action)) return;
   if (request.origin.kind === "bot" && request.origin.fullAccess &&
       !["answer", "remember", "vault", "ryoport", "ryoport-view", "ryoku-desktop", "connector-access"].includes(request.action)) return;
+  const read = request.action === "read" ? JSON.stringify([request.origin.id, request.target]) : "";
+  if (readable.has(read)) return;
   const allowed = await askOwner(request, signal);
   // Stop and the timeout also come back without a yes. Only a real no reads as "Denied by you".
   signal.throwIfAborted();
   if (allowed === undefined) throw new OmpError("Nobody answered this request in time.");
   if (!allowed) throw new OmpError(DECLINED_CONVERSATION);
+  if (read) readable.add(read);
 }
 
 /** Undefined means nobody answered in time, or the turn ended first. */

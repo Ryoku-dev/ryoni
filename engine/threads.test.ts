@@ -247,6 +247,28 @@ test("Stop while a conversation approval waits is not a denial", async () => {
   assert.equal(isDenial(error.message), false, "and the row does not say Denied by you");
 });
 
+test("reading the owner's other chats asks nothing under Full access, and once per chat otherwise", async () => {
+  const { answerConversationApproval, approveConversationAction, pendingConversationApprovals } = await import("./src/conversation-approvals");
+  const read = (id: string, target: string, fullAccess: boolean) => approveConversationAction(
+    { action: "read", origin: { kind: "project", id, title: "Chat", fullAccess }, target, detail: "Share up to 8 messages." }, new AbortController().signal);
+  /** Answers every question this read asks and returns how many there were. */
+  const asked = async (allow: boolean, ...input: Parameters<typeof read>) => {
+    let done = false, count = 0;
+    const run = read(...input).then(() => "read", () => "refused").finally(() => { done = true; });
+    while (!done) {
+      for (const row of pendingConversationApprovals()) { count++; await answerConversationApproval(row.id, allow); }
+      await new Promise(resolve => setTimeout(resolve, 2));
+    }
+    return [count, await run];
+  };
+  assert.deepEqual(await asked(false, "full", "Local › Supplier email", true), [0, "read"]);
+  assert.deepEqual(await asked(false, "ask", "Local › Supplier email", false), [1, "refused"], "a no is not remembered as a yes");
+  assert.deepEqual(await asked(true, "ask", "Local › Supplier email", false), [1, "read"]);
+  assert.deepEqual(await asked(false, "ask", "Local › Supplier email", false), [0, "read"], "the next page of it asks nothing");
+  assert.deepEqual(await asked(false, "ask", "Local › Rent", false), [1, "refused"], "another chat asks again");
+  assert.deepEqual(await asked(false, "other", "Local › Supplier email", false), [1, "refused"], "and so does another reader");
+});
+
 test("a new project folder starts on main with a basic .gitignore and no commit", async () => {
   const parent = await mkdtemp(join(tmpdir(), "ryoni-new-project-"));
   try {
