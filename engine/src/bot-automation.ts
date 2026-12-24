@@ -13,7 +13,7 @@ import { assignmentCounts } from "../../desktop/src/lib/task-view";
 import { approveConversationAction, pendingConversationApprovals } from "./conversation-approvals";
 import { OmpError } from "./harness/omp/client";
 import type { HostTool } from "./chat/host-tools";
-import { assignmentSource, createFlow, flowTask, needsAnswer, stopFlow, waitingForOwner, type TaskOrigin } from "./task-flow";
+import { assignmentSource, createFlow, flowTask, needsAnswer, refuseDeletedWork, stopFlow, waitingForOwner, type TaskOrigin } from "./task-flow";
 import { syncSchedule } from "./schedule";
 import type { openStore } from "./store";
 import { modelOptions, workerModels, type WorkerModels } from "./worker-models";
@@ -125,6 +125,7 @@ export async function assignWorker(store: Store, origin: Origin, input: Record<s
   if (!takesTasks(bot) || !detail) throw new OmpError("Choose a bot and describe the assignment.");
   const brief = [title, detail].filter(Boolean).join("\n\n");
   if (brief.length > 24_000) throw new OmpError("A task can be at most 24,000 characters.");
+  refuseDeletedWork(store.read().workspace, assignmentSource(store.read().workspace, origin).sourceChat);
   const starting = input.start !== false;
   if (starting && bot.paused) throw new OmpError("This worker is paused. The owner can resume it.");
   const { id, kind, title: chat, fullAccess } = origin;
@@ -234,6 +235,7 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
         return respond(duplicate.id, { ...botHome(snapshot, duplicate, catalog), status: "already-exists" });
       }
       const firstJob = !editing && input.start !== false ? text(input.prompt, 9000) : "";
+      if (firstJob) refuseDeletedWork(snapshot, assignmentSource(snapshot, origin).sourceChat);
       const question = origin.ownerQuestion ?? text(input.question, 1200);
       const details = workerChanges(bot, previous, catalog) + (firstJob ? "\nFirst assignment · " + firstJob + (question ? "\nFirst question · " + question : "") : "");
       if (!details) return respond(bot.id, { ...botHome(snapshot, bot, catalog), status: "unchanged" });
