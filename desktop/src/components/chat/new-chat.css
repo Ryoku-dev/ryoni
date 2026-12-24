@@ -28,7 +28,7 @@
 .omp-model-popup .omp-popup-footer:empty { display: none; }
 .new-chat-harness > svg:last-child, .new-chat-context .omp-project-scope-button > svg:last-child { width: 11px; color: var(--muted); }
 .new-chat-harness-menu { min-width: 202px; }
-.new-chat-harness-menu > :first-child, .new-chat-harness-menu > [role=status] {
+.new-chat-harness-menu > [role=status] {
   display: block; padding: 5px 9px; color: var(--muted); font-size: 12px;
 }
 .new-chat-harness-menu .omp-thread-menu-arrow { color: var(--signal); }
@@ -54,7 +54,7 @@
 }
 /* The welcome has a line of text and example questions, so the block sits higher. Short windows keep the text only. */
 @media (min-height: 700px) {
-  .omp-conversation[data-welcome] { padding-block-end: 28vh; }
+  .omp-conversation[data-welcome] { padding-block-end: 30vh; }
 }
 @media (max-height: 839px) {
   .new-chat-welcome { display: none; }

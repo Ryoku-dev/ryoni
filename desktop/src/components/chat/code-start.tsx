@@ -24,7 +24,7 @@ export function CodeStart({ project, facts, recent, open }: { project: string; f
   ];
   return <section className="code-start" aria-label={`Start in ${projectName(project)}`}>
     <h2>{projectName(project)}</h2>
-    <p className="code-start-path" title={project}>{project}</p>
+    <p className="code-start-path" title={project}>{`\u200e${project}`}</p>
     <dl className="code-start-facts">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
     {!!recent.length && <div className="code-start-recent">
       <h3>Continue</h3>

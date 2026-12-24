@@ -1109,46 +1109,26 @@ async function check(capture) {
       [["visible", "Approve Once"], ["truncated", "Deny"], ["command", "Deny"], ["edit", "Deny"], ["write", "Deny"], ["unknown", "Deny"]]);
   }
 
-  // A chat's own folder stays reachable next to the workspace strip, and both follow that folder.
+  // Chat has no project chip or strip; a project chat in Code keeps its strip and its path.
   async function chatFolderChip() {
     const folder = "/home/tester/Ryoni/Keyboard navigation";
     win.setContentSize(1440, 900);
     // An earlier scenario left a project scope behind, and this chat has no project at all.
     await read(() => { for (const key of Object.keys(localStorage)) if (key.includes("project-scope")) localStorage.removeItem(key); });
     await load("folder,ryoku-dark");
-    await find(".omp-workspace-strip");
-    const chip = await read(() => {
-      const el = document.querySelector(".chat-folder-trigger");
-      return el?.getAttribute("aria-label");
-    });
-    assert.ok(chip, "the No project chip is there while the workspace strip is showing");
-    assert.equal(chip, "No project, chat folder", "it reads as the chat's own folder and shows no path");
-    const strip = await read(() => {
-      const el = document.querySelector(".omp-workspace-folder");
-      return { text: el.textContent.trim(), title: el.getAttribute("title") };
-    });
-    assert.deepEqual(strip, { text: "~/Ryoni/Keyboard navigation", title: folder }, "the strip folds home and keeps the full path as its title");
-    await until(() => (window.statusCwds ?? []).length > 0);
-    assert.deepEqual(await read(() => [...new Set(window.statusCwds)]), [folder], "the strip asks about the chat folder, never home");
-    await read(() => document.querySelector(".chat-folder-trigger").focus());
-    await key("Enter");
-    await find('[aria-label="Chat folder"] [role=menuitem]');
-    const items = await read(() => [...document.querySelectorAll('[aria-label="Chat folder"] [role=menuitem]')].map(el => el.textContent.trim()));
-    assert.deepEqual(items, ["Open folder", "Save as project"]);
-    await read(() => { document.querySelector('[aria-label="Chat folder"] [role=menuitem]').click(); });
-    await until(() => (window.revealed ?? []).length > 0);
-    assert.deepEqual(await read(() => window.revealed), [folder], "Open folder shows the chat folder");
-    await read(() => document.querySelector('.omp-workspace-folder').click());
-    await until(() => (window.revealed ?? []).length > 1);
-    assert.deepEqual(await read(() => window.revealed), [folder, folder], "and so does the strip's own reveal");
-    // The reply that wrote a file offers the same folder in its footer.
+    await find('[aria-label="Open the chat folder"]');
+    // Chat has no project, so it shows no folder chip, no workspace strip and no Git.
+    assert.deepEqual(await read(() => [!!document.querySelector(".chat-folder-trigger"), !!document.querySelector(".omp-workspace-strip"), !!document.querySelector(".omp-workspace-folder")]),
+      [false, false, false], "Chat shows no project chip or strip");
+    await new Promise(resolve => setTimeout(resolve, 1200));
+    assert.equal(await read(folder => (window.statusCwds ?? []).includes(folder), folder), false, "Chat never asks for its folder's Git status");
+    // The reply that wrote a file still offers the folder it wrote into.
     await read(() => document.querySelector('[aria-label="Open the chat folder"]').click());
-    await until(() => (window.revealed ?? []).length > 2);
-    assert.deepEqual(await read(() => window.revealed.at(-1)), folder, "the footer opens the chat folder too");
+    await until(() => (window.revealed ?? []).length > 0);
+    assert.deepEqual(await read(() => window.revealed.at(-1)), folder, "the footer opens the chat folder");
     for (const look of ["ryoku-dark", "wallpaper-light"]) {
       await read(() => { window.revealed.length = 0; });
       await load("folder," + look);
-      await find(".chat-folder-trigger");
       await find('[aria-label="Open the chat folder"]');
       await picture("folder-look-" + look);
     }
@@ -1164,16 +1144,8 @@ async function check(capture) {
       return JSON.stringify(shown);
     });
     assert.deepEqual(JSON.parse(cut), { title: "Groq · GPT-OSS 120B · free", parts: ["Groq", "GPT-OSS 120B", "free"], cut: true });
-    await read(() => document.querySelector('.chat-folder-trigger').focus());
-    await key("Enter");
-    await find('[aria-label="Chat folder"] [role=menuitem]');
-    await picture("folder-menu-ryoku-dark");
-    await read(() => { [...document.querySelectorAll('[aria-label="Chat folder"] [role=menuitem]')].at(-1).click(); });
-    await until(() => window.actions.some(action => action.op === "omp-project-add"));
-    assert.deepEqual(await read(() => window.actions.filter(a => a.op === "omp-project-add").map(a => a.cwd)), [folder],
-      "Save as project offers the chat folder");
     await picture("chat-folder-chip");
-    // A project chat keeps the path it was given, unfolded.
+    // A project chat keeps the path it was given, unfolded, in Code.
     await read(() => { for (const key of Object.keys(localStorage)) if (key.includes("project-scope")) localStorage.removeItem(key); });
     await load("folder-project,ryoku-dark");
     await find(".omp-workspace-strip");

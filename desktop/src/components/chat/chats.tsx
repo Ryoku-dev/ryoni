@@ -243,7 +243,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   // Viewing a project's chat makes it the project Code opens on next time.
   const viewedProject = !chatTab && current && !current.local ? current.cwd : undefined;
   useEffect(() => { if (viewedProject) rememberCodeProject(viewedProject); }, [viewedProject]);
-  const scope = chatTab ? null : chosenScope === false ? rememberedProject ?? (defaultChat?.local ? null : defaultChat?.cwd ?? bots.workspace.ompProjects?.[0]) : chosenScope;
+  // A project taken out of the list is no longer the one Code opens on.
+  const removedScope = typeof chosenScope === "string" && !!bots.workspace.hiddenOmpProjects?.includes(chosenScope);
+  const scope = chatTab ? null : chosenScope === false || removedScope ? rememberedProject ?? (defaultChat?.local ? null : defaultChat?.cwd ?? bots.workspace.ompProjects?.[0]) : chosenScope;
   // A new Code session needs a project: the one in view, else the last one used, else the first one added.
   const draftProject = chatTab || selected ? undefined : typeof scope === "string" ? scope
     : rememberedProject ?? visibleProjects(chats, bots.workspace.ompProjects, bots.workspace.hiddenOmpProjects)[0];
@@ -1482,7 +1484,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 busy={busy || !!waiting || !!threadActivity[current.id]?.attention} own={chatIsRyoniOwn(current)}
                 removeBlocker={busy || threadActivity[current.id]?.working ? "Stop it first" : waiting || threadActivity[current.id]?.attention ? "Answer it first"
                   : detail?.status === "Opening conversation…" ? "Opening…" : undefined} remove={() => askRemove([current])}
-                settle={() => { void organize(current, "settle").then(changed => { if (changed) requestAnimationFrame(() => chatFocus()?.focus()); }); }} /> : <h1>{chatTab ? composing ? "New topic" : "Chat" : composing ? "New conversation" : "Sessions"}</h1>}
+                settle={() => { void organize(current, "settle").then(changed => { if (changed) requestAnimationFrame(() => chatFocus()?.focus()); }); }} /> : <h1>{chatTab ? composing && chats?.length ? "New topic" : "Chat" : composing ? "New conversation" : "Sessions"}</h1>}
                 {current && !chatTab && <AgentLabel harness={harness} />}
                 {current && !chatTab && (workdir
                   ? <Menu.Root modal={false}><Menu.Trigger asChild>
@@ -1593,7 +1595,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             setPromptHistory(undefined); setLinkedPrompt(undefined); jumpToLatest();
           }}><ArrowDown /><span>{historyRows ? "Back to live chat" : "Jump to latest"}</span></Button>}
           </div>
-          {welcome && (chatTab ? composing && firstChat ? <NewChatArt draft={composing && firstChat ? draftRequest : undefined} ryoku={ryoku}
+          {welcome && (chatTab ? composing && firstChat && !chats?.length ? <NewChatArt draft={draftRequest} ryoku={ryoku}
               pool={pool} access={nextChat.permission} /> : <ChatWelcome draft={draftRequest} again={!!chats?.length} ryoku={ryoku} />
             : needsProject ? <AddProject folder={() => void addFolder()} create={() => setProjectSetup("create")} clone={() => setProjectSetup("clone")} github={() => setProjectSetup("github")} />
             : activeProject ? <CodeStart project={activeProject} facts={projectFacts(projectDetails.info, workspaceStatus, projectDetails.notes)}
@@ -1651,7 +1653,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               {/* A goal must have its own contenteditable and native undo stack. */}
               <ChatComposerInput key={intent ? "goal" : "message"} ref={input} readOnly={starting || !!intent && commandPending} identity={intent ? `${selected}:${intent.kind}` : identity} recoveryKey={intent ? undefined : `omp-${identity}`} value={draft} aria={mentions.inputAria}
                 onImages={intent ? undefined : imageDraft.update} label={intent ? "Goal objective" : `Message ${harnessName}`}
-                placeholder={intent ? "What should the finished result look like?" : composing ? chatTab ? "Ask anything, @ for context, / for commands" : "Describe a task, @ for context, / for commands" : "Ask for changes, or type / for commands"}
+                placeholder={intent ? "What should the finished result look like?" : composing ? chatTab ? "Ask anything, @ for context, / for commands" : "Describe a task, @ for context, / for commands" : chatTab ? "Reply, or type / for commands" : "Ask for changes, or type / for commands"}
                 onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret}
                 onChange={value => {
                   updateDraft(value); setCommandsOpen(!intent && /^\/[^\s]*(?: [^\s]*)?$/.test(value) && (value.trim() === "/" || matchCommands(detail?.commands ?? [], value, harness === "omp", composing, harness === "ryoni").length > 0)); setCursor(0); setModelOpen(false);
