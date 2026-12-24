@@ -1,10 +1,14 @@
 import { count, list, record, string } from "../harness/adapter";
 import type { ChatEntry } from "../harness/chat-file";
 import { control, hasSecret, sameNote } from "./ground";
-import { changeLine, linesOf, readPlace, wasUndone, type Place, type Source } from "./notes";
+import { changeLine, linesOf, plainLine, readPlace, wasUndone, type Place, type Source } from "./notes";
 
 const cut = (text: string, most: number) => { const line = text.replace(/\s+/g, " ").trim(); return line.length > most ? `${line.slice(0, most - 1).replace(/\s+\S*$/, "")}…` : line; };
 const words = (content: unknown) => typeof content === "string" ? content : list(content).map(part => string(record(part).text) ?? "").join("\n");
+
+/** Each shell command of a chat as it was sent, by the ID of its call. The transcript holds a shortened one. */
+export const ranHere = (branch: ChatEntry[]) => new Map(branch.flatMap(entry => list(record(entry.message).content).map(record).flatMap(part =>
+  part.type === "toolCall" && part.name === "bash" ? [[String(part.id), string(record(part.arguments).command) ?? ""] as const] : [])));
 
 /** The subject of each commit in one command: from what git printed, or from the command when git was told to be quiet. */
 function commits(command: string, output: string, ok: boolean) {
@@ -45,7 +49,7 @@ export function finishedWork(branch: ChatEntry[]): string | undefined {
 }
 
 export async function writeWork(line: string, place: Place, source: Source) {
-  if (hasSecret(line) || control.test(line) || wasUndone(`${new Date().toLocaleDateString("en-CA")}: ${line}`)) return;
-  if (linesOf(await readPlace(place)).slice(0, 10).some(row => sameNote(row.replace(/^- (?:\d{4}-\d\d-\d\d: )?/, ""), line))) return;
+  if (hasSecret(line) || control.test(line) || wasUndone(line)) return;
+  if (linesOf(await readPlace(place)).slice(0, 10).some(row => sameNote(plainLine(row), line))) return;
   await changeLine(place, { action: "add", text: `${new Date().toLocaleDateString("en-CA")}: ${line}` }, source);
 }

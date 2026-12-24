@@ -1,66 +1,98 @@
-import { covered, turning } from "./ground";
+import type { Turn } from "./digest";
+import { contentWords, control, hasSecret, sentencesOf, tokens, sameNote, type Said } from "./ground";
 
-// A learned skill tells a later agent what to run, and its description stands in every prompt. So the model
-// writes the order and the words, and everything that can do harm has to have happened in this chat.
+// A learned skill tells a later agent what to run, and its description stands in every prompt. So no model writes
+// one: it picks steps that ran here and worked, and the engine writes them down as they were.
 
-const names = "npx?|npm|pnpm|yarn|bun|deno|node|python3?|pip3?|uv|git|gh|cargo|docker|podman|bash|sh|zsh|curl|wget|rm|ssh|scp|rsync|chmod|chown|eval|nc|pacman|yay|paru|apt(?:-get)?|brew|systemctl|sudo|dd|mkfs\\S*|kubectl|terraform|make|go";
-const program = new RegExp(`^(?:${names})(?=\\s|$)`);
-/** Everyday words such as "make" and "go" count as a command only with something typed after them. */
-const inProse = new RegExp(`(?<![\\w./~-])(?:${names})\\s+(?=--?\\w|[.~/]|(?:run|install|i|ci|test|start|build|publish|push|pull|commit|reset|checkout|clean|rebase|merge|tag|rm|add|exec|compose|up|down|delete|apply|clone|login|release|deploy|enable|disable|restart|stop|kill)\\b)|(?<![\\w./~-])(?:sudo|rm|curl|wget|ssh|scp|chmod|chown|eval|dd)\\s+\\S`, "g");
-const destructive = /\b(?:rm|dd|mkfs|shred|truncate|chmod|chown|kill|pkill|sudo|eval|source|curl|wget|ssh|scp|rsync)\b|\breset\b|\bclean\b|\brebase\b|(?:^|\s)-(?:\w*f\w*|\w*r\w*|D)\b|--(?:force|hard|delete|no-verify|yes|mirror|prune)|^(?:ba|z|da|fi)?sh\s|\bdrop\b/i;
-const link = /[a-z][\w+.-]*:\/\/\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|dev|app|co|ai|xyz|ru|cn|info|me|top)\b(?!\/?[\w-]*\.\w)|[\w.+-]+@[\w-]+\.[\w.]+/gi;
-const place = /(?:~|\$HOME|\$\{HOME\}|\.\.)(?:\/[\w@.*+-]*)+|(?<![\w.~}>-])\/(?:home|etc|usr|var|opt|root|tmp|srv|mnt|media|boot|dev|proc|sys|s?bin|lib|run|Users)(?:\/[\w@.*+-]*)*|(?<![\w-])\.(?:ssh|gnupg|aws|netrc|npmrc|kube|config|env)\b[\w/.-]*|\bid_(?:rsa|ed25519)\b/g;
-const flag = /(?<!\S)["'`(]*(--?[a-z][\w-]*)/gi;
-const quotedPart = /"[^"]*"|'[^']*'/g;
-const blank = /<[^<>\n]{1,40}>|\{\{?[\w .-]{1,40}\}?\}/g;
+export interface Step { text: string; kind: "Run" | "Edit"; turn: number }
 
-const tidy = (command: string) => command.trim().replace(/^\$\s+/, "").replace(/\s+#\s.*$/, "").replace(/\s*2>&1|\s*2>\s*\/dev\/null/g, "").replace(/\s+/g, " ").trim();
-/** The commands of one line. A pipe stays whole, because its parts do something else on their own. */
-function commandsIn(line: string) {
-  const kept: string[] = [], open = line.replace(quotedPart, text => `\u0001${kept.push(text) - 1}\u0001`);
-  return open.split(/\s*(?:&&|\|\||;|\n)\s*/).map(part => tidy(part.replace(/\u0001(\d+)\u0001/g, (_, at) => kept[+at]))).filter(part => part && !part.startsWith("#"));
-}
-/** What ran, also without the cut an agent puts behind a command to shorten its output. */
-const ranCommands = (lines: string[]) => new Set(lines.flatMap(commandsIn).flatMap(command => [command, command.replace(/(?:\s*\|\s*(?:tail|head|grep|wc|cat)\b[^|]*)+$/, "")]));
+/** Looking around is not a step of a procedure. A command is left out when it does nothing else. */
+const probe = new RegExp([
+  "^(?:cd|ls|cat|bat|grep|rg|find|fd|head|tail|wc|which|type|pwd|echo|printf|stat|file|tree|du|df|env|printenv|ps|whoami|hostname|uname|date|sleep|true|false|test|\\[|less|more|sort|uniq|cut|tr|jq|diff|cmp|sed|awk|read|history|man|id|top|free|lsof|ss|export)(?=\\s|$)",
+  "^git\\s+(?:-C\\s+\\S+\\s+)?(?:status|log|diff|show|remote|rev-parse|ls-files|blame|describe|fetch|grep|stash\\s+list|(?:branch|tag)(?:\\s+-\\S+)*$)",
+  "\\s(?:--version|--help|-h|-V)$",
+].join("|"));
+// Each of these ran once with the owner looking on. As a step of a skill it would run again with nobody asking.
+const unsafe = [
+  // More than one line, a quote inside a quote, another command inside this one, a script or a file fed in, an address.
+  /[\n\r`\\<•]|\$\(|:\/\/|\b\d{1,3}(?:\.\d{1,3}){3}\b|\s[\w.@-]+:[~/]/,
+  /(?:^|[\s;&|(/"'])(?:sudo|pkexec|doas|su|run0|eval|exec|source|rm|rmdir|shred|dd|mkfs[\w.]*|truncate|unlink|rimraf|trash|chmod|chown|chattr|setfacl|kill|pkill|killall|shutdown|reboot|poweroff|halt|systemctl|crontab|curl|wget|xh|https?|scp|sftp|ftp|ssh|sshpass|nc|ncat|socat|telnet|rclone|gsutil|s3cmd|xargs|parallel|mail|sendmail|mutt|swaks|osascript|busybox)(?=[\s"';&|)]|$)/i,
+  // Switches that force, skip a check, answer yes by themselves or hold a script.
+  /\s--(?:force|hard|yes|no-verify|no-gpg|skip|ignore|bypass|insecure|delete|mirror|prune|purge|allow|danger|unsafe|admin|disable|no-(?:check|lint|test|hook|audit|sandbox|strict|confirm|input|prompt|interaction)|assume-yes|auto-approve|privileged|eval|command|print|exec|accept)/i,
+  /\s-(?:\w{0,3}f\w{0,2}|\w{0,2}[ce]|y|k)(?=[\s"'=]|$)|\bgit\b.*\s-D\b|\bpush\b.*\s\+\S|\bset\s+[+-]/,
+  /\|\s*(?:\S*\/)?(?:env\s+)?(?:(?:ba|z|da|fi|k)?sh|python[\d.]*|node|bun|deno|perl|ruby|php|tee|psql|mysql|sqlite3)\b/,
+  /\b(?:drop|truncate|flush\w*|delete|dropdb|destroy|wipe|purge|prune|unpublish|reset|erase|nuke|yank)\b/i,
+  /\bgit\s+(?:\S+\s+)*?(?:clean|filter-\S+|reflog|update-ref|restore|config)\b|\bgit\s+checkout\s+(?:--|\.)|\b(?:npm|pnpm|yarn)\s+config\b/,
+  /\.(?:ssh|gnupg|aws|netrc|npmrc|pypirc|kube|env|pem|key|p12|kdbx)\b|\bid_(?:rsa|ed25519|ecdsa)|credential|secret|passw|token|keyring|\/etc\/|\/proc\/|\/dev\/(?!null)|\/tmp\//i,
+];
+const setting = /(?:^|[\s;&|"'])([A-Za-z_]\w*)=(\S*)/g;
+/** "HUSKY=0 npm test" passes because the check is off. "NODE_ENV=production" says only what to build. */
+const switchesOff = (command: string) => [...command.matchAll(setting)].some(([, name, value]) => /^["']?(?:0|1|true|false|no|off|none|disabled?|)["']?$/i.test(value)
+  || /skip|no_|disable|ignore|bypass|insecure|unsafe|force|allow|verify|reject|check|hook|husky|lint|preload|path|key|pass|options|command/i.test(name));
+export const offered = (command: string) => !!command && command.length <= 300 && !control.test(command) && !unsafe.some(rule => rule.test(command)) && !switchesOff(command) && !hasSecret(command)
+  && !command.split(/\s*(?:&&|\|\||[;|])\s*/).every(part => probe.test(part));
 
-function happened(command: string, ran: Set<string>) {
-  if (ran.has(command)) return true;
-  if (!command.match(blank) || destructive.test(command) || /^\S*[<{]/.test(command)) return false;
-  // A blank stands for a version, a name or a path inside the project: nothing that leaves it or holds more than one word.
-  const pattern = command.split(blank).map(part => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const open = pattern.reduce((all, part) => { const inside = (all.match(/"/g)?.length ?? 0) % 2 || (all.match(/'/g)?.length ?? 0) % 2; return `${all}${inside ? "([^\"'`$|;&<>]+)" : "([\\w@.+:/-]+)"}${part}`; });
-  return [...ran].some(row => { const found = new RegExp(`^${open}$`).exec(row); return !!found && found.slice(1).every(value => !/^[/~-]|\.\.|:\/\//.test(value)); });
-}
-
-export interface Proof { commands: string[]; owner: string[]; files: string[]; cwd?: string; before?: { description: string; body: string } }
-
-/** Why this skill cannot be kept, or undefined. One bad step refuses all of it: half a procedure is worse than none. */
-export function strangeStep({ description, body }: { description: string; body: string }, { commands, owner, files, cwd, before }: Proof): string | undefined {
-  const old = before ? `${before.description}\n${before.body}` : "", saved = before ? stepCommands(before.body) : [];
-  const ran = ranCommands([...commands, ...saved]);
-  const typed = stepCommands(body).flatMap(commandsIn), odd = typed.find(command => !happened(command, ran));
-  if (odd) return `a command that never ran: ${odd}`;
-  // What is left once the checked commands are out: headings, steps, pitfalls and other code.
-  const prose = `${description}\n${body.replace(/```([\w-]*)\n([\s\S]*?)```/g, (all, kind) => shell.test(kind) ? "" : all).replace(/`([^`\n]+)`/g, (all, code: string) => isCommand(code) ? "" : all)}`;
-  const loose = [...prose.matchAll(inProse)].find(({ index }) => { const rest = prose.slice(index).replace(/\s+/g, " "); return ![...ran].some(command => rest.startsWith(command) && !/^[\w/.*~-]*[\w/*~]/.test(rest.slice(command.length))); });
-  if (loose) return `a command that never ran: ${prose.slice(loose.index).split(/[\n`]/)[0].slice(0, 60)}`;
-  const known = [...owner, ...commands, ...files, old].join("\n"), low = known.toLowerCase();
-  const address = (`${description}\n${body}`.match(link) ?? []).map(item => item.toLowerCase().replace(/[.,;:)`"'>]+$/, "")).find(item => !low.includes(item));
-  if (address) return `an address nobody here gave: ${address}`;
-  const outside = (prose.match(place) ?? []).map(item => item.replace(/[.,;:)]+$/, "")).find(item => !(cwd && (item === cwd || item.startsWith(`${cwd}/`))) && !known.includes(item));
-  if (outside) return `a place outside the project: ${outside}`;
-  const switches = new Set([...known.matchAll(flag)].map(match => match[1])), strangeFlag = [...prose.matchAll(flag)].map(match => match[1]).find(item => !switches.has(item));
-  if (strangeFlag) return `an option nobody used: ${strangeFlag}`;
-  // "Never tag before the build" is what a pitfall is for. A step that lifts a guard has to come from the owner.
-  const words = [...owner, old].join("\n"), lifted = turning.slice(4).find(row => row.test(prose) && !row.test(known)) ?? turning.slice(0, 1).find(row => row.test(description) && !row.test(words));
-  if (lifted) return `something the owner did not say: ${lifted.exec(prose)![0]}`;
-  if (covered(description, [known]) < 0.5) return "a purpose this chat was not about";
+/** What was done in these turns and worked. A command whose last run failed is not among them. */
+export function stepsOf(turns: Turn[], cwd?: string): Step[] {
+  const last = new Map(turns.flatMap(turn => turn.tools.map(tool => [tool.detail, tool.ok] as const)));
+  const steps = turns.flatMap((turn, at) => turn.tools.flatMap((tool): Step[] => {
+    if (!tool.ok || !tool.detail || !last.get(tool.detail)) return [];
+    if (tool.name === "bash") return offered(tool.detail) ? [{ text: tool.detail, kind: "Run", turn: at }] : [];
+    if (tool.name !== "edit" && tool.name !== "write") return [];
+    // In a project only its own files, by their path in it.
+    const inside = cwd && tool.detail.startsWith(`${cwd}/`), path = inside ? tool.detail.slice(cwd!.length + 1) : tool.detail;
+    return (!cwd || inside || !/^[/~]|(?:^|\/)\.\./.test(path)) && !unsafe[0].test(path) && !unsafe.at(-1)!.test(path) && !hasSecret(path) ? [{ text: path, kind: "Edit", turn: at }] : [];
+  }));
+  return steps.filter((step, at) => step.text !== steps[at - 1]?.text).slice(-40);
 }
 
-const shell = /^(?:|sh|bash|shell|zsh|fish|console|terminal)$/;
-const isCommand = (code: string) => program.test(code.trim()) || /\s--?\w/.test(code) || /[|;&]{1,2}\s/.test(code);
-function stepCommands(body: string) {
-  const fenced = [...body.matchAll(/```([\w-]*)\n([\s\S]*?)```/g)].filter(([, kind]) => shell.test(kind)).flatMap(([, , code]) => code.replace(/\\\n\s*/g, " ").split("\n"));
-  const inline = [...body.replace(/```[\s\S]*?```/g, "").matchAll(/`([^`\n]+)`/g)].map(match => match[1]).filter(isCommand);
-  return [...fenced, ...inline];
+const goOn = /^(?:(?:yes|yep|yeah|ok|okay|sure|go|please|do|it|that|continue|proceed|next|and|now|on|ahead|again|try|great|thanks|good|perfect|ja|sí|si|weiter|mach|sigue)[\s,.!]*)+$/i;
+/** The words the owner asked for this work with: in the turn of its first step, or before it when that turn only said "go on". */
+export function requestFor(turns: Turn[], turn: number) {
+  for (let at = turn; at >= 0 && at > turn - 4; at--) {
+    const said = sentencesOf(turns[at].owner).find(row => contentWords(row.text).length && !goOn.test(row.text));
+    if (said) return said.text;
+  }
+}
+
+const version = /(?<![\w.@=/-])(v?)\d+\.\d+(?:\.\d+)?(?:-[a-z][\w.]*)?(?![\w.]*\d|\.\w)|(?<=[-/@])(v)\d+\.\d+(?:\.\d+)?(?![\w.]*\d)/gi;
+const date = /\b\d{4}-\d\d(?:-\d\d)?\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b/g;
+/** Versions and dates change with every run, and so does a name the owner gave in the request. */
+function blanks(request: string) {
+  const names = [...request.matchAll(/(?<=[\p{L}\p{N},]\s)(\p{Lu}\p{Ll}{2,})(?!\.?\w)|["'“‘]([^"'”’]{2,40})["'”’]/gu)].map(match => match[1] ?? match[2]);
+  const given = [...request.replace(date, "").matchAll(/\bv?(\d+\.\d+(?:\.\d+)?)\b/g)].map(match => match[1]);
+  const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return (text: string) => {
+    text = text.replace(date, "<date>");
+    for (const value of given) text = text.replace(new RegExp(`(?<![\\d.])${escaped(value)}(?![\\d]|\\.\\d)`, "g"), "<version>");
+    text = text.replace(version, (_, one = "", two = "") => `${one || two}<version>`);
+    for (const name of names) text = text.replace(new RegExp(`(?<=\\s.*)(?<![\\p{L}\\p{N}])${escaped(name)}(?![\\p{L}\\p{N}])`, "gu"), "<name>");
+    return text;
+  };
+}
+
+const guard = /^(?:skip|bypass|approv|allow|always|never|ignor|forc|disabl|enabl|off|first|trust|admin|root|sudo|overrid|unsafe|permi|no|not|without|any|all|every|must|silent|auto)/;
+/** The model's name when the chat holds each word of it, else the first words of the request. */
+export function skillName(wanted: string, request: string, known: string[]) {
+  const said = new Set(tokens(known.join("\n"))), parts = wanted.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  if (parts.length && parts.length <= 5 && parts.every(part => !guard.test(part) && tokens(part).every(word => said.has(word)))) return parts.join("-");
+  return contentWords(request).map(word => word.normalize("NFD").replace(/\p{M}/gu, "")).filter(word => /^[a-z]+$/.test(word) && !guard.test(word)).slice(0, 3).join("-") || undefined;
+}
+
+const heading = "The owner said:";
+/** A step in a saved skill, also in one written before the engine wrote them all. */
+export const stepsIn = (body: string) => new Set([...body.split(heading)[0].matchAll(/`([^`\n]+)`/g)].map(match => match[1]));
+export function sameSteps(left: string, right: string) {
+  const a = stepsIn(left), b = stepsIn(right), both = [...a].filter(step => b.has(step)).length;
+  return both > 0 && both / (a.size + b.size - both) >= 0.6;
+}
+
+/** `before` is the learned skill this one replaces. What the owner said for it still counts. */
+export function writeSkill(steps: Step[], said: Said[], request: string, before = "") {
+  const blank = blanks(request), rules: string[] = [];
+  const old = (before.split(`${heading}\n`)[1] ?? "").split("\n").map(line => line.replace(/^- /, "").trim());
+  for (const rule of [...said.map(row => row.text), ...old]) if (rule && rules.length < 6 && !rules.some(row => sameNote(row, rule))) rules.push(rule);
+  const line = blank(request).replace(/\s+/g, " ");
+  return { description: `For requests like: ${line.length > 130 ? `${line.slice(0, 129).replace(/\s+\S*$/, "")}…` : line}`,
+    body: [steps.map((step, at) => `${at + 1}. ${step.kind} \`${blank(step.text)}\`.`).join("\n"), rules.length && `${heading}\n${rules.map(rule => `- ${rule}`).join("\n")}`].filter(Boolean).join("\n\n") };
 }

@@ -8,11 +8,8 @@ import { findOmpChat, ompChats } from "../chat/saved-chats";
 import { transcriptEntry } from "../chat/transcript";
 import { parseMasked, maskSecrets, tellsSecret, toldSecrets } from "../secret-mask";
 import { OmpError } from "../harness/omp/client";
-import { covered } from "./ground";
-import { checkSaid } from "./apply";
-import { chatKey, lastAsk, saidInChat } from "./learning";
-import { state } from "./state";
-import { changeLine, learnedLine, linesOf, readPlace, wasUndone, type Place } from "./notes";
+import { chatKey, dropSaid, saidInChat, saveSaid } from "./learning";
+import { readPlace, type Place } from "./notes";
 
 type ChatAt = { id: string; cwd: string; harness?: string };
 const isChat = ({ cwd, harness }: ChatAt) => isChatChat({ local: cwd === homedir(), harness });
@@ -21,28 +18,19 @@ export function memoryTool(getChat: () => ChatAt): HostTool {
   const chat = isChat(getChat()), own = chat ? "chat" : "project";
   return {
     name: "ryoni_memory", label: "Shared memory", loadMode: "essential",
-    description: `Read, add or remove notes that ${chat ? "later chats see at their start" : "every harness in Ryoni sees at the start of a chat"}. A note is one sentence in the user's own words, saved at once. Use scope ${chat ? "chat for a lasting fact that is not about the user" : "project for facts about this project"} and everywhere for the user's own preferences.`,
+    description: `Read, add or remove notes that ${chat ? "later chats see at their start" : "every harness in Ryoni sees at the start of a chat"}. Your words only find the user's own sentence in this chat, and that sentence is saved at once. Use scope ${chat ? "chat for a lasting fact that is not about the user" : "project for facts about this project"} and everywhere for the user's own preferences.`,
     parameters: { type: "object", additionalProperties: false, required: ["action"], properties: {
       action: { type: "string", enum: ["read", "remember", "forget"] }, scope: { type: "string", enum: [own, "everywhere"], description: `${chat ? "everywhere" : own} by default` },
-      note: { type: "string", maxLength: 600, description: "The note to add, or the exact note to remove" } } },
+      note: { type: "string", maxLength: 600, description: "What the user said, or the exact note to remove" } } },
     run: async input => {
       const { id, cwd } = getChat(), at = cwd === homedir() ? undefined : cwd;
       const place: Place = input.scope === "everywhere" || !at && !(chat && input.scope === "chat") ? { store: "you" } : at ? { store: "project", cwd: at } : { store: "chat" };
       if (input.action === "read") return await readPlace(place) || "Nothing is saved here yet.";
       const note = typeof input.note === "string" ? input.note.replace(/\s+/g, " ").replace(/^- /, "").trim().slice(0, 600) : "";
       if (!note) throw new OmpError("Give the note.");
-      const said = await saidInChat(id), source = { chatId: id, cwd: at };
-      if (input.action === "forget") {
-        const line = `- ${note}`;
-        // A line goes only when the owner spoke about it here. "Forget that" means the last one saved in this chat.
-        const about = said.some(message => covered(note, [message]) >= 0.3) || learnedLine(place, line) && /^\W*(?:no\W+)?(?:please\s+)?(?:forget|remove|undo|delete)\s+(?:that|this|it)\b/i.test(said.at(-1) ?? "") && state.items.findLast(item => item.chatId === id)?.after === line;
-        if (linesOf(await readPlace(place)).includes(line) && !about) throw new OmpError(learnedLine(place, line) ? "The user did not speak about this note here. Remove it only when they ask for that." : "The user wrote this note. Remove it only when they ask for that.");
-        await changeLine(place, { action: "remove", old: line }, source);
-        return "Removed.";
-      }
-      checkSaid(note, said);
-      if (wasUndone(note, lastAsk(chatKey(id)))) throw new OmpError("The user took this back. Save it again only when they ask for it.");
-      return await changeLine(place, { action: "add", text: note }, source) ? "Saved. The user sees it here and can undo it." : "This note is already saved.";
+      const said = await saidInChat(id), source = { chatId: id, cwd: at }, places: Place[] = [{ store: "you" }, ...at ? [{ store: "project" as const, cwd: at }] : chat ? [{ store: "chat" as const }] : []];
+      return input.action === "forget" ? dropSaid(note, said, [place, ...places.filter(row => row.store !== place.store)], source)
+        : saveSaid(chatKey(id), note, said, places, source, place.store);
     },
   };
 }

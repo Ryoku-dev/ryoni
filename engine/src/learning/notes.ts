@@ -6,6 +6,8 @@ import type { Bot } from "../../../desktop/src/model";
 import { handleBotFiles } from "../bot-files";
 import { OmpError } from "../harness/omp/client";
 import { changeNotes, readNotes } from "../shared-memory";
+import { sameNote } from "./ground";
+import { sameSteps } from "./procedure";
 import { digestOf, isOwn, saveState, setOwn, state, type SavedItem } from "./state";
 
 /** One notes file. The owner's lines and learned lines share it; state.own says which are learned. */
@@ -37,7 +39,7 @@ async function changePlace(place: Place, edit: (text: string) => string) {
   if (!saved.botFile) throw new OmpError(saved.botFileError || "Could not save the note.");
 }
 
-const titleOf = (line = "") => { const text = line.replace(/^- (?:\d{4}-\d\d-\d\d: )?/, ""); return text.length > 90 ? `${text.slice(0, 89).trimEnd()}…` : text; };
+const titleOf = (line = "") => { const text = plainLine(line); return text.length > 90 ? `${text.slice(0, 89).trimEnd()}…` : text; };
 
 export function record(item: Omit<SavedItem, "id" | "at">) {
   const saved: SavedItem = { ...item, id: randomUUID(), at: Date.now() };
@@ -93,11 +95,12 @@ export async function undoLine(place: Place, item: SavedItem) {
   if (before && item.own) setOwn(key, before, true);
 }
 
-/** What the owner took back. A review is told, and the engine refuses the same words again. */
+// What the owner took back stays away, in every path that saves something.
 const undone = () => state.items.filter(item => item.undone);
-export const undoneLines = () => undone().slice(-10).flatMap(item => item.kind === "skill" ? [`Skill ${item.title}${item.action === "update" ? " (that change to it)" : ""}`] : item.after ?? []);
-const bodyOf = (text = "") => digestOf(text.replace(/^---\n[\s\S]*?\n---\n/, ""));
-/** The same skill again, or its steps under another name. A taken back update leaves the skill open to other changes. */
-export const skillUndone = (name: string, body: string) => undone().some(item => item.kind === "skill" && (item.action === "create" && item.title === name || bodyOf(item.after) === digestOf(body)));
+export const plainLine = (line = "") => line.replace(/^- (?:\d{4}-\d\d-\d\d: )?/, "");
 /** `since` is when the owner last asked to remember something: that ask outweighs an older Undo. */
-export const wasUndone = (text: string, since = 0) => undone().some(item => item.kind !== "skill" && item.after && (item.undoneAt ?? 0) >= since && digestOf(item.after) === digestOf(`- ${text}`));
+export const wasUndone = (text: string, since = 0) => undone().some(item => item.kind !== "skill" && item.after && (item.undoneAt ?? 0) >= since && sameNote(plainLine(item.after), plainLine(text)));
+const bodyOf = (text = "") => text.replace(/^---\n[\s\S]*?\n---\n/, "").trim();
+/** The same steps again, under whatever name. A taken back update leaves the skill open to other changes. */
+export const skillUndone = (name: string, body: string) => undone().some(item => item.kind === "skill"
+  && (item.action === "create" ? item.title === name || sameSteps(bodyOf(item.after), body) : digestOf(bodyOf(item.after)) === digestOf(body)));

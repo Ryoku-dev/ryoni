@@ -1207,7 +1207,7 @@ const stopLearning = startLearning({
   skillFolders,
   busy: async () => {
     const { threads } = store.read().workspace;
-    const chats = Object.entries(await ompChatActivity()).filter(([, row]) => row.working).map(([id]) => ({ key: chatKey(id), provider: chatHarness(id)?.model?.provider }));
+    const chats = Object.entries(await ompChatActivity()).filter(([, row]) => row.working).map(([id]) => ({ key: chatKey(id), provider: chatHarness(id)?.model?.provider, waiting: !!chatHarness(id)?.error }));
     return [...chats, ...threads.filter(thread => active.has(thread.id)).map(thread => ({ key: botKey(thread.botId, thread.id) }))];
   },
 });

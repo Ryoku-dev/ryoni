@@ -8,24 +8,40 @@ export const secretLike = new RegExp([
   /:\/\/[^\s/:@]+:[^\s/@]{3,}@/,
 ].map(part => part.source).join("|"), "i");
 
-const label = "(?:pass(?:word|phrase|code)s?|pass ?wort|kennwort|contraseñas?|senhas?|mots? de passe|парол[ья]|pwd|(?:secret|api|access|private|auth|bearer|recovery|license|licence|encryption)[ _-]?(?:keys?|tokens?|codes?)|パスワード|密码|密碼)";
+const label = "(?:pass(?:word|phrase|code)s?|pass ?wort|kennwort|contraseñas?|senhas?|mots? de passe|парол[ья]|pwd|pw|(?:secret|api|access|private|auth|bearer|recovery|license|licence|encryption)[ _-]?(?:keys?|tokens?|codes?)|パスワード|密码|密碼)";
 const loose = "(?:tokens?|keys?|secrets?|pins?|credentials?|logins?|2fa(?: codes?)?|codes?)";
-const link = "(?:\\s+(?:is|was|are|ist|lautet|es|est|é|è|это)(?:\\s+(?:now|still|currently|jetzt|ahora))?(?![\\p{L}\\p{N}])(?:\\s*:)?|\\s+(?:changed|set|reset|updated)\\s+to(?=\\s)|\\s*[:=]|\\s*は|\\s*是)";
+const link = "(?:['’]s\\b(?:\\s*:)?|\\s+(?:is|was|are|ist|lautet|es|est|é|è|это)(?:\\s+(?:now|still|currently|jetzt|ahora))?(?![\\p{L}\\p{N}])(?:\\s*:)?|\\s+(?:changed|set|reset|updated)\\s+to(?=\\s)|\\s*[:=]|\\s*は|\\s*是)";
 // "The password for the shop", "the key we use": what stands between the name and the value.
 const about = "(?:\\s+(?:for|of|to|on|in|at|we|i|you|that|für|von|de|del|da|do|du|para|pour)(?:\\s+[^\\s.!?\\n:=]+){1,5}?)?(?:\\s+(?:has been|was|is))?";
 // "The password is required" and "is wrong" say nothing worth hiding. Anything else after "is" may be the value.
-const plainWord = "(?:required|needed|wrong|incorrect|invalid|expired|missing|empty|optional|hidden|not|too|never|always|only|also|being|stored|saved|kept|hashed|encrypted|checked|asked|sent|shown|reset|changed|in|on|at|from|for|by)(?![\\p{L}\\p{N}_-])";
+const plainWord = "(?:required|needed|wrong|incorrect|invalid|expired|missing|empty|optional|hidden|not|too|never|always|only|also|being|stored|saved|kept|hashed|encrypted|checked|asked|sent|shown|reset|changed|manager|field|prompt|page|form|policy|protected|in|on|at|from|for|by)(?![\\p{L}\\p{N}_-])";
 const quote = "[\"'`“”„«]?";
 // A key or a code is an everyday word, so its value has to look like one: a digit in it, or very long.
 const odd = "(?=[^\\s\"'`”»]*\\d)[^\\s\"'`”»]{4,}|[\\w+/=-]{24,}";
 const start = "(?<![\\p{L}\\p{N}_])";
+// Letters and digits in one word, such as Tulip-4471, and digits said one by one.
+const mixed = "(?=[^\\s\"'`”»]*\\d)(?=[^\\s\"'`”»]*\\p{L})[^\\s\"'`”»]{6,}";
+const digit = "(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)", spelled = `${digit}(?:[ ,-]+${digit}){2,}`;
 const spoken = [
+  // "The pass for the vault: tulips". "The tests pass" is no password, so the word needs an owner in front.
+  `(?<=(?<![\\p{L}])(?:the|my|our|your|her|his|staging|admin|wi-?fi|vault|login|server)\\s)pass${about}${link}\\s*${quote}(?!${plainWord})([^\\s"'\`”»]+)`,
+  `${start}pass\\s+${quote}(${mixed})`,
+  `${start}(?:pw|pwd)\\s+${quote}(?!${plainWord})([^\\s"'\`”»]+)`,
+  // A name and a password with a slash between them, a code read out, and one that opens something.
+  `${start}(?:logins?|credentials?)${about}(?:${link})?\\s+(?!(?:page|screen|form|button|flow|link|and|or)(?![\\p{L}]))[^\\s/]+\\s*/\\s*([^\\s"'\`”»]+)`,
+  `${start}${loose}${about}${link}\\s*${quote}(${spelled})`,
+  `${start}(?:log|sign)(?:ged|ging)?\\s?(?:in|on)(?:to)?\\b[^\\n]{0,60}?\\s(?:with|as|using)\\s+${quote}(${mixed})`,
+  `${start}(?:use|with|enter|type|try)\\s+${quote}(${mixed})["'\`”»]?\\s+(?:to|for)\\s+(?:get in|log|sign|unlock|access|enter|open)`,
+  `${start}(?:passport|id card|identity card|social security|ssn|personalausweis|dni|tax id)(?:\\s+(?:number|no\\.?|nr\\.?))?(?:${link})?\\s*(${odd})`,
+  // Card numbers and bank accounts, with or without spaces.
+  "(?<![\\w.-])(\\d(?:[ -]?\\d){12,18})(?![\\w-]|\\.\\d)",
+  "(?<![\\p{L}\\p{N}])([A-Z]{2}\\d{2}(?: ?[A-Z\\d]{4}){3,7}(?: ?[A-Z\\d]{1,3})?)(?![\\p{L}\\p{N}])",
   `${start}${label}${about}${link}\\s*${quote}(?!${plainWord})([^\\s"'\`”»]+)`,
   `${start}${loose}${about}${link}\\s*${quote}(${odd})`,
   `${start}(?:logins?|credentials?)\\b[^\\n]{0,60}?\\s/\\s(${odd})`,
   `${start}(?:chang|set|reset|updat)\\p{L}*\\s+(?:the|my|our|your)\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?${label}${about}\\s+to\\s+${quote}(?!${plainWord}|the\\s|a\\s|an\\s)([^\\s"'\`”»]+)`,
   `${start}(?:${label}|${loose})\\s+${quote}(${odd})`,
-  `--?(?:p|pw|pass|password|passphrase|token|api-?key|secret|auth)(?:[ =]+)${quote}([^\\s"'\`”»-][^\\s"'\`”»]{3,})`,
+  `(?<!mkdir )--?(?:p|pw|pass|password|passphrase|token|api-?key|secret|auth)(?:[ =]+)${quote}([^\\s"'\`”»-][^\\s"'\`”»]{3,})`,
   `(?<![^\\s"'\`“„«(])([^\\s"'\`“„«(]+)["'\`”»]?\\s+(?:is|as|ist|als|es|est)\\s+(?:the|my|our|your|a|an|das|mein|unser|la|mi|le|mon)\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?${label}(?![\\p{L}])`,
   `(?<![^\\s"'\`“„«(])(${odd})["'\`”»]?\\s+(?:is|as)\\s+(?:the|my|our|your|a|an)\\s+(?:[\\p{L}\\p{N}-]+\\s+){0,3}?${loose}(?![\\p{L}])`,
 ].map(part => new RegExp(part, "giu"));
