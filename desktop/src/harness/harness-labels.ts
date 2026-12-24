@@ -1,0 +1,14 @@
+import { harnessNames, type HarnessId } from "./harness-api";
+
+/** Ryoni is built in and comes first. Everything else is a program found on this computer. */
+export function harnessGroups<T extends { id: HarnessId }>(rows: T[]) {
+  return { builtIn: rows.filter(row => row.id === "ryoni"), installed: rows.filter(row => row.id !== "ryoni") };
+}
+
+export const builtInLabel = "Built in";
+export const installedLabel = "Installed on this computer";
+
+/** The words for a chat on another agent. Ryoni's own chats say nothing. */
+export const runningIn = (harness?: HarnessId) => harness && harness !== "ryoni" ? `Running in ${harnessNames[harness]}` : undefined;
+
+export const missingThere = "Learning from your chats, learned skills and search across past chats work in Ryoni's own agent only.";

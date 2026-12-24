@@ -3,7 +3,7 @@ import { chatMessageLimit } from "./model";
 import { environmentStorageKey } from "./ssh-environment-api";
 import type { Activity } from "./components/sidebar";
 
-const activities: readonly Activity[] = ["omp", "chats", "inbox", "bots", "dashboard", "goals", "tasks", "routines"];
+const activities: readonly Activity[] = ["chat", "code", "chats", "inbox", "bots", "dashboard", "goals", "tasks", "routines"];
 const viewKey = "view";
 const cache = new Map<string, string | null>();
 
@@ -29,18 +29,23 @@ export function writeRecovery(key: string, value: string | null) {
   } catch { /* Keep the in-memory draft available to the current window. */ }
 }
 
-export function readLastView(): { activity: Activity; chat: string } {
+export interface LastView { activity: Activity; chat: string; code: string; legacy?: string }
+
+/** Each tab keeps its own chat. Older versions saved one "omp" view with one chat: it opens in Code, and the app moves it to Chat when that chat is one. */
+export function parseLastView(raw: string | null): LastView {
   try {
-    const saved = JSON.parse(readRecovery(viewKey) ?? "null");
-    if (saved && activities.includes(saved.activity)) {
-      return { activity: saved.activity, chat: typeof saved.chat === "string" ? saved.chat : "" };
-    }
+    const saved = JSON.parse(raw ?? "null");
+    const text = (value: unknown) => typeof value === "string" ? value : "";
+    if (saved?.activity === "omp") return text(saved.chat) ? { activity: "code", chat: "", code: "", legacy: text(saved.chat) } : { activity: "chat", chat: "", code: "" };
+    if (saved && activities.includes(saved.activity)) return { activity: saved.activity, chat: text(saved.chat), code: text(saved.code) };
   } catch { /* Open the default view if the saved preference is invalid. */ }
-  return { activity: "omp", chat: "" };
+  return { activity: "chat", chat: "", code: "" };
 }
 
-export function saveLastView(activity: Activity, chat: string) {
-  writeRecovery(viewKey, JSON.stringify({ activity, chat }));
+export const readLastView = () => parseLastView(readRecovery(viewKey));
+
+export function saveLastView(activity: Activity, chat: string, code: string) {
+  writeRecovery(viewKey, JSON.stringify({ activity, chat, code }));
 }
 
 export type GoalDraft = { kind: "goal"; text: string; botId?: string; hidden?: boolean };
