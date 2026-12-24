@@ -92,7 +92,7 @@ export function writeSkill(steps: Step[], said: Said[], request: string, before 
   const blank = blanks(request, steps), rules: string[] = [];
   const old = (before.split(`${heading}\n`)[1] ?? "").split("\n").map(line => line.replace(/^- /, "").trim());
   for (const rule of [...said.map(row => row.text), ...old]) if (rule && rules.length < 6 && !sameNote(rule, request) && !rules.some(row => sameNote(row, rule))) rules.push(rule);
-  const line = blank(request).replace(/\s+/g, " ");
+  const line = blank(request).replace(/\s+/g, " ").replace(/\b(\w+) <\1>/gi, "$1");
   return { description: `For requests like: ${line.length > 130 ? `${line.slice(0, 129).replace(/\s+\S*$/, "")}…` : line}`,
     body: [steps.map((step, at) => `${at + 1}. ${step.kind} \`${blank(step.text)}\`.`).join("\n"), rules.length && `${heading}\n${rules.map(rule => `- ${rule}`).join("\n")}`].filter(Boolean).join("\n\n") };
 }

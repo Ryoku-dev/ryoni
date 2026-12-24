@@ -525,7 +525,7 @@ test("a skill keeps the order things ran in unless the owner gave one, and blank
   const work: Turns = [["Release version 0.3.0 for Ana", { tools: [bash("git tag v0.2.0-old", true), ["edit", { path: join(project, "CHANGELOG.md") }, "diff"], bash("npm run build"), bash("git tag v0.3.0 -m 'For Ana'")] }]];
   await review(learn("release", [], refs => refs.reverse()), undefined, work);
   assert.equal(await bodyNow("release"), "1. Edit `CHANGELOG.md`.\n2. Run `npm run build`.\n3. Run `git tag v<version> -m 'For <name>'`.");
-  assert.equal(learnedSkills()[0].description, "For requests like: Release version version for name");
+  assert.equal(learnedSkills()[0].description, "For requests like: Release version for name");
   await review(learn("release", ["build before"], ([one, two, three]) => [two, one, three]), undefined, [...work, ["We always run the build before the changelog"]]);
   assert.match(await bodyNow("release"), /^1\. Run `npm run build`\.\n2\. Edit `CHANGELOG\.md`/);
   assert.match(await bodyNow("release"), /The owner said:\n- We always run the build before the changelog$/);
