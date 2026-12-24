@@ -7,29 +7,36 @@ import { record } from "../adapter";
 // minutes, and Doctor took twenty minutes and about forty probes. Nothing is cut and no tool is
 // stopped. Once the budget is passed, the next model call carries one line that asks for an answer.
 // A bot on an assignment has nobody watching the clock, so it gets a wider budget.
+// It is for questions only: it also stopped real work at every twelfth step, so a project chat, a
+// build, a turn that changed a file and an owner who said to keep going never see it.
 const budgets = { chat: { calls: 12, ms: 120_000 }, assigned: { calls: 40, ms: 600_000 } };
 // Research is not probing, but a looping search turn still needs an end, so it has a wider budget of its own.
 const researchBudgets = { chat: { calls: 40, ms: 600_000 }, assigned: { calls: 120, ms: 1_800_000 } };
 
-export const paceLine = "You have made many tool calls without replying. Answer with what you know so far, name the one check you would run next, and ask the owner whether to keep going.";
+export const paceLine = "You have made many tool calls without replying. If the owner asked a question, answer it now with what you know and name the one check you would run next. If the owner asked for work to be done, carry on until it is done; do not stop to ask whether to continue.";
+
+/** The owner said not to stop: "don't stop", "keep going", "until it's done". Typos of "not" count. */
+export const asksToKeepGoing = (text: string) =>
+  /\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop|\bkeep\s+(?:going|working|at\s+it)\b|\buntil\b[^.?!\n]{0,40}\b(?:done|finished|complete[d]?|works?|working|pass(?:es)?|fixed|ready)\b/i.test(text);
 
 // Reading the web is how a news or price question gets answered, not probing, so it counts against its own budget.
 const research = /^(?:web_|show_)/;
 
-export function createPace(assigned: boolean, now = () => Date.now()) {
+/** `project` is a chat that works in the owner's project: reading many files there is the work. */
+export function createPace(assigned: boolean, now = () => Date.now(), project = false) {
   const budget = assigned ? budgets.assigned : budgets.chat;
   const wide = assigned ? researchBudgets.assigned : researchBudgets.chat;
-  let started = now(), calls = 0, reads = 0, told = false;
+  let started = now(), calls = 0, reads = 0, told = false, working = project;
   return {
-    /** A new owner message: the count and the clock start again. */
-    turn() { started = now(); calls = 0; reads = 0; told = false; },
-    step(tool = "") { if (research.test(tool)) reads += 1; else calls += 1; },
+    /** A new owner message: the count and the clock start again. `work` is a message that asks for work, not an answer. */
+    turn(work = false) { started = now(); calls = 0; reads = 0; told = false; working = project || work; },
+    step(tool = "") { if (tool === "edit" || tool === "write") working = true; if (research.test(tool)) reads += 1; else calls += 1; },
     /** The line for the next model call, once per turn, or "" inside the budget. */
     line() {
       const spent = now() - started;
       const probing = calls > 0 && (calls >= budget.calls || spent >= budget.ms);
       const reading = reads > 0 && (reads >= wide.calls || spent >= wide.ms);
-      if (told || !(probing || reading)) return "";
+      if (told || working || !(probing || reading)) return "";
       told = true;
       return paceLine;
     },

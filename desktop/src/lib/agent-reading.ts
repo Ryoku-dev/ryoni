@@ -24,12 +24,6 @@ export function agentReads(rows: readonly OmpActivity[] | undefined): OmpActivit
 export const readAddress = (row: OmpActivity) => row.page?.url ?? (row.name === "web_browse" ? browsed(row) : URL.canParse(row.summary ?? "") ? row.summary : undefined);
 
 /**
- * The newest page a browse step opened, for the panel to open on. A quick read draws nothing in the
- * browser, so opening the panel for it would only show an empty "Open a page".
- */
-export const opensForReading = (live: readonly OmpActivity[] | undefined) => agentReads(live).filter(row => row.name === "web_browse").at(-1);
-
-/**
  * The reads the panel shows: this turn's while it runs, then the last answer's so the panel keeps what
  * the agent looked at. A panel the owner opened to browse shows no past turn, or it would look as if the
  * agent were reading now.

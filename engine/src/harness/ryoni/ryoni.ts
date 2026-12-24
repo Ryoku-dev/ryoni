@@ -1,18 +1,19 @@
 import { mkdir } from "node:fs/promises";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ChatImageBlock } from "../../chat-images";
 import { maskSecrets, parseMasked } from "../../secret-mask";
 import { desktop as findDesktop } from "../../desktop";
 import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent } from "../adapter";
-import { harnessOff } from "../chat-state";
+import { chatWorkdirs, harnessOff } from "../chat-state";
 import { OmpError } from "../omp/client";
 import { shellEnvironment } from "../omp/environment";
 import { sessionEvents } from "../pi/events";
 import { approvalBlock } from "../../denial";
 import { rewriteShell, rtkEnabled } from "./tooling";
-import { createPace, repeatKey, repeatsOnce } from "./pace";
+import { asksToKeepGoing, createPace, repeatKey, repeatsOnce } from "./pace";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
 import { builtInSkills, isLearnedFolder, learnedList, skillUsed } from "../../learning/skills";
@@ -152,7 +153,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   }));
   // Read-only and keyless, so any chat or bot that may use tools can search without asking first.
   // A page the model picks is fetched only by the full tools: a search-only bot searches and nothing more.
-  const pace = createPace(!!options.assigned);
+  const pace = createPace(!!options.assigned, Date.now, cwd !== homedir() && dirname(cwd) !== chatWorkdirs());
   const earlier = new Map<string, Awaited<ReturnType<ToolDefinition["execute"]>>>();
   const listings: ReadFacts = new Map();
   const pages = new PageRegistry();
@@ -323,7 +324,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     const named = /^\s*\/skill:([\w-]+)/.exec(message)?.[1];
     if (named) skillUsed(learned.find(skill => skill.name === named)?.filePath ?? "");
     watch.reset();
-    pace.turn();
+    pace.turn(asksToBuild(ownerText) || asksToKeepGoing(ownerText));
     earlier.clear();
     if (hasPanel) {
       panelRequested = asksForPanel(ownerText);

@@ -12,19 +12,10 @@ function addressedBrowser(row: OmpActivity) {
     isBrowserOpening(row.summary?.split(" · ", 1)[0]) && actionHost(row.summary);
 }
 
-function opensAt(row: OmpActivity) {
-  return row.state === "running" && addressedBrowser(row) && row.startedAt !== undefined ? row.startedAt + 400 : Infinity;
-}
-
-export function nextPanelOpen(live: readonly OmpActivity[] | undefined, now: number) {
-  return Math.min(...visualRows(live ?? []).map(opensAt).filter(at => at > now));
-}
-
 /**
- * The side panel opens for a browser the owner can watch or for desktop control. Searching,
- * reading a page, walking a form and showing picks all stay in the chat, so none of them open it.
+ * The side panel opens for a browser the owner can watch, once its page is there, or for desktop
+ * control. Searching, fetching, walking a page headless and showing picks stay in the chat: opening
+ * for them, or while a page still loads, gave half the window to a bare link.
  */
-export function opensPanel(live: readonly OmpActivity[] | undefined, now = Date.now()): OmpActivity | undefined {
-  return visualRows(live ?? []).filter(row => row.visual === "computer" ||
-    (row.state === "complete" && addressedBrowser(row)) || opensAt(row) <= now).at(-1);
-}
+export const opensPanel = (live: readonly OmpActivity[] | undefined): OmpActivity | undefined =>
+  visualRows(live ?? []).filter(row => row.visual === "computer" || (row.state === "complete" && addressedBrowser(row))).at(-1);

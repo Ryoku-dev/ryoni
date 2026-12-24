@@ -10,7 +10,7 @@ import { pageGroup, pageLabel } from "./src/lib/page-cards";
 import { citedSources, citesIn, linksOwnAnswer, readSources, unreadOutlets } from "./src/lib/answer-sources";
 import { uniqueShots } from "./src/lib/page-cards";
 import { SourceSeen, SourceSnippet } from "./src/components/chat/source-facts";
-import { nextPanelOpen, opensPanel } from "./src/lib/visual-open";
+import { opensPanel } from "./src/lib/visual-open";
 import { foldTurns, labelsForActivity, stays } from "./src/lib/turn-fold";
 import { actionPhrase, toolPhrase } from "./src/lib/tool-phrase";
 import { LiveTurnStatus, describe as liveDetail } from "./src/components/live-turn-status";
@@ -80,7 +80,8 @@ test("searching, reading and picking in the chat never opens the side panel", ()
     ({ id, name, kind: "tool", state: "running", ...rest }) as OmpActivity;
   const chat = [step("search", "web_search", { sources: [{ url: "https://93.184.216.34/a", title: "Boards" }] }),
     step("read", "web_read", { page: { url: "https://93.184.216.34/a", title: "Boards" } }),
-    step("walk", "web_browse", { summary: "click · e1-3" }),
+    step("open", "web_browse", { summary: "open · https://93.184.216.34/a" }), step("opened", "web_browse", { summary: "open · https://93.184.216.34/a", state: "complete" }),
+    step("walk", "web_browse", { summary: "click · e1-3" }), step("curl", "bash", { summary: "curl https://93.184.216.34/a", state: "complete" }),
     step("picks", "show_picks", { picks: [{ name: "Keychron V3", why: "Hot swappable." }] })];
   assert.equal(opensPanel(chat), undefined, "the work stays in the chat");
   assert.equal(opensPanel(undefined), undefined);
@@ -93,31 +94,24 @@ const browserStep = (summary?: string, state: OmpActivity["state"] = "running"):
   id: "browser", name: "ryoni_browser", kind: "tool", visual: "browser", summary, state, startedAt: 1000,
 });
 
-test("an addressed agent opening can show the panel after 400 ms, or on success", () => {
-  const opening = browserStep("open · steamdb.info");
-  assert.equal(opensPanel([opening], 1100), undefined);
-  assert.equal(opensPanel([opening], 1399), undefined);
-  assert.equal(nextPanelOpen([opening], 1100), 1400);
-  assert.equal(nextPanelOpen([opening], 1400), Infinity, "the timer need not rearm after opening");
-  assert.equal(opensPanel([opening], 1400), opening);
-  assert.equal(opensPanel([opening], 1500), opening);
-  assert.equal(opensPanel([browserStep("new · steamdb.info")], 1500)?.id, "browser");
-  const complete = browserStep(opening.summary, "complete");
-  assert.equal(opensPanel([complete], 1100), complete);
-  assert.equal(nextPanelOpen([complete], 1100), Infinity);
-  assert.equal(opensPanel([{ ...opening, id: "parent", visual: undefined, children: [complete] }], 1100), complete);
+test("the panel waits for the page, so it never opens on a bare link", () => {
+  const opening = browserStep("open · steamdb.info"), complete = browserStep(opening.summary, "complete");
+  assert.equal(opensPanel([opening]), undefined);
+  assert.equal(opensPanel([complete]), complete);
+  assert.equal(opensPanel([browserStep("new · steamdb.info", "complete")])?.id, "browser");
+  assert.equal(opensPanel([{ ...opening, id: "parent", visual: undefined, children: [complete] }]), complete);
 });
 
 test("browser errors, hostless steps and non-opening pending steps never show the panel", () => {
-  assert.equal(opensPanel([browserStep("open · steamdb.info", "error")], 1500), undefined);
-  assert.equal(opensPanel([browserStep("open · steamdb.info", "cancelled")], 1500), undefined);
+  assert.equal(opensPanel([browserStep("open · steamdb.info", "error")]), undefined);
+  assert.equal(opensPanel([browserStep("open · steamdb.info", "cancelled")]), undefined);
   for (const summary of [undefined, "open", "open · about:blank", "snapshot · steamdb.info", "tabs", "screenshot", "key", "open · https://example.org/path"]) {
-    assert.equal(opensPanel([browserStep(summary)], 1500), undefined);
-    assert.equal(opensPanel([browserStep(summary, "complete")], 1500), undefined);
+    assert.equal(opensPanel([browserStep(summary)]), undefined);
+    assert.equal(opensPanel([browserStep(summary, "complete")]), undefined);
   }
-  assert.equal(opensPanel([browserStep("reload · steamdb.info")], 1500), undefined);
+  assert.equal(opensPanel([browserStep("reload · steamdb.info")]), undefined);
   const screen = { ...browserStep(), id: "screen", name: "computer", visual: "computer" as const };
-  assert.equal(opensPanel([screen], 1100), screen);
+  assert.equal(opensPanel([screen]), screen);
 });
 
 test("the browser names the host in action and live status text", () => {
