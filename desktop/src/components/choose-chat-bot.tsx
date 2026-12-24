@@ -1,6 +1,6 @@
 import { MagnifyingGlassIcon as Search, PlusIcon } from "@phosphor-icons/react";
 import { useState } from "react";
-import { botAccess, controllerBotId, permissionLabels, type Bot } from "../model";
+import { botAccess, permissionLabels, takesTasks, type Bot } from "../model";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { quoted, quoteLimit } from "./chat-reading";
@@ -24,7 +24,7 @@ export function ChooseChatBot({ bots, close, choose, create, reply, exclude, ass
   const [includeProject, setIncludeProject] = useState(false);
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const available = bots.filter(bot => task ? bot.id !== controllerBotId && !bot.paused : bot.id !== exclude);
+  const available = bots.filter(bot => task ? takesTasks(bot) && !bot.paused : bot.id !== exclude);
   const visible = available.filter(bot => `${bot.name} ${bot.jobTitle ?? ""} ${bot.purpose}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
   const owner = visible.find(bot => bot.id === selected);
   const draft = reply ? quoted(excerpt) + "\n\nWhat would you recommend?" : undefined;

@@ -3,7 +3,7 @@ import { ArrowUpIcon, CalendarDotsIcon, ChatTeardropTextIcon, CheckIcon, PlayIco
 import { useEffect, useEffectEvent, useState } from "react";
 import { ago, clock } from "../lib/relative-time";
 import { pausedRunWords } from "../lib/bot-runs";
-import { controllerBotId, routineLabel, taskStatusLabels, type Task, type TaskStatus, type Workspace } from "../model";
+import { routineLabel, takesTasks, taskStatusLabels, type Task, type TaskStatus, type Workspace } from "../model";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
@@ -70,7 +70,7 @@ export function TaskDetail({ workspace, task, close, change, remove, start, stop
               {Object.entries(taskStatusLabels).map(([status, label]) => <option value={status} key={status}>{label}</option>)}</ChoiceSelect>}</dd>
         <dt>Assigned to</dt><dd>{owner && <BotPortrait character={characterOf(owner)} />}
           <ChoiceSelect compact aria-label="Assigned to" disabled={!!running || !!routine} value={task.botId} onValueChange={botId => change({ botId, threadId: undefined, messageId: undefined })}>
-            {workspace.bots.filter(bot => bot.id !== controllerBotId || bot.id === task.botId).map(bot => <option value={bot.id} key={bot.id}>{bot.name}</option>)}</ChoiceSelect>
+            {workspace.bots.filter(bot => takesTasks(bot) || bot.id === task.botId).map(bot => <option value={bot.id} key={bot.id}>{bot.name}</option>)}</ChoiceSelect>
           {owner?.paused && <small>Paused</small>}</dd>
         <dt>Schedule</dt><dd><Button size="compact" variant="ghost-muted" onClick={schedule}><CalendarDotsIcon />{routine ? routine.paused ? `${routineLabel(routine)}, paused` : routineLabel(routine) : "Add a schedule"}</Button></dd>
       </dl>

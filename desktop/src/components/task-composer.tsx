@@ -1,7 +1,7 @@
 import { ArrowUpIcon, CircleNotchIcon, FolderOpenIcon } from "@phosphor-icons/react";
 import { useEffect, useRef, useState } from "react";
 import type { EngineCall } from "../engine-api";
-import { chatMessageLimit, controllerBotId, type Workspace } from "../model";
+import { chatMessageLimit, takesTasks, type Workspace } from "../model";
 import { environmentStorageKey } from "../ssh-environment-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
@@ -19,11 +19,11 @@ export function TaskComposer({ workspace, call, made, focus, botId: chosen, sour
 }) {
   const key = environmentStorageKey(source ? `message:${source.chat}:${source.id}` : chosen === undefined ? "board" : `map:${chosen}`);
   const [value, setValue] = useState(() => drafts.get(key) ?? {
-    text: source?.text ?? "", botId: chosen && chosen !== controllerBotId ? chosen : "", project: source?.project ?? "",
+    text: source?.text ?? "", botId: chosen && takesTasks({ id: chosen }) ? chosen : "", project: source?.project ?? "",
   });
   const [pending, setPending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const bots = workspace.bots.filter(bot => bot.id !== controllerBotId);
+  const bots = workspace.bots.filter(takesTasks);
   const projects = workspace.ompProjects?.filter(path => !workspace.hiddenOmpProjects?.includes(path)) ?? [];
   if (value.project && !projects.includes(value.project)) projects.unshift(value.project);
   const owner = bots.find(bot => bot.id === value.botId);

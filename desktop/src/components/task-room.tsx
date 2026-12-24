@@ -7,7 +7,7 @@ import type { EngineCall } from "../engine-api";
 import { taskHolder, taskLine } from "../lib/task-view";
 import { clock } from "../lib/relative-time";
 import { useBotLive } from "../lib/use-bot-live";
-import { controllerBotId, formatTime, type Task, type Workspace } from "../model";
+import { controllerBotId, formatTime, takesTasks, type Task, type Workspace } from "../model";
 import type { OmpTranscriptMessage } from "../chat/transcript-api";
 import { flowFailed, flowStatus, partsOf, type FlowTask, type TaskFlowRequest, type TaskLive, type TaskNote } from "../task-flow-api";
 import { RunFailure } from "./run-failure";
@@ -123,7 +123,7 @@ export function TaskRoom({ workspace: ws, task, live, approvals, call, close, se
     {heading(<>
       {face(taskHolder(task, now))}
       {task.botId === controllerBotId ? "Controller" : <ChoiceSelect compact aria-label="Who does it" disabled={busy || flow.log.at(-1)?.kind === "asked"} value={task.botId} onValueChange={botId => void act({ op: "task-assign", taskId: task.id, botId })}>
-        {ws.bots.filter(row => row.id !== controllerBotId).map(row => <option key={row.id} value={row.id} disabled={row.paused}>{row.name}{row.paused ? " · Paused" : ""}</option>)}</ChoiceSelect>}
+        {ws.bots.filter(takesTasks).map(row => <option key={row.id} value={row.id} disabled={row.paused}>{row.name}{row.paused ? " · Paused" : ""}</option>)}</ChoiceSelect>}
       <span>{flowStatus(flow)}</span>
       {parent && <span><button type="button" className="text-link" onClick={() => select(parent.id)}>Part of {parent.title}</button></span>}
       {flow.project && <span title={flow.project}>{flow.project.split("/").at(-1)}</span>}

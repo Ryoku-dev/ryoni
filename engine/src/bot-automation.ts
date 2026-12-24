@@ -1,7 +1,7 @@
 import { botCharacters, characterIds, characterOf, nextCharacters } from "../../desktop/src/bot-characters";
 import { startNoticeText, type BotAutomationRequest } from "../../desktop/src/bot-automation-api";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
-import { cadences, capabilityLabels, controllerBotId, icons, newBot, newRoutine, newTask, newThread, replaceById, routineDestination, weekdays, type Bot, type Routine, type Workspace } from "../../desktop/src/model";
+import { cadences, capabilityLabels, controllerBotId, icons, newBot, newRoutine, newTask, newThread, replaceById, routineDestination, takesTasks, weekdays, type Bot, type Routine, type Workspace } from "../../desktop/src/model";
 import { harnessIds } from "../../desktop/src/harness/harness-api";
 import { dayKey } from "../../desktop/src/lib/calendar";
 import { scheduleError } from "../../desktop/src/lib/automation-timing";
@@ -123,7 +123,7 @@ export const assignmentFields = {
 export async function assignWorker(store: Store, origin: Origin, input: Record<string, unknown>, signal: AbortSignal, start?: () => void) {
   const bot = requireBot(store.read().workspace, input.botId);
   const title = text(input.title, 100), detail = typeof input.prompt === "string" ? input.prompt.trim() : "";
-  if (bot.id === controllerBotId || !detail) throw new OmpError("Choose a bot and describe the assignment.");
+  if (!takesTasks(bot) || !detail) throw new OmpError("Choose a bot and describe the assignment.");
   const brief = [title, detail].filter(Boolean).join("\n\n");
   if (brief.length > 24_000) throw new OmpError("A task can be at most 24,000 characters.");
   const starting = input.start !== false;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { initialWorkspace } from "../desktop/test-workspace";
-import { newBot, newTask, ryoniAuto, ryoniDefault, type Workspace } from "../desktop/src/model";
+import { controllerBotId, doctorBotId, newBot, newTask, ryoniAuto, ryoniDefault, type Workspace } from "../desktop/src/model";
 import { taskLine, taskSource, withBotActivity } from "../desktop/src/lib/task-view";
 import { inboxItems } from "../desktop/src/lib/inbox";
 import { partsOf } from "../desktop/src/task-flow-api";
@@ -143,6 +143,17 @@ test("a new helper gets a home chat and the same Full access default as a manual
   // A name that exists already is that bot, not a twin.
   const again = applyAssign(ws, id, choose([part("new1")], { hire: [{ ...hire[0], name: first.name.toUpperCase() }] }));
   assert.deepEqual([again.result, flowTask(again.workspace, id).botId], [[], first.id]);
+});
+
+test("Doctor repairs the desktop and never takes a goal", () => {
+  const doctor = { ...first, id: doctorBotId, name: "Doctor", jobTitle: "Ryoku repair" };
+  const only = { ...base, bots: [...base.bots.filter(bot => bot.id === controllerBotId), doctor] };
+  const { workspace: ws, result: id } = createFlow(only, { text: "Write the release notes", goal: true });
+  assert.ok(!assignPrompt(ws, flowTask(ws, id)).includes("Ryoku repair"), "Controller is not offered Doctor");
+  assert.throws(() => applyAssign(ws, id, choose([part(doctorBotId)])), "naming it anyway is refused");
+  assert.throws(() => createFlow(only, { text: "x", botId: doctorBotId }));
+  const { workspace: hired } = applyAssign(ws, id, choose([part("new1")], { hire: [{ key: "new1", name: "Doctor", purpose: "Writes notes." }] }));
+  assert.notEqual(flowTask(hired, id).botId, doctorBotId, "a new helper with its name is not Doctor");
 });
 
 test("a plan that names nobody real is refused", () => {

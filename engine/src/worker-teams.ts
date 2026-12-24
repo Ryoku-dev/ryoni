@@ -1,4 +1,4 @@
-import { controllerBotId, replaceById, type Workspace } from "../../desktop/src/model";
+import { controllerBotId, replaceById, takesTasks, type Workspace } from "../../desktop/src/model";
 import { cleanupOptions, defaultCleanupMinutes, goalStage, goalTasks, teamInUse, type TeamMember, type TeamPost, type TeamRequest, type WorkerTeam } from "../../desktop/src/team-api";
 import { cleanupDelay, deleteTeam, getTeam, keepTeam } from "./team-lifecycle";
 import { approveConversationAction } from "./conversation-approvals";
@@ -63,7 +63,7 @@ export function teamTool(store: TeamStore, origin: ConversationApproval["origin"
     run: async (input, signal) => {
       const ws = store.read().workspace;
       if (input.action === "list") return JSON.stringify({
-        workers: ws.bots.filter(b => b.id !== controllerBotId).map(({id, name, jobTitle}) => ({id, name, jobTitle})),
+        workers: ws.bots.filter(takesTasks).map(({id, name, jobTitle}) => ({id, name, jobTitle})),
         teams: ws.teams?.map(({ id, name, members, cleanupMinutes, deleteAt }) => ({ id, name, members, cleanupMinutes: cleanupMinutes ?? 0,
           deleteAt: deleteAt && new Date(deleteAt).toISOString(), openGoals: teamInUse(ws, id) })) ?? [],
         goals: ws.goals?.map(goal => {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { MagnifyingGlassIcon } from "@phosphor-icons/react";
-import { controllerBotId, type Bot } from "../model";
+import { controllerBotId, takesTasks, type Bot } from "../model";
 import { cleanupLabel, cleanupOptions, defaultCleanupMinutes, type TeamMember, type WorkerTeam } from "../team-api";
 import type { EngineCall } from "../engine-api";
 import { BotPortrait } from "../ui/bot-portrait";
@@ -33,7 +33,7 @@ export function TeamEditor({ close, saved, team, bots, call }: {
   const [query, setQuery] = useState("");
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
-  const workers = bots.filter(bot => bot.id !== controllerBotId);
+  const workers = bots.filter(bot => takesTasks(bot) || bot.id !== controllerBotId && team?.members.some(row => row.botId === bot.id));
   const results = workers.filter(bot => [bot.name, bot.jobTitle, bot.purpose].some(field => field?.toLowerCase().includes(query.toLowerCase().trim())));
   const ready = !!name.trim() && members.length >= 2 && members.length <= 24;
   return <Overlay open title={team ? "Edit team" : "New worker team"} close={close}

@@ -4,7 +4,7 @@ import type { OmpActivity } from "../../desktop/src/chat/transcript-api";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import { nextCharacters } from "../../desktop/src/bot-characters";
 import { parseRyoniChatLink, ryoniChatLink } from "../../desktop/src/chat-links-api";
-import { chatMessageLimit, controllerBotId, newBot, newTask, newThread, replaceById, type Bot, type Task, type TaskStatus, type Workspace } from "../../desktop/src/model";
+import { chatMessageLimit, controllerBotId, newBot, newTask, newThread, replaceById, takesTasks, type Bot, type Task, type TaskStatus, type Workspace } from "../../desktop/src/model";
 import { flowFailed, isFlow, partsOf, type FlowTask, type TaskFlow, type TaskNote, type TaskStage } from "../../desktop/src/task-flow-api";
 import { OmpError } from "./harness/omp/client";
 import { maskSecrets, secretLike } from "./secret-mask";
@@ -35,7 +35,7 @@ export function flowTask(ws: Workspace, id: string): FlowTask {
   return task;
 }
 const put = (ws: Workspace, ...tasks: FlowTask[]): Workspace => ({ ...ws, tasks: tasks.reduce<Workspace["tasks"]>(replaceById, ws.tasks) });
-const worker = (ws: Workspace, id: unknown) => ws.bots.find(bot => bot.id === id && bot.id !== controllerBotId);
+const worker = (ws: Workspace, id: unknown) => ws.bots.find(bot => bot.id === id && takesTasks(bot));
 
 export type TaskOrigin = ConversationApproval["origin"] & { botId?: string; cwd?: string; ownerQuestion?: string; ownerText?: string };
 
@@ -142,7 +142,8 @@ export function dueSteps(ws: Workspace, going: ReadonlySet<string>): FlowStep[] 
       const parts = partsOf(ws, task.id);
       if (parts.every(part => done.has(part.id))) steps.push({ kind: "sum", taskId: task.id });
     } else if (stage === "ready" && working < maxWorking) {
-      const owner = worker(ws, task.botId);
+      // By id alone: a task given to Doctor before it stopped taking them still finishes.
+      const owner = ws.bots.find(bot => bot.id === task.botId && bot.id !== controllerBotId);
       if (!owner || owner.paused || busy.has(owner.id) || after?.some(id => !done.has(id) && ws.tasks.some(row => row.id === id))) continue;
       busy.add(owner.id);
       working++;
@@ -163,7 +164,7 @@ function ownerRequest({ flow }: FlowTask) {
 export function assignPrompt(ws: Workspace, task: FlowTask) {
   const open = new Map<string, number>();
   for (const row of ws.tasks) if (row.status === "planned" || row.status === "working") open.set(row.botId, (open.get(row.botId) ?? 0) + 1);
-  const roster = ws.bots.filter(bot => bot.id !== controllerBotId).map(bot => ({ id: bot.id, name: bot.name, job: bot.jobTitle,
+  const roster = ws.bots.filter(takesTasks).map(bot => ({ id: bot.id, name: bot.name, job: bot.jobTitle,
     purpose: bot.purpose.slice(0, 400), access: bot.permission, openTasks: open.get(bot.id) ?? 0, paused: bot.paused }));
   return `The owner handed you a task. Decide who does it. Do not do the work yourself.
 ${ownerRequest(task)}${task.flow.project ? `\nProject folder: ${task.flow.project}` : ""}${task.flow.report ? `\nWhat was delivered before, which the owner now wants changed: ${JSON.stringify(task.flow.report.slice(0, 9000))}` : ""}
@@ -186,7 +187,7 @@ export function applyAssign(ws: Workspace, taskId: string, reply: string): { wor
   for (const row of Array.isArray(plan.hire) ? plan.hire.slice(0, 3) : []) {
     const key = clean(row?.key, 40), name = clean(row?.name, 40), purpose = clean(row?.purpose, 600);
     if (!key || !name || !purpose || !plan.parts?.some?.((part: { bot?: unknown }) => part?.bot === key)) continue;
-    const same = bots.find(bot => bot.name.toLocaleLowerCase() === name.toLocaleLowerCase() && bot.id !== controllerBotId);
+    const same = bots.find(bot => bot.name.toLocaleLowerCase() === name.toLocaleLowerCase() && takesTasks(bot));
     if (same) { hires.set(key, same); continue; }
     const hire: Bot = { ...newBot(), name, purpose, project: task.flow.project, jobTitle: clean(row.jobTitle, 60), instructions: clean(row.instructions, 6000),
       permission: row.access === "read-only" || row.access === "ask" ? row.access : "full", character: nextCharacters(bots)[0] };

@@ -79,6 +79,8 @@ export const defaultPreferences: Preferences = {
 
 export const controllerBotId = "controller";
 export const doctorBotId = "doctor";
+/** Controller hands work out and Doctor only repairs the desktop, so neither is given a goal or a task. */
+export const takesTasks = (bot: { id: string }) => bot.id !== controllerBotId && bot.id !== doctorBotId;
 
 // Earlier versions stored read-only on Controller but prompted for every management action.
 export const botAccess = (bot: Bot) => bot.id === controllerBotId && bot.permission === "read-only" ? "ask" : bot.permission;

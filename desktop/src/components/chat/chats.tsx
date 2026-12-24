@@ -21,7 +21,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLa
 import type { EngineCall } from "../../engine-api";
 import { ChoiceSelect } from "../../ui/choice-select";
 import { chatGoal } from "../../task-flow-api";
-import { chatMessageLimit, controllerBotId, formatTime, providerName } from "../../model";
+import { chatMessageLimit, formatTime, providerName, takesTasks } from "../../model";
 import { displayOmpTitle, type ChatDeleteResult, type DeletedChat, type OmpChat, type OmpChatDetail, type OmpCommand, type OmpHistoryEntry, type OmpLiveState, type OmpModelRow } from "../../chat/chat-api";
 import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon } from "../../ui/input-group";
@@ -1552,7 +1552,7 @@ export function OmpChatsView({ call, selected, select, newChat, newChatStarted, 
                 {harness !== "omp" && <ChoiceSelect compact aria-label="Bot for this goal" value={intent.botId ?? ""}
                   onValueChange={botId => setIntent({ ...intent, botId })}>
                   <option value="">Choose automatically</option>
-                  {bots.workspace.bots.filter(bot => bot.id !== controllerBotId).map(bot =>
+                  {bots.workspace.bots.filter(takesTasks).map(bot =>
                     <option key={bot.id} value={bot.id} disabled={bot.paused}>{bot.name}{bot.paused ? " · Paused" : ""}</option>)}
                 </ChoiceSelect>}
                 <Button size="icon-xs" type="button" variant="ghost-muted" aria-label="Return to chat" title="Return to chat" onClick={returnToChat}><X /></Button>
