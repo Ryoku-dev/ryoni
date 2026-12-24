@@ -10,10 +10,10 @@ import { count, list, record, string, text as textContent, type Choice, type Har
 import { displayUserText } from "../chat/transcript";
 import { branchTo, ChatWriter, copyChat, newChatId, readChat, renameChat, type ChatEntry } from "./chat-file";
 import type { NativeSession } from "./chat-state";
-import { goalRunner, goalTool, goalWrapUp, type GoalStore } from "./goal";
+import { goalRunner, goalTool, goalWaits, goalWrapUp, longestWait, type GoalStore } from "./goal";
 import { handover } from "./handover";
 import { OmpDisconnected, OmpError, type OmpClient, type OmpFrame } from "./omp/client";
-import { readableFailure } from "./process";
+import { clockTime, limitEnds, readableFailure } from "./process";
 import { offerTools, type OfferedTool } from "./tool-server";
 
 export interface ChatClientOptions {
@@ -75,6 +75,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   let reply = undefined as Reply | undefined, run: HarnessRun | undefined, starting: Promise<HarnessRun> | undefined, turn: Turn | undefined;
   let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, goalOffered = false, finishing = Promise.resolve();
   let settle = () => {};
+  // The owner's message being answered, and the wait for a limit it met.
+  let owed: { said: string; images: ChatImageBlock[] } | undefined, limit: { since: number; tries: number; timer?: ReturnType<typeof setTimeout> } | undefined;
   const closed = new Promise<void>(resolve => { settle = resolve; });
 
   const emit = (frame: OmpFrame) => { for (const listener of listeners) listener(frame); };
@@ -196,6 +198,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       await deliver(next, []).catch(error => finish({ error: error instanceof Error ? error.message : undefined }));
       return;
     }
+    if (result.error !== undefined && !result.aborted && !stopping && !goal.held && waitForLimit(result.error)) return;
+    limit = undefined;
     streaming = false;
     const waiting = turn;
     turn = undefined;
@@ -205,6 +209,20 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     else if (result.aborted) waiting?.reject(new OmpError(`${name} stopped this turn.`));
     else if (result.error !== undefined) waiting?.reject(options.ephemeral ? new Error(result.error) : new OmpError(readableFailure(name, result.error)));
     else waiting?.resolve();
+  }
+
+  /** An owner's chat waits out a limit that ends soon and then goes on, the way a goal does. The turn stays open, so Stop ends the wait. */
+  function waitForLimit(error: string) {
+    const now = Date.now(), end = limitEnds(error, now), { since, tries } = limit ?? { since: now, tries: 0 };
+    if (!options.goal || !owed || !end || end > since + longestWait) return false;
+    const at = Math.max(end, now + goalWaits.limits[Math.min(tries, goalWaits.limits.length - 1)]);
+    limit = { since, tries: tries + 1, timer: setTimeout(() => {
+      limit!.timer = undefined;
+      emit({ type: "notice" });
+      deliver("", [], "limit").catch(failure => events.end({ error: failure instanceof Error ? failure.message : undefined }));
+    }, at - now) };
+    emit({ type: "notice", message: `Waiting for the model, back at ${clockTime(at)}`, limit: readableFailure(name, error) });
+    return true;
   }
 
   const events: HarnessEvents = {
@@ -335,11 +353,20 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     await ending?.close().catch(() => undefined);
   }
 
-  /** `hidden` is Ryoni going on with the goal by itself. The owner never sees it as a message. */
-  async function deliver(said: string, images: ChatImageBlock[], hidden = false) {
+  /** `hidden` is Ryoni going on by itself, with the goal or after a limit. The owner never sees it as a message. */
+  async function deliver(said: string, images: ChatImageBlock[], hidden?: "goal" | "limit") {
     const at = Date.now();
-    goals.begin(hidden ? undefined : displayUserText(said));
-    if (hidden) said = goals.continuation();
+    let typed = displayUserText(said);
+    if (hidden === "limit") {
+      typed = displayUserText(owed!.said);
+      images = owed!.images;
+      said = `Automatic note from Ryoni, not a message from the owner. A usage limit stopped your answer to the message below, and the limit is over. Go on from where you were: keep what is already done, and do not repeat it.\n\n${owed!.said}`;
+    } else {
+      owed = hidden ? undefined : { said, images };
+      limit = undefined;
+      goals.begin(hidden ? undefined : typed);
+      if (hidden) said = goals.continuation();
+    }
     // The harness is told what came before this message, so it has to be read before the message is written.
     const live = await ready();
     const content = [...(said ? plain(said) : []), ...images];
@@ -351,10 +378,10 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     if (stopping) throw new OmpError(`${name} stopped this turn.`);
     // Mention blocks and bot history can contain links written by a model. Only the typed part
     // names a page or asks for the panel.
-    await live.send(note ? `${note}\n\n${said}` : said, images, (typeof options.ownerText === "function" ? options.ownerText() : options.ownerText) ?? (options.persona ? "" : hidden ? goals.value?.objective ?? "" : displayUserText(said)));
+    await live.send(note ? `${note}\n\n${said}` : said, images, (typeof options.ownerText === "function" ? options.ownerText() : options.ownerText) ?? (options.persona ? "" : hidden === "goal" ? goals.value?.objective ?? "" : typed));
   }
 
-  async function begin(said: string, images: ChatImageBlock[] = [], hidden = false) {
+  async function begin(said: string, images: ChatImageBlock[] = [], hidden?: "goal") {
     if (closedHere) throw new OmpDisconnected(`${name} closed the connection.`);
     if (streaming) throw new OmpError(`${name} is already working in this chat.`);
     streaming = true;
@@ -374,13 +401,21 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     if (streaming || closedHere || !goals.active) return;
     const waiting = steering.length ? steering.splice(0).join("\n\n") : followUp.shift();
     if (waiting !== undefined) { queue(); restart(waiting); return; }
-    void begin("", [], true).catch(() => undefined);
+    void begin("", [], "goal").catch(() => undefined);
   }
 
   async function interrupt() {
     if (!streaming) return;
     stopping = true;
     dismiss();
+    if (limit?.timer) {
+      clearTimeout(limit.timer);
+      emit({ type: "notice" });
+      events.end({ aborted: true });
+      await finishing;
+      stopping = false;
+      return;
+    }
     const live = run ?? await starting?.catch(() => undefined);
     await Promise.race([live?.interrupt().catch(() => undefined), new Promise(resolve => setTimeout(resolve, 5000))]);
     // A harness that does not answer is closed. Its session resumes on the next message.
@@ -633,6 +668,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       if (closedHere) return;
       if (streaming) { stopping = true; flush("aborted"); }
       closedHere = true;
+      clearTimeout(limit?.timer);
       dismiss();
       toolServer.stop();
       await Promise.all([stopRun(), ...[...sides.values()].map(side => side.close().catch(() => undefined))]);

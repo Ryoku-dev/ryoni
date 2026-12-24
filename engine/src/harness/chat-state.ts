@@ -21,6 +21,8 @@ export interface ChatHarness {
   plan?: boolean;
   /** What this chat keeps working on by itself. A fork never takes it along. */
   goal?: ChatGoal;
+  /** Why the last answer failed. It stays, also after a restart, until the next message. */
+  error?: string;
   /** Set once, when Ryoni writes the chat file. A delete only moves a chat it is present on. */
   origin?: "ryoni";
   used: number;
@@ -99,6 +101,10 @@ export function updateChatHarness(chatId: string, change: ChatChange) {
 /** A chat that is gone keeps no goal: a late save must not bring its record back. */
 export function saveChatGoal(chatId: string, goal: ChatGoal | undefined) {
   if (saved.chats[chatId]) void updateChatHarness(chatId, { goal });
+}
+
+export function saveChatError(chatId: string, error?: string) {
+  if (saved.chats[chatId] && saved.chats[chatId].error !== error) void updateChatHarness(chatId, { error });
 }
 
 /** Ryoni wrote this chat file. Only this mark lets a delete move it, and a harness switch never takes it away. */

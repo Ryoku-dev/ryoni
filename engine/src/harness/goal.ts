@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { OmpGoal } from "../../../desktop/src/chat/chat-api";
-import { readableFailure } from "./process";
+import { limitEnds, readableFailure } from "./process";
 import { text, type ToolResult } from "./adapter";
 import { refusesGoal } from "./ryoni/pace";
 import type { OfferedTool } from "./tool-server";
@@ -32,6 +32,8 @@ export const goalTool: OfferedTool = {
 const roundsPerRun = 100;
 /** How long to wait before each new try. After the last one the goal is paused and says why. */
 export const goalWaits = { limits: [5_000, 20_000, 60_000, 180_000, 600_000, 1_200_000], other: [5_000, 20_000] };
+/** How long a chat waits by itself for a limit whose end is known. */
+export const longestWait = 2 * 3_600_000;
 const passes = /rate.?limit|too many requests|quota|usage limit|\b429\b|overload|capacity|unavailable|busy|time(?:d)? ?out|connection|network|socket|econn|fetch failed|terminated|\b50\d\b/i;
 
 /** The objective is the owner's text. It may not close its own block and start giving orders. */
@@ -137,8 +139,9 @@ export function goalRunner(name: string, changed: () => void, store?: Omit<GoalS
       if (over) { update({ ...goal, status: "budget-limited", reason: undefined, retryAt: undefined }); return { held: true }; }
       if (error !== undefined || aborted) {
         const waits = passes.test(error ?? "") ? goalWaits.limits : goalWaits.other, wait = waits[goal.failures], why = readableFailure(name, error);
+        const end = limitEnds(error) ?? 0, now = Date.now();
         if (wait === undefined) pause(why);
-        else update({ ...goal, failures: goal.failures + 1, retryAt: Date.now() + wait, reason: `${why.split(". ")[0].replace(/\.$/, "")}.` });
+        else update({ ...goal, failures: goal.failures + 1, retryAt: Math.max(now + wait, end <= now + longestWait ? end : 0), reason: `${why.split(". ")[0].replace(/\.$/, "")}.` });
         return { held: true };
       }
       unheard = "";

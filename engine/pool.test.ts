@@ -555,6 +555,7 @@ for (const item of [groq, cerebras, gemini]) item.baseUrl = limited.url;
 served = await serve("free", { model: "free", stream: true, messages: [] }, new AbortController().signal);
 assert.equal(served.ok, false);
 assert.equal(served.ok === false && served.status, 429);
+assert.match(served.ok === false ? served.error : "", / Try again in 2 minutes\.$/, "the chat can wait for the first one that is back");
 
 const monthly = await fake((_, response) => response.writeHead(429, { "content-type": "application/json" })
   .end('{"error":{"message":"You are using a Trial key, which is limited to 1000 API calls / month"}}'));

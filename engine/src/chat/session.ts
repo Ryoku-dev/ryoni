@@ -11,7 +11,7 @@ import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, publicEntry, r
 import { deletingChats, refuseDeletingChat, trashedChatIds } from "./chat-trash";
 import { harnessNames, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import { ChatWriter } from "../harness/chat-file";
-import { chatHarness, defaultHarness, harnessOf, nativeFiles, saveChatGoal, updateChatHarness } from "../harness/chat-state";
+import { chatHarness, defaultHarness, harnessOf, nativeFiles, saveChatError, saveChatGoal, updateChatHarness } from "../harness/chat-state";
 import { firstModel, newHarnessEntry, openHarnessChat } from "../harness/open-chat";
 import { harnessModels, readyModels, usableHarness } from "../harness/registry";
 import { applyOmpEvent, clearOmpLiveOutput, copy, dialogResponse, nativeCommands, nativeMessages, nativeModel, nativeQuestions, queuedMessages } from "./events";
@@ -395,6 +395,7 @@ async function stopTurn(session: Session) {
     session.detail.queuedMessages = [];
     session.detail.status = undefined;
     session.detail.error = undefined;
+    saveChatError(session.entry.id);
     session.detail.dialogs = [];
     return {
       text: [unsent, ...[...(restored.steering ?? []), ...(restored.followUp ?? [])]
@@ -510,6 +511,8 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
       const details = result?.details;
       if (Array.isArray(details?.phases) && !details.uncommitted) session.detail.todoPhases = nativeTodos(details.phases);
     }
+    // A chat that waits for a limit shows the wait. Closing Ryoni ends it, and then the reason is what is left.
+    if (frame.type === "notice" && typeof frame.limit === "string") saveChatError(session.entry.id, frame.limit);
     const approvals = session.detail.dialogs?.length ?? 0;
     const wasBusy = session.detail.busy;
     applyOmpEvent(session.detail, frame, output => commandOutput(session, output));
@@ -707,7 +710,7 @@ async function getDetail(chatId: string): Promise<OmpChatDetail> {
   }
   return {
     ...session?.detail, goal: session ? session.detail.goal : savedGoal(chatId), harness: harnessOf(chatId), plan: chatHarness(chatId)?.plan, model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
-    connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId), learned: learnedIn(chatId),
+    connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId) ?? (session && isWorking(session) ? undefined : chatHarness(chatId)?.error), learned: learnedIn(chatId),
   };
 }
 
@@ -746,6 +749,7 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
     commandOutput(session, `/${name}`);
     session.commandOutput = session.events.at(-1);
   }
+  saveChatError(chatId);
   void (async () => {
     try {
       const synced = await syncHostTools(session).then(() => true, () => false);
@@ -755,10 +759,12 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
       await session.client.turn(turnContext(text, [seen?.block, mentionBlock(modelContext)]),
         controller.signal, blocks.length ? blocks : undefined);
       seen?.accepted();
+      saveChatError(chatId);
     }
     catch (error) {
       if (!controller.signal.aborted && session.interruptions === interruptions) {
         session.detail.error = errorText(error);
+        saveChatError(chatId, session.detail.error);
         onAttention(session.entry.id);
       }
     }
@@ -803,6 +809,7 @@ async function changeOwnGoal(session: Session, { action, objective, budget, imag
   } else if (action === "resume") {
     session.stopped = false;
     session.detail.error = undefined;
+    saveChatError(chatId);
     // With words from the owner, those come first and the goal goes on after them.
     if (objective && (session.detail.busy || session.pending)) await client.request("steer", { message: objective });
     await client.request("goal", { op: "resume", arm: !!objective });

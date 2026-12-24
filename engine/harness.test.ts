@@ -618,6 +618,106 @@ test("an error is tried again after growing waits, then pauses with the reason",
   assert.equal(chat.saved.goal?.objective, "Fetch the prices", "the goal is never lost");
 });
 
+test("the end of a usage limit is read from what the program says", async () => {
+  const { limitEnds, readableFailure } = await import("./src/harness/process");
+  const now = new Date(2026, 11, 24, 13, 5).getTime(), minute = 60_000, on = (day: number, hour: number, minutes = 0) => new Date(2026, 11, day, hour, minutes).getTime();
+  for (const [said, end] of [
+    ["No free provider could answer this chat. Kilo is at its limit (429). Try again in 61 minutes.", now + 61 * minute],
+    ["You've hit your usage limit. Try again in 2 hours 13 minutes.", now + 133 * minute],
+    ["Rate limit reached for tokens. Please try again in 7m12.5s.", now + 432_500],
+    ["429 rate limit, please try again in 812ms", now + 812],
+    ["429 Too Many Requests, retry-after: 30", now + 30_000],
+    [`Claude AI usage limit reached|${Math.floor(now / 1000) + 3600}`, now + 60 * minute - now % 1000],
+    [`Quota exceeded, resets at ${new Date(now + 45 * minute).toISOString()}`, now + 45 * minute],
+    ["You've hit your limit · resets 3pm (Europe/Berlin)", on(24, 15)],
+    ["You've hit your usage limit. Try again at 2:32 PM.", on(24, 14, 32)],
+    ["Usage limit reached, back at 09:00", on(25, 9)],
+    ["You've hit your weekly limit · resets Dec 26, 3pm (Europe/Berlin)", on(26, 15)],
+    ["You've hit your usage limit. Try again at Dec 28th, 2026 3:05 PM.", on(28, 15, 5)],
+    ["429 Too Many Requests", undefined], ["You exceeded your current quota of 100 requests per 5 months", undefined],
+    ["The tests failed. Try again in 20 minutes.", undefined],
+  ] as [string, number | undefined][]) assert.equal(limitEnds(said, now), end, said);
+  assert.match(readableFailure("Codex", "Usage limit reached. Try again in 200 minutes."), /^Codex reached its usage limit\. Try again (?:at \d\d:\d\d|on \d+ \w+ at \d\d:\d\d), or carry on/);
+  assert.match(readableFailure("Codex", "429"), /Try again later/);
+});
+
+test("a message that meets a limit waits and goes on by itself, and Stop ends the wait", async t => {
+  const { goalWaits } = await import("./src/harness/goal"), waits = goalWaits.limits;
+  goalWaits.limits = [30]; t.after(() => { goalWaits.limits = waits; });
+  const chat = await goalChat("limit-wait"), shown = () => chat.frames.filter(frame => frame.type === "notice").map(frame => frame.message);
+  const limited = async (error: string) => { const before = shown().length; chat.harness.events.end({ error }); await waitFor(() => shown().length > before, "it did not wait"); };
+  let turn = chat.client.turn("Rename the photos by date");
+  await waitFor(() => chat.harness.told.length);
+  chat.work();
+  await limited("429 rate limit, try again in 0.02s");
+  assert.match(String(shown().at(-1)), /^Waiting for the model, back at \d\d:\d\d$/);
+  assert.equal((await chat.client.request<{ isStreaming: boolean }>("get_state")).isStreaming, true, "Stop stays there");
+  await waitFor(() => chat.harness.told.length === 2, "it did not go on");
+  assert.equal(shown().at(-1), undefined, "the wait is over");
+  assert.match(chat.harness.told[1], /Automatic note from Ryoni[\s\S]*limit is over[\s\S]*Rename the photos by date$/);
+  chat.harness.say("Renamed.");
+  await chat.end();
+  await turn;
+  assert.deepEqual((await chat.entries()).flatMap(entry => (entry.message as { role?: string } | undefined)?.role === "user" ? [1] : []), [1], "the note is not a message of the owner");
+
+  turn = chat.client.turn("Now the videos");
+  turn.catch(() => undefined);
+  await waitFor(() => chat.harness.told.length === 3);
+  await limited("usage limit, try again in 90 minutes");
+  const refused = assert.rejects(turn, /stopped this turn/);
+  await chat.client.request("abort_and_restore_queue");
+  await refused;
+  assert.equal(shown().at(-1), undefined);
+
+  turn = chat.client.turn("Then the music");
+  const late = assert.rejects(turn, /reached its usage limit\. Try again (?:at|on) .*\d\d:\d\d/);
+  await waitFor(() => chat.harness.told.length === 4);
+  chat.harness.events.end({ error: "usage limit, try again in 3 hours" });
+  await late;
+  turn = chat.client.turn("Then the notes");
+  const unknown = assert.rejects(turn, /Try again later/);
+  await waitFor(() => chat.harness.told.length === 5);
+  chat.harness.events.end({ error: "429 Too Many Requests" });
+  await unknown;
+  await chat.client.close();
+});
+
+test("a goal waits as long as the limit says, and not longer than two hours", async () => {
+  const { goalWaits } = await import("./src/harness/goal");
+  const chat = await goalChat("goal-limit"), turn = chat.start("Fetch the prices");
+  await waitFor(() => chat.harness.told.length);
+  await chat.end({ error: "429 rate limit. Try again in 61 minutes." });
+  await turn;
+  assert.ok((await chat.goal())!.retryAt! > Date.now() + 60 * 60_000);
+  await chat.next();
+  await chat.end({ error: "429 rate limit. Try again in 9 hours." });
+  assert.ok((await chat.goal())!.retryAt! <= Date.now() + goalWaits.limits[1]);
+  await chat.client.close();
+});
+
+test("why an answer failed stays with the chat until the next message", async t => {
+  await writeFile(join(root, "harness-status.json"), JSON.stringify([{ id: "codex", installed: true, models: [{ provider: "example", id: "fallback", default: true }] }]));
+  const { ompChatRequest, stopOmpChats } = await import("./src/chat/session");
+  t.after(stopOmpChats);
+  const { chatHarness } = await import("./src/harness/chat-state");
+  const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "codex", model: { provider: "example", id: "fallback" } });
+  const chatId = ompNewChat!.id, detail = async () => (await ompChatRequest({ op: "omp-chat", chatId })).ompChat!;
+  await ompChatRequest({ op: "omp-connect", chatId });
+  await ompChatRequest({ op: "omp-send", chatId, text: "Hello" });
+  await waitFor(async () => !(await detail()).busy);
+  const why = (await detail()).error;
+  assert.match(why!, /Codex/);
+  await stopOmpChats();
+  assert.equal((await detail()).error, why, "after the chat was closed");
+  await ompChatRequest({ op: "omp-connect", chatId });
+  assert.equal((await detail()).error, why, "and opened again");
+  assert.equal(JSON.parse(await readFile(join(root, "harnesses.json"), "utf8")).chats[chatId].error, why, "a restart reads it from here");
+  const next = await ompChatRequest({ op: "omp-send", chatId, text: "Hello again" });
+  assert.equal(next.ompChat?.error, undefined, "a new message starts clean");
+  assert.equal(chatHarness(chatId)?.error, undefined);
+  await waitFor(async () => !(await detail()).busy);
+});
+
 test("an owner message whose turn failed is said again in the next round", async () => {
   const chat = await goalChat("goal-unheard");
   void chat.start("Draw the map");

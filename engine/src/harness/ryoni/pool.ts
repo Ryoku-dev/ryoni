@@ -460,7 +460,10 @@ function poolFailure(model: PoolModelId, attempts: PoolAttempt[]) {
   }
   const say = (names: string[]) => names.length > 4 ? `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`
     : names.length < 2 ? names[0] : names.length === 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.`;
+  // The chat waits by itself when it knows when the first of them is back.
+  const back = attempts.filter(attempt => attempt.status === 429).map(attempt => rests.get(`${attempt.provider}/${attempt.model}`)?.until ?? rests.get(attempt.provider)?.until ?? Infinity);
+  const minutes = Math.ceil((Math.min(...back) - Date.now()) / 60_000);
+  return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.${Number.isFinite(minutes) ? ` Try again in ${Math.max(1, minutes)} ${minutes > 1 ? "minutes" : "minute"}.` : ""}`;
 }
 export const outputCap = (error: string) => Number(/max[ _](?:completion[ _])?tokens.{0,80}?(\d{3,7})/i.exec(error)?.[1]) || undefined;
 /** A rough count, a token being about four characters of JSON. */
