@@ -8,7 +8,7 @@ import { chatKindOf, isChatChat } from "./src/chat/chat-kind";
 import { parseLastView } from "./src/chat-recovery";
 import { harnessGroups, missingThere, runningIn, builtInLabel, installedLabel } from "./src/harness/harness-labels";
 import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-start";
-import { ChatWelcome } from "./src/components/chat/new-chat";
+import { ChatWelcome, rememberChoice, savedChoice } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
 import { settledTodos } from "./src/lib/conversation-details";
@@ -77,6 +77,19 @@ test("the Chat welcome is a general assistant's and mentions no project or code"
   assert.match(renderToStaticMarkup(createElement(ChatWelcome, { draft() {}, again: true })), /A new topic/u);
 });
 
+test("the model and effort chosen in a tab stay for its next topic", () => {
+  const kept = new Map<string, string>();
+  Object.assign(globalThis, { localStorage: { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value), removeItem: (key: string) => kept.delete(key) } });
+  Object.assign(globalThis, { window: globalThis });
+  const choice = { harness: "ryoni" as const, model: { provider: "pool", id: "free", thinking: ["low", "high"] }, effort: "low" };
+  rememberChoice("chat", undefined, choice);
+  assert.deepEqual(savedChoice("chat"), choice);
+  assert.equal(savedChoice("code", "/work/shop"), undefined, "Code keeps its own");
+  rememberChoice("code", "/work/shop", { ...choice, effort: "high" });
+  assert.equal(savedChoice("code", "/work/shop")?.effort, "high");
+  assert.equal(savedChoice("chat")?.effort, "low");
+});
+
 test("/compact is offered on Ryoni only", () => {
   assert.ok(matchCommands([], "/compact", false, true).some(item => item.name === "compact"));
   assert.ok(!matchCommands([], "/compact", false, false).some(item => item.name === "compact"));
@@ -115,6 +128,10 @@ test("the goal row says what is going on and offers the one thing to do about it
   assert.match(html({ status: "paused" }), /Paused[\s\S]*aria-label="Resume goal"/u);
   assert.match(html({ status: "paused", waiting: true, reason: "The name of the site" }), /Waiting for you[\s\S]*The name of the site/u);
   assert.match(html({ status: "budget-limited", tokenBudget: 1000 }), /Budget reached[\s\S]*Resume goal[\s\S]*1,200 of 1,000 tokens used/u);
+  const needs = "The SSH username and the deploy path on the staging server";
+  const row = (said?: string) => renderToStaticMarkup(createElement(GoalRow, { goal: { ...goal, status: "paused", waiting: true, reason: needs }, said, asking: false, disabled: false, action: () => {} }));
+  assert.match(row(), /deploy path/);
+  assert.doesNotMatch(row("I need the SSH username, plus the deploy path on the staging server, before I can go on."), /<p>/, "the answer above already says it");
   assert.equal(goalState({ ...goal, retryAt: 10_000 }, false, 0), "Trying again soon");
   assert.match(goalState({ ...goal, retryAt: 600_000 }, false, 0), /^Trying again at /u);
   assert.equal(goalState({ ...goal, retryAt: 10_000 }, false, 20_000), "Working · round 3");

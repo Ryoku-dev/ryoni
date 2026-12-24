@@ -1348,7 +1348,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   async function pickModel(row: OmpModelRow) {
     if (composing) { nextChat.pick(row); setError(""); return true; }
     const response = await call({ op: "omp-chat-model", chatId: selected, model: row, role: row.role, thinkingLevel: row.thinkingLevel });
-    if (response?.ompChat) { if (selectedId.current === selected) { setDetail(response.ompChat); setError(""); } return true; }
+    if (response?.ompChat) {
+      nextChat.keep({ harness: row.harness ?? harness, model: row, effort: row.thinkingLevel }, current?.cwd);
+      if (selectedId.current === selected) { setDetail(response.ompChat); setError(""); }
+      return true;
+    }
     setError("Could not switch to that model. Check that you are signed in.");
     return false;
   }
@@ -1653,7 +1657,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             {!showAssignment && !intent && assignments}
             {commandsOpen && <OmpCommands commands={commands} pick={selectCommand} cursor={cursor} setCursor={setCursor} />}
             {replyBox}
-            {!composing && harness !== "omp" && detail?.goal && <GoalRow goal={detail.goal} asking={!!waiting} disabled={stopping || commandPending} action={action => void setGoal(action)} />}
+            {!composing && harness !== "omp" && detail?.goal && <GoalRow goal={detail.goal} said={messages.at(-1)?.role === "bot" ? messages.at(-1)?.text : undefined} asking={!!waiting} disabled={stopping || commandPending} action={action => void setGoal(action)} />}
             <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
               {!!detail?.queuedMessages?.length && <OmpQueueList messages={detail.queuedMessages} pending={queuePending || stopping}
                 force={busy && detail.connected ? () => void queue("force_queue") : undefined}
@@ -1704,6 +1708,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                   effort={composing && nextChat.effort ? { ...nextChat.effort, disabled: creating } : detail?.levels?.length ? { levels: detail.levels, value: detail.thinking, disabled: false,
                     change: async level => {
                       const response = await call({ op: "omp-chat-thinking", chatId: selected, level });
+                      if (response?.ompChat && detail.model) nextChat.keep({ harness, effort: level, model: { ...detail.model, thinking: detail.levels } }, current?.cwd);
                       if (response?.ompChat && selectedId.current === selected) { setDetail(response.ompChat); setError(""); }
                       return !!response;
                     } } : undefined} />

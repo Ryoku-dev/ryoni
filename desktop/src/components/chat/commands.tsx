@@ -78,7 +78,7 @@ export function OmpCommands({ commands, pick, cursor, setCursor }: {
       {commands.slice(0, limit).map((command, index) => (
         <button type="button" id={`omp-command-${index}`} className="omp-popup-option" key={command.name} data-highlight={index === cursor || undefined}
           onMouseMove={() => setCursor(index)} onMouseDown={event => event.preventDefault()} onClick={() => pick(command)}>
-          <span><strong>/{command.name}{command.input?.hint && <em>{command.input.hint}</em>}</strong>
+          <span><strong>/{command.name}{command.input?.hint && <> <em>{command.input.hint}</em></>}</strong>
             {command.description && <small>{command.description}</small>}</span><ChevronRight size={14} />
         </button>
       ))}

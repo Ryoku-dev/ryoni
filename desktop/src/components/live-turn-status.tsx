@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import type { OmpLiveState } from "../chat/chat-api";
 import type { OmpActivity } from "../chat/transcript-api";
 import { formatTime } from "../model";
-import { actionHost, actionPhrase, reportsAnAction, toolPhrase } from "../lib/tool-phrase";
+import { actionHost, actionPhrase, reportsAnAction, titleOnly, toolPhrase } from "../lib/tool-phrase";
 import "./live-turn-status.css";
 
 export function elapsed(seconds: number) {
@@ -21,7 +21,7 @@ function activeRows(rows: readonly OmpActivity[]): OmpActivity[] {
 
 /** A tool's own target (file, command, query) after its phrase, kept to one short line. */
 function withTarget(phrase: string, tool: OmpActivity) {
-  const target = tool.name === "ryoni_secret" ? "" : tool.summary?.replace(/\s+/g, " ").trim() ?? "";
+  const target = titleOnly.has(tool.name) ? "" : tool.summary?.replace(/\s+/g, " ").trim() ?? "";
   return target ? `${phrase} · ${target.length > 60 ? `${target.slice(0, 59)}…` : target}` : phrase;
 }
 
@@ -34,7 +34,7 @@ export function describe(output: OmpLiveState, quiet: number) {
   if (tool) {
     // A step names its own action, so the line says what is happening now, not just which tool.
     const action = reportsAnAction(tool.name, tool.visual) ? actionPhrase(tool.summary, true) : "";
-    if (!action) return withTarget(toolPhrase(tool.name, tool.visual), tool);
+    if (!action) return withTarget(toolPhrase(tool.name, tool.visual, true, tool.summary), tool);
     const label = action.charAt(0).toUpperCase() + action.slice(1);
     return actionHost(tool.summary) ? label : `${label} in the ${tool.visual === "computer" ? "desktop" : "browser"}`;
   }

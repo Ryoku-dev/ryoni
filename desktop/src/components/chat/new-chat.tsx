@@ -27,6 +27,15 @@ export function savedChoice(kind: ChatKind = "code", project?: string): Choice |
   try { return validChoice(JSON.parse(localStorage.getItem(choiceKey(kind, project)) ?? "null"), kind); } catch { /* Start with the configured default. */ }
 }
 
+/** Changing the model inside a chat counts too: the next one in that tab, or project, starts where this one was. */
+export function rememberChoice(kind: ChatKind, project: string | undefined, next?: Choice) {
+  if (kind === "code" && !project) return;
+  try {
+    if (next) localStorage.setItem(choiceKey(kind, project), JSON.stringify(next));
+    else localStorage.removeItem(choiceKey(kind, project));
+  } catch { /* The choice is still in memory. */ }
+}
+
 // A draft belongs to this window. Choosing a model here never changes the defaults
 // used by bots or by other chats.
 export function useNewChat(call: EngineCall, active: boolean, scope: { kind?: ChatKind; project?: string } = {}) {
@@ -38,14 +47,7 @@ export function useNewChat(call: EngineCall, active: boolean, scope: { kind?: Ch
   // A project of its own remembers its own agent and model.
   const [seen, setSeen] = useState(project);
   if (seen !== project) { setSeen(project); updateChoice(savedChoice(kind, project)); }
-  function setChoice(next?: Choice) {
-    updateChoice(next);
-    if (kind === "code" && !project) return;
-    try {
-      if (next) localStorage.setItem(choiceKey(kind, project), JSON.stringify(next));
-      else localStorage.removeItem(choiceKey(kind, project));
-    } catch { /* The choice is still in memory. */ }
-  }
+  function setChoice(next?: Choice) { updateChoice(next); rememberChoice(kind, project, next); }
   // Chat always runs on Ryoni's own harness; only the model is a choice.
   const usable = choice && (kind === "chat" || !harnesses.length || harnesses.some(row => row.id === choice.harness && row.installed && row.enabled)) ? choice : undefined;
   const harness = kind === "chat" ? "ryoni" : usable?.harness ?? defaultHarness;
@@ -96,8 +98,10 @@ export function useNewChat(call: EngineCall, active: boolean, scope: { kind?: Ch
       levels: model.thinking, value: usable?.effort ?? model.thinkingLevel,
       change: async (effort: string) => { setChoice({ harness, model, effort }); return true; },
     } : undefined,
-    // The agent and model stay with the project; what resets is this draft's own access and plan.
-    reset: () => { if (kind === "chat") setChoice(undefined); setPermission("full"); setPlan(false); },
+    /** An open chat changed its model or effort. */
+    keep: (next: Choice, cwd?: string) => { rememberChoice(kind, cwd, next); if (kind === "chat") updateChoice(next); },
+    // The agent and model stay with the tab or the project; what resets is this draft's own access and plan.
+    reset: () => { setPermission("full"); setPlan(false); },
   };
 }
 

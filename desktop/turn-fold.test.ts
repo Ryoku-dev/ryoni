@@ -2,7 +2,7 @@ import { strict as assert } from "node:assert";
 import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, splitWork, labelsForActivity, stays, repeatPhrase, retryTurn, type TimelineRow } from "./src/lib/turn-fold";
-import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, stepPath, stopped, toolPhrase, waitingPhrase } from "./src/lib/tool-phrase";
+import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, stepPath, stopped, toolPhrase, waitingPhrase, withoutTools } from "./src/lib/tool-phrase";
 import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
@@ -37,6 +37,12 @@ test("Retry sends the unanswered message again, and goes on when part of the wor
   assert.equal(retryTurn([said("ask", "user"), said("half", "bot")], saved), "Continue");
   assert.equal(retryTurn([said("live:1", "user")], saved), "Continue", "a row with no saved id cannot be sent from its place");
   assert.equal(retryTurn([], saved), undefined);
+});
+
+test("saving a note says so, and no tool name reaches the owner", () => {
+  assert.equal(toolPhrase("ryoni_memory", undefined, false, "remember"), "Saved to memory");
+  assert.equal(toolPhrase("ryoni_memory", undefined, false, "read"), "Checked memory");
+  assert.equal(withoutTools("SSH credentials (declined via ryoni_secret), plus the username"), "SSH credentials (declined), plus the username");
 });
 
 test("a denied step is counted as denied, never as failed", () => {

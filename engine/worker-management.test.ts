@@ -412,6 +412,7 @@ test("a work card says what the bot does in words, never the raw command", async
     assert.equal(step("bash", { command: "cd /home/me/shop && npm test 2>&1 | tail -20" }), "Running the tests");
     assert.equal(step("bash", { command: "python3 make.py --all" }), "Running a command");
     assert.equal(step("read", { path: "notes/opening-hours.md" }), "Reading a file · notes/opening-hours.md");
+    assert.equal(step("ryoni_memory", { action: "remember", note: "Closed on Mondays" }), "Saving to memory");
   } finally { turn.finish(); }
 });
 

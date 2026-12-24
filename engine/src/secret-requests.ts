@@ -117,7 +117,7 @@ ${fields.map(field => `${field.label}: ${files.get(field.name)}`).join("\n")}
 Use it only inside a command, for example "$(cat <file>)" or sudo -S -p '' <command> < <file>. Prefer stdin or an environment variable over an argument. Never print it, copy it elsewhere or repeat it.`;
   }
   return answer === undefined ? "Nobody answered within 30 minutes. Continue without it if you can. Otherwise finish, and say what you still need and why."
-    : "The user declined. Do not ask for it again or look for it elsewhere. Continue without it, or say what cannot be done without it.";
+    : "The user declined. Do not ask for it again or look for it elsewhere. Continue without it, or say what cannot be done without it. Call this the private card, not a tool.";
 }
 
 /** One password for the engine's own use. It goes to the program that asked, never to a file or the model. */

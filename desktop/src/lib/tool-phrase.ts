@@ -27,6 +27,13 @@ const tools: Record<string, Phrase> = {
   spawn_agent: ["Launching a subagent", "Launched a subagent"], ask: ["Asking for input", "Asked for input"],
 };
 
+const memorySteps: Record<string, Phrase> = {
+  remember: ["Saving to memory", "Saved to memory"], forget: ["Removing from memory", "Removed from memory"],
+};
+
+/** Steps whose title says it all: the summary is a bare word or was private. */
+export const titleOnly = new Set(["ryoni_secret", "ryoni_memory"]);
+
 const surfaces: Record<string, Phrase> = {
   browser: ["Using the browser", "Used the browser"], computer: ["Using the desktop", "Used the desktop"],
   machine: ["Using the machine", "Used the machine"],
@@ -97,9 +104,10 @@ export function commandExit(name: string, state: OmpActivityState, exit?: number
   return name === "bash" && exit !== undefined && exit !== 0 && state !== "running" && state !== "cancelled" ? `exit ${exit}` : "";
 }
 
-/** What a tool is doing, in words. `live` keeps the present tense a running step reads in. */
-export function toolPhrase(name: string, visual?: string, live = true) {
+/** What a tool is doing, in words. `live` keeps the present tense a running step reads in; `action` tells saving a note from reading them. */
+export function toolPhrase(name: string, visual?: string, live = true, action = "") {
   const step = live ? 0 : 1;
+  if (name === "ryoni_memory" && Object.hasOwn(memorySteps, action)) return memorySteps[action][step];
   if (visual && surfaces[visual]) return surfaces[visual][step];
   return tools[name]?.[step] ?? `${live ? "Using" : "Used"} ${name.replaceAll("_", " ")}`;
 }
@@ -161,6 +169,9 @@ export function stepPath(name: string, summary: string | undefined, cwd?: string
   while (parts.length && tail.length + parts.at(-1)!.length + 1 <= room - 2) tail = `${parts.pop()}/${tail}`;
   return parts.length ? `…/${tail}` : tail;
 }
+
+/** A reason a model wrote for the owner, without the names of its tools: "declined via ryoni_secret" reads "declined". */
+export const withoutTools = (text: string) => text.replace(/\s*(?:\b(?:via|using|with|through|by calling)\s+)?`?\bryoni_[a-z_]+\b`?/g, "").replace(/\(\s+/g, "(").trim();
 
 /** The error text worth showing under a row. A bare "Validation failed for tool x:" header says nothing. */
 export function failureDetail(error?: string) {
