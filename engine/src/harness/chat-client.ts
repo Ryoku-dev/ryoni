@@ -93,8 +93,11 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     if (!current) return;
     reply = undefined;
     const blocks = current.blocks.filter(block => block.type === "toolCall" || (block.type === "text" ? block.text : block.thinking).trim());
+    // The live frame carries what the step used, as OMP's does, so a goal's token and money limits can count it.
+    const tally = { input: spent?.input ?? 0, output: spent?.output ?? 0, cacheRead: spent?.cacheRead ?? 0, cacheWrite: spent?.cacheWrite ?? 0 };
+    const usage = { ...tally, totalTokens: tally.input + tally.output + tally.cacheRead + tally.cacheWrite, cost: { total: spent?.cost ?? 0 } };
     if (!options.ephemeral || !stopReason || stopReason === "stop")
-      emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks } });
+      emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks, ...(spent ? { usage } : {}) } });
     if (!blocks.length) return;
     const used = spent, served = routed;
     spent = undefined; routed = undefined;
