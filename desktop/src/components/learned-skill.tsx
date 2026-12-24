@@ -23,6 +23,16 @@ export function skillUse({ uses, usedAt }: Pick<LearnedSkill, "uses" | "usedAt">
   return `Used ${uses === 1 ? "once" : `${uses} times`}${when && `, last ${when === "Now" ? "just now" : /\d[mhd]$/.test(when) ? `${when} ago` : `on ${when}`}`}`;
 }
 
+/** A saved note that says what a skill says. Most of its longer words are in the skill, so the rule outlives a delete. */
+export function noteLike(skill: Pick<Opened, "name" | "description" | "body">, notes: string[]) {
+  const words = (text: string) => new Set(text.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+  const said = words(`${skill.name} ${skill.description} ${skill.body}`);
+  return notes.flatMap(text => text.split("\n")).find(line => {
+    const own = [...words(line)];
+    return own.length >= 3 && own.filter(word => said.has(word)).length >= own.length * .7;
+  })?.replace(/^- /, "").replace(/`/g, "");
+}
+
 /** Read, change or put away one skill Ryoni wrote. Names are unique across every place. */
 export function LearnedSkillDialog({ name, call, close, changed }: { name: string; call: EngineCall; close: () => void; changed?: () => void }) {
   const [skill, setSkill] = useState<Opened>();
@@ -30,6 +40,7 @@ export function LearnedSkillDialog({ name, call, close, changed }: { name: strin
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  const [stays, setStays] = useState<string>();
   const read = useCallback(async () => {
     const state = await call({ op: "learning-state" }).catch(() => undefined);
     const row = state?.learning?.skills.find(item => item.name === name);
@@ -39,6 +50,17 @@ export function LearnedSkillDialog({ name, call, close, changed }: { name: strin
     return reply?.learningSkill;
   }, [call, name]);
   useEffect(() => { void read(); }, [read]);
+
+  // The same lesson is sometimes kept as a note too, and deleting the skill does not touch that.
+  useEffect(() => {
+    if (!confirm || !skill) return;
+    let live = true;
+    void Promise.all([call({ op: "shared-memory" }), call({ op: "learning-notes" })]).then(([shared, learned]) => {
+      const here = [...shared?.sharedMemory ?? [], ...learned?.learningNotes?.filter(note => note.store === "chat") ?? []];
+      if (live) setStays(noteLike(skill, here.filter(note => !note.cwd || note.cwd === skill.cwd).map(note => note.text)));
+    }, () => undefined);
+    return () => { live = false; };
+  }, [call, confirm, skill]);
 
   const dirty = !!skill && !!draft && (draft.body !== draft.base || draft.description !== skill.description);
   function edit(next?: Draft) {
@@ -96,6 +118,7 @@ export function LearnedSkillDialog({ name, call, close, changed }: { name: strin
           <div className="overlay-heading"><div>
             <AlertDialog.Title>Delete “{name}”?</AlertDialog.Title>
             <AlertDialog.Description>This cannot be undone. Archive keeps the skill but stops using it.</AlertDialog.Description>
+            {stays && <p className="learned-skill-note">A note in Memory says the same and stays: “{stays.length > 140 ? `${stays.slice(0, 139).trimEnd()}…` : stays}”</p>}
           </div></div>
           {error && <div className="overlay-body"><p role="alert">{error}</p></div>}
           <div className="overlay-footer">

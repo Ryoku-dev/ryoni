@@ -8,11 +8,16 @@ import { LearnedSkillDialog } from "../learned-skill";
 import "./learned.css";
 
 const verbs = { add: "Remembered", replace: "Changed a note", remove: "Forgot", create: "Learned a skill", update: "Updated a skill" };
-export const learnedText = (item: LearnedItem) =>
-  `${item.store === "journal" && item.action === "add" ? "Wrote in the work journal" : verbs[item.action]}: ${item.title}`;
+// "Remembered: use `pnpm`" is a plain line, so the marks around a name would show as they are.
+const plainTitle = ({ title }: LearnedItem) => title.replace(/`/g, "");
+export const learnedText = (item: LearnedItem) => item.gone ? `${item.kind === "skill" ? "Removed a skill" : "No longer in the notes"}: ${plainTitle(item)}` :
+  `${item.store === "journal" && item.action === "add" ? "Wrote in the work journal" : verbs[item.action]}: ${plainTitle(item)}`;
 
 /** Under "Remembered 3 things" the word is already said. */
-const foldedText = (item: LearnedItem) => item.kind === "journal" && item.action === "add" ? `Work journal: ${item.title}` : item.action === "add" ? item.title : learnedText(item);
+const foldedText = (item: LearnedItem) => item.gone || item.action !== "add" ? learnedText(item) : `${item.kind === "journal" ? "Work journal: " : ""}${plainTitle(item)}`;
+
+/** Says what was taken back, not only that something was. */
+export const undoneText = (item: LearnedItem) => `Undone: ${item.kind === "skill" ? "the skill " : ""}${plainTitle(item)}`;
 
 /** What each answer taught, by the ID of the reply that ended its turn. */
 export function learnedByReply(items: LearnedItem[] = [], messages: Pick<OmpTranscriptMessage, "id" | "role" | "at" | "text">[] = []) {
@@ -29,7 +34,7 @@ export function learnedByReply(items: LearnedItem[] = [], messages: Pick<OmpTran
   return found;
 }
 
-/** One change, with the button that takes it back. `gone` runs once "Undone" has faded. */
+/** One change, with the button that takes it back. `gone` runs once the undone line has faded. */
 export function LearnedLine({ item, folded, call, undone, gone, open }: {
   folded?: boolean; item: LearnedItem; call: EngineCall; undone: () => void; gone?: () => void; open?: () => void;
 }) {
@@ -49,8 +54,8 @@ export function LearnedLine({ item, folded, call, undone, gone, open }: {
     onAnimationEnd={event => { if (event.animationName === "learned-leave") gone?.(); }}>
     <div>
       <p aria-live="polite" title={item.undone ? undefined : item.kind === "skill" ? item.title : (item.after ?? item.before ?? item.title).replace(/^- /, "")}>
-        {item.undone ? "Undone" : folded ? foldedText(item) : learnedText(item)}</p>
-      {!item.undone && <>
+        {item.undone ? undoneText(item) : folded ? foldedText(item) : learnedText(item)}</p>
+      {!item.undone && !item.gone && <>
         {open && <Button size="xs" variant="ghost-muted" aria-label={`View the skill ${item.title}`} onClick={open}>View</Button>}
         {(refused || failed) && <span role="alert">{refused || "Could not undo this. Try again."}</span>}
         {!refused && <Button size="xs" variant="ghost-muted" disabled={busy} aria-label={`Undo: ${learnedText(item)}`} onClick={() => void undo()}>Undo</Button>}
@@ -61,11 +66,11 @@ export function LearnedLine({ item, folded, call, undone, gone, open }: {
 
 function LearnedGroup({ items, line }: { items: LearnedItem[]; line: (item: LearnedItem, folded?: boolean) => ReactNode }) {
   const [open, setOpen] = useState(false);
-  const left = items.filter(item => !item.undone);
+  const kept = items.filter(item => !item.undone && !item.gone), left = kept.length ? kept : items.filter(item => !item.undone);
   const adds = items.every(item => item.action === "add");
   return <>
     {!!left.length && <button type="button" className="learned-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <CaretRightIcon size={10} />{adds ? "Remembered" : "Changed"} {left.length} {adds ? "thing" : "note"}{left.length === 1 ? "" : "s"}</button>}
+      <CaretRightIcon size={10} />{!kept.length ? "Removed" : adds ? "Remembered" : "Changed"} {left.length} {adds && kept.length ? "thing" : "note"}{left.length === 1 ? "" : "s"}</button>}
     {open && <div className="learned-more">{items.map(item => line(item, adds))}</div>}
   </>;
 }
