@@ -1,5 +1,5 @@
 import type { OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
-import { maskSecrets, secretLike } from "../secret-mask";
+import { maskSecrets, tellsSecret, toldSecrets, withoutSecrets } from "../secret-mask";
 import { digestOf, type Reviewed } from "./state";
 
 export interface Turn {
@@ -21,7 +21,7 @@ const pasted = 1200;
 
 /** Only what the owner is likely to have typed: no code blocks, no quotes, and just the start of a very long paste. */
 export function typedPart(text: string) {
-  const plain = text.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "\n").split("\n").filter(line => !/^\s*>/.test(line) && !secretLike.test(line)).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  const plain = withoutSecrets(text.replace(/(```|~~~)[\s\S]*?(?:\1|$)/g, "\n").split("\n").filter(line => !/^\s*>/.test(line)).join("\n")).replace(/\n{3,}/g, "\n\n").trim();
   return maskSecrets(plain.length <= pasted ? plain : plain.split(/\n\s*\n/)[0].slice(0, 400));
 }
 const oneLine = (text: string, most: number) => { const line = text.replace(/\s+/g, " ").trim(); return line.length > most ? `${line.slice(0, most - 1)}…` : line; };
@@ -30,23 +30,26 @@ const oneLine = (text: string, most: number) => { const line = text.replace(/\s+
 export function turnsOf(messages: OmpTranscriptMessage[], typed: (message: OmpTranscriptMessage) => boolean): Turn[] {
   const turns: Turn[] = [];
   let open: Turn | undefined;
+  // A password told once comes back bare: "try Tulip-4471 again", or inside a command and an answer.
+  const told = new Set<string>(), hide = (text: string) => [...told].reduce((rest, value) => rest.replaceAll(value, "••••••"), text);
   for (const message of messages) {
     if (message.role === "user") {
-      open = typed(message) ? { at: message.at, owner: typedPart(message.text), answers: [], tools: [], outside: !!(message.references?.length || message.images?.length || message.files?.length), ids: [message.id] } : undefined;
+      for (const value of toldSecrets(message.text)) told.add(value);
+      open = typed(message) ? { at: message.at, owner: hide(typedPart(message.text)), answers: [], tools: [], outside: !!(message.references?.length || message.images?.length || message.files?.length), ids: [message.id] } : undefined;
       if (open) turns.push(open);
       continue;
     }
     // What a routine or a connector posted into the thread belongs to nobody's turn.
     if (!open || message.role !== "bot" || message.run || message.source) continue;
     open.ids.push(message.id);
-    if (message.text.trim()) open.answers.push(message.text);
+    if (message.text.trim()) open.answers.push(hide(withoutSecrets(message.text)));
     for (const { name, summary = "", touched, state, exit, kind } of message.activity ?? []) {
       if (kind !== "tool") continue;
       open.outside ||= !inside.has(name) || name === "bash" && (!summary || fetches.test(summary));
       const detail = name === "bash" ? summary : touched ?? "";
       const ok = state === "complete" && !exit;
       open.tools.push({ name, ok, change: name === "bash" || name === "edit" || name === "write",
-        detail: secretLike.test(detail) ? "" : oneLine(maskSecrets(detail).replace(/https?:\/\/\S+/g, "[link]"), 200) });
+        detail: tellsSecret(detail) || hide(detail) !== detail ? "" : oneLine(maskSecrets(detail).replace(/https?:\/\/\S+/g, "[link]"), 200) });
     }
   }
   return turns;

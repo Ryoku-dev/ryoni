@@ -1,7 +1,7 @@
 import type { LearnedScope, LearnedStore } from "../../../desktop/src/learning-api";
 import { OmpError } from "../harness/omp/client";
 import type { Digest } from "./digest";
-import { askedToRemember, control, covered, hasSecret, invented, quoted, sameNote, tooPersonal } from "./ground";
+import { control, covered, hasSecret, invented, quoted, restsOn, sameNote, tooPersonal, turned } from "./ground";
 import { changeLine, learnedLine, linesOf, placeLimit, readPlace, wasUndone, type Place, type Source } from "./notes";
 import type { RawOps, ReviewInput } from "./review";
 import { learnSkill, skillsFor, type SkillAt } from "./skills";
@@ -83,13 +83,14 @@ export async function applyOps(ops: RawOps, { digest, shelves, source, scopes, o
     if (action !== "add" && (!old || !lines.includes(old) || !learnedLine(place, old))) drop("only a line learning wrote can change");
     const others = lines.filter(line => line !== old && learnedLine(place, line));
     // Merging its own lines in a full store needs no new words from the owner, only the words already saved.
-    const merge = shelfOf.full && action !== "add" && covered(action === "remove" ? old! : text, action === "remove" ? others : [old!, ...others]) >= 0.6;
+    const merge = shelfOf.full && action !== "add" && covered(action === "remove" ? old! : text, action === "remove" ? others : [old!, ...others]) >= 0.6 && (action === "remove" || !turned(text, [old!, ...others].join("\n")));
     if (!merge) {
-      if (!quoted(evidence, digest.owner)) drop("the owner did not say this");
+      const proof = digest.owner.filter(row => quoted(evidence, [row]));
+      if (!proof.length) drop("the owner did not say this");
       if (action !== "remove") {
         if (passing.test(text)) drop("it is about this conversation only");
-        if (tooPersonal(text, digest.owner.find(row => quoted(evidence, [row])) ?? "")) drop("too personal to keep without being asked");
-        if (invented(text, digest.owner) || covered(text, digest.owner) < 0.3) drop("the note is not in the owner's words");
+        if (tooPersonal(text, proof[0])) drop("too personal to keep without being asked");
+        if (!restsOn(text, proof)) drop("the note is not in the owner's words");
       }
     }
     if (action !== "remove" && lines.some(line => line !== old && sameNote(cleanNote(line), text))) drop("already saved");
@@ -118,9 +119,10 @@ export async function applyOps(ops: RawOps, { digest, shelves, source, scopes, o
 }
 const reason = (error: unknown) => error instanceof OmpError ? error.message : "it could not be written";
 
-/** A note the agent saves during a turn: the same proof, from what the owner typed in this conversation. */
+/** A note the agent saves during a turn: the same proof, from one message the owner typed in this conversation. */
 export function checkSaid(note: string, owner: string[]) {
   if (hasSecret(note) || control.test(note)) throw new OmpError("Never save a password, token or key.");
-  if (tooPersonal(note, askedToRemember(owner) ? "remember" : "")) throw new OmpError("Save something this personal only when the user asks you to remember it.");
-  if (!owner.length || invented(note, owner) || covered(note, owner) < 0.3) throw new OmpError("Save only what the user said here, in their own words. Nothing was saved.");
+  const message = restsOn(note, owner);
+  if (tooPersonal(note, message ?? "")) throw new OmpError("Save something this personal only when the user asks you to remember it.");
+  if (message === undefined) throw new OmpError("Save only what the user said here in one message, in their own words. Nothing was saved.");
 }

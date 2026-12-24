@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { isChatChat } from "../../../desktop/src/chat/chat-kind";
+import type { OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { LearnedItem, LearningReply, LearningRequest } from "../../../desktop/src/learning-api";
 import { doctorBotId, type Bot, type Thread } from "../../../desktop/src/model";
 import { usesBotMemory } from "../bot-prompt";
@@ -10,7 +11,7 @@ import { chatHarness, harnessOf } from "../harness/chat-state";
 import { OmpError } from "../harness/omp/client";
 import { projectNotes, readNotes, saveNotes } from "../shared-memory";
 import { applyOps, shelf, shelfInput } from "./apply";
-import { counts, digest, turnsOf, typedIn, typedPart, unread, type Turn } from "./digest";
+import { counts, digest, turnsOf, typedIn, unread, type Turn } from "./digest";
 import { undoLine, undoneLines, type Place, type Source } from "./notes";
 import { askModel, type Choice } from "./review";
 import { archiveUnused, learnedSkills, skillAction, skillsFor, undoSkill, type SkillAt } from "./skills";
@@ -41,14 +42,17 @@ const latest = new Map<string, string>();
 export const chatKey = (id: string) => `chat|${id}`;
 export const botKey = (botId: string, threadId: string) => `bot|${botId}|${threadId}`;
 
+/** The words just typed stand at the end like any other message, so the same rules clean them. */
+const plus = (messages: OmpTranscriptMessage[], typed?: string): OmpTranscriptMessage[] => typed ? [...messages, { id: "latest", role: "user", text: typed, at: Date.now() }] : messages;
+
 /** Everything a review needs to know about one conversation, or undefined where Ryoni does not learn. */
-async function subject(key: string): Promise<Subject | undefined> {
+async function subject(key: string, typed?: string): Promise<Subject | undefined> {
   const [kind, id, threadId] = key.split("|"), row = state.chats[key];
   if (kind === "bot") {
     const { bots, threads } = host!.bots(), bot = bots.find(item => item.id === id), thread = threads.find(item => item.id === threadId && item.botId === id);
     if (!bot || !thread || bot.id === doctorBotId || !usesBotMemory(bot, "chat", true)) return;
     return { source: { botId: id, threadId }, choice: row?.model, places: [{ store: "bot", bot }, { store: "you" }], scopes: [],
-      turns: turnsOf(thread.messages, message => !message.source && !message.taskId).filter(turn => turn.at >= (state.since ?? 0)), failed: !!thread.messages.at(-1)?.failed };
+      turns: turnsOf(plus(thread.messages, typed), message => !message.source && !message.taskId).filter(turn => turn.at >= (state.since ?? 0)), failed: !!thread.messages.at(-1)?.failed };
   }
   const own = chatHarness(id), entry = await findOmpChat(id).catch(() => undefined);
   if (!entry || own?.harness !== "ryoni" || (own as { plan?: boolean }).plan) return;
@@ -56,7 +60,7 @@ async function subject(key: string): Promise<Subject | undefined> {
   const last = branch.findLast(item => (item.message as { role?: string } | undefined)?.role === "assistant")?.message as { stopReason?: string } | undefined;
   const messages = composeTranscript(branch.slice(-3000).flatMap((item, index) => transcriptEntry(item, id, index) ?? []), 1500);
   const chat = isChatChat({ local: entry.cwd === homedir(), harness: "ryoni" }), cwd = entry.cwd;
-  return { source: chat ? { chatId: id } : { chatId: id, cwd }, choice: row?.model ?? own.model, turns: turnsOf(messages, typedIn(row)).filter(turn => turn.at >= (state.since ?? 0)), failed: last?.stopReason === "error" || last?.stopReason === "aborted",
+  return { source: chat ? { chatId: id } : { chatId: id, cwd }, choice: row?.model ?? own.model, turns: turnsOf(plus(messages, typed), typedIn(row)).filter(turn => turn.at >= (state.since ?? 0)), failed: last?.stopReason === "error" || last?.stopReason === "aborted",
     places: chat ? [{ store: "you" }, { store: "chat" }] : [{ store: "you" }, { store: "project", cwd }, { store: "journal", cwd }],
     scopes: chat ? [{ scope: "chat" }] : [{ scope: "project", cwd }, { scope: "code" }] };
 }
@@ -183,15 +187,15 @@ async function review(key: string, job: Waiting) {
 
 /** The owner's words in one conversation, for a note the agent saves during a turn. */
 export async function saidIn(key: string) {
-  const now = await subject(key).catch(() => undefined), typed = latest.get(key);
-  return [...now?.turns.slice(-30).map(turn => turn.owner) ?? [], ...(typed ? [typedPart(typed)] : [])].filter(Boolean);
+  const now = await subject(key, latest.get(key)).catch(() => undefined);
+  return (now?.turns ?? turnsOf(plus([], latest.get(key)), () => true)).slice(-31).map(turn => turn.owner).filter(Boolean);
 }
 
 export async function saidInChat(id: string) {
-  const entry = await findOmpChat(id).catch(() => undefined), typed = latest.get(chatKey(id));
+  const entry = await findOmpChat(id).catch(() => undefined);
   const branch = entry ? (await readChat(entry.path)).branch : [];
-  const turns = turnsOf(composeTranscript(branch.slice(-600).flatMap((item, index) => transcriptEntry(item, id, index) ?? []), 400), typedIn(state.chats[chatKey(id)]));
-  return [...turns.slice(-30).map(turn => turn.owner), ...(typed ? [typedPart(typed)] : [])].filter(Boolean);
+  const messages = composeTranscript(branch.slice(-600).flatMap((item, index) => transcriptEntry(item, id, index) ?? []), 400);
+  return turnsOf(plus(messages, latest.get(chatKey(id))), typedIn(state.chats[chatKey(id)])).slice(-31).map(turn => turn.owner).filter(Boolean);
 }
 
 /** A deleted chat, thread or bot takes its counters and the excerpts in its records with it. Saved notes stay. */
