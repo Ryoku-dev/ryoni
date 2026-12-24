@@ -86,6 +86,23 @@ export function invented(note: string, texts: string[]) {
 const personal = /\b(?:diagnos|depress|anxiety|cancer|diabet|hiv\b|pregnan|medicat|therapist|adhd\b|autis|allerg|illness|disabilit|religio|christian|muslim|jewish|hindu\b|buddhis|atheis|republican|democrat|conservative party|left-wing|right-wing|gay\b|lesbian|bisexual|transgender|sexual)/i;
 const asked = /\b(?:remember|don'?t forget|do not forget|keep in mind|make a note|note (?:that|this|down)|save (?:this|that)|merk|denk daran|recuerda|recorda|retiens|souviens|ricorda|lembre)|覚え|记住|記住|기억/i;
 export const askedToRemember = (texts: string[]) => texts.some(text => asked.test(text));
+const remember = /(?:^|[.!?]\s+|\n\s*|,\s+|\s(?:and|so|also)\s+)(?:(?:please|also|and|so|ok|okay|hey|ryoni|btw)[,\s]+)*(?:remember|(?:don'?t|do not) forget(?= (?:that|this)\b)|make a note(?= (?:that|this)\b)|(?:merk dir|denk daran|recuerda|recorda|retiens|ricorda|lembre)(?=,? (?:dass|das|que|che)\b))(?:,? (?:that|this|dass|das|que|che)\b)?\s*[:,]?\s*([^\n]*?)(?=[.!?]+(?:\s|$)|\n|$)/i;
+/** What the owner told Ryoni to remember, in their own words. "Remember that for every release" points at the sentence before it. */
+export function toRemember(text: string): string | undefined {
+  const plain = text.replace(/[\u2018\u2019]/g, "'").trim(), found = plain.length <= 1200 ? remember.exec(plain) : undefined;
+  if (!found) return;
+  const rest = found[1].trim(), whole = plain.slice(0, found.index + 1).trim();
+  // "Remember to call Ben" is a reminder, and "remember when we" and a question ask for something else.
+  if (/^(?:to|when|how|what|who|where|why|which|if|me)\b/i.test(rest) || /^\s*\?/.test(plain.slice(found.index + found[0].length))) return;
+  let note = rest;
+  if (!rest || /^(?:for|from|in (?:the )?future|next|always|every|whenever|please|too|as well|here|now)\b/i.test(rest) && /[.!?\n]\s*$/.test(whole)) {
+    const before = whole.length > 300 ? whole.slice(-300).replace(/^[^.!?\n]*[.!?\n]\s*/, "") : whole;
+    if (!before) return;
+    note = rest ? `${before.replace(/[.!?,\s]+$/, "")} (${rest})` : before;
+  }
+  note = note.replace(/\s+/g, " ").trim();
+  return note.length >= 8 && note.length <= 320 && /\s/.test(note) && !control.test(note) ? note.charAt(0).toUpperCase() + note.slice(1) : undefined;
+}
 /** Health, politics, religion and sexuality are kept only when the owner asked for exactly that. */
 export const tooPersonal = (note: string, evidence: string) => personal.test(note) && !asked.test(evidence);
 

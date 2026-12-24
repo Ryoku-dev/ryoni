@@ -11,6 +11,10 @@ const file = join(learningHome, "state.json");
 /** One chat or bot thread. `seen` is the last message each review has read, so the counters live in the chat itself. */
 export interface Reviewed {
   seen: { memory?: string; skill?: string };
+  /** The last message a review read and found nothing in. The next one reads up to here once more. */
+  looked?: string;
+  /** Idle reviews that failed since one worked. */
+  tries?: number;
   /** How many were unread when a review last failed. The next try waits for as many again. */
   failed?: { memory: number; skill: number };
   /** Hashes of what the owner typed. A message another agent sent into the chat is not among them. */

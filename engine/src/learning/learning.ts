@@ -8,12 +8,13 @@ import { findOmpChat } from "../chat/saved-chats";
 import { composeTranscript, transcriptEntry } from "../chat/transcript";
 import { readChat } from "../harness/chat-file";
 import { chatHarness, harnessOf } from "../harness/chat-state";
+import { limitEnds } from "../harness/process";
 import { OmpError } from "../harness/omp/client";
 import { projectNotes, readNotes, saveNotes } from "../shared-memory";
 import { applyOps, shelf, shelfInput } from "./apply";
-import { counts, digest, turnsOf, typedIn, unread, type Turn } from "./digest";
-import { askedToRemember } from "./ground";
-import { undoLine, undoneLines, type Place, type Source } from "./notes";
+import { counts, digest, turnsOf, typedIn, typedPart, unread, type Turn } from "./digest";
+import { askedToRemember, hasSecret, sameNote, toRemember } from "./ground";
+import { changeLine, linesOf, readPlace, undoLine, undoneLines, type Place, type Source } from "./notes";
 import { askModel, type Choice } from "./review";
 import { archiveUnused, learnedSkills, skillAction, skillsFor, undoSkill, type SkillAt } from "./skills";
 import { keepOwn, noteHeard, reviewed, saveState, state } from "./state";
@@ -38,6 +39,8 @@ let running: { key: string; source: Source; provider: string; abort: AbortContro
 let quietFrom = 0, timer: ReturnType<typeof setTimeout> | undefined, closed = false;
 // The last words typed, for a save that comes before the chat file has them.
 const latest = new Map<string, string>(), askedAt = new Map<string, number>();
+// "Remember that ..." in the owner's words, until the turn it came with has ended.
+const owed = new Map<string, { note: string; at: number }>();
 /** When the owner last asked here to remember something. */
 export const lastAsk = (key: string) => askedAt.get(key);
 
@@ -70,9 +73,9 @@ async function subject(key: string, typed?: string): Promise<Subject | undefined
 
 /** Which reviews are due, counted in the conversation itself so that a restart loses nothing. */
 function due(key: string, { turns, scopes }: Subject, idle = false) {
-  const { seen, failed, compacted } = reviewed(key);
-  const messages = counts(unread(turns, seen.memory)).messages, tools = scopes.length ? counts(unread(turns, seen.skill)).tools : 0;
-  return { messages, tools, memory: messages - (failed?.memory ?? 0) >= pace.messages || idle && messages >= pace.idleMessages || !!compacted && messages > 0,
+  const { seen, failed, compacted, looked } = reviewed(key);
+  const left = counts(unread(turns, seen.memory)).messages, messages = looked ? counts(unread(turns, looked)).messages : left, tools = scopes.length ? counts(unread(turns, seen.skill)).tools : 0;
+  return { left, messages, tools, memory: messages - (failed?.memory ?? 0) >= pace.messages || idle && messages >= pace.idleMessages || !!compacted && messages > 0,
     skill: tools - (failed?.skill ?? 0) >= pace.tools };
 }
 
@@ -83,11 +86,26 @@ export function heard(key: string, text: string, provider?: string) {
   latest.set(key, text);
   if (latest.size > 50) latest.delete(latest.keys().next().value!);
   if (askedToRemember([text])) askedAt.set(key, Date.now());
+  const note = toRemember(typedPart(text));
+  if (note && !hasSecret(note) && !note.includes("•")) owed.set(key, { note, at: Date.now() });
   if (key.startsWith("chat|")) noteHeard(key, text);
   const row = reviewed(key);
   row.idleAt = undefined;
   if (running && (running.key === key || running.provider === (provider ?? row.model?.provider))) running.abort.abort("later");
   void saveState();
+}
+
+/** The owner said "remember that ..." and nothing was saved in that turn, so their own words are. No model decides this. */
+async function keepOwed(key: string, { source, places }: Subject) {
+  const ask = owed.get(key);
+  if (!ask) return;
+  owed.delete(key);
+  const here = (item: LearnedItem) => source.chatId ? item.chatId === source.chatId : item.threadId === source.threadId;
+  if (state.items.some(item => here(item) && item.kind === "memory" && item.action !== "remove" && item.at >= ask.at)) return;
+  const about = /\b(?:i|i'm|my|me|we|we're|our|us|ich|wir|mein\w*|unser\w*)\b/i.test(ask.note) ? "you" : "chat";
+  const place = places.find(row => row.store === "bot" || row.store === "project") ?? places.find(row => row.store === about) ?? places[0];
+  for (const row of places) if (row.store !== "journal" && linesOf(await readPlace(row)).some(line => sameNote(line.replace(/^- /, ""), ask.note))) return;
+  await changeLine(place, { action: "add", text: ask.note }, source).catch(error => { state.lastError = error instanceof OmpError ? error.message : "Ryoni could not save what you asked it to remember."; });
 }
 
 /** A turn ended and its answer is on screen. */
@@ -98,6 +116,7 @@ export async function settled(key: string, model?: Choice) {
   row.at = Date.now();
   if (choice) row.model = { provider: choice.provider, id: choice.id };
   const now = await subject(key);
+  if (now) await keepOwed(key, now);
   if (!now || now.failed || state.chats[key] !== row) return;
   const next = due(key, now);
   row.idleAt = next.messages >= pace.idleMessages ? Date.now() + pace.idle : undefined;
@@ -112,7 +131,7 @@ export function compacted(key: string) { if (state.on && state.chats[key]) state
 export async function newTopic(key: string) {
   if (!state.on || !host || !state.chats[key]) return;
   const now = await subject(key);
-  if (now && !now.failed && due(key, now).messages) wait(key, { turns: now.turns });
+  if (now && !now.failed && due(key, now).left) wait(key, { turns: now.turns });
 }
 
 function wait(key: string, job: Waiting = {}) {
@@ -152,7 +171,7 @@ async function review(key: string, job: Waiting) {
     const ready = due(key, now, !!row.idleAt && row.idleAt <= Date.now());
     tried = ready;
     const all = !!job.now || !!job.turns;
-    const want = { memory: ready.memory || all && ready.messages > 0, skill: ready.skill || all && ready.tools > 0 };
+    const want = { memory: ready.memory || all && ready.left > 0, skill: ready.skill || all && ready.tools > 0 };
     if (!want.memory && !want.skill) return;
     Object.assign(running, { source: now.source, provider: now.choice.provider });
     const turns = [want.memory && unread(now.turns, row.seen.memory), want.skill && unread(now.turns, row.seen.skill)].filter(list => !!list)
@@ -170,18 +189,27 @@ async function review(key: string, job: Waiting) {
     abort.signal.throwIfAborted();
     // The chat was deleted, or learning was turned off, while the model was thinking.
     if (!state.on || state.chats[key] !== row) return;
-    const { dropped } = await applyOps(want.memory ? ops : { ...ops, memory: ops.memory.filter(op => op.store === "journal") }, { digest: read, shelves, source: now.source,
+    const { saved, dropped } = await applyOps(want.memory ? ops : { ...ops, memory: ops.memory.filter(op => op.store === "journal") }, { digest: read, shelves, source: now.source,
       scopes: want.skill ? now.scopes : [], ownerFolders: await host!.skillFolders().catch(() => []) });
     reviewer.last = { dropped };
     const end = turns.at(-1)?.ids.at(-1);
-    if (want.memory) { row.seen.memory = end; row.compacted = row.idleAt = undefined; }
+    if (want.memory) {
+      // Weak models miss a plain fact now and then. What a review found nothing in is read once more, by the next one.
+      const empty = !saved.some(item => item.kind === "memory");
+      if (!empty) row.seen.memory = end; else if (row.looked) row.seen.memory = row.looked;
+      row.looked = empty && end !== row.seen.memory ? end : undefined;
+      row.compacted = row.idleAt = row.tries = undefined;
+    }
     if (want.skill) row.seen.skill = end;
     row.failed = state.lastError = undefined;
   } catch (error) {
     // Put off for the owner's own message. The counters did not move, so nothing is lost.
     if (abort.signal.aborted) { if (abort.signal.reason === "later" && !queue.has(key)) queue.set(key, job); return; }
     row.failed = { memory: tried.messages, skill: tried.tools };
-    row.idleAt = row.compacted = undefined;
+    row.compacted = undefined;
+    // Nobody may write here again, so an idle chat is tried a few more times: when the limit is over, or after the same pause.
+    row.tries = (row.tries ?? 0) + 1;
+    row.idleAt = row.tries < 4 && tried.messages >= pace.idleMessages ? Math.max(Date.now() + pace.idle, limitEnds(String((error as Error)?.message)) ?? 0) : undefined;
     state.lastError = error instanceof OmpError ? error.message : "The last review did not finish in time.";
   } finally {
     running = undefined;
@@ -207,8 +235,8 @@ export function forget(gone: (key: string) => boolean) {
   const keyOf = (item: LearnedItem) => item.chatId ? chatKey(item.chatId) : botKey(item.botId ?? "", item.threadId ?? "");
   const before = state.items.length;
   state.items = state.items.filter(item => !gone(keyOf(item)));
-  const keys = [...new Set([...Object.keys(state.chats), ...queue.keys(), ...latest.keys()])].filter(gone);
-  for (const key of keys) { delete state.chats[key]; queue.delete(key); latest.delete(key); askedAt.delete(key); }
+  const keys = [...new Set([...Object.keys(state.chats), ...queue.keys(), ...latest.keys(), ...owed.keys()])].filter(gone);
+  for (const key of keys) { delete state.chats[key]; queue.delete(key); latest.delete(key); askedAt.delete(key); owed.delete(key); }
   if (running && gone(running.key)) running.abort.abort("gone");
   if (keys.length || before !== state.items.length) void saveState();
 }
@@ -284,7 +312,7 @@ export async function learningRequest(request: LearningRequest): Promise<Learnin
         const key = chatKey(String(request.chatId)), now = await subject(key);
         if (!now) throw new OmpError("Ryoni does not learn from this chat.");
         const ready = due(key, now);
-        if (!ready.messages && !ready.tools) throw new OmpError("There is nothing new to learn from in this chat.");
+        if (!ready.left && !ready.tools) throw new OmpError("There is nothing new to learn from in this chat.");
         wait(key, { now: true });
         return learningState();
       }
