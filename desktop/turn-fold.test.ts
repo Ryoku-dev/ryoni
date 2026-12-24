@@ -28,6 +28,8 @@ test("a file the turn wrote folds into its step group and is counted with it", (
   assert.ok(group && "worked" in group);
   assert.ok(!rows.some(item => "activity" in item && item.activity.some(step => step.id === "w")), "the write does not sit after the group");
   assert.match(labelsForActivity(group.worked.flatMap(item => "message" in item ? item.message.activity ?? [] : [])), /Edited 1 file/);
+  const answer = rows.at(-1)!;
+  assert.deepEqual("message" in answer && answer.message.made, ["/work/notes.md"], "the answer still knows which file it may link");
 });
 
 test("Retry sends the unanswered message again, and goes on when part of the work is there", () => {
@@ -200,6 +202,8 @@ test("the turn header counts the steps that failed", () => {
   if (!("worked" in worked)) return;
   assert.equal(worked.failed, 1);
   assert.equal(worked.ms, 10_000);
+  const held = foldTurns([row("ask", "user", 1_000, { waited: 8_000 }), ...rows.slice(1)])[1];
+  assert.equal("worked" in held && held.ms, 2_000, "a wait for a limit is not work");
 });
 
 test("a running step reads in the present tense and a finished one in the past", () => {

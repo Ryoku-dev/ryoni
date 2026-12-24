@@ -1,5 +1,5 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
-import { statSync } from "node:fs";
+import { readdirSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { record } from "../adapter";
 
@@ -121,6 +121,16 @@ export function repeatKey(name: string, args: Record<string, unknown>, cwd = "."
 
 const again = "\n\n[Ryoni: this ran earlier in this turn and gave that answer. Nothing ran again.]";
 
+/** Models read "." to look around. The tool fails on a folder, and that failure stood in red above a good answer. */
+function folderListing(path: unknown, cwd: string): ToolResult | undefined {
+  if (typeof path !== "string") return;
+  try {
+    const names = readdirSync(resolve(cwd, path.replace(/^@/, "")), { withFileTypes: true }).map(item => item.name + (item.isDirectory() ? "/" : "")).sort();
+    const more = names.length > 200 ? `\n(${names.length - 200} more)` : "";
+    return { content: [{ type: "text", text: `${path} is a folder. It holds:\n${names.slice(0, 200).join("\n") || "(nothing)"}${more}` }], details: undefined };
+  } catch { return; }
+}
+
 /** Repeats of the same command or file read in one turn come back as the earlier answer, with a note. */
 export function repeatsOnce(tools: ToolDefinition[], seen: Map<string, ToolResult>, cwd: string): ToolDefinition[] {
   return tools.map(tool => {
@@ -130,7 +140,7 @@ export function repeatsOnce(tools: ToolDefinition[], seen: Map<string, ToolResul
       const key = repeatKey(tool.name, record(params), cwd);
       const earlier = key ? seen.get(key) : undefined;
       if (earlier) return { ...earlier, content: [...earlier.content, { type: "text", text: again }] };
-      const result = await ran(id, params, signal, onUpdate, ctx);
+      const result = tool.name === "read" && folderListing(record(params).path, cwd) || await ran(id, params, signal, onUpdate, ctx);
       if (key) seen.set(key, result);
       return result;
     };

@@ -14,7 +14,7 @@ import { ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
 import { CopyControl, MessageCode } from "./message-code";
 import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
-import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow } from "../../lib/turn-fold";
+import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow, madeFiles } from "../../lib/turn-fold";
 import { citedSources, citesIn, isTurnPage, linksOwnAnswer, readSources, unreadOutlets } from "../../lib/answer-sources";
 import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, reportsAnAction, stepPath, titleOnly, toolPhrase, waitingPhrase } from "../../lib/tool-phrase";
 import { providerName } from "../../model";
@@ -533,10 +533,6 @@ function ChatMedia({ src, alt }: { src?: string; alt?: string }) {
   return <AnswerMedia src={src} alt={alt} />;
 }
 
-/** The files this turn wrote, by the name a reply calls them. */
-const madeFiles = (rows: readonly OmpActivity[]) => rows.flatMap(row =>
-  (row.name === "write" || row.name === "edit") && row.state === "complete" && row.resultFile?.includes(".") ? [row.resultFile] : []);
-
 type TextNode = { type: string; value?: string; url?: string; children?: TextNode[] };
 /** A reply that names a file it made links it, also when the model wrote the name plain or bold. */
 const linkMade = (files: readonly string[]) => () => (tree: TextNode) => {
@@ -688,7 +684,7 @@ function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }:
 
 export function OmpSavedResponse({ message, chatId }: { message: OmpTranscriptMessage; chatId: string }) {
   if (!message.sequence) return <><OmpActivityGroup items={message.activity} chatId={chatId} />
-    {message.text && <OmpAnswerBody text={message.text} sources={message.sources ?? savedSources(message.activity)} made={madeFiles(message.activity ?? [])} />}</>;
+    {message.text && <OmpAnswerBody text={message.text} sources={message.sources ?? savedSources(message.activity)} made={message.made ?? madeFiles(message.activity ?? [])} />}</>;
   const ordered = message.sequence.flatMap<Exclude<OmpOutputPart, { kind: "prompt" }>>((part, index) => {
     if (part.kind === "text") return [{ id: `${message.id}:text:${index}`, ...part }];
     const activity = message.activity?.find(row => row.id === part.id);

@@ -705,6 +705,26 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   await chat.client.close();
 });
 
+test("a wait for a limit is kept with the message it held up, and reading a folder lists it", async t => {
+  const { composeTranscript, transcriptEntry } = await import("./src/chat/transcript");
+  const { goalWaits } = await import("./src/harness/goal"), waits = goalWaits.limits;
+  goalWaits.limits = [40]; t.after(() => { goalWaits.limits = waits; });
+  const chat = await goalChat("limit-waited"), turn = chat.client.turn("Rename the photos");
+  await waitFor(() => chat.harness.told.length);
+  chat.harness.events.end({ error: "429 rate limit, try again in 0.02s" });
+  await waitFor(() => chat.harness.told.length === 2);
+  chat.harness.say("Renamed."); await chat.end(); await turn; await chat.client.close();
+  const [asked] = composeTranscript((await chat.entries()).flatMap((entry, at) => transcriptEntry(entry, "c", at) ?? []));
+  assert.ok(asked.role === "user" && asked.waited! >= 30 && asked.waited! < 5000, String(asked.waited));
+
+  const { repeatsOnce } = await import("./src/harness/ryoni/pace");
+  const [read] = repeatsOnce([{ name: "read", execute: async () => { throw new Error("EISDIR: illegal operation on a directory, read"); } } as never], new Map(), root);
+  await writeFile(join(root, "listed.md"), "Hi.");
+  const listing = await read.execute("1", { path: "." } as never, undefined, undefined, {} as never);
+  assert.match((listing.content[0] as { text: string }).text, /is a folder[\s\S]*^listed\.md$/m);
+  await assert.rejects(read.execute("2", { path: "listed.md" } as never, undefined, undefined, {} as never), /EISDIR/, "a file is read as before");
+});
+
 test("a guessed end is looked at again within minutes, by another chat's answer or by Try now, and a told time is kept", async t => {
   const { goalWaits } = await import("./src/harness/goal"), waits = goalWaits.limits;
   t.after(() => { goalWaits.limits = waits; });

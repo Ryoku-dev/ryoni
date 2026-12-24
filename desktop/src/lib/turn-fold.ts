@@ -7,6 +7,10 @@ export type WorkedRow = { key: string; worked: TimelineRow[]; ms: number; failed
 /** Several identical steps in a row, shown as one line that opens back into them. */
 export type RepeatRow = { key: string; tool: OmpActivity; items: OmpActivity[]; failed: number; cancelled: number; action: string };
 
+/** The files a turn wrote, which its reply may name. */
+export const madeFiles = (rows: readonly OmpActivity[]) => rows.flatMap(row =>
+  (row.name === "write" || row.name === "edit") && row.state === "complete" && row.resultFile?.includes(".") ? [row.resultFile] : []);
+
 /** Results the user came for, and anything that went wrong, stay on screen. */
 export const shows = (row: OmpActivity): boolean => row.name === "ryoni_show" || row.name === "ryoni_secret"
   || !!(row.shown || (row.resultFile && row.name !== "write" && row.name !== "edit") || row.images?.length || row.sources?.length || row.picks?.length || row.gallery?.length || row.page || row.children?.some(stays));
@@ -165,7 +169,7 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
   const [asked, ...rest] = turn, last = rest.at(-1);
   if (!last || !("message" in asked) || asked.message.role !== "user" || !("message" in last) || !last.message.text) return turn;
   const { sequence, activity, ...answer } = last.message;
-  const ms = (last.message.endedAt ?? answer.at) - asked.message.at;
+  const ms = (last.message.endedAt ?? answer.at) - asked.message.at - (asked.message.waited ?? 0);
   if (!(ms > 0) || sequence?.at(-1)?.kind === "activity") return turn;
   const steps = rest.slice(0, -1);
   const final = sequence?.at(-1);
@@ -175,7 +179,8 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
   } else if (activity?.length) steps.push({ key: `${last.key}:before`, activity });
   // The answer leaves its steps behind here, so it carries the pages they read: without them every web link in it
   // would read as one the turn never opened.
-  const sources = citedSources(rest.flatMap(row => "activity" in row ? row.activity : "message" in row ? row.message.activity ?? [] : []));
+  const did = rest.flatMap(row => "activity" in row ? row.activity : "message" in row ? row.message.activity ?? [] : []);
+  const sources = citedSources(did), made = madeFiles(did);
   const kept: OmpActivity[] = [];
   const worked = steps.flatMap((row): TimelineRow[] => {
     const items = "activity" in row ? row.activity : "message" in row ? row.message.activity : undefined;
@@ -193,7 +198,7 @@ function foldTurn(turn: TimelineRow[]): (TimelineRow | WorkedRow)[] {
   const failed = kept.reduce((total, row) => total + (row.state === "error" ? Number(failures(row))
     : row.children?.filter(failures).length ?? 0), 0);
   return [asked, { key: `${asked.key}:worked`, worked, ms, failed, browserRows },
-    ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: { ...answer, sources } }];
+    ...(kept.length ? [{ key: `${asked.key}:kept`, activity: kept }] : []), { key: last.key, message: { ...answer, sources, ...(made.length && { made }) } }];
 }
 
 /**

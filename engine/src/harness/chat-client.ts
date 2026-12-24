@@ -79,7 +79,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, goalOffered = false, goalKnown = false, unread = false, finishing = Promise.resolve();
   let settle = () => {};
   // The owner's message being answered, and the wait for a limit it met.
-  let owed: { said: string; images: ChatImageBlock[] } | undefined, limit: { since: number; tries: number; timer?: ReturnType<typeof setTimeout> } | undefined;
+  let owed: { said: string; images: ChatImageBlock[] } | undefined, limit: { since: number; from: number; tries: number; timer?: ReturnType<typeof setTimeout> } | undefined;
   let guessed = false;
   const closed = new Promise<void>(resolve => { settle = resolve; });
 
@@ -224,7 +224,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const end = limitGuessed(error) ? now + guessWait(tries) : limitEnds(error, now);
     if (!options.goal || !owed || !end || end > since + longestWait) return false;
     const at = limitGuessed(error) ? end : Math.max(end, now + goalWaits.limits[Math.min(tries, goalWaits.limits.length - 1)]);
-    limit = { since, tries: tries + 1, timer: setTimeout(retryNow, at - now) };
+    limit = { since, from: now, tries: tries + 1, timer: setTimeout(retryNow, at - now) };
     emit({ type: "notice", message: "Waiting for the model", retryAt: at, limit: readableFailure(name, error) });
     return true;
   }
@@ -234,6 +234,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     if (!limit?.timer) { if (goals.value?.retryAt) goOn(); return; }
     clearTimeout(limit.timer);
     limit.timer = undefined;
+    const ms = Date.now() - limit.from;
+    save(() => writer.append("custom", { customType: "ryoni-waited", data: { ms } }));
     emit({ type: "notice" });
     deliver("", [], "limit").catch(failure => events.end({ error: failure instanceof Error ? failure.message : undefined }));
   }
