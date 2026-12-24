@@ -915,6 +915,15 @@ test("saving a file that runs by itself later is the owner's press", () => {
   for (const keys of ["tab", "enter"]) assert.ok(step(`key ${keys}`, listing, undefined, { focused: inline })?.hand, keys);
   assert.equal(step("key escape", listing, undefined, { focused: inline }), undefined);
 
+  // Dolphin does not list that field, so what was typed says it
+  const unlisted = at("Documents — Dolphin", [item("notes.md")], "org.kde.dolphin");
+  for (const typed of [".zshrc", "config.fish", "clock.desktop"]) {
+    for (const keys of ["enter", "tab"]) assert.ok(step(`key ${keys}`, unlisted, undefined, { typed })?.hand, `${typed} ${keys}`);
+    assert.ok(step("click e7", unlisted, unlisted.controls[0], { typed })?.hand, typed);
+    assert.equal(step("key escape", unlisted, undefined, { typed })?.hand, undefined, typed);
+  }
+  for (const typed of ["b.md", undefined]) { assert.equal(step("key tab", unlisted, undefined, { typed })?.hand, undefined); assert.equal(step("click e7", unlisted, unlisted.controls[0], { typed })?.hand, undefined); }
+
   // the lists of what starts at login, and the switch for it in an app
   for (const title of ["Autostart — System Settings", "Startup Applications", "Add Startup Program"]) for (const name of ["Add…", "Add", "Save"]) assert.ok(step("click e5", at(title, [], "org.kde.systemsettings"), button("e5", name))?.hand, `${title} ${name}`);
   assert.equal(step("click e5", at("Startup Applications", [], "gnome-tweaks"), button("e5", "Close")), undefined);

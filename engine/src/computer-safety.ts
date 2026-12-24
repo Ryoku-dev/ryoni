@@ -477,7 +477,9 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const list = !web && !shell && !files && !now.look.controls.some(c => c.states?.includes("multi-line")) && (startList.test(front?.title ?? "") || /tweak/i.test(front?.app ?? "") && now.look.controls.some(c => startList.test(c.name ?? "") && (c.role === "heading" || c.states?.includes("selected")))) ? "what starts at login" : undefined;
   // a name written in the list itself is taken by whatever is pressed next
   const naming = !asked && (files || codeApp.test(front?.app ?? "")) ? now.look.controls.find(c => names(c) && !/\//.test(c.value ?? "") && goes(c)) : undefined;
-  const placed = shell || web && !asked || reading ? undefined : list ?? (files ? open : undefined) ?? outer.map(goes).find(Boolean) ?? (asked && now.typed && now.typed.length < 300 && !breaks.test(now.typed) ? startsLater(now.typed) : undefined);
+  // Dolphin does not list the field it renames in, so there the text that was typed is all there is to go by
+  const renamed = files && !asked && !inField && now.typed && !/[\/\n\r]/.test(now.typed) ? startsLater(now.typed) : undefined;
+  const placed = shell || web && !asked || reading ? undefined : list ?? (files ? open : undefined) ?? outer.map(goes).find(Boolean) ?? renamed ?? (asked && now.typed && now.typed.length < 300 && !breaks.test(now.typed) ? startsLater(now.typed) : undefined);
   // of a window that is only a picture any word can be anything, so it counts for a press that saves, or where something is asked
   const seen = shell || listed ? undefined : now.look.controls.map(c => (c.name ?? "").trim().split(/\s+/).length < 4 ? startsLater(c.name) : undefined).find(Boolean), seenAsked = !!seen && now.look.controls.some(c => cancels.test(c.name?.trim() ?? ""));
   const others = () => now.look.controls.filter(row).map(c => startsLater(c.name)).find(Boolean);
@@ -538,7 +540,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (/^ctrl\+(?:shift\+)?l$/.test(keys) && /kate|kwrite|gedit|xed|pluma|texteditor/i.test(front?.app ?? "") && (open ?? others())) return hand(`Press ${step.keys} to save “${short(open ?? others())}”, which can run by itself later,`);
     // the File menu has its Save, and the letter after it is a key like any other
     if (open && !files && (mnemonic.test(keys) || keys === "f10")) return hand(`Press ${step.keys} in ${starts}`);
-    if (placed && (files && (pastes(keys) || /^ctrl\+[cx]$/.test(keys)) && !inField || enters.test(keys) && (inField ? writes(now.focused!) || asked && !searching(now.focused!) : asked && !/button/.test(now.focused?.role ?? "")) || naming && /tab$/.test(keys) || asked && mnemonic.test(keys)) || seenAsked && mnemonic.test(keys)) return hand(`Press ${step.keys} for ${starts}`);
+    if (placed && (files && (pastes(keys) || /^ctrl\+[cx]$/.test(keys)) && !inField || enters.test(keys) && (inField ? writes(now.focused!) || asked && !searching(now.focused!) : asked && !/button/.test(now.focused?.role ?? "")) || renamed && enters.test(keys) || (naming || renamed) && /tab$/.test(keys) || asked && mnemonic.test(keys)) || seenAsked && mnemonic.test(keys)) return hand(`Press ${step.keys} for ${starts}`);
     if (/vim|neovide/i.test(front?.app ?? "") && !shell && enters.test(keys) && (open ?? startsLater(now.typed))) return hand(`Press ${step.keys} for “${short(open ?? startsLater(now.typed))}”, which can run by itself later,`);
     if (devices && /(?:^|\+)(?:enter|space|kp_space)$/.test(keys)) return hand(`Press ${step.keys}, which can send to a device,`);
     // a paste with a line break in it runs, and only what this agent copied is known
@@ -684,7 +686,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // Writing a start file is preparing it. Saving it, or putting one in its place, is the owner's.
   const wanted = (control?.name || label).trim(), saves = [wanted, label].some(text => text.length < 60 && saving.test(text)), more = /…$|\.\.\.$/.test(wanted), kind = control?.role ?? "", takes = !!control && takesText(control);
   if (control && !takes && /button|switch|check|toggle|menu item/.test(kind) && !web && wanted.length < 80 && atLogin.test(wanted)) return hand(`Press “${short(wanted)}”, which makes something start by itself,`, control);
-  if (naming && control !== naming && !backsOut.test(wanted) && !/^menu/.test(kind)) return hand(`Press outside the new name ${starts.slice(0, -1)}`, control);
+  if ((naming && control !== naming || renamed) && !backsOut.test(wanted) && !/^menu/.test(kind)) return hand(`Press outside the new name ${starts.slice(0, -1)}`, control);
   if (!takes && !shell && !web && saves && !more && everything.test(wanted) && others()) return hand(`Press “${short(wanted)}”, also for “${short(others())}”, which can run by itself later,`, control);
   if (later && !takes && (list || !more || files && !open && !/^(?:open|new|create|rename)\b/i.test(wanted)) && (saves && !(list && backsOut.test(wanted))
     || seenAsked && !!control && wanted.split(/\s+/).length < 4 && !looksAbout.test(wanted) && !backsOut.test(wanted)
