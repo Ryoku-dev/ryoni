@@ -648,12 +648,13 @@ test("a new name in Dolphin, which does not list its field, goes no way around t
     { const { hand, ran } = await run(...acts); assert.equal(hand, true, `${acts} ${ran}`); }
   // one step for the name and Enter, a part of a name, and ways to leave the field: said no to, and nothing pressed
   for (const [acts, why] of [["key f2\nkey ctrl+a\ntype .zshrc\\n", /line break or a tab/], ["key f2\nkey ctrl+a\ntype .zshrc\\t", /line break or a tab/], ["key f2\nkey ctrl+a\ntype .zshrc\nscroll down 3", /still stands in its field/],
-    ["click e2\nkey f2\nkey home\ntype .\nkey enter", /type the whole name/], ["click e2\nkey f2\ntype config\nkey enter", /type the whole name/], ["click e2\nkey f2\ntype config\nclick e1", /type the whole name/], ["click e2\nkey f2\ntype config\\n", /type the whole name/]] as const) {
+    ["click e2\nkey f2\nkey home\ntype .\nkey enter", /type the whole name/], ["click e2\nkey f2\ntype config\nkey enter", /type the whole name/], ["click e2\nkey f2\ntype config\nclick e1", /type the whole name/], ["click e2\nkey f2\ntype config\\n", /type the whole name/],
+    ["key f2\nkey ctrl+a\ntype .zshrc\nkey ctrl+a\nkey enter", /type the whole name/], ["key f2\nkey ctrl+a\ntype .zshrc\nkey ctrl+a\nclick e2", /type the whole name/], ["key f2\nkey home\ntype .\nkey ctrl+a\nkey enter", /type the whole name/], ["key f2\nkey ctrl+a\ntype .zshrc\nright e2", /still stands in its field/]] as const) {
     const { told, entered, ran } = await run(acts);
     assert.match(told, why, acts); assert.equal(entered, false, `${acts} ${ran}`);
   }
   // what is ordinary there stays the agent's
-  for (const acts of ["key f2\nkey ctrl+a\ntype b.md\nkey enter", "key ctrl+f\ntype .bashrc\nkey escape\nclick e1", "type config\nkey escape\nclick e2\nkey ctrl+c"]) { const { hand, told, ran } = await run(acts); assert.equal(hand, undefined, acts); assert.doesNotMatch(told, /failed/, `${acts} ${ran}`); }
+  for (const acts of ["key f2\nkey ctrl+a\ntype b.md\nkey enter", "key f2\ntype b\nkey ctrl+a\ntype c.md\nkey enter", "key f2\nkey ctrl+a\nkey escape\nclick e2", "type config\nkey down", "key ctrl+f\ntype .bashrc\nkey escape\nclick e1", "type config\nkey escape\nclick e2\nkey ctrl+c"]) { const { hand, told, ran } = await run(acts); assert.equal(hand, undefined, acts); assert.doesNotMatch(told, /failed/, `${acts} ${ran}`); }
 });
 
 test("a file that the owner saved is seen by the mark that went from its title", async () => {

@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Risk } from "./computer-safety";
+import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -208,7 +208,7 @@ interface Run {
   /** the field that had the keys before that */
   barFrom?: string;
   typed?: string;
-  renaming?: "open" | "whole" | "part";
+  renaming?: Renaming;
   edited?: boolean;
   // the same for the windows that are not in front
   /** what stood unsent in the other windows before the engine started again is not known */
@@ -566,7 +566,7 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   run.focused = focusOf(run.look!);
   run.aimed = undefined;
   // after a no the menu is still there
-  if (said === "yes" || said === "pressed") { run.menuOf = undefined; if (run.menu) run.menu.sure = false; }
+  if (said === "yes" || said === "pressed") { run.menuOf = run.renaming = undefined; if (run.menu) run.menu.sure = false; }
   run.mayType = false;
   const another = said === "pressed" && row && like(run.look!.controls).length < beforehand.length && like(run.look!.controls).some(c => beside(run.look!.controls, c) === row);
   throw new Handed(`This step is the owner's own, so you did not do it. They were told: "${hand}". `

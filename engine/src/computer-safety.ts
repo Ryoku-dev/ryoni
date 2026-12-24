@@ -267,8 +267,8 @@ export interface Moment {
   clip?: string;
   /** the keys were sent to a browser's address bar, which it does not say itself */
   bar?: boolean;
-  /** a file is being renamed in a file manager: nothing was typed yet, the whole name was, or a part of it */
-  renaming?: "open" | "whole" | "part";
+  /** a file is being renamed in a file manager */
+  renaming?: Renaming;
   /** the menu now open belongs to this, which is the owner's to press */
   menuOf?: string;
   /** A menu that the window does not list: Qt's context menus. "maybe" after a button that can have opened one. */
@@ -314,16 +314,19 @@ const endsInSearch = /\bsearch(?: bar| box| field)?$/i;
 // "Search or run a command", "Search commands": Enter there does what the line says
 const commands = /\b(?:commands?|actions?|run|befehle?|commandes?|comandos?)\b/i;
 const seeks = (name = "") => !commands.test(name) && (searches.test(name.trim()) || bar.test(name)) && !riskWord(name);
+/** The old name stands there, also selected ("all"); the whole new one, or a part of it; or a new one that is selected and still there. */
+export type Renaming = "open" | "all" | "whole" | "part" | "selected";
 const rename = /^(?:re-?name|umbenennen|renommer|renombrar|cambiar nombre|rinomina|renomear|mudar nome|(?:naam wijzigen|hernoemen)|zmień nazwę|переимен|byt namn|omdøb|重命名|重新命名|名前.{0,3}変更|이름 바꾸기)/iu;
 export const inFiles = (look: Look) => fileApp.test(look.windows.find(w => w.id === look.window)?.app ?? "");
 /** Where the new name of a file stands after a step, for the file managers that do not list its field. */
-export function renamingAfter(step: Step, look: Look, control: Control | undefined, was: Moment["renaming"]): Moment["renaming"] {
+export function renamingAfter(step: Step, look: Look, control: Control | undefined, was?: Renaming): Renaming | undefined {
   if (!inFiles(look)) return undefined;
-  if (step.do === "click") return rename.test((control?.name || ("at" in step.target ? step.target.label : "") || "").trim()) ? "open" : undefined;
-  if (step.do === "type") return /[\t\n\r]/.test(step.text) ? undefined : was === "open" ? "part" : was;
+  // the button of that name takes it, the line of a menu begins it
+  if (step.do === "click") return /menu|^$/.test(control?.role ?? "") && rename.test((control?.name || ("at" in step.target ? step.target.label : "") || "").trim()) ? "open" : undefined;
+  if (step.do === "type") return /[\t\n\r]/.test(step.text) ? undefined : was === "open" ? "part" : was && was !== "part" ? "whole" : was;
   if (step.do !== "key") return /^(?:wait|hover)$/.test(step.do) ? was : undefined;
   const keys = chord(step.keys);
-  return keys === "f2" ? "open" : enters.test(keys) || /^esc(?:ape)?$/.test(keys) || !was ? undefined : keys === "ctrl+a" ? "whole" : "part";
+  return keys === "f2" ? "open" : enters.test(keys) || /^esc(?:ape)?$/.test(keys) || !was ? undefined : keys === "ctrl+a" ? was === "open" || was === "all" ? "all" : "selected" : "part";
 }
 /** What is typed there looks for something and fills in no form. */
 export const searching = (control: Pick<Control, "name" | "role">) => control.role === "search box" || seeks(control.name) || endsInSearch.test(control.name?.trim() ?? "") && !riskWord(control.name);
@@ -495,7 +498,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const last = asked || !(inName || unlisted) ? "" : (now.typed ?? "").trim().split(breaks).pop()!, stands = inName ? now.focused!.value?.trim() ?? "" : "";
   const renamed = last && !last.includes("/") ? [last, last + stands, stands + last].map(startsLater).find(Boolean) : undefined;
   // of a name that was changed in part nobody knows the whole
-  const blind = !asked && unlisted && now.renaming === "part" && { refuse: "This app does not say what the new name is now. Press ctrl+a and type the whole name, then press enter, or leave it with escape." };
+  const blind = !asked && unlisted && (now.renaming === "part" || now.renaming === "selected") && { refuse: "This app does not say what the new name is now. Press ctrl+a and type the whole name, then press enter, or leave it with escape." };
   const editsName = /^(?:(?:shift\+)?.|escape|(?:(?:ctrl|shift)\+)*(?:left|right|home|end|backspace|delete)|ctrl\+[az])$/iu;
   const placed = shell || web && !asked || reading ? undefined : list ?? (files ? open : undefined) ?? outer.map(goes).find(Boolean) ?? renamed ?? (asked && now.typed && now.typed.length < 300 && !breaks.test(now.typed) ? startsLater(now.typed) : undefined);
   // of a window that is only a picture any word can be anything, so it counts for a press that saves, or where something is asked
@@ -515,7 +518,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     return boxes || cardNumber(text) || pieces.some(cardNumber) || !set && cardNumber(`${now.focused?.value?.trim() ?? ""}${text.trim()}`);
   };
   // leaving the field takes the name as well
-  if (/^(?:window|open|scroll|drag)$/.test(step.do) && (blind || renamed && now.renaming)) return blind || { refuse: `The new name “${short(last)}” still stands in its field, and that would take it. Leave it with escape, or press enter, which is the owner's to do.` };
+  if ((/^(?:window|open|scroll|drag|focus)$/.test(step.do) || step.do === "click" && step.button && step.button !== "left") && (blind || renamed && now.renaming)) return blind || { refuse: `The new name “${short(last)}” still stands in its field, and that would take it. Leave it with escape, or press enter, which is the owner's to do.` };
   if (step.do === "type" || step.do === "set") {
     const into = step.do === "set" ? control : now.focused;
     // typed, these are Backspace and Delete, and take away what the owner was shown
@@ -536,7 +539,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if ((page || inTerminal) && (step.text.slice(step.text.trimEnd().length).match(/[\n\r]/g)?.length ?? 0) > 1) return { refuse: "End with one line break at most: each one can press something." };
     if (!inTerminal && now.focused && !now.focused.states?.includes("multi-line") && !undoes.test(front?.app ?? "") && /[\n\r][^]*[\n\r]/.test(step.text)) return { refuse: "That field has one line, and each line break presses something. Type one line, then look." };
     // a tab leaves the field, and a space after it presses what comes next
-    const pressed = breaks.test(step.text) || files && step.text.includes("\t") ? risk({ do: "key", keys: breaks.test(step.text) ? "enter" : "tab" }, { ...now, typed, renaming: now.renaming === "open" ? "part" : now.renaming, line: now.line === undefined ? undefined : now.line + step.text, edited: line.edited, focused: /\t[^]*[\n\r]/.test(step.text) && !inTerminal && !(undoes.test(front?.app ?? "") && /table|cell|sheet/.test(now.focused?.role ?? "")) ? undefined : now.focused })
+    const pressed = breaks.test(step.text) || files && step.text.includes("\t") ? risk({ do: "key", keys: breaks.test(step.text) ? "enter" : "tab" }, { ...now, typed, renaming: now.renaming === "open" ? "part" : now.renaming === "selected" ? "whole" : now.renaming, line: now.line === undefined ? undefined : now.line + step.text, edited: line.edited, focused: /\t[^]*[\n\r]/.test(step.text) && !inTerminal && !(undoes.test(front?.app ?? "") && /table|cell|sheet/.test(now.focused?.role ?? "")) ? undefined : now.focused })
       : /\t.* /.test(step.text) ? risk({ do: "key", keys: "space" }, { ...now, typed, focused: undefined }) : undefined;
     // the owner cannot press half of a step
     if (pressed?.hand) return { refuse: `A line break or a tab in that text presses something that is the owner's to press (${pressed.hand}). Type the text without it, then write the key as a line of its own. For a text of several lines use set, or paste it.` };
@@ -561,7 +564,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
     if (/^ctrl\+(?:shift\+)?l$/.test(keys) && /kate|kwrite|gedit|xed|pluma|texteditor/i.test(front?.app ?? "") && (open ?? others())) return hand(`Press ${step.keys} to save “${short(open ?? others())}”, which can run by itself later,`);
     // the File menu has its Save, and the letter after it is a key like any other
     if (open && !files && (mnemonic.test(keys) || keys === "f10")) return hand(`Press ${step.keys} in ${starts}`);
-    if (placed && (files && (pastes(keys) || /^ctrl\+[cx]$/.test(keys)) && !inField || enters.test(keys) && (inField ? writes(now.focused!) || asked && !searching(now.focused!) : asked && !/button/.test(now.focused?.role ?? "")) || renamed && !editsName.test(keys) && !(keys === "f2" && !now.renaming) || naming && /tab$/.test(keys) || asked && mnemonic.test(keys)) || seenAsked && mnemonic.test(keys)) return hand(`Press ${step.keys} for ${starts}`);
+    if (placed && (files && (pastes(keys) || /^ctrl\+[cx]$/.test(keys)) && !inField || enters.test(keys) && (inField ? writes(now.focused!) || asked && !searching(now.focused!) : asked && !/button/.test(now.focused?.role ?? "")) || renamed && (now.renaming ? !editsName.test(keys) : /tab$/.test(keys) || enters.test(keys)) || naming && /tab$/.test(keys) || asked && mnemonic.test(keys)) || seenAsked && mnemonic.test(keys)) return hand(`Press ${step.keys} for ${starts}`);
     if (/vim|neovide/i.test(front?.app ?? "") && !shell && enters.test(keys) && (open ?? startsLater(now.typed))) return hand(`Press ${step.keys} for “${short(open ?? startsLater(now.typed))}”, which can run by itself later,`);
     if (devices && /(?:^|\+)(?:enter|space|kp_space)$/.test(keys)) return hand(`Press ${step.keys}, which can send to a device,`);
     // a paste with a line break in it runs, and only what this agent copied is known
