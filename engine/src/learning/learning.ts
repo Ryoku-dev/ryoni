@@ -139,7 +139,7 @@ async function review(key: string, job: Waiting) {
   let tried = { messages: 0, tools: 0 };
   try {
     const now = await subject(key);
-    if (!now?.choice || now.failed && !job.turns) return;
+    if (!now?.choice || now.failed && !job.turns && !job.now) return;
     if (job.turns) now.turns = job.turns;
     const ready = due(key, now, !!row.idleAt && row.idleAt <= Date.now());
     tried = ready;

@@ -45,7 +45,7 @@ export function reviewPrompt({ want, stores, notes, skills, undone }: ReviewInpu
     want.skill && [
       "Skills. A skill is a reusable procedure for a kind of task, not a story about this one. Write one only when the owner corrected how work is done, or a procedure of several steps ended in success and will be needed again.",
       "Update a learned skill that covers the task before you create another. Never write one about a setup problem, a broken tool, an attempt that failed or an ordinary edit.",
-      "name: lowercase words with hyphens for the kind of task, such as release-notes. description: one line under 100 characters that says when to use it. body: numbered steps first with the commands that really ran, then pitfalls, each as a rule and its reason. No dates, no file contents, no mention of this conversation.",
+      "name: lowercase words with hyphens for the kind of task, such as release-notes. description: one line under 100 characters that says when to use it. body: numbered steps first with the commands that really ran, then pitfalls, each as a rule and its reason. Write <version>, <file> or the like where the next task will differ. No dates, no file contents, no mention of this conversation. An order of steps belongs in a skill, never in a note as well.",
       `scope: ${stores.includes("project") ? "project when it only fits this project, code when it fits any project" : "chat"}. evidence: the owner's exact words, or the exact command of an (ok) tool line.`,
     ].join("\n"),
     notes.map(({ store, lines, full }) => lines.length ? `Saved in ${store}${full ? " (nearly full: merge your numbered lines with replace and remove before you add)" : ""}:\n${lines.map(line => line.ref ? `[${line.ref}] ${line.text}` : line.text).join("\n")}` : "").filter(Boolean).join("\n\n"),
@@ -102,7 +102,7 @@ export async function askModel(choice: Choice, input: (window: number) => Review
     if (event.type === "text_delta") answer = (answer + event.delta).slice(0, 60_000);
     else if (event.type === "toolcall_end" && event.toolCall.name === "save_learning") calls.push(event.toolCall.arguments);
     else if (event.type === "done") await usage(choice, event.message);
-    else if (event.type === "error") throw new OmpError(maskSecrets(event.error.errorMessage || "The model did not answer.").slice(0, 200));
+    else if (event.type === "error") throw new OmpError(plainError(event.error.errorMessage));
   }
   signal.throwIfAborted();
   const ops = readOps(calls, answer);
@@ -110,6 +110,8 @@ export async function askModel(choice: Choice, input: (window: number) => Review
   return ops;
 }
 export const smallest = 16_000;
+/** A provider wraps its sentence in JSON. Settings shows only the sentence. */
+const plainError = (text = "") => maskSecrets(/"message"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(text)?.[1] || text || "The model did not answer.").slice(0, 200);
 
 /** Settings › Usage reads this file like any other session. The chat's own file stays as the owner left it. */
 async function usage(choice: Choice, message: { model: string; responseModel?: string; usage: unknown }) {

@@ -20,7 +20,7 @@ export function memoryTool(getChat: () => ChatAt): HostTool {
   const chat = isChat(getChat()), own = chat ? "chat" : "project";
   return {
     name: "ryoni_memory", label: "Shared memory", loadMode: "essential",
-    description: `Read, add or remove notes that ${chat ? "later chats see at their start" : "every harness in Ryoni sees at the start of a chat"}. A note is saved at once and the user can undo it. Keep it to one sentence in the user's own words. Use scope ${chat ? "chat for a lasting fact that is not about the user" : "project for facts about this project"} and everywhere for the user's own preferences.`,
+    description: `Read, add or remove notes that ${chat ? "later chats see at their start" : "every harness in Ryoni sees at the start of a chat"}. A note is one sentence in the user's own words, saved at once. Use scope ${chat ? "chat for a lasting fact that is not about the user" : "project for facts about this project"} and everywhere for the user's own preferences.`,
     parameters: { type: "object", additionalProperties: false, required: ["action"], properties: {
       action: { type: "string", enum: ["read", "remember", "forget"] }, scope: { type: "string", enum: [own, "everywhere"], description: `${chat ? "everywhere" : own} by default` },
       note: { type: "string", maxLength: 600, description: "The note to add, or the exact note to remove" } } },

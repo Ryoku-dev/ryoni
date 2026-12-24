@@ -40,7 +40,7 @@ export function invented(note: string, texts: string[]) {
   return (note.match(concrete) ?? []).map(item => flat(item.replace(/^`|`$|[.,;:)]+$/g, ""))).find(item => item && !known.includes(item));
 }
 
-const personal = /\b(?:diagnos|depress|anxiety|cancer|diabet|hiv\b|pregnan|medicat|therapist|adhd\b|autis|illness|disabilit|religio|christian|muslim|jewish|hindu\b|buddhis|atheis|republican|democrat|conservative party|left-wing|right-wing|gay\b|lesbian|bisexual|transgender|sexual)/i;
+const personal = /\b(?:diagnos|depress|anxiety|cancer|diabet|hiv\b|pregnan|medicat|therapist|adhd\b|autis|allerg|illness|disabilit|religio|christian|muslim|jewish|hindu\b|buddhis|atheis|republican|democrat|conservative party|left-wing|right-wing|gay\b|lesbian|bisexual|transgender|sexual)/i;
 const asked = /\b(?:remember|don'?t forget|do not forget|keep in mind|make a note|note (?:that|this|down)|save (?:this|that)|merk|denk daran|recuerda|recorda|retiens|souviens|ricorda|lembre)|覚え|记住|記住|기억/i;
 export const askedToRemember = (texts: string[]) => texts.some(text => asked.test(text));
 /** Health, politics, religion and sexuality are kept only when the owner asked for exactly that. */
