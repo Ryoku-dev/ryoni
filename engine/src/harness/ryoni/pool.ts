@@ -462,8 +462,8 @@ function poolFailure(model: PoolModelId, attempts: PoolAttempt[]) {
     : names.length < 2 ? names[0] : names.length === 2 ? names.join(" and ") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
   // The chat waits by itself when it knows when the first of them is back.
   const back = attempts.filter(attempt => attempt.status === 429).map(attempt => rests.get(`${attempt.provider}/${attempt.model}`)?.until ?? rests.get(attempt.provider)?.until ?? Infinity);
-  const minutes = Math.ceil((Math.min(...back) - Date.now()) / 60_000);
-  return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.${Number.isFinite(minutes) ? ` Try again in ${Math.max(1, minutes)} ${minutes > 1 ? "minutes" : "minute"}.` : ""}`;
+  const seconds = Math.max(1, Math.ceil((Math.min(...back) - Date.now()) / 1000)), minutes = Math.ceil(seconds / 60);
+  return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.${Number.isFinite(minutes) ? ` Try again in ${minutes > 1 ? `${minutes} minutes` : seconds > 1 ? `${seconds} seconds` : "1 second"}.` : ""}`;
 }
 export const outputCap = (error: string) => Number(/max[ _](?:completion[ _])?tokens.{0,80}?(\d{3,7})/i.exec(error)?.[1]) || undefined;
 /** A rough count, a token being about four characters of JSON. */

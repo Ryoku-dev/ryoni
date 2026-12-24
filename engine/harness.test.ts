@@ -685,7 +685,9 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   await waitFor(() => chat.harness.told.length === 3);
   await limited("usage limit, try again in 90 minutes");
   const refused = assert.rejects(turn, /stopped this turn/);
-  await chat.client.request("abort_and_restore_queue");
+  await chat.client.request("steer", { message: "Only the new ones" });
+  assert.equal(chat.harness.told.length, 3, "nothing runs that could read it yet");
+  assert.deepEqual((await chat.client.request<{ steering: object[] }>("abort_and_restore_queue")).steering, [{ text: "Only the new ones" }], "Stop gives it back");
   await refused;
   assert.equal(shown().at(-1), undefined);
 

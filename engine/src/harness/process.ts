@@ -91,7 +91,7 @@ export function pendingReplies(name: string) {
   };
 }
 
-const atLimit = /rate.?limit|too many requests|quota|usage limit|hit your .{0,20}limit|limit reached|\b429\b/i;
+const atLimit = /rate.?limit|too many requests|quota|usage limit|hit your .{0,20}limit|limit reached|ran out of requests|\b429\b/i;
 const units: [RegExp, number][] = [[/^ms|^milli/, 1], [/^s/, 1000], [/^m/, 60_000], [/^h/, 3_600_000], [/^d/, 86_400_000]];
 const length = /(\d+(?:\.\d+)?)\s*(milliseconds?|ms|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)(?![a-z])/i;
 const inWords = new RegExp(`\\b(?:again|back|resets?|retry|wait|available)\\b[^\\d.]{0,20}((?:${length.source}[\\s,]*(?:and\\s+)?)+)`, "i");

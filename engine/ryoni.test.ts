@@ -163,7 +163,7 @@ test("Ryoni saves custom OpenAI-compatible providers and fetches their model lis
   assert.ok(!(await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.connections?.includes("custom.acme"));
 });
 
-type ModelStep = "answer" | "wait" | "boom" | { text: string; tokens?: number } | { name: string; args: object } | { name: string; args: object }[];
+type ModelStep = "answer" | "wait" | "boom" | "limited" | { text: string; tokens?: number } | { name: string; args: object } | { name: string; args: object }[];
 async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: number) {
   const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; tool_choice?: unknown; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
   const server = createServer(async (req, res) => {
@@ -172,6 +172,7 @@ async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: 
     for await (const chunk of req) body += chunk;
     const n = requests.push(JSON.parse(body));
     const reply = replies[n - 1];
+    if (reply === "limited") { res.writeHead(429, { "content-type": "application/json", "retry-after": "2" }); res.end(JSON.stringify({ error: { message: "Rate limit reached for requests" } })); return; }
     // A refusal the SDK does not retry: the turn ends with its own error.
     if (reply === "boom") { res.writeHead(400, { "content-type": "application/json" }); res.end(JSON.stringify({ error: { message: "InvalidRequestError: the request was rejected" } })); return; }
     res.writeHead(200, { "content-type": "text/event-stream" });
@@ -1014,6 +1015,22 @@ test("an approved edit keeps adjacent credentials out of native patch metadata",
     assert.ok(native?.file);
     for (const output of [JSON.stringify(requests), await readFile(chat.path, "utf8"), await readFile(native.file, "utf8")])
       assert.ok(!output.includes(apiKey), "a saved credential leaked into edit metadata");
+  } finally { await client.close(); }
+});
+
+test("a plain message on a pool that ran out waits for the first route that is back, then goes on", { timeout: 60_000 }, async t => {
+  // The agent asks four times by itself before it gives up.
+  const { requests, model } = await poolLane(t, Array.from({ length: 12 }, (_, at) => at < 4 ? "limited" : "answer"));
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.", access: "full", goal: { load: () => undefined, save: () => {} },
+    chat: { id: "pool-limit", cwd: root, path: join(root, "pool-limit.jsonl") }, models: () => harnessModels("ryoni"), remember() {} });
+  const notices: unknown[] = [];
+  client.subscribe(frame => { if (frame.type === "notice") notices.push(frame.message); });
+  try {
+    assert.equal(await client.prompt("Rename the photos."), "Turn complete.");
+    t.diagnostic(JSON.stringify(notices));
+    assert.ok(notices.some(said => /^Waiting for the model, back at \d\d:\d\d$/.test(String(said))), JSON.stringify(notices));
+    assert.equal(notices.at(-1), undefined);
+    assert.match(JSON.stringify(requests.at(-1)!.messages), /limit is over/);
   } finally { await client.close(); }
 });
 

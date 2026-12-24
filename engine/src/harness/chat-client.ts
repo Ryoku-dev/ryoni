@@ -431,7 +431,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   async function steer(said: string) {
     if (!streaming && goals.active) { restart(said); return; }
     if (!streaming) throw new OmpError(`${name} is between turns. Send it as a message.`);
-    if (!run?.steer) { steering.push(said); queue(); return; }
+    // While it waits for a limit nothing runs that could read this, so it comes right after the answer.
+    if (!run?.steer || limit?.timer) { steering.push(said); queue(); return; }
     heard.push(said);
     queue();
     if (await run.steer(said).then(() => true, () => false)) return;
