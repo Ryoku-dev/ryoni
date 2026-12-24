@@ -1254,5 +1254,5 @@ async function shutdown(code = 0) {
   await rm(socketPath, { force: true });
   process.exit(code);
 }
-process.once("SIGTERM", () => void shutdown());
-process.once("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());
+process.on("SIGINT", () => void shutdown());

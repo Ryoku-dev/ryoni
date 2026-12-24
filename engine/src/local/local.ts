@@ -80,7 +80,7 @@ export function useModel(id: string, signal: AbortSignal = new AbortController()
     clearTimeout(idleTimer);
     try {
       if (model.fit.place === "none") throw new OmpError(`${model.name} needs ${memory(model.fit.need)} of memory and less is free now. Close other apps, shorten the conversation length, or choose a smaller size.`);
-      let url: string, name = id;
+      let url: string, name = llama.engineName(id);
       if (model.engine === "strata") {
         const row = config().strata!.find(item => strata.strataId(item) === id)!;
         await llama.stop();

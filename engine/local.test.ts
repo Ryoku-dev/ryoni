@@ -94,7 +94,7 @@ test("the engine build suits the card and its driver", async () => {
   assert.equal(readDevices("Available devices:\n  Vulkan0: NVIDIA GeForce RTX 4060 (8188 MiB, 7000 MiB free)\n")[0].id, "Vulkan0");
 
   const text = presetText([{ id: "o/m:Q4_K_M", path: "/m.gguf", projector: "/eyes.gguf", eyesInRam: true, context: 16_384, kv: "q8_0", settings: { parallel: 2, temperature: 0.4, extra: "--flash-attn on\nport = 1\n" } }], GB);
-  assert.match(text, /^\[o\/m:Q4_K_M\]\nmodel = \/m\.gguf\nctx-size = 32768\nparallel = 2\ncache-type-k = q8_0\n/m, "each answer at once keeps a whole conversation");
+  assert.match(text, /^\[o\/m@Q4_K_M\]\nmodel = \/m\.gguf\nctx-size = 32768\nparallel = 2\ncache-type-k = q8_0\n/m, "each answer at once keeps a whole conversation");
   assert.match(text, /mmproj-offload = false\ntemp = 0\.4\n/);
   assert.ok(!/^port/m.test(text), "a line that would cut Ryoni off from its engine never reaches it");
   assert.match(reason("error: unknown model architecture: 'newone'"), /does not know the model type “newone” yet/);
@@ -128,7 +128,7 @@ test("a chosen conversation length holds still until it costs the graphics card"
 // --- the whole way: search, download, engine, chat, delete
 
 const repo = "maker/Tiny-9B-GGUF", folder = join(local, "models", repo), big = gguf(header, 70 << 20), eyes = gguf({ "general.architecture": "clip" }, 4096), bad = gguf(header, 9000);
-const files: Record<string, Buffer> = { "Tiny-9B-Q4_K_M.gguf": big, "Tiny-9B-Q3_K_M.gguf": bad, "mmproj-F16.gguf": eyes };
+const files: Record<string, Buffer> = { "Tiny-9B-UD-Q4_K_XL.gguf": big, "Tiny-9B-Q3_K_M.gguf": bad, "mmproj-F16.gguf": eyes };
 const asked: { path: string; range?: string; auth?: string }[] = [];
 let hold = false;
 // the host sends people on to another address, and a sign-in must not go with them
@@ -158,7 +158,9 @@ const llamaServer = `#!${process.execPath}
 const { createServer } = require("node:http"), { readFileSync } = require("node:fs"), args = process.argv.slice(2), value = name => args[args.indexOf(name) + 1];
 if (args[0] === "--version") { console.log("version: 9"); process.exit(); }
 if (args[0] === "--list-devices") { console.log("Available devices:\\n  Fake0: Pretend card (8188 MiB, 8000 MiB free)"); process.exit(); }
-const state = {}, ids = () => [...readFileSync(value("--models-preset"), "utf8").matchAll(/^\\[(.+)\\]$/gm)].map(row => row[1]);
+const state = {}, ids = () => [...readFileSync(value("--models-preset"), "utf8").matchAll(/^\\[(.+)\\]$/gm)]
+  // the real one reads what follows a colon as a size and rewrites it: "UD-Q4_K_XL" becomes "Q4_K_XL"
+  .map(row => row[1].replace(/:(?:.*[-.])?(\\w+)$/, (_, tag) => ":" + tag.toUpperCase()));
 createServer(async (request, response) => {
   const json = (data, code = 200) => response.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(data)), path = request.url.split("?")[0];
   if (path === "/health") return json({ status: "ok" });
@@ -166,6 +168,7 @@ createServer(async (request, response) => {
   let text = ""; for await (const chunk of request) text += chunk;
   const body = text ? JSON.parse(text) : {};
   if (path === "/models") return json({ data: ids().map(id => ({ id, status: { value: state[id] ?? "unloaded" } })) });
+  if (body.model && !ids().includes(body.model)) return json({ error: { message: "File Not Found" } }, 404);
   if (path === "/models/load") { state[body.model] = "loading"; setTimeout(() => state[body.model] = "loaded", 100); return json({ success: true }); }
   if (path === "/models/unload") { delete state[body.model]; return json({ success: true }); }
   if (state[body.model] !== "loaded") return json({ error: { message: "not loaded" } }, 400);
@@ -232,20 +235,20 @@ const answer = async (id: string, reasoning?: "medium") => {
   }
   return { text, heard };
 };
-const id = `${repo}:Q4_K_M`;
+const id = `${repo}:UD-Q4_K_XL`;
 
 test("a model is found, paused halfway, resumed, checked and brings its engine", async () => {
   const hits = (await localRequest({ op: "local-search", query: "tiny" })).localHits!;
   assert.deepEqual(hits.map(row => [row.repo, row.tools, row.thinking]), [[repo, true, true]], "what cannot chat and what is not a repository stay out");
   const detail = (await localRequest({ op: "local-repo", repo })).localRepo!;
-  assert.deepEqual(detail.quants.map(row => row.name), ["Q3_K_M", "Q4_K_M"], "a path that leaves its folder is not a file");
+  assert.deepEqual(detail.quants.map(row => row.name), ["Q3_K_M", "UD-Q4_K_XL"], "a path that leaves its folder is not a file");
   assert.equal(detail.shape?.perToken, 131_072);
   await status({ op: "local-set", patch: { token: "hf_abcdefghijklmnopqrstuv" } });
   assert.ok(!JSON.stringify(await status()).includes("hf_abcdef"), "the page never sees the token again");
 
   hold = true;
   asked.length = 0;
-  await status({ op: "local-download", repo, quant: "Q4_K_M" });
+  await status({ op: "local-download", repo, quant: "UD-Q4_K_XL" });
   const job = async () => (await status()).jobs.find(row => row.id === id);
   await until(async () => (await job())!.received >= 32 << 20, "the first piece");
   assert.equal((await status({ op: "local-job", id, action: "pause" })).jobs.find(row => row.id === id)!.state, "paused");
@@ -254,10 +257,10 @@ test("a model is found, paused halfway, resumed, checked and brings its engine",
   const before = asked.length;
   await status({ op: "local-job", id, action: "resume" });
   await until(async () => !await job(), "the download");
-  assert.ok(!asked.slice(before).some(row => row.path.includes("Q4_K_M") && row.range?.startsWith("bytes=0-")), "a piece already here is not fetched twice");
+  assert.ok(!asked.slice(before).some(row => row.path.includes("Q4_K_XL") && row.range?.startsWith("bytes=0-")), "a piece already here is not fetched twice");
   assert.ok(asked.every(row => !row.auth), "the token stays with Hugging Face");
-  assert.equal(sha(readFileSync(join(folder, "Tiny-9B-Q4_K_M.gguf"))), sha(big));
-  assert.ok(!existsSync(join(folder, "Tiny-9B-Q4_K_M.gguf.part")));
+  assert.equal(sha(readFileSync(join(folder, "Tiny-9B-UD-Q4_K_XL.gguf"))), sha(big));
+  assert.ok(!existsSync(join(folder, "Tiny-9B-UD-Q4_K_XL.gguf.part")));
   assert.deepEqual(config().downloads, []);
 
   const ready = await until(async () => { const now = await status(); return !now.jobs.length && now.engines[0].installed && now; }, "the engine");

@@ -134,13 +134,17 @@ export async function devices() {
   return devicesOf.found;
 }
 
+// The router reads what follows a colon as a size and rewrites it, so "UD-Q4_K_XL" would become "Q4_K_XL". No id holds an @.
+export const engineName = (id: string) => id.replaceAll(":", "@");
+const idFrom = (name: string) => name.replaceAll("@", ":");
+
 export interface Preset { id: string; path: string; projector?: string; eyesInRam?: boolean; context: number; kv: KvType; settings: LocalModelSettings }
 /** The file that tells the engine's router every model it may load, and how. */
 export function presetText(models: Preset[], reserve: number) {
   const lines = ["version = 1"];
   for (const { id, path, projector, eyesInRam, context, kv, settings } of models) {
     const slots = settings.parallel ?? 1;
-    lines.push("", `[${id}]`, `model = ${path}`, `ctx-size = ${context * slots}`, `parallel = ${slots}`, `cache-type-k = ${kv}`, `cache-type-v = ${kv}`, `fit-target = ${Math.round(reserve / 1024 ** 2)}`);
+    lines.push("", `[${engineName(id)}]`, `model = ${path}`, `ctx-size = ${context * slots}`, `parallel = ${slots}`, `cache-type-k = ${kv}`, `cache-type-v = ${kv}`, `fit-target = ${Math.round(reserve / 1024 ** 2)}`);
     if (projector) lines.push(`mmproj = ${projector}`, ...(eyesInRam ? ["mmproj-offload = false"] : []));
     if (settings.gpuLayers !== undefined) lines.push(`n-gpu-layers = ${settings.gpuLayers}`);
     for (const [name, value] of [["temp", settings.temperature], ["top-p", settings.topP], ["top-k", settings.topK], ["min-p", settings.minP]] as const) if (value !== undefined) lines.push(`${name} = ${value}`);
@@ -247,7 +251,7 @@ export async function states(): Promise<Map<string, ModelState>> {
   const data = await call("/models", undefined, 5000).catch(() => ({ data: [] }));
   return new Map(list(data.data).map(record).flatMap(row => {
     const id = string(row.id), status = record(row.status), value = string(status.value);
-    return id ? [[id, status.failed ? "failed" : value === "loaded" || value === "loading" || value === "sleeping" ? value : "unloaded"] as [string, ModelState]] : [];
+    return id ? [[idFrom(id), status.failed ? "failed" : value === "loaded" || value === "loading" || value === "sleeping" ? value : "unloaded"] as [string, ModelState]] : [];
   }));
 }
 
@@ -255,7 +259,7 @@ export async function states(): Promise<Map<string, ModelState>> {
 export async function load(id: string, signal?: AbortSignal) {
   const now = (await states()).get(id);
   if (now === "loaded" || now === "sleeping") return;
-  if (now !== "loading") await call("/models/load", { model: id });
+  if (now !== "loading") await call("/models/load", { model: engineName(id) });
   for (let quiet = 0; ;) {
     signal?.throwIfAborted();
     await new Promise(resolve => setTimeout(resolve, 200));
@@ -270,5 +274,5 @@ export async function load(id: string, signal?: AbortSignal) {
 
 export async function unload(id?: string) {
   for (const [name, state] of await states()) if ((!id || name === id) && (state === "loaded" || state === "loading" || state === "sleeping"))
-    await call("/models/unload?wait=1", { model: name }, 60_000).catch(() => undefined);
+    await call("/models/unload?wait=1", { model: engineName(name) }, 60_000).catch(() => undefined);
 }
