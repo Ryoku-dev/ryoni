@@ -159,7 +159,7 @@ export function MemorySettings({ call, project, projects = [], bots, openBot }: 
             {known.map(path => <option key={path} value={path} data-detail={known.some(other => other !== path && nameOf(other) === nameOf(path)) ? path : undefined}>{nameOf(path)}</option>)}
           </ChoiceSelect></div>
         {field("project", { title: "Notes", label: `Notes for ${nameOf(cwd)}`, hint: "How this project works and what you decided.", placeholder: "- Run the tests with npm test" }, cwd)}
-        {others && field("journal", { title: "Work journal", label: `Work journal of ${nameOf(cwd)}`, hint: "What was finished, newest first. A new chat reads the newest five lines.", limit: 40_000 }, cwd)}
+        {others && field("journal", { title: "Work journal", label: `Work journal of ${nameOf(cwd)}`, hint: "What was finished, newest first. A new chat reads the newest five lines.", placeholder: "Nothing yet. Ryoni adds a line when work here is finished.", limit: 40_000 }, cwd)}
       </> : <p className="settings-empty">Open a project in Code and its notes show here.</p>}
     </SettingsGroup>
     <h2 className="settings-subtitle">Skills Ryoni wrote</h2>
