@@ -11,6 +11,7 @@ import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-
 import { ChatWelcome } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
+import { settledTodos } from "./src/lib/conversation-details";
 import { lostReports } from "./src/task-flow-api";
 import { useChatTasks } from "./src/components/chat-tasks";
 
@@ -117,6 +118,24 @@ test("the goal row says what is going on and offers the one thing to do about it
   assert.equal(goalState({ ...goal, retryAt: 10_000 }, false, 0), "Trying again soon");
   assert.match(goalState({ ...goal, retryAt: 600_000 }, false, 0), /^Trying again at /u);
   assert.equal(goalState({ ...goal, retryAt: 10_000 }, false, 20_000), "Working · round 3");
+});
+
+test("a list whose last step was never ticked is done once the answer or the goal is", () => {
+  type Detail = NonNullable<Parameters<typeof settledTodos>[0]>;
+  const say = (role: "user" | "bot" | "event", rest = {}) => ({ id: role, role, text: "Done.", at: 1, ...rest });
+  const todo = { activity: [{ id: "t", name: "todo", kind: "tool" as const, state: "complete" as const }] };
+  const chat = (rest: Partial<Detail>, ...states: string[]) => ({ busy: false, messages: [say("user"), say("bot", todo), say("bot")],
+    todoPhases: [{ name: "Tasks", tasks: states.map(status => ({ content: status, status })) }], ...rest }) as Detail;
+  const left = (detail: Detail, stopped = false) => settledTodos(detail, stopped).flatMap(phase => phase.tasks).filter(task => task.status !== "completed").length;
+  assert.equal(left(chat({}, "completed", "in_progress")), 0);
+  assert.equal(left(chat({ busy: true }, "completed", "in_progress")), 1, "still at work");
+  assert.equal(left(chat({ error: "Limit" }, "completed", "in_progress")), 1, "it broke");
+  assert.equal(left(chat({}, "completed", "in_progress"), true), 1, "the owner stopped it");
+  assert.equal(left(chat({ messages: [say("user"), say("bot", todo), say("user")] }, "in_progress")), 1, "nothing answered yet");
+  assert.equal(left(chat({}, "completed", "pending")), 1, "a step nobody began may wait for the owner");
+  const goal = [say("user"), say("bot", todo), say("event", { goalDone: { objective: "x", evidence: "y" } })];
+  assert.equal(left(chat({ messages: goal }, "completed", "in_progress", "pending")), 0, "a finished goal leaves no open step");
+  assert.equal(left(chat({ busy: true, messages: [...goal, say("user"), say("bot", todo)] }, "in_progress", "pending")), 2, "a new list is its own");
 });
 
 test("work in a chat can be deleted at every stage, with one control", () => {

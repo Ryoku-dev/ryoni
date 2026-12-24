@@ -53,6 +53,7 @@ import { ConversationApprovalNotice } from "../conversation-approval";
 import { ShownContext } from "../shown-media";
 import { AgentContext, agentLabel } from "./agent-context";
 import { useRyokuHost } from "../../integrations/ryoku/use-ryoku-native";
+import { openTodos, settledTodos } from "../../lib/conversation-details";
 import { toggleSidebar } from "../../lib/sidebar-frame";
 import { panelTab, type PanelKind, type PanelTab } from "../../lib/panel-state";
 import { RightPanel, useRightPanel, type PanelChoice } from "../right-panel";
@@ -235,7 +236,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const { machines } = useRyokuHost();
   const [fileTarget, setFileTarget] = useState<{ chat: string; path?: string; line?: number; at: number }>();
   const [asking, setAsking] = useState<{ chat: string; id: string; text: string; known: string[] }>();
-  const todosOpen = !!detail?.todoPhases?.some(phase => phase.tasks.some(task => task.status === "pending" || task.status === "in_progress"));
+  const todoPhases = useMemo(() => settledTodos(detail, stopped === selected), [detail, stopped, selected]);
+  const todosOpen = openTodos(todoPhases);
   const detailsOpen = detailsChoice ?? (wideDetails || todosOpen);
   useEffect(() => { setDetailsChoice(undefined); }, [selected]);
   useEffect(() => { if (todosOpen) setDetailsChoice(choice => choice === false ? undefined : choice); }, [todosOpen]);
@@ -1745,7 +1747,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
         {sidePanel.mounted && <RightPanel key={selected} leaving={sidePanel.leaving} still={sidePanel.still} panel={panel} waiting={!!waiting} choices={panelChoices} launch={launchPanel} render={renderPanel}
           title={tab => tab.kind === "agent" ? agentLabel(detail?.agents?.find(agent => agent.id === tab.ref)?.name ?? tab.title ?? "") : undefined}
           closed={tab => { if (tab.kind === "terminal" && tab.ref) void call({ op: "terminal-close", terminalId: tab.ref }); }} />}
-        {!!current && detailsOpen && !panel.state.open && <OmpConversationDetails key={selected} call={call} detail={detail}
+        {!!current && detailsOpen && !panel.state.open && <OmpConversationDetails key={selected} call={call} detail={detail && { ...detail, todoPhases }}
           status={workspaceStatus} browse={port => void browse(port)}
           draft={draftRequest} pulls={() => setForgeView("pulls")} schedule={schedule} routines={bots.workspace.routines.filter(row => row.sourceChatId === selected && !row.completed).length}
           follow={id => openSide(id, questions.find(question => question.id === id)?.question)}
