@@ -262,6 +262,13 @@ test("a picked sentence is saved word for word, and nothing the model writes is"
 });
 
 const kept = (message: string) => sentencesOf(typedPart(message)).filter(said => !said.request).map(said => said.text);
+test("a model that repeats a listed sentence instead of its number has picked it, a changed one has not", async () => {
+  await review(input => ({ skills: [], notes: [{ sentence: input.rows.find(row => row.ref === "o1")!.text, store: "you" }] }), undefined, [["We are closed on Mondays"]]);
+  assert.equal(readNotes("you"), "- We are closed on Mondays");
+  const changed = await review({ skills: [], notes: [{ sentence: "We are closed on Sundays", store: "you" }] }, undefined, [["We are closed in August"]]);
+  assert.deepEqual(changed.dropped, ["no sentence has this number"]);
+});
+
 test("the owner's statements are on the list as they were typed", () => {
   for (const [said, ...notes] of [
     ["I write in British English", "I write in British English"], ["we're closed on mondays. can you make a menu?", "we're closed on mondays"],

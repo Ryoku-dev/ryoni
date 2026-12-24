@@ -56,11 +56,12 @@ export async function applyOps(ops: RawOps, { digest, shelves, source, scopes, o
 }) {
   const saved: SavedItem[] = [], dropped: string[] = [], places = shelves.map(row => row.place);
   const drop = (reason: string): never => { throw new OmpError(reason); };
-  const saidAt = (ref: string) => digest.rows.find(row => row.ref && row.ref === ref)?.said;
+  // Weak models repeat the sentence instead of its number. A copy to the letter is a pick too.
+  const saidAt = (value: unknown) => digest.rows.find(row => row.ref && (row.ref === refOf(value, "o") || row.said?.text === string(value).trim()))?.said;
 
   for (const [at, op] of ops.notes.entries()) try {
     if (at >= notesMost) drop("too many notes in one run");
-    const said = saidAt(refOf(op.sentence, "o")) ?? drop("no sentence has this number"), ref = refOf(op.replaces);
+    const said = saidAt(op.sentence) ?? drop("no sentence has this number"), ref = refOf(op.replaces);
     const open = ref ? shelves.flatMap(({ place, lines }) => lines.flatMap(line => line.ref === ref ? { place, old: line.text } : []))[0] : undefined;
     const back = open && learnedLine(open.place, open.old) && linesOf(await readPlace(open.place)).includes(open.old) ? takesBack(open.old, said) : undefined;
     if (!back && said.request) drop("it asks for something and says nothing that lasts");
