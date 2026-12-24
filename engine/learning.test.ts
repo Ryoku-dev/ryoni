@@ -332,6 +332,8 @@ test("the owner's lines and edited lines are out of reach, learned ones get the 
   }, undefined, [["From now on use pnpm for every project. Use spaces everywhere, not tabs"]]);
   assert.deepEqual(change.dropped, []);
   assert.equal(readNotes("you"), "- I wrote this: use tabs everywhere\n- From now on use pnpm for every project\n- Use spaces everywhere, not tabs");
+  await review(picks(["you", "Forget", "y2"]), undefined, [["Forget that we use spaces everywhere, not tabs"]]);
+  assert.doesNotMatch(readNotes("you"), /spaces/);
   // Once the owner changes a learned line it is theirs.
   await saveNotes(undefined, "- Use pnpm for every project, never yarn");
   learning.ownerSaved("you", "- Use pnpm for every project, never yarn");

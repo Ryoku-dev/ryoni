@@ -1,6 +1,6 @@
 import type { OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import { maskSecrets, tellsSecret, toldSecrets, withoutSecrets } from "../secret-mask";
-import { sentencesOf, type Said } from "./ground";
+import { asksGone, sentencesOf, type Said } from "./ground";
 import { stepsOf, type Step } from "./procedure";
 import { digestOf, type Reviewed } from "./state";
 
@@ -67,7 +67,7 @@ export function digest(turns: Turn[], most: number, { cwd, known = () => false }
   const steps = stepsOf(turns, cwd), seen = new Set<string>();
   let said = 0, done = 0, left = most;
   const rows = turns.flatMap((turn, at) => [
-    ...sentencesOf(turn.owner).filter(row => !seen.has(row.text) && !known(row.text) && seen.add(row.text)).map(row => ({ ref: row.request ? "" : `o${++said}`, said: row })),
+    ...sentencesOf(turn.owner).filter(row => !seen.has(row.text) && !known(row.text) && seen.add(row.text)).map(row => ({ ref: row.request && !asksGone(row) ? "" : `o${++said}`, said: row })),
     ...steps.filter(step => step.turn === at).map(step => ({ ref: `c${++done}`, step })),
   ]);
   return { turns, rows: rows.reverse().filter(row => (left -= ("said" in row ? row.said.text : row.step.text).length + 8) > 0).slice(0, 120).reverse() };

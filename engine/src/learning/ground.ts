@@ -105,6 +105,9 @@ const standing = /\b(?:always|never|every|each|whenever|before|after|when|unless
 const takeBack = /^(?:(?:please|no|nope|actually|ok|okay|and|also|so|can you|you can|you may)[,\s]+)*(?:forget|remove|delete|drop|undo|scrap|vergiss|olvida|oublie)\b/i;
 const over = /\b(?:no longer|not any ?more|nicht mehr|ya no|ne [^.]{1,30} plus)\b|n['’]t\b.*\bany ?more\b/i;
 
+/** "Forget that ..." is no note, but it can take one back. */
+export const asksGone = (said: Said) => takeBack.test(said.raw);
+
 export interface Said {
   /** What is saved: the sentence without "please" or "remember that" in front. */
   text: string;
@@ -168,7 +171,7 @@ export function takesBack(line: string, said: Said): "remove" | "replace" | unde
   const own = tokens(line.replace(/^- /, "")), there = new Set(tokens(said.raw)), hit = own.filter(word => there.has(word));
   const about = words(said.raw);
   if (hit.length < own.length * 0.6 || ![...words(line)].some(word => about.has(word))) return;
-  if (takeBack.test(said.raw) || over.test(said.raw) && !over.test(line)) return "remove";
+  if (asksGone(said) || over.test(said.raw) && !over.test(line)) return "remove";
   if (said.request || hit.length === own.length && no.test(line) === no.test(said.text)) return;
   // "Push to main" said once does not lift "never push to main".
   return no.test(line) && !no.test(said.text) && !change.test(said.raw) ? undefined : "replace";

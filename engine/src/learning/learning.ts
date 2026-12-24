@@ -212,7 +212,7 @@ async function review(key: string, job: Waiting) {
       let bodies = window < 32_768 ? 2000 : 8000;
       const skills = want.skill ? skillsFor(now.scopes).map(skill => ({ ...skill, body: (bodies -= skill.body.length) > 0 ? skill.body : "" })) : [];
       // What was only asked for says what the steps after it were about. A review of notes has no use for it.
-      const rows = list.rows.filter(row => want.skill || row.said && !row.said.request || row.said && lines.some(line => takesBack(line, row.said!)));
+      const rows = list.rows.filter(row => want.skill || row.said && row.ref);
       return { want, stores: shelves.map(row => row.place.store), rows: rows.map(row => ({ ref: row.ref, text: row.said?.text ?? `${row.step!.kind} \`${row.step!.text}\`` })), notes: shelfInput(shelves), skills };
     }, AbortSignal.any([abort.signal, AbortSignal.timeout(pace.limit)]));
     // With no sentence and no two steps to pick from there is nothing to ask a model.
