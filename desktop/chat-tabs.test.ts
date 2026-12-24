@@ -11,6 +11,7 @@ import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-
 import { ChatWelcome } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
+import { lostReports } from "./src/task-flow-api";
 import { useChatTasks } from "./src/components/chat-tasks";
 
 const read = (path: string) => readFileSync(path, "utf8");
@@ -133,4 +134,14 @@ test("work in a chat can be deleted at every stage, with one control", () => {
     assert.equal(html.match(label)?.length, 1, row.flow.stage);
     assert.equal(html.match(/Delete Fix|Remove Fix|Dismiss/gu)?.length, 1, "one control, not two");
   }
+});
+
+test("work that holds finished reports says so before it is deleted", () => {
+  const part = (id: string, report?: string) => ({ id, flow: { stage: report ? "done" : "ask", parentId: "t", report } });
+  assert.equal(lostReports([part("a"), part("b", "  ")] as never), "");
+  assert.equal(lostReports([part("a", "One.")] as never), "1 report");
+  assert.equal(lostReports([part("a", "One."), part("b"), part("c", "Two.")] as never), "2 reports");
+  const card = read("src/components/chat-tasks.tsx");
+  assert.match(card, /if \(running \|\| lost\) setConfirming\(true\)/u, "stopped work with reports asks too");
+  assert.match(read("src/app.tsx"), /lostReports\(\[task, \.\.\.partsOf\(workspace, task\.id\)\]\)/u, "so does the task board");
 });

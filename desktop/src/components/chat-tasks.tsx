@@ -6,7 +6,7 @@ import { PromptText } from "./prompt-actions";
 import type { ConversationApproval } from "../conversation-tools-api";
 import type { EngineCall } from "../engine-api";
 import { controllerBotId, type Bot, type Task, type Thread } from "../model";
-import { flowFailed, flowStatus, isFlow, type FlowTask, type TaskFlowRequest, type TaskLive } from "../task-flow-api";
+import { flowFailed, flowStatus, isFlow, lostReports, type FlowTask, type TaskFlowRequest, type TaskLive } from "../task-flow-api";
 import { RunFailure } from "./run-failure";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
@@ -160,6 +160,8 @@ function TaskCard({ inline, card, roster, threads, openBotFile, live, approvals,
   }
   // Every card can go. A finished report is taken out of the chat only, so it can still be read in Work history.
   const running = !done && !paused && (approval || stage !== "ask");
+  // Deleting a goal takes its parts along, so the reports they finished are named before they go.
+  const lost = report ? "" : lostReports([task, ...parts]);
   async function remove() {
     setConfirming(false);
     if (report) { await submit({ op: "task-seen", taskId: task.id, hideFromChat: true }); return; }
@@ -179,7 +181,7 @@ function TaskCard({ inline, card, roster, threads, openBotFile, live, approvals,
           <ArrowSquareOutIcon size={14} />
         </button>
         {confirming ? <div className="chat-task-controls" role="group" aria-label="Delete this work">
-          <span>Stop and delete it?</span>
+          <span>{running ? "Stop and delete it" : "Delete it"}{lost && ` and ${lost}`}?</span>
           <Button type="button" size="xs" variant="ghost-muted" autoFocus onClick={() => setConfirming(false)}>Keep</Button>
           <Button type="button" size="xs" variant="destructive-outline" disabled={pending} onClick={() => void remove()}>Delete</Button>
         </div> : <div className="chat-task-controls">
@@ -192,7 +194,7 @@ function TaskCard({ inline, card, roster, threads, openBotFile, live, approvals,
             title={report.length > quoteLimit ? "Add the first 4,000 characters to the draft" : "Add the report to the draft"}
             onClick={() => quote(excerpt)}><QuotesIcon />{included ? "In draft" : report.length > quoteLimit ? "Quote excerpt" : "Quote result"}</Button>}
           <Button type="button" size="icon-xs" variant="ghost-muted" aria-label={report ? `Remove ${task.title} from this chat` : `Delete ${task.title}`} disabled={pending}
-            title={report ? "Remove from this chat. The report stays in Work history." : "Delete"} onClick={() => { if (running) setConfirming(true); else void remove(); }}><TrashIcon /></Button>
+            title={report ? "Remove from this chat. The report stays in Work history." : "Delete"} onClick={() => { if (running || lost) setConfirming(true); else void remove(); }}><TrashIcon /></Button>
         </div>}
       </div>
       {report && !inline && <button type="button" className="chat-task-peek" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>

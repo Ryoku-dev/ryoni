@@ -25,6 +25,7 @@ import { startNoticeText, type UserTimer } from "./bot-automation-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 
 import { Inbox } from "./components/inbox";
+import { lostReports, partsOf } from "./task-flow-api";
 import { TaskDetail } from "./components/task-detail";
 import { inboxItems } from "./lib/inbox";
 import { useWaitingChats } from "./lib/use-waiting-chats";
@@ -779,7 +780,7 @@ export function App() {
                 board={openTeamBoard} openWorker={openBotChat} />}
               {activity === "tasks" && <TaskBoard workspace={workspace} live={live} approvals={conversationApprovals} call={call} scope={boardGoal} setScope={setBoardGoal}
                 selected={boardTask} select={setBoardTask} openTask={openTask} openThread={id => selectThread(id)} openGoal={openGoal} approved={onApproved}
-                remove={task => setConfirm({ title: "Delete this task?", description: "The bot’s conversation about it stays.", accept: () => {
+                remove={task => setConfirm({ title: ["Delete this task", lostReports([task, ...partsOf(workspace, task.id)])].filter(Boolean).join(" and ") + "?", description: "The bot’s conversation about it stays.", accept: () => {
                   setBoardTask("");
                   void call({ op: "task-delete", taskId: task.id }).then(reply => {
                     if (!reply) return;
