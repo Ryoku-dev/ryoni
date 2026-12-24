@@ -37,7 +37,7 @@ const paidWords: Partial<Record<PoolMemberStatus["state"], string>> = { "no-key"
 
 /** What a pool row says until it has a provider to use. Some free providers need no key. */
 export const poolMissing = { free: "Turn on a free provider below. Some need no key.", paid: "Turn on a paid provider below",
-  auto: "Turn on a free provider and a paid provider" } as const;
+  auto: "Turn on a provider below. Some free ones need no key." } as const;
 
 /** The line at the top of the page: Ryoni works with nothing added, or the real reason it does not. */
 export function poolReadiness(members: PoolMemberStatus[]): { ready: boolean; text: string; keyless?: boolean } {
@@ -145,7 +145,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
       <SettingsGroup>
         {(["auto", "free", "paid"] as const).map(id => {
           const item = poolModels[id];
-          const ready = item.tiers.every(tier => live.some(member => member.tier === tier));
+          const ready = item.tiers.some(tier => live.some(member => member.tier === tier));
           const result = tests[`pool:${id}`];
           return <div key={id} className="field settings-row" data-setting={id === "auto" ? "ryoni-auto" : undefined}>
             <span>{item.name}<small>{ready ? item.blurb : poolMissing[id]}</small></span>

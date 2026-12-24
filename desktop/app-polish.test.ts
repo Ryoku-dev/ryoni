@@ -32,6 +32,9 @@ test("a resting provider gets one plain line, and the 300 character error stays 
   assert.ok(line.length < 70);
   assert.equal(poolMemberLine("Groq", { state: "cooling", reason: "Rate limit reached for model llama" }), "Groq rests: rate limit reached");
   assert.equal(poolMemberLine("Groq", { state: "cooling" }), "Groq rests: busy");
+  assert.equal(poolMemberLine("Kilo", { state: "cooling", reason: "Free request limit reached. Sign up for more, no credit card required." }), "Kilo rests: rate limit reached");
+  assert.equal(poolMemberLine("Kilo", { state: "cooling", reason: "Sign up to go on. No credit card required." }), "Kilo rests: busy");
+  assert.equal(poolMemberLine("Groq", { state: "cooling", reason: "Your credit balance is too low" }), "Groq rests: out of credit");
   assert.equal(poolMemberLine("Groq", { state: "rejected", reason: "Invalid API key. Please check the dashboard for a new one." }), "Groq refused its key");
 });
 

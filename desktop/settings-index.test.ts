@@ -143,6 +143,7 @@ test("access and free-pool hints name things the owner can find", async () => {
   assert.match(menu, /Access: Default access, follows your Ryoni settings/);
   assert.doesNotMatch(menu, /harness/);
   assert.equal(poolMissing.free, "Turn on a free provider below. Some need no key.", "a keyless free provider needs no key");
+  assert.doesNotMatch(poolMissing.auto, /and a paid provider/, "Ryoni Auto works on free providers alone");
 });
 
 test("OMP's page is there while OMP is, and gone once it is missing or turned off", () => {
