@@ -17,4 +17,4 @@ export const runningIn = (harness?: HarnessId) => harness && harness !== "ryoni"
 
 /** Says what the program is and what only Ryoni itself does. */
 export const missingThere = (harness: HarnessId) =>
-  `${harness === "acp" ? "This agent" : harnessNames[harness]} is a program installed on this computer. Learning from your chats, learned skills and search across past chats work in Ryoni itself only.`;
+  `${harness === "acp" ? "This agent" : harnessNames[harness]} is a separate program on this computer. Only Ryoni itself learns from your chats, uses learned skills and searches past chats.`;

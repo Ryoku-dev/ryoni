@@ -17,6 +17,7 @@
 .learned-fold svg { transition: rotate 120ms ease; }
 .learned-fold[aria-expanded=true] svg { rotate: 90deg; }
 .learned-fold + .learned-more { padding-inline-start: 15px; }
+.learned-more .learned-line p { white-space: normal; overflow-wrap: anywhere; line-height: 1.45; padding-block: 3px; }
 
 .learned-skill-meta { color: var(--muted); font-size: 12px; }
 .learned-skill-note { margin-block-start: 6px; font-size: 13px; overflow-wrap: anywhere; }

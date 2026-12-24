@@ -103,8 +103,8 @@ test("Ryoni is built in and first; other agents say where they run", () => {
   assert.equal(installedLabel, "Installed on this computer");
   assert.equal(runningIn("ryoni"), undefined);
   assert.match(runningIn("claude") ?? "", /^Running in Claude/u);
-  assert.match(missingThere("claude"), /^Claude Code is a program installed on this computer\..*in Ryoni itself only\.$/u);
-  assert.match(missingThere("acp"), /^This agent is a program/u);
+  assert.match(missingThere("claude"), /^Claude Code is a separate program on this computer\. Only Ryoni itself /u);
+  assert.match(missingThere("acp"), /^This agent is a separate program/u);
 });
 
 test("the Code start names the path, branch and changes once", () => {

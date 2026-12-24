@@ -309,7 +309,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
     {metadata && <small className="omp-activity-count">{metadata}</small>}
     {needsStatusText
       ? <small className="omp-activity-status omp-activity-status-text"><Status size={13} aria-hidden="true" />{statusText}</small>
-      : <Status size={13} className="omp-activity-status" aria-label={statusText} role="img" />}
+      : !exit && <Status size={13} className="omp-activity-status" aria-label={statusText} role="img" />}
     {expanded && <ChevronRight size={12} className="omp-activity-chevron" />}
   </>;
   return <li className="omp-activity-item" data-state={row.state}>
