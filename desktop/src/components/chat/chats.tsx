@@ -1389,6 +1389,16 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     const forkIndex = origin?.createdAt === undefined ? -1 : messages.findIndex(message => message.at >= origin.createdAt!);
     return foldTurns(ompTimeline(messages, forkIndex, !!origin));
   }, [messages, origin]);
+  // The model and the time belong to a reply, not to each step of a turn that never got its answer.
+  const replies = useMemo(() => {
+    const last = new Set<string>();
+    let open = true;
+    for (const message of [...messages].reverse()) {
+      if (message.role === "user") open = true;
+      else if (open && message.role === "bot" && message.text) { last.add(message.id); open = false; }
+    }
+    return last;
+  }, [messages]);
   const learned = useLearnedLines({ items: detail?.learned, messages, call });
   const workdir = current?.workdir;
   // Only the reply that ends a turn which wrote inside this chat's folder offers the folder.
@@ -1580,7 +1590,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                   </details>;
                 return <article className="bot-message omp-saved-response" key={row.key} aria-label="Reply">
                   <div className="message-body"><OmpSavedResponse message={message} chatId={selected} />
-                    {message.text && <ReplyActions id={message.id} text={message.text} quote={appendToDraft} discuss={discuss}
+                    {replies.has(message.id) && <ReplyActions id={message.id} text={message.text} quote={appendToDraft} discuss={discuss}
                       retry={message.id === lastReply?.id && retryFrom ? () => void tryAgain(retryFrom) : undefined}>
                       {message.at > 0 && <time dateTime={new Date(message.at).toISOString()}>{formatTime(message.at)}</time>}
                       {revealFolder && wroteHere.has(row.key) && <Button type="button" size="icon-xs" variant="ghost-muted" title="Open the chat folder"

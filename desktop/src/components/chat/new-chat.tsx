@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import type { OmpModelRow } from "../../chat/chat-api";
 import type { EngineCall } from "../../engine-api";
 import { harnessNames, isHarness, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
-import { builtInLabel, harnessGroups, installedLabel } from "../../harness/harness-labels";
+import { builtInLabel, canRun, harnessGroups, installedLabel } from "../../harness/harness-labels";
 import type { ChatKind } from "../../chat/chat-kind";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { environmentStorageKey } from "../../ssh-environment-api";
@@ -165,7 +165,7 @@ export function HarnessMenu({ harness, harnesses, choose, manage, disabled, open
     <Menu.Portal><Menu.Content className="omp-thread-menu new-chat-harness-menu" side="top" align="start" sideOffset={8} collisionPadding={8} aria-label="Harness">
       {!harnesses.length && <span role="status">Checking harnesses…</span>}
       {(() => {
-        const { builtIn, installed } = harnessGroups(harnesses.filter(row => row.installed && row.enabled));
+        const { builtIn, installed } = harnessGroups(harnesses.filter(canRun));
         const item = (row: HarnessStatus, note?: string) => <Menu.Item key={row.id} onSelect={() => { if (row.id !== harness) choose(row.id); }}>
           <HarnessMark harness={row.id} size={16} />{harnessNames[row.id]}{note && <small className="new-chat-harness-note">{note}</small>}
           {row.id === harness && <CheckIcon className="omp-thread-menu-arrow" aria-label="Selected" />}

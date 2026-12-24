@@ -76,7 +76,7 @@
   text-align: start; display: flex; align-items: center; min-height: 25px; gap: 7px; padding: 2px 3px;
   border-radius: var(--control-radius); color: var(--muted); font-size: 12px; min-width: 0;
 }
-.omp-detail-link > span, .omp-lineage > summary span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omp-detail-link > span:not(.omp-workspace-counts), .omp-lineage > summary > span:not(.omp-workspace-counts) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .omp-lineage { min-width: 0; }
 .omp-lineage > summary { cursor: pointer; }
 .omp-lineage[open] > summary svg { transform: rotate(180deg); }
