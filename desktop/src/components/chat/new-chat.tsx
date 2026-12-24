@@ -127,11 +127,11 @@ const chatExamples = { ryoku: ["Help me write a short email.", "What look is my 
   other: ["Help me write a short email.", "What can you do on this computer?", "Plan a week of dinners."] };
 
 /** Chat is for anything, so its welcome says that and offers a few ordinary starts. */
-export function ChatWelcome({ draft, again, ryoku, pool }: { draft: (text: string) => void; again?: boolean; ryoku?: boolean; pool?: { ready: boolean; keyless?: boolean } }) {
+export function ChatWelcome({ draft, again, earlier, ryoku, pool }: { draft: (text: string) => void; again?: boolean; earlier?: boolean; ryoku?: boolean; pool?: { ready: boolean; keyless?: boolean } }) {
   const free = pool?.ready ? pool.keyless ? " Free models are on, so you need no key." : " Free models are on." : "";
   return <div className="new-chat-intro">
     <h2>{again ? "A new topic" : "What can I help with?"}</h2>
-    <p className="new-chat-about">{again ? "The last one is under Earlier topics." : `Ask anything, or have Ryoni look something up, read a file or make one. Your conversation carries on where you left it.${free}`}</p>
+    <p className="new-chat-about">{earlier ? "The last one is under Earlier topics." : again ? "Ask anything, or start from one of these." : `Ask anything, or have Ryoni look something up, read a file or make one. Your conversation carries on where you left it.${free}`}</p>
     <ol className="new-chat-welcome" aria-label="Try a question">
       {chatExamples[ryoku ? "ryoku" : "other"].map(text => <li key={text}><Button type="button" variant="ghost-muted" size="sm" onClick={() => draft(text)}>{text}</Button></li>)}
     </ol>

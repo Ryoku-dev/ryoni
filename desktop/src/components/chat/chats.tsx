@@ -553,7 +553,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const lastTop = useRef(0);
   const jumpToLatest = useCallback(() => {
     follow.current = true;
-    if (scroll.current) scroll.current.scrollTop = scroll.current.scrollHeight;
+    if (scroll.current) {
+      scroll.current.scrollTop = scroll.current.scrollHeight;
+      // The next chat starts empty, so its top is above the last one's. Its scroll event is not the owner scrolling up.
+      lastTop.current = scroll.current.scrollTop;
+    }
     setAtBottom(true);
     setBelowTop(false);
   }, []);
@@ -578,6 +582,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     item.scrollIntoView({ block: "center", behavior: "instant" });
   }, [focusedPrompt, linkedPrompt, promptVisible, historyRows, selected]);
   useLayoutEffect(() => { jumpToLatest(); }, [selected, jumpToLatest]);
+  // The observer below sees no change when the next chat is as tall as the last one.
+  const loaded = !!detail?.messages.length;
+  useLayoutEffect(() => { if (loaded && follow.current) jumpToLatest(); }, [loaded, selected, jumpToLatest]);
   useLayoutEffect(() => {
     const pane = scroll.current;
     const thread = readingThread.current;
@@ -601,17 +608,18 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       if (settlingTopic.current) return false;
       settlingTopic.current = true;
       freshTopic.current = true;
-      const topic = selectedId.current ? chats?.find(chat => chat.id === selectedId.current) : newestTopic();
-      const settled = !topic || !!(await call({ op: "omp-chat-organize", chatId: topic.id, action: "settle" }));
+      // Reading an earlier topic leaves the ongoing one at the top of the list, so both go: the start screen says they did.
+      // One that still works stays there, where its answer will show.
+      const seen = selectedId.current, ongoing = newestTopic()?.id;
+      const topics = [chats?.find(chat => chat.id === seen)?.id, ongoing !== seen && ongoing && !(seen && (threadActivity[ongoing]?.working || threadActivity[ongoing]?.attention)) ? ongoing : undefined];
+      let settled = true;
+      for (const chatId of topics) if (chatId) settled &&= !!(await call({ op: "omp-chat-organize", chatId, action: "settle" }));
       settlingTopic.current = false;
       if (!settled) {
         freshTopic.current = false;
         setError("Could not start a new topic.");
         return false;
       }
-      if (topic) setToast({ text: "Started a new topic. The last one is under Earlier topics.", action: "Undo", run: () => {
-        void call({ op: "omp-chat-organize", chatId: topic.id, action: "reopen" }).then(() => { freshTopic.current = false; select(topic.id); });
-      } });
     }
     setForgeView(undefined);
     setNavOpen(false);
@@ -623,7 +631,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     select("");
     requestAnimationFrame(() => input.current?.focus());
     return true;
-  }, [activeProject, call, chatTab, chats, freshDraft.edit, freshDraft.value, newestTopic, select, selected]);
+  }, [activeProject, call, chatTab, chats, freshDraft.edit, freshDraft.value, newestTopic, select, selected, threadActivity]);
 
   // Chat opens on the conversation that is still going, so it continues across restarts.
   useEffect(() => {
@@ -1631,7 +1639,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
           }}><ArrowDown /><span>{historyRows ? "Back to live chat" : "Jump to latest"}</span></Button>}
           </div>
           {welcome && (chatTab ? composing && firstChat && !chats?.length ? <NewChatArt draft={draftRequest} ryoku={ryoku}
-              pool={pool} access={nextChat.permission} /> : <ChatWelcome draft={draftRequest} again={!!chats?.length} ryoku={ryoku} />
+              pool={pool} access={nextChat.permission} /> : <ChatWelcome draft={draftRequest} again={!!chats?.length} earlier={!!chats?.some(chat => threadStates?.[chat.id]?.settledAt)} ryoku={ryoku} />
             : needsProject ? <AddProject folder={() => void addFolder()} create={() => setProjectSetup("create")} clone={() => setProjectSetup("clone")} github={() => setProjectSetup("github")} />
             : activeProject ? <CodeStart project={activeProject} facts={projectFacts(projectDetails.info, workspaceStatus, projectDetails.notes)}
               recent={(chats ?? []).filter(chat => chat.cwd === activeProject).sort((a, b) => b.updated - a.updated).slice(0, 3)} open={show} /> : null)}

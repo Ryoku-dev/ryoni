@@ -74,7 +74,10 @@ test("the Chat welcome is a general assistant's and mentions no project or code"
   const html = renderToStaticMarkup(createElement(ChatWelcome, { draft() {} }));
   assert.match(html, /What can I help with\?/u);
   assert.doesNotMatch(html, /project|repo|code/iu);
-  assert.match(renderToStaticMarkup(createElement(ChatWelcome, { draft() {}, again: true })), /A new topic/u);
+  const next = renderToStaticMarkup(createElement(ChatWelcome, { draft() {}, again: true }));
+  assert.match(next, /A new topic/u);
+  assert.doesNotMatch(next, /Earlier topics/u, "says where the last one is only when it is there");
+  assert.match(renderToStaticMarkup(createElement(ChatWelcome, { draft() {}, again: true, earlier: true })), /under Earlier topics/u);
 });
 
 test("the model and effort chosen in a tab stay for its next topic", () => {
