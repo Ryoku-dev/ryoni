@@ -290,7 +290,7 @@ test("Run words come from the kit's own grants, so a row never promises more tha
     const chat = botKit(botRun(false, false, true, false), permission);
     const said = chatWords(permission, true);
     assert.equal(/command/.test(said), chat.shell, `chat command ${permission}`);
-    assert.equal(said.includes("before each command"), chat.approval === "always-ask", `chat approval ${permission}`);
+    assert.equal(said.includes("before each command"), chat.approvalUi && permission !== "full", `chat approval ${permission}`);
     assert.equal(said.includes("web"), chat.web, `chat web ${permission}`);
     assert.equal(/screen/i.test(said), chat.screen === "ask", `chat screen ${permission}`);
     assert.ok(!/screen/i.test(chatWords(permission)), `screen without the desktop ${permission}`);
