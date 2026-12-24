@@ -2488,6 +2488,7 @@ test("Chat starts with fewer tools and a lighter prompt than Code, and still rea
   assert.ok(chat.bytes < code.bytes - 6_000, `Chat sends ${chat.bytes} B against ${code.bytes} B`);
   assert.doesNotMatch(chat.system, /ponytail|test-driven|ryoni_prowl|systematic-debugging/i);
   assert.match(code.system, /ponytail/i);
+  assert.match(chat.system, /an email, a message, a sign, a list\) in full in the reply, not in a file/u, "a short text is not hidden in a file");
   for (const name of ["read", "write", "bash", "load_tool", "web_search", "show_picks", "ryoni_memory"]) assert.ok(chat.names.includes(name), `Chat has ${name} at the start`);
   for (const name of ["edit", "ls", "task", "todo", "skill"]) assert.ok(!chat.names.includes(name), `${name} is not offered to Chat at the start`);
   for (const name of ["edit", "ls", "task", "todo"]) assert.ok(code.names.includes(name), `Code keeps ${name}`);
