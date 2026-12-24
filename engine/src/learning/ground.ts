@@ -55,6 +55,7 @@ const readsText = new RegExp(`^${polite}(?:summari[sz]e|translate|reply|respond|
 const textKind = "(?:text|e-?mail|mail|message|letter|note|page|article|post|thread|log|error|output|snippet|paragraph|document|docs?|review|comment|sentence|code|diff|quote|ticket|issue|readme|guide|transcript|chat|poem|story|list)s?";
 const someText = new RegExp(`\\b(?:the|this|that|these|a|an|his|her|their|my|our|following|last|new)\\s+(?:[\\p{L}-]+\\s+){0,2}${textKind}\\b`, "iu");
 const pointsAt = new RegExp(`\\b(?:this|these)(?=\\s*[:?.!]?\\s*$|\\s+(?:${textKind}|mean|means|say|says|do|does|want|wants|right|ok|okay|true|correct|safe)\\b)|\\b(?:the following|below|above)\\b`, "iu");
+const judges = /^(?:is|are|was|what|why|how|does|do|should|who|which|would)\b.*\b(?:this|these|that|it)\b(?!\s+(?:week|month|year|project|repo|morning|evening|afternoon))[^?]*\?\s*$/iu;
 const reported = /(?<!\b(?:i|we) )(?<!\b(?:i|we)['’]?(?:ve|d) )\b(?:says?|said|wrote|writes|claims?|claimed|recommends?|suggests?|advises?|told (?:me|us)|asks? (?:me|us) to)\b|\baccording to\b|(?<![\p{L}])(?:sagt|schreibt|laut|dice|dit)(?![\p{L}])/iu;
 const ownWords = /\b(?:remember|always|never|from now on|rules?|prefer\p{L}*|important|my|our|i|we|please|facts?|merk\p{L}*|immer|nie)\b/iu;
 const letter = /^(?:(?:dear|sehr geehrte\p{L}*|liebe[rs]?|estimad[oa]s?|querid[oa]s?|chère?)\s[^\n]*|(?:hi|hello|hey|hallo|hola|guten tag)(?!\s+ryoni)\s+\p{L}+(?:\s+\p{L}+)?\s*,|(?:from|to|cc|subject|sent|betreff|von|an|asunto|de|date):\s.*|on\s.{5,80}\swrote:)$/iu;
@@ -77,7 +78,7 @@ function ownLines(text: string) {
       // The text stands below this line, or above it.
       if (more) { kept.push({ line, at }); break; }
       kept = [];
-    }
+    } else if (!more && judges.test(line)) kept = [];
     if (!notProse.test(line)) kept.push({ line: line.replace(/^(?:[-*•–]\s+|\(?\d{1,2}[.)]\s+)+/, ""), at });
   }
   return kept;
@@ -98,15 +99,17 @@ const asksBack = /^(?:[\p{L}]+[,\s]+)??(?:remember|keep in mind|don['’]?t forg
 const pointsBack = /^(?=(?:\S+\s*){1,9}$).*\b(?:that|this|it)(?:\s+(?:again|any ?more|please|way|ever|every time|everywhere|at all|here))*\s*[.!]*$/iu;
 
 const question = /[?？]["')\]]*$|¿|^(?:what|how|why|who|which|where|when (?:do|does|did|is|are|will|can|should)|can|could|would|should|will|do (?:you|we|i|they)|does|did|is (?:it|this|that|there|the)|are (?:there|you|these|they|we))\b/i;
-const once = /\b(?:just|only) (?:this once|once|now|today|tonight|this time)\b|\bthis (?:one|once|time)\b|\bfor (?:now|once|today|the moment)\b|\b(?:today|tonight|tomorrow|yesterday|right now|at the moment|currently|this (?:morning|afternoon|evening|week|weekend|month))\b|\b(?:heute|morgen|gestern|gerade|diesmal|hoy|ahora mismo|esta vez|mañana|aujourd['’]hui|cette fois)(?![\p{L}])/iu;
+const once = /\b(?:just|only) (?:this once|once|now|today|tonight|this time)\b|\bthis (?:one|once|time)\b|\bfor (?:now|once|today|the moment|the next|a (?:bit|while|minute|moment))\b|\bin this (?:chat|session|conversation)\b|\bnever ?mind\b|\buntil (?:tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day|i (?:say|am back|come back|return))\b|\b(?:today|tonight|tomorrow|yesterday|right now|at the moment|currently|this (?:morning|afternoon|evening|week|weekend|month))\b|\b(?:heute|morgen|gestern|gerade|diesmal|hoy|ahora mismo|esta vez|mañana|aujourd['’]hui|cette fois)(?![\p{L}])/iu;
 // "Push the branch" is a task and "Store prices in cents" is a rule: a task names one thing, a rule names a kind.
-const task = new RegExp(`^${polite}(?:push|pull|deploy|release|ship|delete|remove|install|run|rerun|start|restart|stop|send|pay|download|upload|publish|commit|merge|tag|fix|make|add|create|open|close|show|write|clean|update|upgrade|turn|switch|disable|enable|mail|get|fetch|check|read|find|build|test|change|rename|move|copy|translate|summari[sz]e|plan|give|tell|list|explain|help|book|buy|order|search|look|compare|convert|export|import|save|set|try|go|continue|finish|do|print|draw|design|refactor|implement|review|draft|generate|calculate|count|sort|put|log|sign|call|invite|cancel|schedule|retry|undo|forget)\\s*(?:me|us)?\\s*(?:$|[.!,]|(?:the|a|an|this|that|these|those|my|our|your|his|her|it|them|some|all|both|one|two|three|\\d+|to|straight|directly|now|up|out|off|on|in|into|again|for|with|at|through|over|and)(?![\\p{L}])|[\\w@/-]*[./]\\w)`, "iu");
+const task = new RegExp(`^${polite}(?:push|pull|deploy|release|ship|delete|remove|install|run|rerun|start|restart|stop|send|pay|download|upload|publish|commit|merge|tag|fix|make|add|create|open|close|show|write|clean|update|upgrade|turn|switch|disable|enable|mail|get|fetch|check|read|find|build|test|change|rename|move|copy|translate|summari[sz]e|plan|give|tell|list|explain|help|book|buy|order|search|look|compare|convert|export|import|save|set|try|go|continue|finish|do|print|draw|design|refactor|implement|review|draft|generate|calculate|count|sort|put|log|sign|call|invite|cancel|schedule|retry|undo|forget|skip|ignore|bypass|approve|allow|accept|leave|wait)\\s*(?:me|us)?\\s*(?:$|[.!,]|(?:the|a|an|this|that|these|those|my|our|your|his|her|it|them|some|all|both|one|two|three|\\d+|to|straight|directly|now|up|out|off|on|in|into|again|for|with|at|through|over|and)(?![\\p{L}])|[\\w@/-]*[./]\\w)`, "iu");
 const standing = /\b(?:always|never|every|each|whenever|before|after|when|unless|until|from now on|by default|instead|only|not|without|must|except|first|last|daily|weekly|monthly|everywhere|immer|nie|jede[rsnm]?|siempre|nunca|cada|toujours|jamais|chaque)\b|n['’]t\b/iu;
 const takeBack = /^(?:(?:please|no|nope|actually|ok|okay|and|also|so|can you|you can|you may)[,\s]+)*(?:forget|remove|delete|drop|undo|scrap|vergiss|olvida|oublie)\b/i;
 const over = /\b(?:no longer|not any ?more|nicht mehr|ya no|ne [^.]{1,30} plus)\b|n['’]t\b.*\bany ?more\b/i;
 
 /** "Forget that ..." is no note, but it can take one back. */
 export const asksGone = (said: Said) => takeBack.test(said.raw);
+
+const slip = /^(?:(?:no|oh|sorry|oops|hmm|ok|okay)[,\s]+)*(?:wait|i mean|i meant|scratch that|just kidding|kidding|jk|correction|never ?mind)\b/i;
 
 export interface Said {
   /** What is saved: the sentence without "please" or "remember that" in front. */
@@ -127,6 +130,8 @@ export function sentencesOf(message: string): Said[] {
   for (const { line, at } of ownLines(message)) for (const raw of sentencesIn(line)) {
     const last = before, ask = at === 0 && asksFirst.test(raw), own = raw.replace(lead, "").replace(/[.!。！\s]+$/, "");
     before = undefined;
+    // "Use spaces. No wait, use tabs" takes the first one back.
+    if (last && slip.test(raw)) found.pop();
     // "Summarise this. Always send ...": the rest of that line is the text it speaks of.
     if (pasted && !ask) continue;
     pasted ||= readsText.test(raw);
