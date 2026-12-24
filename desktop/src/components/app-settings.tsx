@@ -20,6 +20,7 @@ import { useHarnesses } from "../harness/use-harnesses";
 import { hidesColorMode, settingsPages } from "../lib/settings-pages";
 import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
+import type { LocalView } from "./local-models";
 import { AgentVault } from "./agent-vault";
 import { WorkspaceConnectors } from "./workspace-connectors";
 import { followsDesktop, patchRyokuPreferences, type RyokuPreferences } from "../integrations/ryoku/ryoku-native-api";
@@ -36,6 +37,7 @@ const OmpSkillsPanel = lazy(() => import("../harness/omp/library").then(module =
 const OmpMemoryPanel = lazy(() => import("../harness/omp/library").then(module => ({ default: module.OmpMemoryPanel })));
 const UsageSettings = lazy(() => import("./usage-settings").then(module => ({ default: module.UsageSettings })));
 const ModelPool = lazy(() => import("./model-pool").then(module => ({ default: module.ModelPool })));
+const LocalModels = lazy(() => import("./local-models").then(module => ({ default: module.LocalModels })));
 const ProwlSettings = lazy(() => import("./prowl-settings").then(module => ({ default: module.ProwlSettings })));
 
 const renamed: Record<string, string> = {
@@ -43,6 +45,8 @@ const renamed: Record<string, string> = {
   prowl: "code-search", environments: "remote-machines", credentials: "omp", "omp-memory": "omp",
 };
 const ompTabs: Partial<Record<string, string>> = { credentials: "accounts", omp: "settings", "omp-memory": "memory" };
+
+const localViewOf = (row: string): LocalView => row === "local-models" ? "models" : row === "local-find" ? "find" : "engine";
 
 type AppPreferences = Pick<Workspace, "theme" | "preferences" | "ryokuDefaults" | "ryokuInvite">;
 
@@ -61,6 +65,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const [picked, selectSection] = useState(initialSection && (renamed[wanted] ?? wanted));
   const [ompTab, setOmpTab] = useState((wanted && ompTabs[wanted]) || "accounts");
   const [browserView, setBrowserView] = useState<BrowserView>("visual");
+  const [localView, setLocalView] = useState<LocalView | undefined>(wanted === "local-models" && wantedRow ? localViewOf(wantedRow) : undefined);
   /** A link from inside the app or an old deep link names the OMP page it wants. */
   function setSection(id: string) {
     const tab = ompTabs[id];
@@ -71,6 +76,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   function choose(id: string, row?: string) {
     // Every row the search offers here sits in the Browser page's first sub-view.
     if (row && id === "browser-computer") setBrowserView("visual");
+    if (row && id === "local-models") setLocalView(localViewOf(row));
     selectSection(renamed[id] ?? id);
   }
   const notify = workspace.preferences.chatAlerts ?? alertMode();
@@ -175,7 +181,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },
         }))} /></TabsContent>
       <TabsContent value="usage" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}><UsageSettings call={call} /></Suspense></TabsContent>
-      <TabsContent value="models" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}><ModelPool call={call} /></Suspense></TabsContent>
+      <TabsContent value="models" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}><ModelPool call={call} openLocal={() => setSection("local-models")} /></Suspense></TabsContent>
+      <TabsContent value="local-models" className="settings-fields"><Suspense fallback={<SettingsSkeleton />}><LocalModels call={call} view={localView} onView={setLocalView} /></Suspense></TabsContent>
       <TabsContent value="agents" className="settings-fields"><HarnessSettings call={call} shared={sharedModel} openAccounts={() => setSection("credentials")} openOmp={() => setSection("omp")} openProviders={() => setSection("providers")}
         changeShared={patch => change(value => ({ ...value, preferences: { ...value.preferences, sharedModel: { ...value.preferences.sharedModel, ...patch } } }))} /></TabsContent>
       <TabsContent value="omp" className="settings-fields">

@@ -1,0 +1,106 @@
+.local { display: grid; gap: 16px; min-width: 0; }
+.local :where(svg) { inline-size: 1em; block-size: 1em; flex: none; }
+.local .settings-section-heading { margin-block-end: 8px; }
+.local-note { color: var(--muted); font-size: 12px; line-height: 1.5; padding-inline: 2px; }
+.local-link { color: var(--signal); text-decoration: underline; text-underline-offset: 2px; }
+.local-problem { color: var(--danger); font-size: 12.5px; line-height: 1.5; padding-inline: 2px; }
+
+/* this computer: the same bars every model below is measured with */
+.local-machine { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.local-machine > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; align-content: start; padding: 13px 15px; min-width: 0; border: 0; }
+.local-machine > div + div { border-inline-start: 1px solid var(--line); }
+.local-machine dt { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+.local-machine strong { display: block; font-size: 15px; font-weight: 620; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.local-machine small { display: block; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.local-bar { display: flex; block-size: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; }
+.local-bar > i { block-size: 100%; inline-size: var(--part); background: var(--ink); }
+.local-bar > i[data-others] { background: color-mix(in srgb, var(--muted) 45%, transparent); }
+
+.local-fit { display: inline-flex; gap: 2px; flex: none; }
+.local-fit > i { display: block; inline-size: 30px; block-size: 6px; border-radius: 2px; background: linear-gradient(var(--ink), var(--ink)) no-repeat left / var(--part) 100% var(--raised); }
+.local-fit[data-tight] > i { background-image: linear-gradient(var(--warning), var(--warning)); }
+.local-fit[data-place=none] > i { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* one list for models, sizes, downloads and engines */
+.local-list { display: grid; border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); overflow: hidden; }
+.local-list > li + li { border-block-start: 1px solid var(--line); }
+.local-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; min-width: 0; }
+.local-copy { display: grid; flex: 1 1 200px; gap: 2px; min-width: 0; text-align: start; }
+.local-copy strong { font-size: 13px; font-weight: 610; overflow-wrap: anywhere; }
+.local-copy strong > span { color: var(--muted); font-weight: 450; }
+.local-copy small { color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.local-copy small[data-problem] { color: var(--danger); }
+.local-copy .transfer-progress { margin-block: 4px 2px; }
+.local-actions { display: flex; align-items: center; justify-content: flex-end; flex: none; gap: 4px; }
+.local-list[aria-label="Your models"] .local-actions { min-inline-size: 198px; }
+.local-actions > i { inline-size: 28px; }
+.local-state { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 560; }
+.local-state::before { content: ""; inline-size: 7px; block-size: 7px; border-radius: 999px; background: var(--success); }
+.local-state[data-state=sleeping]::before { background: var(--muted); }
+.local-answer { margin: 0 14px 12px; padding: 9px 11px; border-radius: var(--control-radius); background: var(--raised); font-size: 12px; line-height: 1.5; }
+.local-answer[data-problem] { color: var(--danger); }
+.local-answer p + p { margin-block-start: 4px; color: var(--muted); }
+
+.local-tools { display: flex; flex-wrap: wrap; gap: 8px; }
+.local-search {
+  display: flex; flex: 1 1 240px; align-items: center; gap: 8px; padding: 0 11px; min-height: 36px;
+  border: 1px solid var(--line); border-radius: var(--control-radius); background: var(--surface); color: var(--muted);
+}
+.local-search:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+.local-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--ink); font-size: 13px; outline: none; }
+.local-hit > button { inline-size: 100%; cursor: pointer; }
+.local-hit > button:hover { background: var(--hover); }
+.local-hit > button:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.local-hit > button > svg { color: var(--muted); }
+.local-hit > button[aria-expanded=true] > svg { rotate: 180deg; }
+.local-sizes { border-block-start: 1px solid var(--line); background: var(--paper); }
+.local-sizes > ul > li + li { border-block-start: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.local-sizes .local-row { padding-block: 8px; }
+.local-sizes .local-size { color: var(--ink); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; min-inline-size: 60px; text-align: end; }
+.local-sizes [data-place=none] :is(strong, .local-size) { color: var(--muted); }
+.local-sizes > :is(p, .local-more) { padding: 9px 14px; }
+.local-more { display: flex; gap: 6px; flex-wrap: wrap; border-block-start: 1px solid color-mix(in srgb, var(--line) 60%, transparent); }
+.local-best { margin-inline-start: 7px; padding: 1px 7px; border-radius: 999px; background: var(--ink); color: var(--paper) !important; font-size: 10.5px; font-weight: 600 !important; white-space: nowrap; }
+
+.local-endpoint { display: grid; }
+.local-endpoint > div { display: grid; grid-template-columns: 80px minmax(0, 1fr); align-items: center; gap: 10px; padding: 7px 15px; min-height: 40px; }
+.local-endpoint dt { color: var(--muted); font-size: 12px; }
+.local-endpoint dd { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.local-endpoint code { font-family: var(--font-mono); font-size: 11.5px; padding: 2px 6px; border-radius: 4px; background: var(--raised); overflow-wrap: anywhere; }
+.local-path { display: flex; gap: 6px; min-width: 0; }
+.local-path input { inline-size: min(17rem, 46cqi); min-width: 0; }
+.local-server { padding: 13px 15px; font-size: 12.5px; }
+.local-server .ryoni-connections > p { color: var(--muted); font-size: 12px; }
+
+/* the settings of one model */
+.local-form { display: grid; gap: 13px; font-size: 13px; }
+.local-form label, .local-form .local-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(130px, 38%); align-items: center; gap: 14px; }
+.local-form label > span, .local-field > span { font-weight: 590; }
+.local-form small { display: block; margin-block-start: 2px; color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.45; }
+.local-form :is(input, textarea) { inline-size: 100%; border: 1px solid var(--line); border-radius: 6px; min-height: 32px; padding: 5px 8px; color: var(--ink); background: var(--paper); }
+.local-form textarea { font-family: var(--font-mono); font-size: 12px; min-height: 62px; resize: vertical; }
+.local-form :is(input, textarea):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.local-form .local-wide { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.local-form .choice-select { inline-size: 100%; }
+.local-form [data-slot=switch] { justify-self: end; }
+.local-form summary { cursor: pointer; font-weight: 590; }
+.local-form details > div { display: grid; gap: 13px; padding-block-start: 12px; }
+.local-verdict { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--control-radius); background: var(--raised); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+@container (max-width: 560px) {
+  .local-row { flex-wrap: wrap; row-gap: 8px; }
+  .local-row > .local-copy { flex-basis: 100%; }
+  .local-hit > button { flex-wrap: nowrap; }
+  .local-list .local-actions { flex: 1; min-inline-size: 0; justify-content: flex-start; }
+  .local-actions > i { display: none; }
+  .local-machine > div + div { border-inline-start: 0; border-block-start: 1px solid var(--line); }
+  .local-machine { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-ryoku-reduced-motion]) .local {
+    & .local-bar > i { transition: inline-size 280ms cubic-bezier(.2,0,0,1); }
+    & .local-hit > button > svg { transition: rotate 200ms cubic-bezier(.2,0,0,1); }
+    & :is(.local-sizes, .local-answer) { animation: local-open 160ms ease-out both; }
+  }
+}
+@keyframes local-open { from { opacity: 0; translate: 0 -3px; } }

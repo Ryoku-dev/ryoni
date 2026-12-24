@@ -12,7 +12,6 @@ const doors = [
   ["free", "Free", "No card. Each has a daily limit, and Ryoni moves on when one runs out."],
   ["plan", "A plan you pay for", "Sign in with a monthly plan you already have, like Claude Pro or ChatGPT Plus."],
   ["key", "API key", "Pay the provider for what you use. Paste a key from its website."],
-  ["local", "On this computer", "A model server you run yourself, like Ollama or LM Studio."],
   ["custom", "Custom server", "Any OpenAI-compatible endpoint. Paste its URL and Ryoni fetches its models."],
 ] as const;
 export type Door = typeof doors[number][0];
@@ -21,11 +20,13 @@ const shownBeforeSearch = 24;
 // two ChatGPT sign-ins that reach different models
 const planNotes: Record<string, string> = { openai: "ChatGPT plan, API models", "openai-codex": "ChatGPT plan, Codex models" };
 
-export function ProviderCatalog({ call, row, busy, change, refresh, version, freeDoor, door: initial }: {
+export function ProviderCatalog({ call, row, busy, change, refresh, version, freeDoor, door: initial, openLocal }: {
   call: EngineCall; row: HarnessStatus; busy: boolean; refresh: () => void; version: string;
   change: (action: Extract<HarnessRequest, { id: "ryoni" }>) => Promise<boolean>;
   /** the free providers and their keys, which the pool page draws */
   freeDoor: ReactNode; door: Door;
+  /** models on this computer have a page of their own */
+  openLocal?: () => void;
 }) {
   const [entries, setEntries] = useState<CatalogEntry[]>();
   const [door, setDoor] = useState<Door>(initial);
@@ -43,7 +44,6 @@ export function ProviderCatalog({ call, row, busy, change, refresh, version, fre
       .sort((a, b) => Number(!!b.connected) - Number(!!a.connected) || Number(!!b.featured) - Number(!!a.featured) || a.name.localeCompare(b.name));
   }, [entries, door, query]);
   const limit = door === "key" && !query ? shownBeforeSearch : 120;
-  const local = entries?.find(entry => entry.id === "local");
   const connect = (entry: CatalogEntry) => <RyoniConnections entry={entry} row={row} busy={busy} call={call} change={change} refresh={refresh}
     mode={door === "plan" ? "plan" : door === "key" ? "key" : undefined} />;
 
@@ -54,9 +54,9 @@ export function ProviderCatalog({ call, row, busy, change, refresh, version, fre
         onClick={() => { setDoor(id); setChosen(undefined); }}>
         <strong>{label}</strong><small>{about}</small></button>)}
     </div>
+    {openLocal && <p className="pool-note">Models that run on this computer, and servers like Ollama, are under <button type="button" className="pool-link" onClick={openLocal}>Local models</button>.</p>}
     {door === "free" ? freeDoor
       : door === "custom" ? <div className="provider-connect"><CustomProviders entries={entries ?? []} row={row} busy={busy} change={change} call={call} refresh={refresh} /></div>
-      : door === "local" ? local ? <div className="provider-connect">{connect(local)}</div> : entries ? <p className="pool-empty">Local providers are unavailable. Close Models and open it again to retry.</p> : <SettingsSkeleton />
       : <>
         {door === "key" && <label className="provider-search"><MagnifyingGlassIcon aria-hidden="true" />
           <input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder={entries ? `Search ${entries.filter(entry => entry.key).length} providers` : "Search providers"}

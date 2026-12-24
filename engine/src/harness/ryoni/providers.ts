@@ -15,6 +15,8 @@ import { poolChain, poolConfigured, poolModelsFor, poolRevision, readPool, setDi
 import { extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
 import { failover } from "./pool-direct";
 import type { CatalogEntry } from "../../../../desktop/src/harness/harness-api";
+import { thisComputer } from "../../../../desktop/src/harness/local-api";
+import { localConfigured, localKey, localModels, localRevision, useModel } from "../../local/local";
 
 export const loadSdk = (): Promise<typeof import("@earendil-works/pi-coding-agent")> => sdkModule("pi-coding-agent");
 const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => sdkModule("pi-ai");
@@ -32,11 +34,12 @@ export type Custom = { name: string; baseUrl: string; apiKey?: string; models: s
 type Providers = { [id: string]: string | Local | Custom | undefined; local?: Local };
 const keyOf = (config: Providers, id: string) => typeof config[id] === "string" ? config[id] as string : undefined;
 // a provider id as pi and models.dev write them; "pool" is the model pool's own page
-const providerId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) && id !== "pool";
+const providerId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) && id !== "pool" && id !== thisComputer;
 const isCustom = (id: string) => id.startsWith("custom.");
 const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
 let revision = 0;
-export const providerRevision = () => revision + poolRevision();
+/** A chat on a model from Settings › Local models also reopens when those change; the others need not hear of it. */
+export const providerRevision = (provider?: string) => revision + poolRevision() + (provider === thisComputer ? localRevision() : 0);
 
 function validate(provider: string, value: unknown) {
   if (!providerId(provider)) throw new OmpError("Choose a Ryoni provider.");
@@ -258,6 +261,19 @@ export async function runtime(config: Providers = readProviders()) {
       models: [{ id: model, name: model, input: ["text"], reasoning: false, contextWindow, maxTokens: Math.min(4096, Math.floor(contextWindow / 8)),
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
   }
+  // the address is filled in when an answer needs it: the engine starts then, not before
+  const mine = await localModels();
+  if (mine.length) models.registerProvider(thisComputer, { baseUrl: "http://127.0.0.1/v1", api: "openai-completions", apiKey: localKey(),
+    models: mine.map(row => {
+      const context = row.fit.context, on = row.thinking;
+      return { id: row.id, name: row.quant ? `${row.name} (${row.quant})` : row.name, input: row.vision && row.settings.vision !== false ? ["text", "image"] : ["text"], reasoning: !!on, contextWindow: context,
+        maxTokens: Math.min(16_384, Math.floor(context / 4)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        // a template with a switch only knows on and off, so one level stands for on
+        ...(row.engine === "strata" ? { thinkingLevelMap: { off: "none", minimal: null } } : on === "switch" ? { thinkingLevelMap: { minimal: null, low: null, high: null } } : on ? { thinkingLevelMap: { off: null, minimal: null } } : {}),
+        compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: row.engine === "strata", maxTokensField: "max_tokens",
+          // Strata turns OpenAI's own levels into whatever each model family understands
+          ...(row.engine === "strata" ? { thinkingFormat: "openai" as const } : on === "switch" ? { thinkingFormat: "qwen-chat-template" as const } : on ? { thinkingFormat: "chat-template" as const, chatTemplateKwargs: { reasoning_effort: { $var: "thinking.effort" as const } } } : {}) } };
+    }) });
   return models;
 }
 
@@ -324,7 +340,7 @@ export async function catalog(): Promise<CatalogEntry[]> {
     ({ id, name, connected: id in config || subscribed.has(id), signedIn: subscribed.has(id) || undefined, featured: featured.has(id) || undefined, signup: signup[id], ...rest });
   return [
     entry("ember", "Ryoku Ember", { key: false, models: 1, source: "ryoni", featured: true, connected: !!config.ember }),
-    ...models.getProviders().filter(item => !needsMore.has(item.id) && !freeTwin[item.id] && item.id !== "pool" && item.id !== "ember" && item.id !== "local" && !isCustom(item.id))
+    ...models.getProviders().filter(item => !needsMore.has(item.id) && !freeTwin[item.id] && item.id !== "pool" && item.id !== "ember" && item.id !== "local" && item.id !== thisComputer && !isCustom(item.id))
       .map(item => entry(item.id, item.name, { key: !!item.auth?.apiKey, subscription: item.auth?.oauth?.isSubscription ? item.auth.oauth.name : undefined,
         models: models.getModels(item.id).length, source: "pi" })),
     ...extraProviders(piIds).map(item => entry(item.id, item.name, { key: true, models: item.models.length, source: "models.dev", signup: item.doc })),
@@ -345,13 +361,13 @@ export async function probe(): Promise<HarnessProbe> {
   try {
     await importPi();
     const config = readProviders(), own = [...new Set([...providerIds(config), ...signedIn()])];
-    if (!own.length && !(await poolModelsFor()).length) return { installed: true, connections: [], models: [] };
+    if (!own.length && !localConfigured() && !(await poolModelsFor()).length) return { installed: true, connections: [], models: [] };
     const [catalog, { getSupportedThinkingLevels, clampThinkingLevel }] = await Promise.all([runtime(config), loadModels()]);
     if (config.ember) await checkEmber();
     const pooled = !!(await poolModelsFor()).length, usable = config.ember && emberUsable();
     // with no pool, Ember opens new chats before a key that bills per reply, unless the server refused it
     const opensEmber = usable || (!pooled && usable !== false);
-    const connections = [...pooled ? ["pool"] : [], ...own].sort((a, b) => usable === false ? Number(a === "ember") - Number(b === "ember") : 0) as RyoniProvider[];
+    const connections = [...pooled ? ["pool"] : [], ...own, ...catalog.getModels(thisComputer).length ? [thisComputer] : []].sort((a, b) => usable === false ? Number(a === "ember") - Number(b === "ember") : 0) as RyoniProvider[];
     const models = connections.flatMap(provider => {
       const first = provider === "local" ? config.local?.model : preferred[provider];
       return newestFirst(catalog.getModels(provider)).map(model => ({
@@ -370,9 +386,15 @@ export async function probe(): Promise<HarnessProbe> {
 }
 
 // the providers saved in Ryoni's settings, by id
-export const connectedProviders = (): string[] => [...new Set([...poolConfigured() ? ["pool"] : [], ...providerIds(readProviders()), ...signedIn()])];
+export const connectedProviders = (): string[] => [...new Set([...poolConfigured() ? ["pool"] : [], ...providerIds(readProviders()), ...signedIn(), ...localConfigured() ? [thisComputer] : []])];
 
-export async function selectedModel(choice?: Choice, effort?: string) {
+// pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as
+// headroom on loopback. Only the transport sees the adjustment, never compaction.
+const roomy = <T extends { contextWindow: number }>(target: T): T => target.contextWindow >= 32768 ? target
+  : { ...target, contextWindow: target.contextWindow + 4096 - Math.floor(target.contextWindow / 8) };
+
+/** `say` hears what a model on this computer is waiting for, like being loaded. */
+export async function selectedModel(choice?: Choice, effort?: string, say?: (text?: string) => void) {
   const config = readProviders();
   const connect = "Connect a provider in Settings › Models and choose a model.";
   // whether the pool can serve is known only once the runtime has fed it
@@ -408,12 +430,30 @@ export async function selectedModel(choice?: Choice, effort?: string) {
       return out;
     };
   }
-  else if (model.contextWindow < 32768) {
-    // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as
-    // headroom on loopback. Only the transport sees the adjustment, never compaction.
+  else if (provider === thisComputer) {
     const stream = modelRuntime.streamSimple.bind(modelRuntime);
-    modelRuntime.streamSimple = (target, context, options) => stream(target.provider === "local"
-      ? { ...target, contextWindow: target.contextWindow + 4096 - Math.floor(target.contextWindow / 8) } : target, context, options);
+    const { createAssistantMessageEventStream } = await loadModels();
+    modelRuntime.streamSimple = (target, context, options) => {
+      if (target.provider !== thisComputer) return stream(target, context, options);
+      const out = createAssistantMessageEventStream();
+      void (async () => {
+        let used: Awaited<ReturnType<typeof useModel>> | undefined;
+        try {
+          used = await useModel(target.id, options?.signal, say);
+          for await (const event of stream({ ...roomy(target), id: used.model, baseUrl: used.url }, context, options)) out.push(event);
+        } catch (error) {
+          const reason = options?.signal?.aborted ? "aborted" as const : "error" as const;
+          out.push({ type: "error", reason, error: { role: "assistant", content: [], api: target.api, provider: target.provider, model: target.id, stopReason: reason, timestamp: Date.now(),
+            usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+            errorMessage: reason === "aborted" ? "Cancelled." : error instanceof Error ? error.message : "The local model did not answer." } });
+        } finally { used?.done(); out.end(); }
+      })();
+      return out;
+    };
+  }
+  else if (model.contextWindow < 32768) {
+    const stream = modelRuntime.streamSimple.bind(modelRuntime);
+    modelRuntime.streamSimple = (target, context, options) => stream(target.provider === "local" ? roomy(target) : target, context, options);
   }
   const { getSupportedThinkingLevels, clampThinkingLevel } = await loadModels();
   const thinkingLevel = model.reasoning ? getSupportedThinkingLevels(model).find(level => level === effort) ?? clampThinkingLevel(model, "medium") : "off";

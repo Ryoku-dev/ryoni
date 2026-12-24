@@ -76,8 +76,8 @@ const proseOnly = (replies: AssistantMessage[]) => {
 async function start(options: HarnessStart, events: HarnessEvents): Promise<HarnessRun> {
   const { cwd, tools: { owner } } = options;
   if (harnessOff("ryoni")) throw new OmpError("Ryoni is turned off in Settings › Other agents.");
-  const revision = providerRevision();
-  const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort);
+  const revision = providerRevision(options.model?.provider);
+  const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort, text => events.status(text));
   const sdk = await loadSdk();
   const full = options.builtins === "all";
   // Chat is the general assistant: no project rules, no coding skills, and the coding tools wait behind load_tool.
@@ -328,7 +328,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     events.toolEnd(id, { content: result.content.map(part => part.type === "text" ? { ...part, text: maskSecrets(part.text) } : part) as ToolContent[],
       details: record(parseMasked(JSON.stringify(details))), isError: false });
   }
-  const stale = () => revision !== providerRevision() || harnessOff("ryoni");
+  const stale = () => revision !== providerRevision(options.model?.provider) || harnessOff("ryoni");
   async function turn(message: string, images: ChatImageBlock[], ownerText: string) {
     if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
     if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");

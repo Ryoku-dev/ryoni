@@ -1,4 +1,5 @@
 import { poolRequest } from "./harness/ryoni/pool";
+import { localRequest, onLocalChange, startLocal, stopLocal } from "./local/local";
 import { obscuraVersion } from "./harness/ryoni/obscura";
 import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, watchComputer } from "./computer";
 import { checkEmber, connectedProviders } from "./harness/ryoni/providers";
@@ -1051,6 +1052,10 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       if (request.op !== "pool" && request.op !== "pool-test") await harnessRequest({ op: "harnesses", refresh: true }).catch(() => undefined);
       return result(reply);
     }
+    case "local": case "local-search": case "local-picks": case "local-repo": case "local-download": case "local-job": case "local-engine":
+    case "local-model": case "local-model-set": case "local-test": case "local-set": case "local-strata": case "local-strata-get":
+      // the page says why beside the button that failed, not in a toast
+      return result(await localRequest(request).catch(error => { if (error instanceof OmpError) return { localProblem: error.message }; throw error; }));
     case "shared-memory": return result({ sharedMemory: sharedNotes() });
     case "shared-memory-save": {
       try {
@@ -1209,7 +1214,9 @@ const ryoku = await desktop();
 if (ryoku) await store.write(({ workspace }) => ({ workspace: ryoku.withDoctor(workspace), result: undefined }));
 if (ryoku) await store.write(async ({ workspace }) => ({ workspace: await ryoku.refreshDoctor(workspace), result: undefined }));
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
-server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); void sweepChatWorkdirs(); });
+// a finished download is a new model in the menu, whoever is looking
+onLocalChange(() => void harnessRequest({ op: "harnesses", refresh: true }).catch(() => undefined));
+server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); void sweepChatWorkdirs(); void startLocal().catch(error => console.error("Local models did not start.", error)); });
 const stopLearning = startLearning({
   bots: () => store.read().workspace,
   skillFolders,
@@ -1240,7 +1247,7 @@ async function shutdown(code = 0) {
   await stopBotClients();
   stopClones();
   closeOmpAuth();
-  await closeVisualBrowsers();
+  await Promise.all([closeVisualBrowsers(), stopLocal()]);
   if (server.listening) server.close();
   server.closeAllConnections();
   await serverClosed;

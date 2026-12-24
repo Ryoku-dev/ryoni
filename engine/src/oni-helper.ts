@@ -14,6 +14,7 @@ import { openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { changeProvider, connectedProviders, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
+import { thisComputer } from "../../desktop/src/harness/local-api";
 import { poolModels } from "../../desktop/src/harness/pool-api";
 
 class HelperError extends Error {
@@ -239,7 +240,7 @@ async function models() {
   const lists = await Promise.all(harnesses.map(id => Promise.race([readyModels(id, signal), late]).catch(() => harnessModels(id))));
   harnesses.forEach((id, i) => {
     for (const row of lists[i]) rows.push({ harness: id, provider: row.provider, model: row.id, name: row.name || row.id, group: id,
-      default: !!row.default, vision: false, local: row.provider === "local", why: "" });
+      default: !!row.default, vision: false, local: row.provider === "local" || row.provider === thisComputer, why: "" });
   });
   return rows;
 }

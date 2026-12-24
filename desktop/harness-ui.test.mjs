@@ -16,15 +16,18 @@ const fixture = `
   import "./src/styles.css";
   const profiles = new Map();
   window.actions = [];
+  const local = { machine: { cpu: "", ram: { total: 16e9, free: 8e9 }, gpus: [], disk: { total: 1e12, free: 5e11 }, reserve: 0 }, models: [], jobs: [], engines: ["llama", "strata"].map(id => ({ id, installed: false, running: false })),
+    settings: { folder: "/tmp/models", folders: [], reserve: 0, idle: 10, loaded: 1, serve: false, hasToken: false } };
   const call = async action => {
     const { op, provider, id, model } = action;
+    if (op === "local") return { local };
     if (op === "harness-connect") {
       if (provider === "local" && action.contextWindow !== 8192) throw Error("Missing context window");
       profiles.set(provider, { provider, id: model ?? "demo" });
       window.actions.push([op, id, provider, action.apiKey === "test-only", action.baseUrl ?? null]);
     }
     if (op === "harness-disconnect") { profiles.delete(provider); window.actions.push([op, id, provider]); }
-    if (op === "harness-catalog") return { catalog: (location.search ? [] : [["openai", "OpenAI", true], ["local", "Local server", false]])
+    if (op === "harness-catalog") return { catalog: [["openai", "OpenAI", true], ["local", "Local server", false]]
       .map(([id, name, key]) => ({ id, name, key, models: 3, source: "pi", connected: profiles.has(id), subscription: id === "openai" ? "ChatGPT" : undefined })) };
     if (op === "omp-chat-new") window.actions.push([op, action.harness, model.provider, model.id]);
     if (op === "omp-model-picker") return { ompModelPicker: { rows: action.harness === "ryoni" ? [...profiles.values()] : [], total: profiles.size } };
@@ -92,12 +95,13 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         if (!draft.ready) throw Error("An old refresh hid the newly connected model");
         const cleared = !key.value && !document.body.innerText.includes("test-only") && !JSON.stringify(sessionStorage).includes("test-only");
         await draft.start();
-        (await door("On this computer")).click();
+        (await find(".provider-catalog .pool-note .pool-link")).click();
+        (await until(() => [...document.querySelectorAll(".local [role=tab]")].find(el => el.textContent === "Engine and settings"))).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
         (await find('[name="model"]')).value = "example:8b";
         const context = await find('[name="contextWindow"]');
         if (context.value !== "32768") throw Error("Unexpected default context window");
         context.value = "8192";
-        submit();
+        document.querySelector(".local-server form").requestSubmit();
         await until(() => draft.harnesses.find(row => row.id === "ryoni").models.length === 2);
         if (draft.model.provider !== "openai") throw Error("A new provider took over the draft");
         draft.pick({ provider: "local", id: "example:8b" });
@@ -115,17 +119,6 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         const rail = [...document.querySelectorAll(".harness-rail [aria-pressed]")].map(el => el.ariaLabel);
         return { initial, cleared, fits, ready: draft.ready, rail, available: model.textContent, actions, addAgent };
       });
-      await win.loadFile(__dirname + "/index.html", { search: "no-local" });
-      result.localUnavailable = await run(async () => {
-        for (let i = 0; i < 100; ++i) {
-          const local = [...document.querySelectorAll('.provider-doors [role=radio]')].find(el => el.querySelector('strong')?.textContent === 'On this computer');
-          if (local?.getAttribute('aria-checked') === 'false') local.click();
-          const message = document.querySelector('.provider-catalog .pool-empty')?.textContent;
-          if (message) return message;
-          await new Promise(resolve => setTimeout(resolve, 25));
-        }
-        throw Error('Missing local-provider empty state');
-      });
       console.log(JSON.stringify(result));
       app.exit();
     }).catch(error => { console.error(error); app.exit(1); });
@@ -133,9 +126,8 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
   const output = execFileSync("xvfb-run", ["-a", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home }, timeout: 20_000, encoding: "utf8", stdio: "pipe",
   });
-  const { addAgent, localUnavailable, ...result } = JSON.parse(output.trim());
+  const { addAgent, ...result } = JSON.parse(output.trim());
   assert.match(addAgent, /^Click Add agent.*find it under ACP agents/);
-  assert.equal(localUnavailable, "Local providers are unavailable. Close Models and open it again to retry.");
   assert.deepEqual(result, { initial: "omp", cleared: true, fits: true, ready: false, rail: [], available: "demo", actions: [
     ["harness-connect", "ryoni", "openai", true, null], ["omp-chat-new", "ryoni", "openai", "demo"],
     ["harness-connect", "ryoni", "local", false, "http://127.0.0.1:11434/v1"], ["omp-chat-new", "ryoni", "local", "example:8b"],

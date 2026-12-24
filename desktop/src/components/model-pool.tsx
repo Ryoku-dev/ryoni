@@ -50,7 +50,7 @@ export function poolReadiness(members: PoolMemberStatus[]): { ready: boolean; te
   return { ready: false, text: `No free model is answering. ${poolMissing.free}` };
 }
 
-export function ModelPool({ call }: { call: EngineCall }) {
+export function ModelPool({ call, openLocal }: { call: EngineCall; openLocal?: () => void }) {
   const { harnesses, request } = useHarnesses(call);
   const ryoni = harnesses.find(row => row.id === "ryoni");
   const [connecting, setConnecting] = useState(false);
@@ -102,7 +102,7 @@ export function ModelPool({ call }: { call: EngineCall }) {
   }
 
   const adding = (freeDoor: ReactNode) => ryoni && <ProviderCatalog call={call} row={ryoni} busy={connecting} change={change} version={(ryoni.connections ?? []).join()}
-    refresh={() => void request({ op: "harnesses" })} freeDoor={freeDoor} door="free" />;
+    refresh={() => void request({ op: "harnesses" })} freeDoor={freeDoor} door="free" openLocal={openLocal} />;
   // keys and plans can be added even while the pool does not answer
   if (!pool) {
     const pending = problem ? <p className="pool-problem" role="alert">{problem}</p> : <SettingsSkeleton />;

@@ -18,6 +18,7 @@ export const emberPlanPage = "https://ai.ryoku.dev/pricing";
 export const ryoniProviders: Record<string, string> = {
   pool: "Ryoni", ember: "Ryoku Ember", openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter",
   mistral: "Mistral", deepseek: "DeepSeek", charm: "Charm Hyper", "openai-codex": "ChatGPT (Codex)", local: "Local server",
+  "this-computer": "This computer",
 };
 // subscriptions signed in from Settings instead of an API key
 export const signInProviders: Partial<Record<string, string>> = { anthropic: "Sign in with Claude", openai: "Sign in with ChatGPT" };
