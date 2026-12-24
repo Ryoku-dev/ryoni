@@ -14,8 +14,8 @@ import { ComputerTask } from "./computer-task";
 import { MachineWorkspace } from "../integrations/ryoku/machine-workspace";
 import { useRyokuHost } from "../integrations/ryoku/use-ryoku-native";
 import { useBrowserCapture, type AttachCapture } from "./browser-capture";
-import { opensForReading, panelReads } from "../lib/agent-reading";
-import { nextPanelOpen, opensPanel, visualRows } from "../lib/visual-open";
+import { panelReads } from "../lib/agent-reading";
+import { opensPanel, visualRows } from "../lib/visual-open";
 import { AgentBrowserProgress, AgentBrowserState, agentBrowserWork, browserPageAddress } from "./visual-agent-state";
 import type { RightPanelControls } from "./right-panel";
 import "./visual-workspace.css";
@@ -48,29 +48,14 @@ export function useVisualAutoOpen(panel: RightPanelControls, scope: string, live
     previous.current = { scope, open, browser };
     if (!live?.length && dismissed.current === scope) dismissed.current = "";
     if (!scope || !autoOpen || dismissed.current === scope) return;
-    function check() {
-      const now = Date.now();
-      const newest = opensPanel(live, now);
-      // A browse step the live-row check missed still opens it; a quick read does not.
-      const reading = !newest && opensForReading(live);
-      if (reading && !seen.current.calls.has(reading.id)) {
-        if (seen.current.calls.size > 100) seen.current.calls.clear();
-        seen.current.calls.add(reading.id);
-        if (!open || !browser) show("browser", { ref: agentBrowserTab, focus: !open });
-      }
-      if (newest?.visual && !seen.current.calls.has(newest.id)) {
-        if (seen.current.calls.size > 100) seen.current.calls.clear();
-        seen.current.calls.add(newest.id);
-        if (newest.visual !== "browser") show(newest.visual, { focus: !open });
-        // Keep the source through restores and tab switches so an agent tab
-        // never falls back to the invitation meant for a user-opened tab.
-        else if (!open || !browser) show("browser", { ref: agentBrowserTab, focus: !open });
-      }
-      const at = nextPanelOpen(live, now);
-      return Number.isFinite(at) ? window.setTimeout(() => { timer = check(); }, at - now) : undefined;
-    }
-    let timer = check();
-    return () => window.clearTimeout(timer);
+    const newest = opensPanel(live);
+    if (!newest?.visual || seen.current.calls.has(newest.id)) return;
+    if (seen.current.calls.size > 100) seen.current.calls.clear();
+    seen.current.calls.add(newest.id);
+    if (newest.visual !== "browser") show(newest.visual, { focus: !open });
+    // Keep the source through restores and tab switches so an agent tab
+    // never falls back to the invitation meant for a user-opened tab.
+    else if (!open || !browser) show("browser", { ref: agentBrowserTab, focus: !open });
   }, [scope, live, autoOpen, open, browser, show]);
 }
 

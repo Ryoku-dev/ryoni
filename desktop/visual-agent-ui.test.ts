@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AgentBrowserProgress, AgentBrowserState, agentBrowserWork, browserPageAddress } from "./src/components/visual-agent-state";
 import type { OmpActivity } from "./src/chat/transcript-api";
-import { agentReads, opensForReading, panelReads, readAddress } from "./src/lib/agent-reading";
+import { agentReads, panelReads, readAddress } from "./src/lib/agent-reading";
 import type { VisualBrowserReply, VisualBrowserState } from "./src/visual-browser-api";
 
 const url = "https://steamdb.info/app/367520/screenshots/";
@@ -69,12 +69,9 @@ test("the pages of a turn are listed in order, whatever row they sit in", () => 
     { id: "task", kind: "subagent", name: "task", state: "complete", children: [read("two", "https://example.com/two")] },
     { id: "pics", kind: "tool", name: "web_images", state: "complete", summary: "a game", gallery: [{ title: "a", page: "https://example.com/p", thumb: { id: "a".repeat(64), mimeType: "image/png", bytes: 1, name: "a" } as never }] }];
   assert.deepEqual(agentReads(rows).map(row => row.id), ["one", "two"], "searching alone is not a page read, and pictures are drawn in the chat");
-  assert.equal(opensForReading(rows), undefined, "a quick read draws nothing in the browser, so it does not open the panel");
-  assert.equal(opensForReading([]), undefined);
   assert.equal(readAddress(rows[0]), "https://mozilla.org/firefox/notes");
   const step = (summary: string): OmpActivity => ({ id: summary, kind: "tool", name: "web_browse", state: "complete", summary });
   assert.deepEqual(agentReads([step("open · https://example.com/x"), step("click · e3")]).map(row => row.id), ["open · https://example.com/x"], "only a step that opened a page");
-  assert.equal(opensForReading([rows[0], step("open · https://example.com/x")])?.id, "open · https://example.com/x", "a browse step still opens it");
 });
 
 test("a read with no title is listed by its page, not by the bare domain twice", () => {
@@ -119,7 +116,6 @@ test("a picture search stays in the chat: it opens no panel and draws no second 
   const thumb = { id: "a".repeat(64), mimeType: "image/png", bytes: 1, name: "a" } as never;
   const pics: OmpActivity = { id: "pics", kind: "tool", name: "web_images", state: "complete", summary: "a game",
     gallery: [{ title: "Cover art", page: "https://example.com/p", thumb }] };
-  assert.equal(opensForReading([pics]), undefined);
   assert.deepEqual(agentReads([{ ...pics, state: "running", gallery: undefined }]), [], "a search that found nothing opens nothing");
   const html = renderToStaticMarkup(createElement(AgentBrowserState, { ...controls, reads: agentReads([pics]) }));
   assert.doesNotMatch(html, /Cover art/u);
