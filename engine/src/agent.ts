@@ -4,17 +4,16 @@ import { controllerBotId, type Bot, type ModelSelection, type Thread } from "../
 import { harnessNames, isRyoniDefault } from "../../desktop/src/harness/harness-api";
 import { nativeFiles } from "./harness/chat-state";
 import { openBotChat } from "./harness/open-bot";
-import { openOmp, OmpError, type OmpFrame } from "./harness/omp/client";
+import { OmpError, type OmpFrame } from "./harness/omp/client";
 import { projectDirectory } from "./projects/projects";
 import { botSessionDirectory, openBotHome } from "./bot-home";
 import { formatStorage, reviewStorage } from "./storage";
 import type { HostTool } from "./chat/host-tools";
 import { readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
-import { botModelSelection, openBotSession } from "./harness/omp/models/connections";
-import { runBotHarness, ryoniOpensWith } from "./harness/registry";
+import { botModelSelection } from "./harness/omp/models/connections";
+import { ryoniOpensWith } from "./harness/registry";
 import { cardAnswers, watchBotToolApprovals } from "./bot-tool-approval";
-import { continuationConfig } from "./harness/omp/recovery";
 import { endSecretTurn } from "./secret-requests";
 import { messageTextWithImages, type ChatImageBlock } from "./chat-images";
 import { mentionBlock, turnContext } from "./attachment-context";
@@ -36,9 +35,9 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
   const asked = botModelSelection(bot, shared);
-  const choice = { ...asked, harness: await runBotHarness(asked.harness) };
+  const choice = { ...asked, harness: "ryoni" as const };
   // Named here, so a bot kept warm on Ember opens again when the default moves back to Ryoni Auto.
-  const opens = choice.harness === "ryoni" && isRyoniDefault(choice.provider, choice.model) ? await ryoniOpensWith() : undefined;
+  const opens = isRyoniDefault(choice.provider, choice.model) ? await ryoniOpensWith() : undefined;
   if (opens) Object.assign(choice, { provider: opens.provider, model: opens.id });
   // An assigned worker may have interactive tools. Only a direct user message opts in to personal chat notes.
   const conversational = toolsForHome && !visual?.automation;
@@ -46,8 +45,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const documents = await readBotDocuments(bot, !visual?.team && usesBotMemory(bot, mode, !!visual?.ownerChat));
   const context = botSystemPrompt(bot, documents, mode, direct, !!visual?.ownerChat);
   const run = botRun(manager, inbound, direct, !!visual?.team, !!visual?.asked);
-  const kit = botKit(run, bot.permission, visual?.desktop, { direct, interactiveHost: visual?.interactiveHost,
-    automation: visual?.automation, teamWeb: visual?.team?.web });
+  const kit = botKit(run, bot.permission, { direct, interactiveHost: visual?.interactiveHost, teamWeb: visual?.team?.web });
   const home = await openBotHome(bot.id);
   const project = direct && !inbound && !manager ? visual?.project ?? bot.project : undefined;
   const cwd = project ? await projectDirectory(project) : home;
@@ -57,15 +55,11 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const ryoku = tools.some(tool => tool.name === "ryoni_ryoku") ? await desktop() : undefined;
   const ladder = (run === "chat" || run === "asked" || run === "unattended") && (ryoku ? ryoku.ladder(kit) : plainLadder(kit));
   const prompt = [context, visual?.context, ladder].filter(Boolean).join("\n\n");
-  const harness = choice.harness ?? "omp";
-  const flags = ["--session-dir", directory, continuationConfig(), "--system-prompt", prompt];
-  if (kit.ompTools) flags.push("--tools", kit.ompTools);
-  if (kit.approval) flags.push("--approval-mode", kit.approval);
+  const harness = choice.harness;
   const owner = { text: "" };
   const warm = await acquireBotClient(thread.id, { harness, provider: choice.provider, model: choice.model, thinkingLevel: choice.thinkingLevel,
-    cwd, directory, flags, permission: bot.permission, builtins: kit.builtins, access: kit.access, approvalUi: kit.approvalUi, web: kit.web }, !!visual?.keep, async () => {
+    cwd, directory, prompt, permission: bot.permission, builtins: kit.builtins, access: kit.access, approvalUi: kit.approvalUi, web: kit.web }, !!visual?.keep, async () => {
     live?.phase(`Connecting to ${harnessNames[harness]}`);
-    if (harness === "omp") return { client: await openOmp(cwd, flags, kit.approvalUi ? "bot-tools" : "restricted", kit.web) };
     const other = await openBotChat(choice, directory, cwd, { instructions: prompt, access: kit.access, builtins: kit.builtins, ownerText: () => owner.text, assigned: run === "unattended" || run === "team" || run === "asked" });
     return { client: other.client, other, owner };
   });
@@ -92,7 +86,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     stop.throwIfAborted();
     if (!warm.session) {
       await client.request("set_event_filter", { events: null, messageUpdates: "delta" }, 2500).catch(() => undefined);
-      warm.session = other ?? await openBotSession(client, choice, directory);
+      warm.session = other!;
     }
     const { model, resumed } = warm.session;
     const fresh = !resumed && warm.turns === 0;

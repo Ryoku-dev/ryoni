@@ -28,6 +28,8 @@ export interface SettingsMachine {
   shell: boolean;
   desktop: boolean;
   ryoport?: string;
+  /** False once OMP is missing or turned off: its pages have nothing to manage. Unknown counts as present. */
+  omp?: boolean;
 }
 
 export const settingsSections: SettingsDestination[] = [
@@ -110,7 +112,7 @@ export function settingsPages(machine: SettingsMachine): SettingsDestination[] {
     if (section.id === "ryoku" && !machine.ryoport) next = without(next, "ryoport");
     return machine.shell && next.group === "Desktop" ? { ...next, group: "Ryoku" } : next;
   };
-  return (machine.shell ? settingsSections : settingsSections.filter(section => section.id !== "ryoku")).map(page);
+  return settingsSections.filter(section => (machine.shell || section.id !== "ryoku") && (machine.omp !== false || section.id !== "omp")).map(page);
 }
 
 /** The groups a query lists, and the flat order Enter and the arrow keys move through. */

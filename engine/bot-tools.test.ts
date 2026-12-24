@@ -26,9 +26,8 @@ globalThis.fetch = (input, init) => /^http:\/\/127\.0\.0\.1:\d+\//.test(String(i
 
 const ops = ["audio.volume", "music.open", "app.launch", "system.status", "manager.storage", "screen.capture", "pointer.click", "ui.locate", "keyboard.type", "terminal.type",
   ...Array.from({ length: 114 }, (_, i) => `fixture.operation-${i}`)].map(id => ({ id, access: /^(audio|music|app|pointer|keyboard|terminal)\./.test(id) ? "change" : "read", label: `Fixture: ${id}. `.repeat(7) }));
-const ryokuLog = join(root, "ryoku.log"), ompLog = join(root, "omp.log"), askFlag = join(root, "ask-approval");
+const ryokuLog = join(root, "ryoku.log");
 await writeFile(ryokuLog, "");
-await writeFile(ompLog, "");
 await symlink("/bin/bash", join(root, "bash"));
 await symlink("/usr/bin/df", join(root, "df"));
 await writeFile(join(root, "ryoku"), `#!${process.execPath}
@@ -45,38 +44,6 @@ else if (action === 'prompt') console.log('Fixture guide');
 else process.exitCode = 1;
 `, { mode: 0o700 });
 assert.equal(execFileSync("/bin/sh", ["-c", "command -v ryoku"], { encoding: "utf8" }).trim(), join(root, "ryoku"));
-await writeFile(join(root, "omp"), `#!${process.execPath}
-const fs = require('node:fs');
-const send = frame => console.log(JSON.stringify(frame));
-let tools = [], promptId;
-function answer(id) {
-  send({ type: 'message_end', message: { role: 'assistant', content: 'Turn complete.' } });
-  send({ type: 'prompt_result', id, status: 'completed' });
-}
-const log = value => fs.appendFileSync(${JSON.stringify(ompLog)}, JSON.stringify(value) + '\\n');
-if (process.argv[2] === 'config') { console.log(__dirname); process.exit(); }
-log({ type: 'spawn', args: process.argv.slice(2) });
-send({ type: 'ready' });
-require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
-  const { type, id, message, tools: next, result } = JSON.parse(line);
-  log({ type, message, result: result?.content[0].text });
-  if (type === 'set_host_tools') tools = next;
-  if (type === 'extension_ui_response') answer(promptId);
-  else if (type === 'prompt' && fs.existsSync(${JSON.stringify(askFlag)})) {
-    promptId = id;
-    send({ type: 'extension_ui_request', id: 'ask-1', method: 'select', approval: true, title: 'Allow tool: bash', message: 'Arguments: ls', options: ['Approve Once', 'Deny'] });
-  } else if (type === 'prompt' && tools[0]) {
-    promptId = id;
-    send({ type: 'host_tool_call', id: 'call-' + id, toolName: tools[0].name, arguments: {} });
-  } else if (type === 'prompt') answer(id);
-  else if (type === 'host_tool_result') answer(promptId);
-  else {
-    const data = type === 'get_state' ? { model: { provider: 'fixture', id: 'test' } } : type === 'open_session' ? { resumed: false } : {};
-    send({ type: 'response', id, success: true, data });
-  }
-});
-`, { mode: 0o700 });
-
 // Ryoku is here, so a bot with its tool hears how to use it.
 await writeFile(join(root, "ryoku-shell"), "", { mode: 0o700 });
 const { agentReply } = await import("./src/agent");
@@ -126,10 +93,9 @@ async function localModel(t: TestContext, replies: ("answer" | { name: string; a
 const newThread = (botId: string): Thread => ({ id: crypto.randomUUID(), botId, title: "Test", messages: [], draft: "", files: [] });
 type Kind = "chat" | "asked" | "unattended" | "connector" | "team";
 /** The kit a turn gets, built the way server.ts builds it for the same run. */
-const kitFor = (kind: Kind, permission: Bot["permission"], desktopForBots = kind === "chat" || kind === "asked", interactiveHost = kind === "chat") =>
-  botKit(botRun(false, kind === "connector", kind === "chat", kind === "team", kind === "asked"), permission, desktopForBots,
+const kitFor = (kind: Kind, permission: Bot["permission"], interactiveHost = kind === "chat") =>
+  botKit(botRun(false, kind === "connector", kind === "chat", kind === "team", kind === "asked"), permission,
     { direct: kind === "chat", interactiveHost });
-const omp = { harness: "omp", provider: "auto", model: "" } as const;
 const botFor = (permission: Bot["permission"]) => ({ ...newBot(), provider: "auto", model: "", permission });
 const input = "Check the system.";
 const passiveTool: HostTool = { name: "test_tool", label: "Test", description: "Test", parameters: { type: "object" }, async run() { return "Done"; } };
@@ -144,23 +110,9 @@ function turn(bot: Bot, selection: ModelSelection, { thread = newThread(bot.id),
     { signal, phase, frame }, kind === "connector", direct, undefined, visual);
 }
 
-const read = "read,grep,glob,web_search", full = "read,grep,glob,edit,write,bash,web_search";
 const cases = [
-  ["chat", "full", full + ",eval", "yolo"], ["chat", "ask", full + ",eval", "always-ask"], ["chat", "read-only", read, "always-ask"],
-  ["unattended", "full", full, "yolo"], ["unattended", "ask", read, "yolo"], ["unattended", "read-only", read, "yolo"],
-] as const;async function ompFrames() {
-  return (await readFile(ompLog, "utf8")).trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as { type: string; args?: string[]; message?: string; result?: string });
-}
-for (const [kind, permission, expected, approval] of [...cases, ["connector", "full", undefined, undefined], ["team", "full", "web_search", undefined]] as const) {
-  test(`OMP ${kind}/${permission} opens with its tool kit`, timeout, async () => {
-    await turn(botFor(permission), omp, { kind });
-    const args = (await ompFrames()).findLast(frame => frame.type === "spawn")!.args!;
-    const flag = (name: string) => args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
-    assert.equal(flag("--tools"), expected);
-    assert.equal(flag("--approval-mode"), approval);
-    assert.equal(args.includes("--offline"), kind === "connector");
-  });
-}
+  ["chat", "full"], ["chat", "ask"], ["chat", "read-only"], ["unattended", "full"], ["unattended", "ask"], ["unattended", "read-only"],
+] as const;
 
 function desktop(thread: Thread, kit: { screen: "ask" | "off"; changes: boolean }) {
   const options = { screen: () => kit.screen, shell: true };
@@ -255,20 +207,13 @@ test("a screen card that died with its call asks the owner again", timeout, asyn
   assert.match(await readFile(ryokuLog, "utf8"), /^run screen.capture/m, "the second call runs once approved");
 });
 
-test("a read-only chat with nobody to answer runs its reads rather than waiting", timeout, async t => {
-  await writeFile(ompLog, "");
+test("a read-only chat with nobody to answer shows no card of its own", timeout, async t => {
   // The same kit server.ts builds for a chat whose host cannot answer an approval card.
-  const kit = kitFor("chat", "read-only", false, false);
+  const kit = kitFor("chat", "read-only", false);
   assert.equal(kit.approvalUi, false, "the run shows no card of its own");
-  await turn(botFor("read-only"), omp, { kind: "chat", host: false, tools: () => [] });
-  const args = (await ompFrames()).findLast(frame => frame.type === "spawn")!.args!;
-  assert.ok(args.includes("--no-ui"), "OMP runs with no interface to ask through");
-  assert.equal(args[args.indexOf("--tools") + 1], read, "only reads are open to it");
-  assert.equal(args[args.indexOf("--approval-mode") + 1], "yolo", "an approval nobody can answer would stall the turn");
-  // A chat that can answer still asks before it touches anything.
-  await turn(botFor("ask"), omp, { kind: "chat" });
-  const answered = (await ompFrames()).findLast(frame => frame.type === "spawn")!.args!;
-  assert.equal(answered[answered.indexOf("--approval-mode") + 1], "always-ask", "a watched chat with a host keeps asking");
+  const { selection, requests } = await localModel(t, ["answer"]);
+  await turn(botFor("read-only"), selection, { kind: "chat", host: false, tools: () => [] });
+  assert.ok(!requests[0].tools.some(tool => tool.function.name === "bash"), "only reads are open to it");
 });
 
 test("only a run that can show a card asks the harness", () => {
@@ -337,26 +282,18 @@ test("desktop manifest and schema fit the turn budget", timeout, async t => {
   t.diagnostic(`Desktop manifest: ${Buffer.byteLength(manifest)} B; schema: ${schemaBytes} B`);
 });
 
-test("a second bot turn reuses OMP until permissions change", timeout, async t => {
+test("a second bot turn reuses its client until permissions change", timeout, async t => {
   t.after(stopBotClients);
-  await writeFile(ompLog, "");
-  const bot = botFor("full"), thread = newThread(bot.id);
+  const { selection } = await localModel(t, ["answer", "answer", "answer", "answer"]);
+  const bot = botFor("full"), thread = newThread(bot.id), before = botClientStats().opens;
   const options = { keep: true, thread, tools: () => [passiveTool] };
-  await turn(bot, omp, options);
+  await turn(bot, selection, options);
   thread.messages.push({ id: "first", role: "bot", text: "Turn complete.", at: 1 });
-  await turn(bot, omp, { ...options, tools: () => [{ ...passiveTool, async run() { return "Current turn"; } }] });
-  let frames = await ompFrames();
-  for (const type of ["spawn", "set_event_filter", "open_session", "set_host_tools", "prompt"]) {
-    assert.equal(frames.filter(frame => frame.type === type).length, type === "prompt" ? 2 : 1, type);
-  }
-  assert.doesNotMatch(frames.findLast(frame => frame.type === "prompt")!.message!, /Earlier Ryoni conversation/);
-  assert.deepEqual(frames.filter(frame => frame.type === "host_tool_result").map(frame => frame.result), ["Done", "Current turn"]);
-  await turn(bot, omp, { ...options, tools: () => [{ ...passiveTool, description: "Updated schema" }] });
-  assert.equal((await ompFrames()).filter(frame => frame.type === "set_host_tools").length, 2);
-  assert.equal((await ompFrames()).filter(frame => frame.type === "spawn").length, 1);
-  await turn({ ...bot, permission: "ask" }, omp, options);
-  frames = await ompFrames();
-  assert.equal(frames.filter(frame => frame.type === "spawn").length, 2);
+  await turn(bot, selection, { ...options, tools: () => [{ ...passiveTool, async run() { return "Current turn"; } }] });
+  await turn(bot, selection, { ...options, tools: () => [{ ...passiveTool, description: "Updated schema" }] });
+  assert.equal(botClientStats().opens - before, 1, "three turns, one client");
+  await turn({ ...bot, permission: "ask" }, selection, options);
+  assert.equal(botClientStats().opens - before, 2, "a new permission opens a new client");
 });
 
 test("a second Ryoni bot turn skips reconnecting", timeout, async t => {
@@ -374,6 +311,7 @@ test("a second Ryoni bot turn skips reconnecting", timeout, async t => {
 
 test("bot clients evict the least recent idle thread and close on cancellation", timeout, async t => {
   t.after(stopBotClients);
+  const { selection: omp } = await localModel(t, Array(12).fill("answer"));
   const bot = botFor("full"), first = newThread(bot.id), before = botClientStats().opens;
   await turn(bot, omp, { keep: true, thread: first });
   for (let i = 0; i < 3; i++) await turn(bot, omp, { keep: true });
@@ -439,13 +377,12 @@ test("a denied tool request ends the run once, and a stopped run is not a denial
 });
 
 test("one shell command asks once, through the approval card and not a chat dialog", timeout, async t => {
-  await writeFile(askFlag, "");
-  t.after(() => rmSync(askFlag, { force: true }));
+  const { selection } = await localModel(t, [bash, "answer"]);
   const bot = botFor("ask"), cards: string[] = [], dialogs: string[] = [];
   const off = onApprovalChange(() => { for (const card of pendingConversationApprovals()) { cards.push(card.detail ?? ""); answerConversationApproval(card.id, true); } });
   t.after(off);
   // A turn that must ask still hands the harness's own select frame to the live view.
-  await turn(bot, omp, { frame: item => { if ((item as { approval?: boolean }).approval) dialogs.push(String((item as { title?: string }).title)); } });
+  await turn(bot, selection, { frame: item => { if ((item as { approval?: boolean }).approval) dialogs.push(String((item as { title?: string }).title)); } });
   assert.equal(cards.length, 1, "the owner sees one card");
   assert.deepEqual(dialogs, [], "the live chat gets no second dialog for the same command");
 });

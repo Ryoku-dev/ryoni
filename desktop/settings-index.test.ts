@@ -134,3 +134,10 @@ test("access and free-pool hints name things the owner can find", async () => {
   assert.doesNotMatch(menu, /harness/);
   assert.equal(poolMissing.free, "Turn on a free provider below. Some need no key.", "a keyless free provider needs no key");
 });
+
+test("OMP's page is there while OMP is, and gone once it is missing or turned off", () => {
+  assert.ok(pages().some(page => page.id === "omp"), "not yet known counts as there");
+  assert.ok(pages({ omp: true }).some(page => page.id === "omp"));
+  assert.ok(!pages({ omp: false }).some(page => page.id === "omp"));
+  assert.ok(!hit("omp accounts", { omp: false }).some(item => item.id === "omp"), "search does not name a page that is not there");
+});

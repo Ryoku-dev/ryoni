@@ -4,7 +4,7 @@ import type { EngineCall } from "../engine-api";
 import { permissionLabels, providerName, ryoniAuto, ryoniDefault, type ModelSelection, type Permission } from "../model";
 import type { OmpChatModel } from "../chat/chat-api";
 import { Button } from "../ui/button";
-import { harnessNames, isRyoniDefault, modelHarness } from "../harness/harness-api";
+import { isRyoniDefault, modelHarness } from "../harness/harness-api";
 import { modelLabel } from "../harness/pool-api";
 import { useHarnesses } from "../harness/use-harnesses";
 import { HarnessMark } from "../ui/harness-mark";
@@ -59,9 +59,9 @@ export function OfferRyoniAuto({ call, choose, setup }: {
   return <AutoOffer auto={!!ryoni?.models.some(item => item.provider === "pool" && item.id === "auto")} choose={choose} setup={setup} />;
 }
 
-export function ModelFields({ value, inherited, change, call, credentials, inline = false, botId }: {
+export function ModelFields({ value, inherited, change, call, inline = false, botId }: {
   value: ModelSelection; inherited?: ModelSelection; inline?: boolean; botId?: string;
-  change: (patch: Partial<ModelSelection>) => void; call: EngineCall; credentials?: () => void;
+  change: (patch: Partial<ModelSelection>) => void; call: EngineCall;
 }) {
   const [open, setOpen] = useState(false);
   const resolved = useResolvedBotModel(call, value, inherited, botId);
@@ -73,7 +73,7 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
   const harness = resolved.model?.harness ?? modelHarness(selected);
   const displayProvider = resolved.model?.provider ?? selected.provider;
   const displayModel = resolved.model?.name || modelLabel(displayProvider, resolved.model?.id ?? selected.model);
-  const picker = <ModelPicker call={call} placement="bottom" inline={inline} open={inline || open} setOpen={setOpen} triggerText="Change model"
+  const picker = <ModelPicker call={call} forHarness="ryoni" placement="bottom" inline={inline} open={inline || open} setOpen={setOpen} triggerText="Change model"
           model={!automatic ? { harness: value.harness, provider: value.provider, id: value.model, name: modelLabel(value.provider, value.model) || "Provider default" } : undefined}
           onPick={async ({ harness, provider, id }) => { change({ harness, provider, model: id, thinkingLevel: undefined }); return true; }}
           modelEffort={{ value: value.thinkingLevel, change: async thinkingLevel => { change({ thinkingLevel }); return true; } }}
@@ -88,7 +88,7 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
         <span className="bot-model-now">
           <small>Model</small>
           <strong>{displayModel || (resolved.loading ? "Checking available model…" : "Choose a model")}</strong>
-          {displayProvider && displayProvider !== "auto" && <span>{[...new Set([harnessNames[harness ?? "omp"], providerName(displayProvider)])].join(" · ")}{displayProvider !== "pool" && resolved.model?.name && resolved.model.name !== resolved.model.id ? ` / ${resolved.model.id}` : ""}</span>}
+          {displayProvider && displayProvider !== "auto" && <span>{providerName(displayProvider)}{displayProvider !== "pool" && resolved.model?.name && resolved.model.name !== resolved.model.id ? ` / ${resolved.model.id}` : ""}</span>}
         </span>
         {!inline && picker}
       </div>
@@ -99,14 +99,11 @@ export function ModelFields({ value, inherited, change, call, credentials, inlin
     </div>
     <div className="bot-model-context">
       {(automatic || inherited) && <p>{!automatic ? "New chats and runs for this bot use this model."
-        : inherited ? "This bot follows the default in Settings › Other agents. Choose a model to give it its own."
+        : inherited ? "This bot follows the default for bots in Settings › Models. Choose a model to give it its own."
           : "Bots use Ryoku Ember while your plan includes it, and Ryoni Auto otherwise. Choose a model to always use that one."}</p>}
-      {credentials && <Button size="xs" variant="ghost-muted" onClick={credentials}><KeyIcon /> OMP accounts</Button>}
     </div>
     {inline && picker}
-    {!resolved.loading && !resolved.model && <p className="bot-model-unavailable" role="status">{harness === "ryoni"
-      ? "Choose an available model, or add a provider in Settings › Models."
-      : "Choose an available model, or add an account for OMP."}</p>}
+    {!resolved.loading && !resolved.model && <p className="bot-model-unavailable" role="status">Choose an available model, or add a provider in Settings › Models.</p>}
   </section>;
 }
 

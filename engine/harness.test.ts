@@ -213,29 +213,14 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.equal(defaultHarness(), "codex");
 });
 
-test("a bot with no harness of its own keeps OMP where it is installed, and answers on the default where it is not", async () => {
-  const { botHarness, harnesses, runBotHarness } = await import("./src/harness/registry");
-  const { defaultHarness, setDefaultHarness } = await import("./src/harness/chat-state");
-  const was = defaultHarness(), path = process.env.PATH, home = process.env.HOME;
-  const bin = await mkdtemp(join(tmpdir(), "ryoni-omp-bin-"));
-  try {
-    await setDefaultHarness("ryoni");
-    // The harness PATH also adds ~/.local/bin, so the home has to be empty too.
-    process.env.PATH = bin;
-    process.env.HOME = bin;
-    await harnesses(true);
-    assert.equal(await runBotHarness(undefined), "ryoni", "a seeded bot with no harness answers instead of failing on OMP");
-    assert.equal(botHarness("omp"), "omp", "a bot set to OMP still runs OMP");
-    await writeFile(join(bin, "omp"), "#!/bin/sh\necho omp 1.0.0\n", { mode: 0o755 });
-    await harnesses(true);
-    assert.equal(await runBotHarness(undefined), "omp", "a bot that has always run on OMP keeps it, with its own provider and model");
-  } finally {
-    process.env.PATH = path;
-    process.env.HOME = home;
-    await setDefaultHarness(was);
-    await harnesses(true).catch(() => undefined);
-    await rm(bin, { recursive: true, force: true });
-  }
+test("a bot runs on Ryoni whatever harness it was saved with, and whether or not OMP is installed", async () => {
+  const { botHarness } = await import("./src/harness/registry");
+  const { botModelSelection } = await import("./src/harness/omp/models/connections");
+  for (const saved of [undefined, "omp", "claude", "acp"] as const) assert.equal(botHarness(saved), "ryoni", String(saved));
+  const shared = { harness: "ryoni", provider: "openai", model: "gpt" } as const;
+  assert.deepEqual({ ...botModelSelection({ provider: "auto", model: "" }, shared) }, { ...shared, thinkingLevel: undefined }, "a bot on the default follows it");
+  assert.equal(botModelSelection({ harness: "claude", provider: "anthropic", model: "x" }, shared).harness, "ryoni", "another harness never runs a bot");
+  assert.equal(botModelSelection({ provider: "auto", model: "" }, { provider: "mock", model: "m" }).harness, "ryoni", "nor does a default left on one");
 });
 
 test("a turn whose agent cannot start says it in one plain sentence", async () => {

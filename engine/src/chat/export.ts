@@ -8,6 +8,7 @@ import { list, record, string } from "../harness/adapter";
 import { branchTo, readChat } from "../harness/chat-file";
 import { OmpError } from "../harness/omp/client";
 import { ompEnvironment } from "../harness/omp/environment";
+import { harnessOff } from "../harness/chat-state";
 import { displayUserText } from "./transcript";
 
 const exec = promisify(execFile);
@@ -69,8 +70,8 @@ export async function exportChat(path: string, cwd: string, output: string, nati
     return;
   }
   const source = await readFile(path, "utf8");
-  const render = (input: string) => exec("omp", ["--export", input, output], { env: ompEnvironment(cwd), timeout: 30_000 })
-    .catch(() => { throw new OmpError("The export uses OMP, and it could not read this chat."); });
+  const render = (input: string) => (harnessOff("omp") ? Promise.reject(new Error("off")) : exec("omp", ["--export", input, output], { env: ompEnvironment(cwd), timeout: 30_000 }))
+    .catch(() => { throw new OmpError("This kind of export uses OMP, which is missing or turned off. Export as Markdown instead."); });
   if (!source.includes("<ryoku-desktop>")) { await (nativeHtml ? nativeHtml() : render(path)); return; }
   const dir = await mkdtemp(join(tmpdir(), "ryoni-export-"));
   try {

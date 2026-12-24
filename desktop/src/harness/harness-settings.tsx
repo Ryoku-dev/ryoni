@@ -94,8 +94,8 @@ export function HarnessSettings({ call, shared, changeShared, openAccounts, open
           {row.id === "ryoni" && <Button size="sm" variant="outline" onClick={openProviders}>Models</Button>}
           {setup && <Button size="sm" variant={row.signedIn === false && setupOpen !== row.id ? "outline" : "ghost-muted"} aria-expanded={setupOpen === row.id}
             onClick={() => setSetupOpen(open => open === row.id ? undefined : row.id)}>{row.signedIn === false ? "Sign in" : row.id === "opencode" ? "Accounts" : "Account"}</Button>}
-          {row.id === "omp" && row.installed ? <><Button size="sm" variant="ghost-muted" onClick={openAccounts}>Accounts</Button><Button size="sm" variant="ghost-muted" onClick={openOmp}>Settings</Button></>
-            : !row.installed && row.id !== "ryoni" ? <Button size="sm" variant="outline" disabled={!!busy} title={row.install}
+          {row.id === "omp" && row.installed && row.enabled && <><Button size="sm" variant="ghost-muted" onClick={openAccounts}>Accounts</Button><Button size="sm" variant="ghost-muted" onClick={openOmp}>Settings</Button></>}
+          {!row.installed && row.id !== "ryoni" ? <Button size="sm" variant="outline" disabled={!!busy} title={row.install}
               onClick={() => void run(row.id, { op: "harness-install", id: row.id }, `${harnessNames[row.id]} did not install.`)}>
               <DownloadSimpleIcon /> {busy === row.id ? "Installing…" : "Install"}</Button>
             : <Switch aria-label={`Use ${harnessNames[row.id]}`} checked={row.enabled} pending={busy === row.id ? "saving" : undefined} aria-disabled={!!busy}

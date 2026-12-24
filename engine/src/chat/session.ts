@@ -448,6 +448,8 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   if (!exists && recovery) throw new OmpError("The interrupted conversation is no longer available.");
   // A startup resume pauses any journaled goal. Merely inspecting an imported chat must never run it.
   let resumed = !!exists;
+  // A chat that OMP wrote needs OMP; say so plainly when it is missing or off.
+  if (harness === "omp" && !fresh) usableHarness("omp");
   const client = fresh ?? (harness === "omp" ? undefined : await openHarnessChat(entry, access, await conversationHost?.preamble(entry.cwd, harness) ?? "")) ?? await openNativeChat(cwd, access, exists ? entry.path : undefined, recovery).catch(async error => {
     if (!exists || recovery) throw error;
     resumed = false;

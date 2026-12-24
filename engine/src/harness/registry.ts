@@ -94,24 +94,13 @@ export async function botHarnessModel(id: HarnessId, provider: string, model: st
 
 export function usableHarness(value: unknown): HarnessId {
   if (!isHarness(value)) throw new OmpError("Choose a harness.");
-  if (value !== "omp" && harnessOff(value)) throw new OmpError(`${harnessNames[value]} is turned off in Settings › Other agents.`);
+  if (harnessOff(value)) throw new OmpError(`${harnessNames[value]} is turned off in Settings › Other agents.`);
   if (found.get(value)?.installed === false) throw new OmpError(`${harnessNames[value]} is not installed. Install it in Settings › Other agents.`);
   return value;
 }
 
-/**
- * The harness a bot runs on. A bot never given one runs OMP, as it always has: its provider and
- * model may only exist there. Where OMP is not installed it follows the default harness instead of
- * failing. Naming OMP on the bot still means OMP.
- */
-export const botHarness = (value: HarnessId | undefined): HarnessId =>
-  value ?? (found.get("omp")?.installed === false ? defaultHarness() : "omp");
-
-/** botHarness once OMP has been looked for, so a bot's first turn does not guess. */
-export async function runBotHarness(value: HarnessId | undefined) {
-  if (!value && !found.has("omp")) await check("omp").catch(() => undefined);
-  return botHarness(value);
-}
+/** Bots run on the built-in Ryoni harness and on nothing else. */
+export const botHarness = (_value?: HarnessId): "ryoni" => "ryoni";
 
 const installing = new Map<HarnessId, Promise<void>>();
 function install(id: Exclude<HarnessId, "omp" | "ryoni" | "acp">) {
@@ -182,7 +171,6 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
     await checking.get("ryoni");
     await check("ryoni");
   } else if (request.op === "harness-enable") {
-    if (request.id === "omp") throw new OmpError("OMP stays on. Ryoni needs it for bots and shared settings.");
     await setHarnessOff(request.id, !request.enabled);
   } else if (request.op === "harness-default") {
     usableHarness(request.id);

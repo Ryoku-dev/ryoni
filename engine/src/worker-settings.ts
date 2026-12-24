@@ -1,7 +1,7 @@
 import { botCharacters, characterOf, readCharacter } from "../../desktop/src/bot-characters";
 import { capabilityLabels, icons, permissionLabels, type Bot, type Capability, type Permission } from "../../desktop/src/model";
-import { harnessNames } from "../../desktop/src/harness/harness-api";
 import { OmpError } from "./harness/omp/client";
+import { refuseOtherHarness } from "./bot-move";
 import { workerSelection, type WorkerModels } from "./worker-models";
 
 const fields = {
@@ -10,7 +10,7 @@ const fields = {
   purpose: { label: "Purpose", max: 600 },
 };
 
-export async function configureWorker(bot: Bot, input: Record<string, unknown>, catalog: WorkerModels | undefined, cwd?: string) {
+export async function configureWorker(bot: Bot, input: Record<string, unknown>, catalog: WorkerModels | undefined) {
   const next = { ...bot };
   for (const key of Object.keys(fields) as (keyof typeof fields)[]) {
     if (input[key] === undefined) continue;
@@ -40,9 +40,10 @@ export async function configureWorker(bot: Bot, input: Record<string, unknown>, 
     }
     next.capabilities = [...new Set(input.capabilities as Capability[])];
   }
-  const needsModel = input.harness !== undefined || input.provider !== undefined || input.model !== undefined || input.thinkingLevel !== undefined;
-  if (!catalog && (needsModel || input.workload === "routine")) throw new OmpError("Could not verify connected models. Check Settings › Other agents.");
-  if (catalog) Object.assign(next, await workerSelection(bot, input, catalog, cwd));
+  refuseOtherHarness(input.harness);
+  const needsModel = input.provider !== undefined || input.model !== undefined || input.thinkingLevel !== undefined;
+  if (!catalog && (needsModel || input.workload === "routine")) throw new OmpError("Could not verify connected models. Check Settings › Models.");
+  if (catalog) Object.assign(next, await workerSelection(bot, input, catalog));
   return next;
 }
 
@@ -56,7 +57,7 @@ export function workerChanges(next: Bot, prior?: Bot, catalog?: WorkerModels) {
       const resolved = catalog?.resolve(b);
       const model = b.provider === "auto"
         ? "Default for bots" + (resolved ? " (" + resolved.provider + "/" + resolved.id + ")" : "")
-        : (b.harness ? harnessNames[b.harness] + ", " : "") + b.provider + "/" + (b.model || "default");
+        : b.provider + "/" + (b.model || "default");
       return model + " · " + (b.thinkingLevel || "default effort");
     };
     rows.push("Model · " + (prior ? label(prior) + " → " : "") + label(next));

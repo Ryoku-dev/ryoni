@@ -15,6 +15,7 @@ import { VoiceComposerControl, type VoiceSubmitHandle } from "./voice-composer-c
 import { ChatAccessMenu, type ChatAccessChoice } from "./chat-access-menu";
 import type { OmpImage } from "../chat-images-api";
 import { OfferRyoniAuto, useResolvedBotModel } from "./model-fields";
+import { BotMovedNotice } from "./bot-moved-notice";
 import type { VisualBrowserPreferences } from "../visual-browser-api";
 import type { EngineCall } from "../engine-api";
 import type { ComposerMentionRef } from "../composer-mentions-api";
@@ -110,8 +111,7 @@ interface Props {
   providers: () => void;
   /** Opens Settings and the part that says what an agent may do. */
   privacy: () => void;
-  credentials: () => void;
-  harnesses: () => void;
+  dismissMoved: () => void;
   voiceSettings?: () => void;
   helperSettings: () => void;
 }
@@ -537,6 +537,7 @@ export function Conversation(props: Props) {
             : <OfferRyoniAuto call={props.call} setup={{ providers: props.providers, models: () => setModelOpen(true) }}
               choose={({ harness, provider, model }) => props.onModel({ harness, provider, id: model })} />}
         </div>}
+        <BotMovedNotice bot={bot} dismiss={props.dismissMoved} />
         <form className="composer" ref={composerForm} onSubmit={submit}>
           {replyBox}
           <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
@@ -576,14 +577,14 @@ export function Conversation(props: Props) {
               {thread && <Button type="button" size="icon-sm" variant={panel.state.open ? "secondary" : "ghost-muted"} aria-label="Side panel" title="Side panel"
                 aria-expanded={panel.state.open} aria-controls="visual-workspace" onClick={() => panel.toggle()}><SidebarSimpleIcon className="-scale-x-100" /></Button>}
               <span className="omp-composer-divider" />
-              <ModelPicker call={props.call} manage={props.harnesses} model={bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model, name: modelLabel(bot.provider, bot.model) || "Provider default" } : inheritedModel.model}
+              <ModelPicker call={props.call} forHarness="ryoni" model={bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model, name: modelLabel(bot.provider, bot.model) || "Provider default" } : inheritedModel.model}
                 onPick={async ({ harness, provider, id }) => { props.onModel({ harness, provider, id }); return true; }}
                 modelEffort={{ value: bot.thinkingLevel, change: async thinkingLevel => {
                   const model = bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model } : inheritedModel.model;
                   if (!model) return false;
                   props.onModel({ harness: model.harness, provider: model.provider, id: model.id, thinkingLevel });
                   return true;
-                } }} credentials={props.credentials} ryoniProviders={props.providers} open={modelOpen} setOpen={setModelOpen}
+                } }} ryoniProviders={props.providers} open={modelOpen} setOpen={setModelOpen}
                 modelLocked={busy || props.sending} useDefault={bot.provider === "auto" ? undefined : () => props.onModel()} />
               <ChatAccessMenu value={thread?.permission} inherited={botAccess(bot)} manager={bot.id === controllerBotId}
                 disabled={!thread || busy || props.sending || changingAccess} configure={() => props.configureWorker(bot)}

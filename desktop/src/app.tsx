@@ -9,6 +9,7 @@ import { AppSettings } from "./components/app-settings";
 import { RyokuCompanionCard } from "./integrations/ryoku/ryoku-companion-card";
 import { BotCanvas } from "./components/bot-canvas";
 import { BotHome } from "./components/bot-home";
+import { dismissedMove } from "./components/bot-moved-notice";
 import { BotSettingsPanel } from "./components/bot-settings";
 import { BotFileViewer } from "./components/bot-file-viewer";
 import { NewBotDialog } from "./components/new-bot-dialog";
@@ -653,7 +654,7 @@ export function App() {
       changeMemory={memoryUse => updateBot(editor.bot.id, { memoryUse })}
       close={closeEditor} save={changes => { updateBot(editor.bot.id, changes); closeEditor(); setNotice("Bot settings saved"); }}
       call={call} openThread={openBotThread}
-      inherited={workspace.preferences.sharedModel} credentials={() => setEditor({ type: "settings", section: "credentials" })}
+      inherited={workspace.preferences.sharedModel}
       workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
       automations={{ tasks: workspace.tasks.filter(item => item.botId === editor.bot.id), routines: workspace.routines.filter(item => item.botId === editor.bot.id),
         timer: timers[editor.bot.id], pending: timerPending, changeTimer: active => void changeTimer(editor.bot.id, active),
@@ -747,7 +748,7 @@ export function App() {
                   key={bot.id} call={call} settingsOpen={editor?.type === "settings"}
                   providers={() => setEditor({ type: "settings", section: "providers" })}
                   privacy={() => setEditor({ type: "settings", section: "general#privacy-access" })}
-                  credentials={() => setEditor({ type: "settings", section: "credentials" })} harnesses={() => setEditor({ type: "settings", section: "harnesses" })}
+                  dismissMoved={() => updateBot(bot.id, dismissedMove(bot))}
                   onModel={model => setWorkspace(state => ({ ...state, bots: state.bots.map(profile =>
                     profile.id === bot.id ? { ...profile, harness: model?.harness === "omp" ? undefined : model?.harness, provider: model?.provider ?? "auto", model: model?.id ?? "", thinkingLevel: model?.thinkingLevel } : profile) }))} />}
               {activity === "inbox" && <Inbox workspace={workspace} active={active} approvals={conversationApprovals} chats={waitingChats} call={call} approved={onApproved}

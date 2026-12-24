@@ -656,6 +656,7 @@ test("provider filtering and bot defaults cannot route a Ryoni request to a diff
   assert.ok(ompModelPicker?.rows.length && ompModelPicker.rows.every(row => row.provider === "openai"));
   const choice = { harness: "ryoni", provider: "openai", model: "" } as const;
   assert.equal((await previewBotModel(choice))?.provider, "openai");
+  assert.equal(await previewBotModel({ ...choice, harness: "claude" } as never), undefined);
   const open = () => openBotChat(choice, root, root, { instructions: "", builtins: "none" });
   const bot = await open();
   await bot.client.close();

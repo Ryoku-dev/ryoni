@@ -43,6 +43,12 @@ function modelSelection(value?: Partial<Omit<ModelSelection, "harness">> & { har
   };
 }
 
+function movedFrom(value: unknown, key = "movedFrom") {
+  const old = value as (Partial<ModelSelection> & { at?: number; dismissed?: boolean }) | undefined;
+  if (!old || typeof old !== "object" || !Number.isFinite(old.at)) return {};
+  return { [key]: { ...modelSelection({ ...old, harness: old.harness }), ...(old.harness && isHarness(old.harness) ? { harness: old.harness } : {}), at: old.at!, ...(old.dismissed ? { dismissed: true } : {}) } };
+}
+
 export function normalizeWorkspace(input: unknown): Workspace | undefined {
   const state = input as (Omit<Workspace, "version" | "bots"> & { version: number; bots: (Omit<Bot, "harness"> & { harness?: string })[] }) | null;
   if (!state || ![1, 2].includes(state.version) || !Array.isArray(state.bots)
@@ -67,7 +73,7 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
       }
       const project = typeof bot.project === "string" && bot.project.startsWith("/") && bot.project.length <= 4096 && !bot.project.includes("\0")
         ? bot.project : undefined;
-      return { ...bot, ...selection, project, permission, jobTitle, character };
+      return { ...bot, ...selection, project, permission, jobTitle, character, ...movedFrom(bot.movedFrom) };
     }),
     teams: state.teams?.map(team => ({ ...team, posts: team.posts ?? [], replies: team.replies ?? [] })),
     threads: state.threads.map(thread => ({ ...thread,
@@ -95,6 +101,7 @@ export function normalizeWorkspace(input: unknown): Workspace | undefined {
         wrapCode: reading.wrapCode === true,
       } }),
       // The old empty selection followed OMP's current model. Preserve explicit choices.
+      ...movedFrom(state.preferences?.sharedModelMovedFrom, "sharedModelMovedFrom"),
       sharedModel: !state.preferences?.sharedModel?.provider || state.preferences.sharedModel.provider === "auto"
         ? defaultPreferences.sharedModel : modelSelection(state.preferences.sharedModel),
       knowledge: { ...defaultPreferences.knowledge, ...state.preferences?.knowledge },

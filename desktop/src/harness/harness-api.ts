@@ -73,6 +73,8 @@ export interface HarnessModel {
   effort?: string;
   default?: boolean;
   context?: number;
+  /** US dollars per million tokens, when the catalogue knows them. */
+  cost?: { input: number; output: number };
 }
 
 export interface HarnessStatus {
