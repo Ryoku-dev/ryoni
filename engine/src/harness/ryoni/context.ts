@@ -1,6 +1,7 @@
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { Message } from "@earendil-works/pi-ai";
 import { desktopBlockPattern } from "../../attachment-context";
+import { OmpError } from "../omp/client";
 
 // The SDK defaults reserve 16K and keep 20K, more than many local models can hold.
 // A Chat conversation runs for weeks, so on a wide window it is shortened at about 64K tokens of history
@@ -13,6 +14,20 @@ export function sessionSettings(window: number, chat = false) {
     cacheWarming: "off" as const,
     compaction: { enabled: true, reserveTokens: early ? window - chatHistoryTokens : Math.min(16384, quarter), keepRecentTokens: Math.min(20000, quarter) },
   };
+}
+
+/** What a summary takes itself. Below this, shortening a chat saves nothing. */
+const summaryTokens = 1500;
+/** Shortening by hand. The SDK keeps the newest 20K tokens as they are, so it refuses a chat that is smaller than that,
+ *  however much of it is old tool output. Asked by the owner, it keeps at most the newest quarter. */
+export async function shorten(session: AgentSession, estimate: (message: AgentSession["messages"][number]) => number) {
+  const size = session.messages.reduce((sum, message) => sum + (message.role === "system" ? 0 : estimate(message)), 0);
+  if (size < summaryTokens * 2) throw new OmpError(`This chat is too short to shorten: it holds about ${Math.ceil(size / 100) * 100} tokens.`);
+  const settings = session.settingsManager, { keepRecentTokens } = settings.getCompactionSettings(session.model);
+  settings.applyOverrides({ compaction: { keepRecentTokens: Math.min(keepRecentTokens, Math.floor(size / 4)) } });
+  try { await session.compact(); }
+  catch (error) { throw /already compacted|nothing to compact/i.test(String(error)) ? new OmpError("This chat was already shortened, and nothing was said since.") : error; }
+  finally { settings.applyOverrides({ compaction: { keepRecentTokens } }); }
 }
 
 function excerpt(text: string, bytes: number, hint = " Request a narrower range for more.") {

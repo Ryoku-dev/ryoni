@@ -2553,6 +2553,29 @@ test("Shorten this chat compacts with the SDK and leaves a quiet line that survi
   } finally { await client.close(); }
 });
 
+test("a chat of mostly tool output can be shortened long before 20K tokens, and a tiny one says why not", { timeout: 40_000 }, async t => {
+  await writeFile(join(root, "tool-heavy.txt"), "One line of a log that nobody needs twice.\n".repeat(200));
+  const read = (offset: number) => ({ name: "read", args: { path: "tool-heavy.txt", offset } });
+  const { model, requests } = await localModel(t, ["answer", read(1), read(2), read(3), read(4), "answer", "answer", { text: "The summary." }, { text: "The summary." }], wide);
+  const chat = { id: "tool-heavy", cwd: root, path: join(root, "tool-heavy.jsonl") };
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.", access: "full", chat, models: () => [model], remember() {} });
+  const frames: OmpFrame[] = [];
+  client.subscribe(frame => frames.push(frame));
+  try {
+    await client.prompt("Hello.");
+    await assert.rejects(client.request("compact"), /too short to shorten: it holds about \d+ tokens/);
+    await client.prompt("Read the log four times.");
+    await client.prompt("Thanks.");
+    const before = JSON.stringify(requests.at(-1)!.messages).length;
+    assert.ok(before / 4 < 20_000, `${before} characters is under what the SDK keeps`);
+    await client.request("compact");
+    assert.ok(frames.some(frame => frame.type === "manual_compaction_end"));
+    await assert.rejects(client.request("compact"), /too short|already shortened/);
+    await client.prompt("Go on.");
+    assert.ok(JSON.stringify(requests.at(-1)!.messages).length < before / 2, "and the next request is much smaller");
+  } finally { await client.close(); }
+});
+
 test("Plan first blocks edits in the engine, asks before a command, and lifts when the owner starts building", { timeout: 40_000 }, async t => {
   const write = { name: "write", args: { path: "planned.txt", content: "built" } };
   const shell = { name: "bash", args: { command: "echo planned > shell.txt" } };

@@ -633,6 +633,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       const live = run ?? await ready();
       if (!live.compact) throw new OmpError(`${name} cannot shorten a chat.`);
       await live.compact();
+      await saving;
       return {};
     },
     clear_context: async () => { await writer.moveTo(null); await forget(); todos = []; context = {}; return {}; },

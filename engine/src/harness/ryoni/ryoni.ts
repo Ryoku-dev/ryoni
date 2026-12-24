@@ -15,7 +15,7 @@ import { approvalBlock } from "../../denial";
 import { rewriteShell, rtkEnabled } from "./tooling";
 import { asksToKeepGoing, createPace, repeatKey, repeatsOnce } from "./pace";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
-import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
+import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext, shorten } from "./context";
 import { builtInSkills, isLearnedFolder, learnedList, skillUsed } from "../../learning/skills";
 import { asksToBuild, buildNudge, chatFileRules, codingRules, imageResearch, instructions, loadTool, planBlock, planNote, recallRule, skillTool, today } from "./prompt";
 import { poolAvoid, poolForceClear } from "./pool";
@@ -379,7 +379,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     }
   }
   return {
-    stale, subagents, compact: async () => { await session.compact(); }, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
+    stale, subagents, compact: () => shorten(session, sdk.estimateTokens), historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
     send(message, images, ownerText = "") {
       const run = turn(message, images, ownerText);
       // A failed send is ended by the chat with its error, so the end it held must not go out first.
