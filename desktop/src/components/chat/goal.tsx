@@ -1,16 +1,15 @@
 import { PauseIcon as Pause, PlayIcon as Play, CrosshairIcon as Target, XIcon as X } from "@phosphor-icons/react";
 import { useState, type Ref } from "react";
 import type { OmpGoal } from "../../chat/chat-api";
-import { formatTime } from "../../model";
 import { Button } from "../../ui/button";
+import { retryPhrase } from "../live-turn-status";
 
 /** What the goal is doing, in a few words. `asking` is a question or approval open in the chat. */
 export function goalState(goal: OmpGoal, asking = false, now = Date.now()) {
   if (goal.status === "budget-limited") return "Budget reached";
   if (goal.waiting || asking) return "Waiting for you";
   if (goal.status === "paused") return "Paused";
-  // The row does not count down: a time for a long wait, a word for a short one.
-  if (goal.retryAt && goal.retryAt > now) return goal.retryAt - now < 60_000 ? "Trying again soon" : `Trying again at ${formatTime(goal.retryAt)}`;
+  if (goal.retryAt && goal.retryAt > now) return retryPhrase(goal.retryAt, now);
   return goal.round ? `Working · round ${goal.round}` : "Working";
 }
 

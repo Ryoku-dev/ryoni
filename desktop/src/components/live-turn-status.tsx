@@ -1,7 +1,8 @@
-import { CircleNotchIcon, HandPalmIcon } from "@phosphor-icons/react";
+import { CircleNotchIcon, HandPalmIcon, HourglassIcon } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { OmpLiveState } from "../chat/chat-api";
 import type { OmpActivity } from "../chat/transcript-api";
+import { formatTime } from "../model";
 import { actionHost, actionPhrase, reportsAnAction, toolPhrase } from "../lib/tool-phrase";
 import "./live-turn-status.css";
 
@@ -47,7 +48,11 @@ export function describe(output: OmpLiveState, quiet: number) {
   return "Waiting for the model";
 }
 
-export function LiveTurnStatus({ output, waiting }: { output: OmpLiveState; waiting?: "approval" | "input" }) {
+/** A pause does not count down: a time for a long wait, a word for a short one. */
+export const retryPhrase = (at: number, now: number) => at - now < 60_000 ? "Trying again soon" : `Trying again at ${formatTime(at)}`;
+
+/** `retryAt` is when a chat that waits for its model goes on by itself. Nothing works until then, so no clock runs. */
+export function LiveTurnStatus({ output, waiting, retryAt }: { output: OmpLiveState; waiting?: "approval" | "input"; retryAt?: number }) {
   const [firstSeen] = useState(Date.now);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
@@ -59,6 +64,12 @@ export function LiveTurnStatus({ output, waiting }: { output: OmpLiveState; wait
   const seconds = Math.max(0, Math.floor((now - startedAt) / 1000));
   const label = waiting === "approval" ? "Waiting for approval" : waiting === "input" ? "Waiting for your input" : "Working";
   const detail = waiting ? "" : describe(output, quiet);
+  const held = waiting ? undefined : retryAt && retryAt > now ? `Waiting for the model. ${retryPhrase(retryAt, now)}`
+    : output.status?.startsWith("Waiting for the model, ") ? output.status : undefined;
+  if (held) return <div className="live-turn-status" data-held>
+    <HourglassIcon size={14} aria-hidden="true" />
+    <div role="status" aria-live="polite" className="live-turn-copy">{held}</div>
+  </div>;
   const Icon = waiting ? HandPalmIcon : CircleNotchIcon;
   return <div className="live-turn-status" data-waiting={!!waiting || undefined}>
     <Icon size={14} aria-hidden="true" />
