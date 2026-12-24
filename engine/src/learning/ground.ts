@@ -13,6 +13,7 @@ const filler = new Set(("the and for with that this from into when then than the
 const neutral = new Set(["answer", "reply", "response", "spelling", "style", "format", "tone", "unit", "language", "name", "default", "writing", "text", "speak"].map(stem));
 /** The first letters without the ending match "summary" with "summaries" and "run" with "running", with no dictionary. */
 function stem(word: string) {
+  if (/\d/.test(word)) return word;
   const root = word.replace(/(?:ings?|ed|es|s|e)$/, "");
   return (root.length > 2 ? root.replace(/([^\W\d_])\1$/, "$1") : word).slice(0, 5);
 }
