@@ -58,8 +58,8 @@ export function requestFor(turns: Turn[], turn: number) {
 const version = /(?<![\w.@=/-])(v?)\d+\.\d+(?:\.\d+)?(?:-[a-z][\w.]*)?(?![\w.]*\d|\.\w)|(?<=[-/@])(v)\d+\.\d+(?:\.\d+)?(?![\w.]*\d)/gi;
 const date = /\b\d{4}-\d\d(?:-\d\d)?\b|\b\d{1,2}[./]\d{1,2}[./]\d{2,4}\b/g;
 /** Versions and dates change with every run, and so does a name the owner gave in the request. */
-function blanks(request: string) {
-  const names = [...request.matchAll(/(?<=[\p{L}\p{N},]\s)(\p{Lu}\p{Ll}{2,})(?!\.?\w)|["'“‘]([^"'”’]{2,40})["'”’]/gu)].map(match => match[1] ?? match[2]);
+function blanks(request: string, steps: Step[]) {
+  const names = [...request.matchAll(/(?<=[\p{L}\p{N},]\s)(\p{Lu}\p{Ll}{2,})(?!\.?\w)|["'“‘]([^"'”’]{2,40})["'”’]/gu)].map(match => match[1] ?? match[2]).filter(name => steps.some(step => step.text.includes(name)));
   const given = [...request.replace(date, "").matchAll(/\bv?(\d+\.\d+(?:\.\d+)?)\b/g)].map(match => match[1]);
   const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return (text: string) => {
@@ -89,9 +89,9 @@ export function sameSteps(left: string, right: string) {
 
 /** `before` is the learned skill this one replaces. What the owner said for it still counts. */
 export function writeSkill(steps: Step[], said: Said[], request: string, before = "") {
-  const blank = blanks(request), rules: string[] = [];
+  const blank = blanks(request, steps), rules: string[] = [];
   const old = (before.split(`${heading}\n`)[1] ?? "").split("\n").map(line => line.replace(/^- /, "").trim());
-  for (const rule of [...said.map(row => row.text), ...old]) if (rule && rules.length < 6 && !rules.some(row => sameNote(row, rule))) rules.push(rule);
+  for (const rule of [...said.map(row => row.text), ...old]) if (rule && rules.length < 6 && !sameNote(rule, request) && !rules.some(row => sameNote(row, rule))) rules.push(rule);
   const line = blank(request).replace(/\s+/g, " ");
   return { description: `For requests like: ${line.length > 130 ? `${line.slice(0, 129).replace(/\s+\S*$/, "")}…` : line}`,
     body: [steps.map((step, at) => `${at + 1}. ${step.kind} \`${blank(step.text)}\`.`).join("\n"), rules.length && `${heading}\n${rules.map(rule => `- ${rule}`).join("\n")}`].filter(Boolean).join("\n\n") };
