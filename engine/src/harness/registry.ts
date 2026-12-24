@@ -94,7 +94,7 @@ export async function botHarnessModel(id: HarnessId, provider: string, model: st
 
 export function usableHarness(value: unknown): HarnessId {
   if (!isHarness(value)) throw new OmpError("Choose a harness.");
-  if (value !== "omp" && harnessOff(value)) throw new OmpError(`${harnessNames[value]} is turned off in Settings › Other agents.`);
+  if (harnessOff(value)) throw new OmpError(`${harnessNames[value]} is turned off in Settings › Other agents.`);
   if (found.get(value)?.installed === false) throw new OmpError(`${harnessNames[value]} is not installed. Install it in Settings › Other agents.`);
   return value;
 }
@@ -171,7 +171,6 @@ export async function harnessRequest(request: HarnessRequest): Promise<HarnessRe
     await checking.get("ryoni");
     await check("ryoni");
   } else if (request.op === "harness-enable") {
-    if (request.id === "omp") throw new OmpError("OMP stays on. Ryoni needs it for bots and shared settings.");
     await setHarnessOff(request.id, !request.enabled);
   } else if (request.op === "harness-default") {
     usableHarness(request.id);

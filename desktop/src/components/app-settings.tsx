@@ -16,6 +16,7 @@ import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
 import { SettingsPage } from "./settings-page";
+import { useHarnesses } from "../harness/use-harnesses";
 import { hidesColorMode, settingsPages } from "../lib/settings-pages";
 import { BrowserSettings, type BrowserView } from "./browser-settings";
 import { defaultVisualBrowser } from "../visual-browser-api";
@@ -73,11 +74,14 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   }
   const notify = workspace.preferences.chatAlerts ?? alertMode();
   const host = useRyokuHost();
-  const section = picked === "ryoku" && !host.status?.shell ? "general" : picked ?? "general";
+  const { harnesses } = useHarnesses(call);
+  const ompRow = harnesses.find(row => row.id === "omp");
+  const omp = ompRow ? ompRow.installed && ompRow.enabled : undefined;
+  const section = picked === "ryoku" && !host.status?.shell || picked === "omp" && omp === false ? "general" : picked ?? "general";
   const ryoku = workspace.preferences.ryoku;
   const follow = followsDesktop(ryoku);
   const setRyoku = (patch: Partial<RyokuPreferences>) => change(value => patchRyokuPreferences(value, patch));
-  const machine = { follow, shell: !!host.status?.shell, desktop: !!host.status?.colours, ryoport: host.status?.ryoport };
+  const machine = { follow, shell: !!host.status?.shell, desktop: !!host.status?.colours, ryoport: host.status?.ryoport, omp };
   const destinations = settingsPages(machine);
   const { theme, preferences: { sharedModel, ompAutoSettleDays, systemTheme } } = workspace;
 

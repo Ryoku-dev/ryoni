@@ -1,4 +1,5 @@
 import { ompEnvironment } from "./environment";
+import { harnessOff } from "../chat-state";
 import { spawnHarness } from "../instructions";
 import { createInterface } from "node:readline";
 import { setTimeout as wait } from "node:timers/promises";
@@ -10,6 +11,7 @@ type Frame = OmpFrame;
 type Listener = (frame: Frame) => void;
 export type OmpModel = { id: string; provider: string; name?: string };
 export class OmpError extends Error {}
+export const ompOffMessage = "OMP is turned off in Settings › Other agents.";
 export class OmpDisconnected extends OmpError {}
 export class OmpModelUnavailable extends OmpError {}
 
@@ -23,6 +25,7 @@ function messageText(value: unknown, role: string) {
 const base = ["--mode", "rpc", "--no-tools", "--no-ui", "--no-extensions", "--no-title", "--no-judge", "--no-spotlight", "--no-prewalk", "--offline"];
 
 export async function openOmp(cwd: string, flags: string[] = [], mode: "restricted" | "interactive" | "bot-tools" = "restricted", web = false, signal?: AbortSignal) {
+  if (harnessOff("omp")) throw new OmpError(ompOffMessage);
   const restricted = [...base.filter(flag => !web || flag !== "--offline"), "--no-skills", "--no-rules", "--no-context-files"];
   const runtime = mode === "interactive" ? ["--mode", "rpc-ui", "--no-title"] :
     mode === "bot-tools" ? ["--mode", "rpc-ui", ...restricted.slice(2).filter(flag => flag !== "--no-ui")] : restricted;

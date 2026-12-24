@@ -1,7 +1,7 @@
 import { ompEnvironment } from "../harness/omp/environment";
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { open, readdir, lstat } from "node:fs/promises";
+import { open, readdir, lstat, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, isAbsolute, join, normalize } from "node:path";
 import { createInterface } from "node:readline";
@@ -16,7 +16,8 @@ import { nativeModel } from "./events";
 import { retireStagedOmpChats, stagedOmpChats } from "./staged-chats";
 import { chatImageBlock, chatImageReference, maxToolImageBytes } from "../chat-images";
 import { parseMasked } from "../secret-mask";
-import { chatHarness } from "../harness/chat-state";
+import { chatHarness, harnessOff } from "../harness/chat-state";
+import { engineHome } from "../paths";
 import { trashedChatIds } from "./chat-trash";
 
 type RecordEntry = {
@@ -109,18 +110,31 @@ async function item(path: string, updated: number): Promise<ScannedChat | undefi
     title: (title || "Conversation").split("\n")[0].slice(0, 120) } };
 }
 
-export async function ompSessionRoots() {
-  let config: string;
-  try { config = (await exec("omp", ["config", "path"], { env: ompEnvironment(), timeout: 4500, maxBuffer: 32_768 })).stdout.trim(); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new OmpError("Ryoni could not open the configured chat profile.");
-    // A native-only installation reads the same profile that its writer uses.
-    const profile = (process.env.OMP_PROFILE ?? process.env.PI_PROFILE)?.trim();
-    if (profile && !/^[a-z0-9_-][a-z0-9._-]*$/i.test(profile)) throw new OmpError("Choose a valid chat profile.");
-    const root = process.env.PI_CONFIG_DIR || process.env.OMP_CONFIG_DIR || ".omp";
-    config = process.env.PI_CODING_AGENT_DIR || join(isAbsolute(root) ? root : join(homedir(), root),
-      ...(profile && profile !== "default" ? ["profiles", profile] : []), "agent");
+/** Where OMP keeps its profile. Turned off, OMP is not started for it: the answer it gave last time is used. */
+async function profilePath() {
+  const remembered = join(engineHome, "omp-config-path");
+  if (harnessOff("omp")) {
+    const saved = await readFile(remembered, "utf8").then(text => text.trim(), () => "");
+    if (saved) return saved;
+  } else {
+    try {
+      const path = (await exec("omp", ["config", "path"], { env: ompEnvironment(), timeout: 4500, maxBuffer: 32_768 })).stdout.trim();
+      if (isAbsolute(path)) await writeFile(remembered, path, { mode: 0o600 }).catch(() => undefined);
+      return path;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw new OmpError("Ryoni could not open the configured chat profile.");
+    }
   }
+  // Without OMP, the folder it would use is still where chats are written, so one on the way finds them.
+  const profile = (process.env.OMP_PROFILE ?? process.env.PI_PROFILE)?.trim();
+  if (profile && !/^[a-z0-9_-][a-z0-9._-]*$/i.test(profile)) throw new OmpError("Choose a valid chat profile.");
+  const root = process.env.PI_CONFIG_DIR || process.env.OMP_CONFIG_DIR || ".omp";
+  return process.env.PI_CODING_AGENT_DIR || join(isAbsolute(root) ? root : join(homedir(), root),
+    ...(profile && profile !== "default" ? ["profiles", profile] : []), "agent");
+}
+
+export async function ompSessionRoots() {
+  const config = await profilePath();
   if (!isAbsolute(config)) throw new OmpError("OMP returned an unavailable session directory.");
   const xdgRoot = join(process.env.XDG_DATA_HOME || join(homedir(), ".local/share"), "omp");
   const profile = /\/profiles\/([a-z0-9._-]+)\/agent\/?$/i.exec(config)?.[1];

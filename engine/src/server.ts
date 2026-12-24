@@ -30,7 +30,7 @@ async function touchedByChat(path: string) {
   return files;
 }
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
-import { harnessOf, sweepChatWorkdirs } from "./harness/chat-state";
+import { harnessOf, harnessOff, sweepChatWorkdirs } from "./harness/chat-state";
 import { opencodePort } from "./harness/opencode/opencode";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
@@ -53,7 +53,7 @@ import { updateStagedOmpChat } from "./chat/staged-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
 import { projectArtwork } from "./projects/artwork";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
-import { OmpError } from "./harness/omp/client";
+import { OmpError, ompOffMessage } from "./harness/omp/client";
 import { harnesses, harnessRequest } from "./harness/registry";
 import { memoryContext, memoryTool, saveNotes, sharedNotes } from "./shared-memory";
 import { handleOmpSettings } from "./harness/omp/settings/settings";
@@ -709,8 +709,20 @@ const connectors = await openBotConnectors(
   botId => store.read().workspace.bots.some(bot => bot.id === botId && !bot.paused),
 );
 
+const ompOnlyOps = new Set(["omp-settings", "omp-setting-set", "omp-setting-reset", "omp-specialized-settings", "omp-role-set", "omp-setting-credential",
+  "omp-tiny-model-download", "providers", "provider-models", "omp-auth-catalog", "omp-auth-start", "omp-auth-status", "omp-auth-cancel", "omp-auth-answer",
+  "omp-auth-key", "omp-auth-provider-add", "omp-auth-import", "omp-auth-accounts", "omp-auth-remove"]);
+const ompLibraryOps = new Set(["omp-library", "omp-note", "omp-save-note", "omp-library-setting", "omp-skill-access", "omp-skill-detail", "omp-skill-save",
+  "omp-skill-change", "omp-skill-restore", "omp-skill-search", "omp-skill-registry-action"]);
+
 async function handle(request: EngineRequest & { vaultOwner?: string }): Promise<EngineResponse> {
   if (handingOff && request?.op !== "get") throw new OmpError("The background service is starting. Try again in a moment.");
+  if (harnessOff("omp") && request?.op) {
+    // Only OMP's own pages need it. Turned off, they say so and Ryoni runs on without it.
+    if (ompOnlyOps.has(request.op)) throw new OmpError(ompOffMessage);
+    if (ompLibraryOps.has(request.op)) return result({ ompMissing: true });
+    if (request.op === "usage-allowance") return result({ usageAllowances: [] });
+  }
   switch (request?.op) {
     case "get": return result();
     case "chat-alert-view": alerts.view(request.chatId); return result();
