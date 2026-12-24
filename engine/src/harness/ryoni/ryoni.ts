@@ -15,7 +15,7 @@ import { rewriteShell, rtkEnabled } from "./tooling";
 import { createPace, repeatKey, repeatsOnce } from "./pace";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
-import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, loadTool, skillTool, today } from "./prompt";
+import { asksToBuild, buildNudge, chatFileRules, codingRules, imageResearch, instructions, loadTool, planBlock, planNote, skillTool, today } from "./prompt";
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { callWriter, writtenTools } from "./calls";
@@ -78,11 +78,14 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort);
   const sdk = await loadSdk();
   const full = options.builtins === "all";
+  // Chat is the general assistant: no project rules, no coding skills, and the coding tools wait behind load_tool.
+  const kind = options.persona ? "code" : options.kind ?? "code";
+  const general = kind === "chat" && full && !options.ephemeral;
   // A form-filling browser needs the approval path, so only a chat with the full tools gets one.
   const obscura = full ? obscuraBinary() : undefined;
   const small = model.contextWindow <= 32768;
   const builtInSkills = join(dirname(process.argv[1]), "..", "skills-native");
-  const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full ? [...options.skills, builtInSkills] : [] });
+  const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full && !general ? [...options.skills, builtInSkills] : [] });
   const catalog = small ? { ...skills, skills: skills.skills.map(skill => ({ ...skill, disableModelInvocation: true })) } : skills;
   const host = owner?.tools() ?? [];
   const panelTool = "ryoni_browser";
@@ -94,10 +97,13 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // they defer the optional workspace tools like a small model does. Bot answers and desktop actions
   // stay pinned: the owner asks those in chat, and companion work runs on ryoni_ryoku.
   const pooled = model.provider === "pool";
-  const pinned = tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"]
+  const pinned = general ? ["ryoni_secret", "ryoni_ask_owner", "ryoni_memory", "ryoni_ryoku"]
+    : tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"]
     : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks", ...(pooled ? ["ryoni_bots", "ryoni_ryoku"] : [])];
-  const deferred = !options.ephemeral && (tiny || (small || pooled) && full && !options.persona) && host.length > 4
+  // A general chat starts with the few tools it nearly always needs and loads the rest by name.
+  const deferred = !options.ephemeral && (general || tiny || (small || pooled) && full && !options.persona) && host.length > 4
     ? host.map(tool => tool.name).filter(name => name !== panelTool && !pinned.includes(name)) : [];
+  if (general) deferred.push("edit", "ls");
   // A 4K window cannot carry the web tools and their guidance and still leave a reply, so they wait behind load_tool too.
   const lazyWeb = tiny && !options.ephemeral && !options.persona && options.builtins !== "none";
   const desktop = host.some(t => t.name === "ryoni_ryoku");
@@ -112,9 +118,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // The day is the one live thing in the head section: a chat that runs past midnight should search for the
   // year it is in now, so the prompt is rebuilt when the date changes and not before.
   const head = (day: string) => [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
-    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day, { shell: !!ryoku, tool: desktop }),
+    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day, { shell: !!ryoku, tool: desktop }, kind),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
-    full && !options.persona && codingRules,
+    full && !options.persona && (general ? chatFileRules : codingRules),
     options.builtins !== "none" && !lazyWeb && imageResearch(small || !full), desktopSummary, desktop && !options.persona && ryoku?.guide].filter(Boolean).join("\n");
   let clock = "", prompt = "";
   const system = () => {
@@ -122,7 +128,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     if (day !== clock) { clock = day; prompt = head(day); }
     return prompt;
   };
-  const files = full ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
+  const files = full && !general ? sdk.loadProjectContextFiles({ cwd, agentDir }).map(file => ({ ...file, content: maskSecrets(file.content) })) : [];
   const agentsFiles = small ? projectFiles(files, model.contextWindow) : files;
   // Only Ryoni supplies executable resources. Never discover a project's extensions, shell settings or provider overrides.
   const resources: ResourceLoader = {
@@ -168,15 +174,15 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
       if (browse) customTools.push(browse.tool);
     }
   }
-  const subagents = full && !options.persona ? createSubagents({ cwd, resources, modelRuntime, model, thinkingLevel, events,
+  const subagents = full && !options.persona && !general ? createSubagents({ cwd, resources, modelRuntime, model, thinkingLevel, events,
     prowl: customTools.find(tool => tool.name === "ryoni_prowl") }) : undefined;
   if (full) {
-    if (small) customTools.push(skillTool(skills.skills));
+    if (small && !general) customTools.push(skillTool(skills.skills));
     if (subagents) customTools.push(subagents.tool);
     customTools.push(...repeatsOnce([sdk.createReadToolDefinition(cwd) as ToolDefinition,
       sdk.createBashToolDefinition(cwd, { exposeSessionEnvironment: false,
         spawnHook: ctx => ({ ...ctx, env: shellEnvironment(ctx.cwd) }) }) as ToolDefinition], earlier, cwd));
-    if (!options.persona) customTools.push(...interactiveTools(events));
+    if (!options.persona) customTools.push(...interactiveTools(events).filter(tool => !general || tool.name !== "todo"));
   }
 
   if (lazyWeb) deferred.push(...customTools.filter(tool => pageTools.includes(tool.name)).map(tool => tool.name));
@@ -200,12 +206,12 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const initial = tools.filter(name => name !== panelTool && !deferred.includes(name));
   const { session } = await sdk.createAgentSession({
     cwd, agentDir, modelRuntime, model, sessionManager, resourceLoader: resources,
-    settingsManager: sdk.SettingsManager.inMemory(sessionSettings(model.contextWindow)),
+    settingsManager: sdk.SettingsManager.inMemory(sessionSettings(model.contextWindow, general)),
     thinkingLevel, tools, customTools,
   });
 
   if (deferred.length || hasPanel) session.setActiveToolsByName(initial);
-  setupContext(session, model.contextWindow, desktop, pace.line);
+  setupContext(session, model.contextWindow, desktop, () => [pace.line(), options.plan?.() ? planNote : ""].filter(Boolean).join("\n"));
   const questions = host.some(tool => tool.name === "ryoni_ask_owner");
   const before = session.agent.beforeToolCall;
   session.agent.beforeToolCall = async (context, signal) => {
@@ -218,6 +224,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     if (questions && name !== "ryoni_ask_owner" && context.assistantMessage.content.some(
       part => part.type === "toolCall" && part.name === "ryoni_ask_owner",
     )) return { block: true, reason: "Wait for the owner’s answer before doing more work." };
+    // Plan first is read on every call, so Start building takes effect on the next tool the model tries.
+    const planning = !!options.plan?.() && !options.persona;
+    if (planning && (name === "write" || name === "edit")) return { block: true, reason: planBlock };
     if (name === "bash") rewriteShell(args);
     // A call that may change something makes every earlier answer in this turn suspect.
     if (!repeatKey(name, record(args), cwd)) earlier.clear();
@@ -225,7 +234,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     // The host tools reach this machine even when the harness builtins are off, so they ask
     // whenever the chat is not full access. That is where OMP would run with always-ask.
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");
-    if ((full || hostTool) && options.access !== "full" && !ryoku?.studio.reads.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
+    if ((full || hostTool) && (options.access !== "full" || planning && (name === "bash" || hostTool)) && !ryoku?.studio.reads.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });
@@ -359,7 +368,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     }
   }
   return {
-    stale, subagents, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
+    stale, subagents, compact: async () => { await session.compact(); }, historyBytes: small ? Math.floor(model.contextWindow / 2) : undefined,
     send(message, images, ownerText = "") {
       const run = turn(message, images, ownerText);
       // A failed send is ended by the chat with its error, so the end it held must not go out first.

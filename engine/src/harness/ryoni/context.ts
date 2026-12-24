@@ -3,11 +3,15 @@ import type { Message } from "@earendil-works/pi-ai";
 import { desktopBlockPattern } from "../../attachment-context";
 
 // The SDK defaults reserve 16K and keep 20K, more than many local models can hold.
-export function sessionSettings(window: number) {
+// A Chat conversation runs for weeks, so on a wide window it is shortened at about 64K tokens of history
+// and not when the window is nearly full: every later request stays cheap.
+export const chatHistoryTokens = 64_000;
+export function sessionSettings(window: number, chat = false) {
   const quarter = Math.floor(window / 4);
+  const early = chat && window - chatHistoryTokens > 16384;
   return {
     cacheWarming: "off" as const,
-    compaction: { enabled: true, reserveTokens: Math.min(16384, quarter), keepRecentTokens: Math.min(20000, quarter) },
+    compaction: { enabled: true, reserveTokens: early ? window - chatHistoryTokens : Math.min(16384, quarter), keepRecentTokens: Math.min(20000, quarter) },
   };
 }
 

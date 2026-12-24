@@ -80,6 +80,7 @@ import { composerMentions, describeComposerMentions, shareChats } from "./compos
 import { ompUsageOverview } from "./harness/omp/usage/usage";
 import { ompUsageAllowances } from "./harness/omp/usage/allowances";
 import { setRtkPreference } from "./harness/ryoni/tooling";
+import { chatBrowserContext, chatContext } from "./harness/ryoni/prompt";
 import { handleProwl, prowlOffered, prowlTool, stopProwlJobs } from "./prowl";
 import { dismissStartNotice, setStartAtSignIn, startNotice } from "./background-runtime";
 import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomation } from "./bot-automation";
@@ -595,7 +596,9 @@ async function ryokuGuides() {
   const guides = ryoku?.guides(await ryoku.available(ryokuSwitches));
   return guides ? guides + "\n" : "";
 }
-exposeOmpConversationTools(async (cwd, harness) => harness === "ryoni"
+exposeOmpConversationTools(async (cwd, harness, kind) => harness === "ryoni" && kind === "chat"
+  ? `${chatContext}\n${memoryContext(cwd)}\n${secretContext}\n${connectorContext}\n${chatBrowserContext}`
+  : harness === "ryoni"
   ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${ryoniHarnessContext}`
   : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${await ryokuGuides()}${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoku }, ownerPrompt, turn, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),

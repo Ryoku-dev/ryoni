@@ -23,6 +23,10 @@ export interface HarnessStart {
   builtins: "all" | "web" | "none";
   /** Replaces the program's own system prompt. Bots have one of their own. */
   persona?: boolean;
+  /** Chat is the general assistant with no project; Code keeps the coding rules. Only Ryoni's own harness reads it. */
+  kind?: "chat" | "code";
+  /** True while the owner asked to plan first: no edits, and a question before any shell command. Read on every call. */
+  plan?: () => boolean;
   /** A bot on assigned work nobody watches: Ryoni gives it a wider step budget before it asks to answer. */
   assigned?: boolean;
   tools: { url: string; token: string; owner?: ToolOwner };
@@ -70,6 +74,8 @@ export interface HarnessRun {
   };
   stale?(): boolean;
   send(text: string, images: ChatImageBlock[], ownerText?: string): Promise<void>;
+  /** Shortens what the model remembers of this chat, with the program's own summary. */
+  compact?(): Promise<void>;
   /** Adds to the turn that is already running. Without it, Ryoni waits for the turn to end. */
   steer?(text: string): Promise<void>;
   /** Pending steering still owned by the harness, available to restore on Stop. */
