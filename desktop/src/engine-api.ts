@@ -22,6 +22,7 @@ import type { RyoportReply, RyoportRequest } from "./integrations/ryoku/ryoku-na
 import type { RyokuAgentReply, RyokuAgentRequest } from "./integrations/ryoku/ryoku-agent-api";
 import type { HarnessReply, HarnessRequest } from "./harness/harness-api";
 import type { PoolReply, PoolRequest } from "./harness/pool-api";
+import type { LearningReply, LearningRequest } from "./learning-api";
 import type { SharedMemoryReply, SharedMemoryRequest } from "./shared-memory-api";
 import type { OmpTranscriptMessage } from "./chat/transcript-api";
 
@@ -44,7 +45,7 @@ export type EngineRequest =
   | OmpSettingsRequest | OmpLibraryRequest | OmpChatRequest | OmpAuthRequest | OmpProjectRequest | ForgeRequest | OmpWorkspaceStatusRequest | ConversationToolsRequest | ShownMediaRequest
   | ComposerMentionRequest | UsageRequest | ProwlRequest | BotAutomationRequest | BotConnectorRequest | BotFilesRequest | BotAppsRequest
   | VisualBrowserRequest | RyoportRequest | RyokuAgentRequest | WorkspaceToolsRequest
-  | HarnessRequest | PoolRequest | SharedMemoryRequest
+  | HarnessRequest | PoolRequest | SharedMemoryRequest | LearningRequest
   | { op: "get" }
   | { op: "chat-alert-view"; chatId?: string }
   | { op: "ryoku-result-file"; action: "check" | "files" | "editor"; path: string; chatId?: string; threadId?: string }
@@ -89,7 +90,7 @@ export type EngineRequest =
   | { op: "background-release" | "background-check" }
   | { op: "stop" };
 
-export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, SharedMemoryReply, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, ShownMediaReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
+export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, SharedMemoryReply, LearningReply, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, ShownMediaReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
   engineChatAlerts?: boolean;
   ryokuResultFile?: boolean;
   /** The checked file, for Electron to open when no Ryoku app did. It never reaches the renderer. */

@@ -4,6 +4,7 @@ import type { OmpThreadAction, OmpThreadActivity } from "./thread-state";
 import type { ComposerMentionRef } from "../composer-mentions-api";
 import type { ChatUsage } from "../usage-api";
 import type { HarnessId } from "../harness/harness-api";
+import type { LearnedItem } from "../learning-api";
 import { plain } from "../lib/task-view";
 
 export interface OmpChat {
@@ -141,6 +142,8 @@ export interface OmpChatDetail extends OmpLiveState {
   replacementVersion?: number;
   nextChat?: OmpChat;
   error?: string;
+  /** What this chat taught Ryoni: the last 20, oldest first, without the undone ones. */
+  learned?: LearnedItem[];
 }
 
 export interface OmpSubagent { id: string; name: string; status: string; assignment?: string; model?: OmpChatModel;
