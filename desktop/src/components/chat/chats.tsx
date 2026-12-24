@@ -23,7 +23,7 @@ import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLa
 import type { EngineCall } from "../../engine-api";
 import { ChoiceSelect } from "../../ui/choice-select";
 import { chatGoal } from "../../task-flow-api";
-import { chatMessageLimit, formatTime, providerName, takesTasks } from "../../model";
+import { chatMessageLimit, formatTime, providerName, takesTasks, titleFromPrompt } from "../../model";
 import { displayOmpTitle, type ChatDeleteResult, type DeletedChat, type OmpChat, type OmpChatDetail, type OmpCommand, type OmpHistoryEntry, type OmpLiveState, type OmpModelRow } from "../../chat/chat-api";
 import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon } from "../../ui/input-group";
@@ -933,7 +933,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
         setError("Could not start the goal. Check the selected bot and project, then try again.");
         return false;
       }
-      const title = objective.split("\n")[0].trim().slice(0, 92);
+      const title = titleFromPrompt(objective);
       const entry = response?.ompNewChat ?? (chat.title === "New conversation" ? { ...chat, title } : chat);
       if (composing) {
         nextChat.reset();

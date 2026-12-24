@@ -268,14 +268,24 @@ export function newBot(): Bot {
   };
 }
 
-/** A chat's list title from its first prompt: the first sentence, at most 40 characters, cut at a word. */
+// A title that was cut may not stop on one of these: "for our shop door with the" says nothing more than without them.
+const danglers = /^(?:the|an?|and|or|but|then|so|with|without|of|to|for|from|in|into|on|at|by|as|that|which|when|if|my|your|our|their|its|his|her|this|these|is|are|be)$/i;
+const joins = /^(?:and|or|but|then)$/i;
+
+/** A chat's list title from its first prompt: the first sentence, at most 40 characters, cut where a phrase can end. */
 export function titleFromPrompt(text: string) {
-  const line = text.split("\n")[0].trim();
+  // A link is one long word. Its host says where it goes and leaves room for the rest.
+  const line = text.split("\n")[0].trim().replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\bhttps?:\/\/(?:www\.)?([^\s/?#]+)[^\s]*?([.,!?)]*)(?=\s|$)/gi, "$1$2");
   const sentence = line.match(/^.*?[.!?](?=\s|$)/)?.[0].replace(/[.!?]+$/, "") || line;
   if (sentence.length <= 40) return sentence;
   const cut = sentence.slice(0, 40);
   const space = cut.lastIndexOf(" ");
-  return (sentence[40] === " " || space < 1 ? cut : cut.slice(0, space)).trim();
+  const whole = (sentence[40] === " " || space < 1 ? cut : cut.slice(0, space)).trim();
+  const words = whole.split(/\s+/);
+  while (words.length > 2 && danglers.test(words.at(-1)!)) words.pop();
+  // "… and add" lost its object with the cut, so the half that is whole stands alone.
+  if (words.length > 4 && joins.test(words.at(-2)!)) words.splice(-2);
+  return words.join(" ").replace(/[,;:]+$/, "");
 }
 
 export function newThread(botId: string): Thread {

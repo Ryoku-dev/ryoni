@@ -120,6 +120,11 @@ test("the engine and the desktop make the same chat title", () => {
   ]) assert.equal(titleFromPrompt(prompt), shortTitle(prompt));
   assert.equal(titleFromPrompt("Would you review the highlighted change to the navigation menu?"), "Would you review the highlighted change");
   assert.equal(titleFromPrompt("Fix the login bug."), "Fix the login bug");
+  assert.equal(titleFromPrompt("Write a line for our shop door with the opening hours on it"), "Write a line for our shop door");
+  assert.equal(titleFromPrompt("Make every test pass and add a CHANGELOG.md entry for the release"), "Make every test pass");
+  assert.equal(titleFromPrompt("Read https://developer.mozilla.org/en-US/docs/Web/JavaScript/Guide and explain closures"), "Read developer.mozilla.org and explain");
+  assert.equal(titleFromPrompt("Read https://www.example.com/a/very/long/path/to/the/article.html?x=1. Then sum it up"), "Read example.com");
+  assert.equal(titleFromPrompt("What do I need for the"), "What do I need for the", "what the owner wrote whole stays as it is");
   assert.ok(!titleFromPrompt("Would you review the highlighted change to the navigation menu?").includes("…"));
 });
 
