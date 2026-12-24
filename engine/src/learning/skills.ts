@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { lstat, mkdir, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { basename, dirname, join, sep } from "node:path";
 import type { LearnedScope, LearnedSkill } from "../../../desktop/src/learning-api";
+import { changedMeanwhile } from "../../../desktop/src/shared-memory-api";
 import { OmpError } from "../harness/omp/client";
 import { engineHome } from "../paths";
 import { control, hasSecret } from "./ground";
@@ -125,13 +126,14 @@ export async function undoSkill(item: SavedItem) {
 }
 
 /** The owner's own actions on a learned skill in Settings. */
-export async function skillAction(action: "read" | "save" | "archive" | "restore" | "delete", at: SkillAt, input: { body?: string; description?: string } = {}) {
+export async function skillAction(action: "read" | "save" | "archive" | "restore" | "delete", at: SkillAt, input: { body?: string; description?: string; expected?: string } = {}) {
   if (!nameRule.test(at.name) || !["chat", "code", "project"].includes(at.scope)) throw new OmpError("This skill is unavailable.");
   const key = keyOf(at), archived = !existsSync(fileOf(key)), text = read(key, archived);
   if (text === undefined) throw new OmpError("This skill is unavailable.");
   if (action === "save") {
     // The recorded hash stays as it was. The file no longer matches it, and that is what "edited" means.
     if (archived) throw new OmpError("Restore this skill before you edit it.");
+    if (input.expected !== undefined && input.expected !== parse(text).body) throw new OmpError(changedMeanwhile);
     await write(key, skillText({ name: at.name, description: input.description ?? parse(text).description, body: input.body }));
   } else if (action === "delete") { await remove(key, archived); delete state.skills[key]; }
   else if (action === "archive" && !archived || action === "restore" && archived) await move(key, action === "archive");

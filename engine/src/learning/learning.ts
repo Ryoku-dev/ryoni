@@ -286,7 +286,7 @@ export async function learningRequest(request: LearningRequest): Promise<Learnin
       }
       case "learning-notes-save":
         if (request.store !== "chat" && request.store !== "journal") throw new OmpError("These notes could not be saved.");
-        await saveNotes(request.cwd, request.text, request.store);
+        await saveNotes(request.cwd, request.text, request.store, request.expected);
         ownerSaved(request.store === "chat" ? "chat" : `journal:${request.cwd}`, request.text);
       // falls through
       case "learning-notes": return { learningNotes: [{ store: "chat", text: readNotes("chat") }, ...projectNotes("journal").map(note => ({ store: "journal" as const, ...note }))] };

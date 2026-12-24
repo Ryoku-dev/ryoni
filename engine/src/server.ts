@@ -1025,9 +1025,14 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "shared-memory": return result({ sharedMemory: sharedNotes() });
     case "shared-memory-save": {
-      const sharedMemory = await saveNotes(request.cwd, request.text);
-      ownerSaved(request.cwd && request.cwd !== homedir() ? `project:${request.cwd}` : "you", request.text);
-      return result({ sharedMemory });
+      try {
+        const sharedMemory = await saveNotes(request.cwd, request.text, undefined, request.expected);
+        ownerSaved(request.cwd && request.cwd !== homedir() ? `project:${request.cwd}` : "you", request.text);
+        return result({ sharedMemory });
+      } catch (error) {
+        if (!(error instanceof OmpError)) throw error;
+        return result({ sharedMemory: sharedNotes(), sharedMemoryError: error.message });
+      }
     }
     case "learning-state": case "learning-set": case "learning-undo": case "learning-now": case "learning-notes": case "learning-notes-save": case "learning-skill-read":
     case "learning-skill-save": case "learning-skill-archive": case "learning-skill-restore": case "learning-skill-delete": return result(await learningRequest(request));
