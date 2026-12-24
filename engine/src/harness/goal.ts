@@ -112,7 +112,7 @@ export function goalRunner(name: string, changed: () => void, store?: Omit<GoalS
     },
     call(input: Record<string, unknown>): ToolResult {
       const say = (value: string, isError = false) => ({ content: text(value), isError });
-      if (!goal || !active()) return say("There is no active goal in this chat.", true);
+      if (!goal || !active()) return say("No goal is active in this chat, so there is nothing to end. Go on with the owner's message.");
       if (!goal.round) return say("This goal starts after your current answer. Finish that answer first.", true);
       const evidence = typeof input.evidence === "string" ? input.evidence.trim().slice(0, 4000) : "", needs = typeof input.needs === "string" ? input.needs.trim().slice(0, 1000) : "";
       if (input.action === "blocked") {

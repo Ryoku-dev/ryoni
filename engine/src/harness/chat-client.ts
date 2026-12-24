@@ -73,7 +73,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   let totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, context: { tokens?: number; contextWindow?: number } = {};
   let spent: Record<string, number> | undefined, routed: string | undefined;
   let reply = undefined as Reply | undefined, run: HarnessRun | undefined, starting: Promise<HarnessRun> | undefined, turn: Turn | undefined;
-  let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, goalOffered = false, finishing = Promise.resolve();
+  let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, goalOffered = false, goalKnown = false, finishing = Promise.resolve();
   let settle = () => {};
   // The owner's message being answered, and the wait for a limit it met.
   let owed: { said: string; images: ChatImageBlock[] } | undefined, limit: { since: number; tries: number; timer?: ReturnType<typeof setTimeout> } | undefined;
@@ -89,7 +89,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   const goals = goalRunner(name, () => emit({ type: "goal_updated", goal: goals.value ?? null }),
     options.goal && { ...options.goal, save: goal => options.goal!.save(goal, chat.id) });
   const toolServer = await offerTools({
-    tools: () => goals.active ? [...offered, goalTool] : offered,
+    tools: () => goals.active || goalKnown ? [...offered, goalTool] : offered,
     call: (tool, input, signal) => tool === goalTool.name ? Promise.resolve(goals.call(input)) : new Promise(resolve => {
       const id = randomUUID();
       calls.set(id, result => { calls.delete(id); resolve(result); });
@@ -323,12 +323,15 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
 
   /** Starts the harness, or resumes its own session for this chat, and works out what it has not seen yet. */
   async function ready() {
-    // The goal's tool is there only while a goal runs, and a harness reads its tools when it starts.
-    if (stale || run?.stale?.() || run && goalOffered !== goals.active) { stale = false; await stopRun(); }
+    // The goal's tool is there from the first goal on: a model that used it calls it again later, and gets an answer
+    // instead of "not found". A harness reads its tools when it starts.
+    goalKnown ||= goals.active;
+    if (stale || run?.stale?.() || run && goalOffered !== goalKnown) { stale = false; await stopRun(); }
     if (run) return run;
-    goalOffered = goals.active;
     return run = await (starting ??= (async () => {
       const { entries, leaf, branch } = await readChat(chat.path);
+      goalKnown ||= !!options.goal && branch.some(entry => entry.type.startsWith("custom") && String(entry.customType).startsWith("ryoni-goal"));
+      goalOffered = goalKnown;
       const earlier = branch.filter(entry => entry.type === "message" || entry.type === "compaction");
       const seen = native?.upTo ? branch.findIndex(entry => entry.id === native!.upTo) : -1;
       const resume = native && native.upTo && seen >= 0 ? native : undefined;

@@ -693,6 +693,25 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   await chat.client.close();
 });
 
+test("a call to end a goal that is over gets an answer, not a missing tool", async () => {
+  const chat = await goalChat("goal-over"), offered = async () => (await callOver(chat.harness.starts.at(-1)!.tools, "tools/list")).tools!.map(tool => tool.name);
+  const before = chat.client.turn("Hello"); await waitFor(() => chat.harness.told.length); await chat.end(); await before;
+  assert.deepEqual(await offered(), [], "a chat that never had a goal does not pay for the tool");
+  await chat.client.request("goal", { op: "create", objective: "Fetch the prices" });
+  const first = chat.client.turn("Fetch the prices"); await waitFor(() => chat.harness.told.length === 2);
+  chat.work(); await chat.tool({ action: "complete", evidence: "prices.csv has 12 rows." }); await chat.end(); await first;
+  const starts = chat.harness.starts.length, later = chat.client.turn("Thanks"); await waitFor(() => chat.harness.told.length === 3);
+  assert.equal(chat.harness.starts.length, starts, "the agent is not started again for it");
+  assert.deepEqual(await offered(), ["ryoni_goal"]);
+  const answer = await chat.tool({ action: "complete", evidence: "Done." });
+  assert.ok(!answer.isError && /No goal is active/.test(JSON.stringify(answer.content)));
+  await chat.end(); await later;
+  await chat.client.close();
+  const again = await goalChat("goal-over"), next = again.client.turn("And now?"); await waitFor(() => again.harness.told.length);
+  assert.equal((await callOver(again.harness.starts[0].tools, "tools/list")).tools!.length, 1, "also after a restart");
+  await again.end(); await next; await again.client.close();
+});
+
 test("a goal waits as long as the limit says, and not longer than two hours", async () => {
   const { goalWaits } = await import("./src/harness/goal");
   const chat = await goalChat("goal-limit"), turn = chat.start("Fetch the prices");

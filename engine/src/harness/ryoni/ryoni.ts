@@ -17,7 +17,7 @@ import { asksToKeepGoing, createPace, repeatKey, repeatsOnce } from "./pace";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
 import { builtInSkills, isLearnedFolder, learnedList, skillUsed } from "../../learning/skills";
-import { asksToBuild, buildNudge, chatFileRules, codingRules, imageResearch, instructions, loadTool, planBlock, planNote, skillTool, today } from "./prompt";
+import { asksToBuild, buildNudge, chatFileRules, codingRules, imageResearch, instructions, loadTool, planBlock, planNote, recallRule, skillTool, today } from "./prompt";
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
 import { callWriter, writtenTools } from "./calls";
@@ -103,7 +103,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // they defer the optional workspace tools like a small model does. Bot answers and desktop actions
   // stay pinned: the owner asks those in chat, and companion work runs on ryoni_ryoku.
   const pooled = model.provider === "pool";
-  const pinned = general ? ["ryoni_goal", "ryoni_secret", "ryoni_ask_owner", "ryoni_memory", "ryoni_ryoku"]
+  const pinned = general ? ["ryoni_goal", "ryoni_secret", "ryoni_ask_owner", "ryoni_memory", "ryoni_recall", "ryoni_ryoku"]
     : tiny ? ["ryoni_goal", "ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"]
     : ["ryoni_goal", "ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks", ...(pooled ? ["ryoni_bots", "ryoni_ryoku"] : [])];
   // A general chat starts with the few tools it nearly always needs and loads the rest by name.
@@ -127,6 +127,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day, { shell: !!ryoku, tool: desktop }, kind),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
     full && !options.persona && (general ? chatFileRules : codingRules),
+    general && host.some(t => t.name === "ryoni_recall") && recallRule,
     options.builtins !== "none" && !lazyWeb && imageResearch(small || !full), desktopSummary, desktop && !options.persona && ryoku?.guide].filter(Boolean).join("\n");
   let clock = "", prompt = "";
   const system = () => {
@@ -194,10 +195,11 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
 
   if (lazyWeb) deferred.push(...customTools.filter(tool => pageTools.includes(tool.name)).map(tool => tool.name));
   // Loaded web tools stay on together, so a search, read, then picks turn does not drop the search.
-  const web = new Set<string>();
+  // Every tool named in one step stays too: a second load_tool call must not take back the first.
+  const web = new Set<string>(), loaded = new Set<string>();
   if (deferred.length) customTools.push(loadTool(deferred, name => {
-    if (pageTools.includes(name)) web.add(name);
-    session.setActiveToolsByName([...initial, ...web, ...(web.has(name) ? [] : [name]), ...(panelRequested ? [panelTool] : [])]);
+    (pageTools.includes(name) ? web : loaded).add(name);
+    session.setActiveToolsByName([...initial, ...web, ...loaded, ...(panelRequested ? [panelTool] : [])]);
   }));
 
   const watch = pickWatch();
@@ -290,7 +292,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const observe = sessionEvents({
     ...events,
     usage: used => events.usage(routed ? { ...used, routed } : used),
-    step: () => { writer.step(); events.step(); },
+    step: () => { loaded.clear(); writer.step(); events.step(); },
     delta: (kind, block, said) => {
       if (kind !== "text") return events.delta(kind, block, said);
       const safe = writer.pour(block, said);

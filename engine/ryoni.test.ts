@@ -163,7 +163,7 @@ test("Ryoni saves custom OpenAI-compatible providers and fetches their model lis
   assert.ok(!(await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.connections?.includes("custom.acme"));
 });
 
-type ModelStep = "answer" | "wait" | "boom" | { text: string; tokens?: number } | { name: string; args: object };
+type ModelStep = "answer" | "wait" | "boom" | { text: string; tokens?: number } | { name: string; args: object } | { name: string; args: object }[];
 async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: number) {
   const requests: { model: string; max_tokens?: number; max_completion_tokens?: number; tool_choice?: unknown; messages: { role: string; content: unknown }[]; tools?: { function: { name: string } }[] }[] = [];
   const server = createServer(async (req, res) => {
@@ -181,8 +181,9 @@ async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: 
     })}\n\n`);
     if (reply === "wait") { send({ content: "Waiting" }); return; } // Leave the response open until Stop.
     if (reply && typeof reply !== "string" && "text" in reply) { send({ content: reply.text }); send({}, "stop"); res.end("data: [DONE]\n\n"); return; }
-    if (reply && reply !== "answer" && "name" in reply) {
-      send({ tool_calls: [{ index: 0, id: `call_${n}`, type: "function", function: { name: reply.name, arguments: JSON.stringify(reply.args) } }] });
+    const wanted = Array.isArray(reply) ? reply : reply && typeof reply !== "string" && "name" in reply ? [reply] : [];
+    if (wanted.length) {
+      send({ tool_calls: wanted.map((call, index) => ({ index, id: index ? `call_${n}_${index}` : `call_${n}`, type: "function", function: { name: call.name, arguments: JSON.stringify(call.args) } })) });
       send({}, "tool_calls");
     } else {
       send({ content: "Turn " });
@@ -1013,6 +1014,28 @@ test("an approved edit keeps adjacent credentials out of native patch metadata",
     assert.ok(native?.file);
     for (const output of [JSON.stringify(requests), await readFile(chat.path, "utf8"), await readFile(native.file, "utf8")])
       assert.ok(!output.includes(apiKey), "a saved credential leaked into edit metadata");
+  } finally { await client.close(); }
+});
+
+test("Chat has the search of earlier chats at the start, and two tools loaded in one step both work", { timeout: 30_000 }, async t => {
+  const { recallTool } = await import("./src/learning/tools");
+  const recall = recallTool(() => ({ id: "x", cwd: homedir(), harness: "ryoni" })), schema = { name: recall.name, description: recall.description, parameters: recall.parameters };
+  const load = (name: string) => ({ name: "load_tool", args: { name } });
+  const { model, requests } = await localModel(t, [[load("ryoni_show"), load("ryoni_teams")], load("ryoni_bots"), "answer"], wide);
+  const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Brief.", access: "full", kind: "chat",
+    chat: { id: "chat-recall", cwd: root, path: join(root, "chat-recall.jsonl") }, models: () => [model], remember() {} });
+  try {
+    await client.request("set_host_tools", { tools: [...laneHost, { ...schema, label: recall.label }] });
+    await client.prompt("What did we say about the menu?");
+    const names = requests.map(request => request.tools!.map(tool => tool.function.name)), system = JSON.stringify(requests[0].messages);
+    assert.ok(names[0].includes("ryoni_recall"));
+    const { recallRule } = await import("./src/harness/ryoni/prompt");
+    assert.ok(system.includes(recallRule));
+    const cost = Math.ceil((JSON.stringify({ type: "function", function: schema }).length + recallRule.length) / 4);
+    t.diagnostic(`ryoni_recall and its line cost about ${cost} tokens`);
+    assert.ok(cost < 150, `${cost} tokens`);
+    assert.ok(names[1].includes("ryoni_show") && names[1].includes("ryoni_teams"), "the second load does not take back the first");
+    assert.ok(names[2].includes("ryoni_bots") && !names[2].includes("ryoni_show"), "the next step's load replaces them");
   } finally { await client.close(); }
 });
 

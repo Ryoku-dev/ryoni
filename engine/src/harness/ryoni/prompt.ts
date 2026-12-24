@@ -86,6 +86,7 @@ export const codingRules = [
 ].join("\n");
 /** Chat can still touch files and run commands when asked, so it keeps the one line that says so. */
 export const chatFileRules = "You can read, create and change files and run commands in this chat's folder when the owner asks. Show what you made and where it is.";
+export const recallRule = "When the owner asks what was said, decided or written before and it is not in this chat, call ryoni_recall before you answer.";
 export const noProjectRules = "This chat has no project and runs in the home folder. Put new work in a new folder and say where. Never write files into the home folder itself.";
 // Only an ask that names something runnable to produce. A false positive marks a good route
 // tool-shy for hours and asks for files nobody wanted, so "write a function that parses X" (a
