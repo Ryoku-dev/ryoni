@@ -2557,3 +2557,97 @@ test("Plan first blocks edits in the engine, asks before a command, and lifts wh
     assert.match(results[0], /Plan first is on/);
   } finally { await client.close(); }
 });
+
+test("a goal in a Ryoni chat runs in that chat until it is done", { timeout: 60_000 }, async t => {
+  const { ompChatRequest, stopOmpChats, exposeOmpConversationTools, recoverOmpChats, trackOmpAttention, trackOmpFinished, dropChatSession } = await import("./src/chat/session");
+  const { chatHarness } = await import("./src/harness/chat-state");
+  const { ompChats } = await import("./src/chat/saved-chats");
+  const { goalWaits } = await import("./src/harness/goal");
+  const waits = [...goalWaits.other];
+  goalWaits.other.splice(0, 9, 10, 10);
+  const attention: string[] = [], finished: string[] = [];
+  trackOmpAttention(id => { attention.push(id); });
+  trackOmpFinished(id => { finished.push(id); });
+  t.after(() => { goalWaits.other.splice(0, 9, ...waits); trackOmpAttention(() => {}); trackOmpFinished(() => {}); stopOmpChats(); });
+  exposeOmpConversationTools(() => "Fixture instructions.", async () => [], async () => ({ prowl: false, visualBrowser: false, connectors: false }), () => "full", async () => {});
+  const open = async (replies: ModelStep[]) => {
+    const { model, requests } = await localModel(t, replies);
+    const chatId = (await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "ryoni", model })).ompNewChat!.id;
+    const detail = async () => (await ompChatRequest({ op: "omp-chat", chatId })).ompChat!;
+    const until = async (ready: (now: Awaited<ReturnType<typeof detail>>) => unknown) => {
+      for (let i = 0; i < 500; i++) { const now = await detail(); if (await ready(now)) return now; await new Promise(resolve => setTimeout(resolve, 20)); }
+      assert.fail(`the chat did not get there: ${JSON.stringify(await detail()).slice(0, 1500)}`);
+    };
+    const goal = (action: "create" | "resume" | "pause" | "drop", objective?: string) => ompChatRequest({ op: "omp-chat-goal", chatId, action, objective });
+    return { chatId, requests, detail, until, goal };
+  };
+  const write = { name: "write", args: { path: "goal-note.txt", content: "tern" } }, look = { name: "bash", args: { command: "cat goal-note.txt" } };
+  const finish = { name: "ryoni_goal", args: { action: "complete", evidence: "goal-note.txt says tern." } };
+
+  await t.test("two settled turns go on by themselves, and the third ends it with evidence", async () => {
+    const chat = await open([write, "answer", look, "answer", look, finish, "answer"]);
+    await chat.goal("create", "Write goal-note.txt with one bird");
+    const done = await chat.until(now => !now.busy);
+    assert.equal(chat.requests.length, 7);
+    assert.equal(done.goal, undefined);
+    assert.deepEqual(done.messages.filter(row => row.role === "user").map(row => row.text), ["Write goal-note.txt with one bird"]);
+    assert.deepEqual(done.messages.at(-1)?.goalDone, { objective: "Write goal-note.txt with one bird", evidence: "goal-note.txt says tern." });
+    assert.equal((await ompChats(true)).find(row => row.id === chat.chatId)?.title, "Write goal-note.txt with one bird");
+    assert.ok(chat.requests[0].tools?.some(tool => tool.function.name === "ryoni_goal"));
+    assert.deepEqual([finished, attention], [[chat.chatId], []], "one notification for the whole goal");
+    assert.equal(chatHarness(chat.chatId)?.goal, undefined);
+  });
+  await t.test("Stop pauses it, delete waits for that, and Resume goes on", async () => {
+    const chat = await open([look, "answer", "wait", look, finish, "answer"]);
+    await chat.goal("create", "Count the birds");
+    await chat.until(() => chat.requests.length === 3);
+    await assert.rejects(dropChatSession(chat.chatId), /Stop this conversation/);
+    await ompChatRequest({ op: "omp-cancel", chatId: chat.chatId });
+    const paused = await chat.until(now => !now.busy);
+    assert.equal(paused.goal?.status, "paused");
+    assert.equal(paused.error, undefined);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(chat.requests.length, 3);
+    await chat.goal("resume");
+    await chat.until(now => !now.busy && !now.goal);
+    assert.equal(chat.requests.length, 6);
+  });
+  await t.test("errors are tried again, then it pauses and calls for the owner", async () => {
+    attention.length = 0;
+    const chat = await open(["boom", "boom", "boom", "answer"]);
+    await chat.goal("create", "Fail three times");
+    const paused = await chat.until(now => !now.busy && now.goal?.status === "paused");
+    assert.equal(chat.requests.length, 3);
+    assert.match(paused.goal!.reason!, /rejected/);
+    assert.equal(paused.error, undefined, "the goal's row says it, once");
+    assert.deepEqual(attention, [chat.chatId]);
+    await chat.goal("drop");
+    assert.equal((await chat.detail()).goal, undefined);
+  });
+  await t.test("Clear in the middle of a round stops the work", async () => {
+    const chat = await open(["wait", "answer"]);
+    await chat.goal("create", "Never ends");
+    await chat.until(() => chat.requests.length === 1);
+    await chat.goal("drop");
+    const now = await chat.until(now => !now.busy);
+    assert.deepEqual([now.goal, now.error, chat.requests.length], [undefined, undefined, 1]);
+  });
+  await t.test("after a restart it goes on by itself once, and an opened chat without that record stays paused", async () => {
+    const chat = await open(["wait", look, finish, "answer"]);
+    await chat.goal("create", "Outlive a restart");
+    await chat.until(() => chat.requests.length === 1);
+    stopOmpChats();
+    const saved = chatHarness(chat.chatId)!.goal!;
+    assert.equal(saved.status, "active");
+    assert.equal((await chat.detail()).goal?.status, "paused", "nothing runs it yet");
+    await ompChatRequest({ op: "omp-connect", chatId: chat.chatId });
+    const opened = await chat.until(now => !now.status);
+    assert.deepEqual([opened.goal?.status, opened.busy, chat.requests.length], ["paused", false, 1]);
+    stopOmpChats();
+    await writeFile(join(root, "omp-active.json"), JSON.stringify({ [chat.chatId]: { goalId: saved.id, agents: [], attempts: 0 } }));
+    recoverOmpChats();
+    recoverOmpChats();
+    await chat.until(now => !now.busy && !now.goal);
+    assert.equal(chat.requests.length, 4);
+  });
+});

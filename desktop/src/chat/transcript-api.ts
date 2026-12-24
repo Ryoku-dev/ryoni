@@ -138,6 +138,8 @@ export interface OmpTranscriptMessage extends Message {
   promptId?: string;
   /** When OMP finished writing the message. `at` is when it started. */
   endedAt?: number;
+  /** A goal this chat finished, with how the agent checked it. */
+  goalDone?: { objective: string; evidence: string };
   /** Set when the turn's steps were folded away from the answer: the pages those steps read. */
   sources?: OmpSource[];
 }

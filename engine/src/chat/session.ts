@@ -11,7 +11,7 @@ import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, publicEntry, r
 import { deletingChats, refuseDeletingChat, trashedChatIds } from "./chat-trash";
 import { harnessNames, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import { ChatWriter } from "../harness/chat-file";
-import { chatHarness, defaultHarness, harnessOf, nativeFiles, updateChatHarness } from "../harness/chat-state";
+import { chatHarness, defaultHarness, harnessOf, nativeFiles, saveChatGoal, updateChatHarness } from "../harness/chat-state";
 import { firstModel, newHarnessEntry, openHarnessChat } from "../harness/open-chat";
 import { harnessModels, readyModels, usableHarness } from "../harness/registry";
 import { applyOmpEvent, clearOmpLiveOutput, copy, dialogResponse, nativeCommands, nativeMessages, nativeModel, nativeQuestions, queuedMessages } from "./events";
@@ -38,7 +38,7 @@ type NativeSubagent = { id?: string; description?: string; parentToolCallId?: st
 type Session = { entry: Entry; harness: HarnessId; client: OmpClient; detail: OmpChatDetail; events: Message[]; controller?: AbortController;
   commandOutput?: Message; ownerPrompt?: string; unsentDraft?: string; opening?: Promise<void>; bound: boolean; loaded: boolean; pending: boolean; touched: number; detached: boolean;
   childPaths: Map<string, string>; childLive: Map<string, OmpChatDetail>; owners: Map<string, string>;
-  goalStarting?: boolean; recovering?: boolean; stopped?: boolean;
+  goalStarting?: boolean; goalTimer?: ReturnType<typeof setTimeout>; goalHalted?: boolean; recovering?: boolean; stopped?: boolean;
   subagents: Set<string>; roster: Map<string, OmpSubagent>; changedAt?: number; usageChecked?: number; usagePending?: Promise<void>; usageAgain?: boolean; beforeCompaction?: number;
   interrupting?: "stop" | "force"; interruptions?: number; hostRevision?: string; disposeHost?: () => void; access?: ProjectChatAccess;
   hostDesktop?: boolean; unsentMentions?: ComposerMentionRef[] };
@@ -56,8 +56,12 @@ let chatAccess: (chatId: string) => ProjectChatAccess | undefined = () => undefi
 let saveInitialAccess: (chatId: string, access: ProjectChatAccess) => Promise<void> = async () => {};
 const errorText = (error: unknown) => error instanceof OmpError ? error.message : "Ryoni could not complete this request.";
 
+/** Ryoni runs the goals of every harness but OMP, which has its own loop. */
+const ownGoal = (session: Session) => session.harness === "omp" ? undefined : session.detail.goal;
+
 function isWorking(session: Session) {
-  return !!(session.detail.busy || session.goalStarting || session.subagents.size || session.detail.queuedMessages?.length ||
+  // A goal is at work between its rounds too, so Stop stays there and nothing closes the chat under it.
+  return !!(session.detail.busy || session.goalStarting || ownGoal(session)?.status === "active" || session.subagents.size || session.detail.queuedMessages?.length ||
     session.detail.questions?.some(question => (question.followUps?.at(-1) ?? question).status === "running") ||
     session.interrupting || (session.pending && session.detail.status !== "Opening conversation…"));
 }
@@ -111,7 +115,7 @@ async function syncHostTools(session: Session) {
   if (session.hostRevision === revision) return;
   const lifetime = new AbortController();
   try {
-    const tools = await conversationHost.tools(() => publicEntry(session.entry), features, () => session.ownerPrompt, () => session.detail.startedAt, lifetime.signal);
+    const tools = await conversationHost.tools(() => publicEntry(session.entry), features, () => session.ownerPrompt ?? (ownGoal(session)?.status === "active" ? ownGoal(session)!.objective : undefined), () => session.detail.startedAt, lifetime.signal);
     const dispose = await installHostTools(session.client, tools);
     session.disposeHost?.();
     session.disposeHost = () => { lifetime.abort(); dispose(); };
@@ -189,7 +193,9 @@ function nativeGoal(value: unknown): OmpGoal | undefined {
   const objective = copy(row.objective, chatMessageLimit);
   if (!objective || (row.status !== "active" && row.status !== "paused" && row.status !== "budget-limited")) return;
   return { id: copy(row.id, 120), objective, status: row.status, tokensUsed: Number.isFinite(row.tokensUsed) ? row.tokensUsed! : 0,
-    tokenBudget: Number.isFinite(row.tokenBudget) ? row.tokenBudget : undefined };
+    tokenBudget: Number.isFinite(row.tokenBudget) ? row.tokenBudget : undefined,
+    round: Number.isFinite(row.round) ? row.round : undefined, reason: copy(row.reason, 1000), waiting: row.waiting === true || undefined,
+    retryAt: Number.isFinite(row.retryAt) ? row.retryAt : undefined };
 }
 
 function nativeTodos(value: unknown): OmpTodoPhase[] | undefined {
@@ -355,7 +361,18 @@ async function archiveSettledTurn(session: Session) {
   const live = session.detail.streamParts;
   const archived = await syncMessages(session).then(() => true, () => false);
   if (archived && !session.pending && !session.detail.busy && session.detail.streamParts === live) clearOmpLiveOutput(session.detail);
+  driveGoal(session);
   notifyLive(session.entry.id);
+}
+
+/** The turn is saved and nothing else waits, so an open goal goes on: at once, or after the wait an error asked for. */
+function driveGoal(session: Session) {
+  clearTimeout(session.goalTimer);
+  const goal = ownGoal(session);
+  if (goal?.status !== "active" || session.pending || session.detail.busy || session.interrupting) return;
+  const go = () => { if (!session.pending && !session.interrupting) void session.client.request("goal", { op: "continue" }).catch(() => undefined); };
+  const wait = (goal.retryAt ?? 0) - Date.now();
+  if (wait > 0) session.goalTimer = setTimeout(go, wait); else go();
 }
 
 async function stopTurn(session: Session) {
@@ -471,7 +488,11 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   client.subscribe(frame => {
     if (approveOwnTool(client, frame)) return;
     if (frame.type === "goal_updated") {
+      const before = ownGoal(session);
       session.detail.goal = nativeGoal(frame.goal);
+      const now = ownGoal(session);
+      // It stopped by itself and needs a word from the owner. The turn that ends now is not a finished one.
+      if (before?.status === "active" && now && now.status !== "active" && !session.interrupting && !session.stopped) { session.goalHalted = true; onAttention(session.entry.id); }
       if (session.detail.goal?.status !== "active") session.goalStarting = false;
     }
     if (frame.type === "agent_start" || frame.type === "session_settled") session.goalStarting = false;
@@ -501,13 +522,15 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
     if (["goal_updated", "agent_start", "session_settled", "subagent_lifecycle"].includes(frame.type)) rememberWork(session);
     if (frame.type === "session_settled") {
       forgetSecrets();
-      if (wasBusy && !session.interrupting && !session.stopped) onFinished(session.entry.id);
+      if (wasBusy && !session.interrupting && !session.stopped && !session.goalHalted && ownGoal(session)?.status !== "active") onFinished(session.entry.id);
+      session.goalHalted = false;
     }
     if (frame.type === "session_settled" && !session.pending && !session.interrupting) void archiveSettledTurn(session);
     notifyLive(session.entry.id);
     if ((frame.type === "session_settled" || frame.type === "btw_record" || frame.type === "subagent_lifecycle") && session.detached && canClose(session)) void closeSession(session);
   });
   void client.closed.then(() => {
+    clearTimeout(session.goalTimer);
     session.disposeHost?.();
     forgetSecrets();
     const key = session.entry.id;
@@ -543,6 +566,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
         session.pending = false;
         session.recovering = false;
         rememberWork(session);
+        driveGoal(session);
         notifyLive(session.entry.id);
         if (session.detached && canClose(session)) void closeSession(session);
       }
@@ -653,6 +677,22 @@ async function changeModel(request: ModelChange) {
   }
 }
 
+/** The goal of a chat nobody has open. Only a restart leaves one marked as running, and nothing runs it until it is resumed. */
+function savedGoal(chatId: string) {
+  const goal = harnessOf(chatId) === "omp" ? undefined : nativeGoal(chatHarness(chatId)?.goal);
+  return goal?.status === "active" ? { ...goal, status: "paused" as const } : goal;
+}
+/** Whether /goal and the goal row belong to the chat itself. An older chat may still have a bot on its goal. */
+export async function hasOwnGoal(chatId: string) {
+  const session = await sessions.get(chatId)?.catch(() => undefined);
+  return !!(session ? ownGoal(session) : savedGoal(chatId));
+}
+/** An archived chat stops working on its goal. */
+export async function endOwnGoal(chatId: string) {
+  if (sessions.has(chatId)) { if (await hasOwnGoal(chatId)) await ompChatRequest({ op: "omp-chat-goal", chatId, action: "drop" }); }
+  else if (savedGoal(chatId)) saveChatGoal(chatId, undefined);
+}
+
 async function getDetail(chatId: string): Promise<OmpChatDetail> {
   const entry = await findOmpChat(chatId);
   const session = await sessions.get(chatId)?.catch(() => undefined);
@@ -666,7 +706,7 @@ async function getDetail(chatId: string): Promise<OmpChatDetail> {
     messages.splice(index + 1, 0, event);
   }
   return {
-    ...session?.detail, harness: harnessOf(chatId), plan: chatHarness(chatId)?.plan, model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
+    ...session?.detail, goal: session ? session.detail.goal : savedGoal(chatId), harness: harnessOf(chatId), plan: chatHarness(chatId)?.plan, model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
     connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId), learned: learnedIn(chatId),
   };
 }
@@ -737,6 +777,47 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
     }
   })();
   return getDetail(chatId);
+}
+
+/** A goal in a chat of any harness but OMP. The objective goes in as the owner's own message, and the chat works on it from there. */
+async function changeOwnGoal(session: Session, { action, objective, budget, images, mentions }: Extract<OmpChatRequest, { op: "omp-chat-goal" }>, modelContext: string): Promise<OmpChatReply> {
+  const { client } = session, chatId = session.entry.id;
+  let stopped: Awaited<ReturnType<typeof stopTurn>> | undefined;
+  if (action === "create") {
+    if (session.interrupting) throw new OmpError("Wait for the current interrupt to finish.");
+    const busy = session.detail.busy || session.pending;
+    if (busy && (images?.length || mentions?.length)) throw new OmpError("Wait for the current reply before starting a goal with attachments.");
+    session.stopped = false;
+    await client.request("goal", { op: "create", objective, token_budget: budget });
+    try {
+      // While the chat answers something else, the goal starts right after that answer.
+      if (busy) await client.request("follow_up", { message: objective });
+      else await sendToChat({ op: "omp-send", chatId, text: objective!, images, mentions }, modelContext);
+    } catch (error) { await client.request("goal", { op: "drop" }); throw error; }
+    if (session.entry.title === "New conversation") {
+      const title = shortTitle(objective!);
+      session.entry = { ...session.entry, title };
+      rememberOmpChat(session.entry);
+      await client.request("set_session_name", { name: title }).catch(() => undefined);
+    }
+  } else if (action === "resume") {
+    session.stopped = false;
+    session.detail.error = undefined;
+    // With words from the owner, those come first and the goal goes on after them.
+    if (objective && (session.detail.busy || session.pending)) await client.request("steer", { message: objective });
+    await client.request("goal", { op: "resume", arm: !!objective });
+    if (objective && !session.detail.busy && !session.pending) {
+      try { await sendToChat({ op: "omp-send", chatId, text: objective, images, mentions }, modelContext); }
+      catch (error) { await client.request("goal", { op: "pause" }); throw error; }
+    }
+  } else if (action === "pause" || action === "drop") {
+    const running = ownGoal(session)?.status === "active";
+    if (action === "drop") await client.request("goal", { op: "drop" });
+    // The turn that works on it stops too. What was queued goes back into the message box, as with Stop.
+    if (running) stopped = await stopTurn(session);
+  }
+  rememberWork(session);
+  return { ompChat: await getDetail(session.entry.id), ompStoppedDraft: stopped?.text, ompStoppedImages: stopped?.images, ompStoppedMentions: stopped?.mentions };
 }
 
 export async function newOmpChat(cwd = homedir(), title?: string, harness = defaultHarness(), model?: OmpChatModel, effort?: string,
@@ -940,6 +1021,7 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
       const objective = copy(request.objective, chatMessageLimit)?.trim();
       if (action === "create" && !objective) throw new OmpError("Enter a goal for this conversation.");
       if (budget !== undefined && (!Number.isSafeInteger(budget) || budget <= 0)) throw new OmpError("Enter a positive token budget.");
+      if (session.harness !== "omp") return { ...await changeOwnGoal(session, { ...request, objective }, modelContext) };
       const starts = action === "create" || action === "resume";
       if (starts) { session.goalStarting = true; session.stopped = false; }
       try {

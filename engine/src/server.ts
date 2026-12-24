@@ -46,7 +46,7 @@ import { handleBotFiles, readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
-import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, trackOmpCompacted, trackOmpFinished, watchOmpChat } from "./chat/session";
+import { activeChatPid, recoverOmpChats, dropChatSession, endOwnGoal, exposeOmpConversationTools, hasOwnGoal, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, trackOmpCompacted, trackOmpFinished, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
 import { chatTrashBusy, deletedChats, purgeStoredChat, refuseDeletingChat, showTrashFiles, trackChatTrash, waitForChatTrash } from "./chat/chat-trash";
 import { deleteChatBatch, recoverChatTrash, restoreChatBatch, trashError } from "./chat/trash-requests";
@@ -56,6 +56,8 @@ import { projectArtwork } from "./projects/artwork";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
 import { OmpError, ompOffMessage } from "./harness/omp/client";
 import { harnesses, harnessRequest } from "./harness/registry";
+import { typedPart } from "./learning/digest";
+import { resumesGoal, startsGoal } from "./harness/ryoni/pace";
 import { botKey, chatKey, compacted, forgetChats, forgetGoneBots, heard, learnedByThread, learningRequest, newTopic, ownerSaved, saidIn, settled, startLearning } from "./learning/learning";
 import { botRecallTool, memoryTool, recallTool } from "./learning/tools";
 import { memoryContext, saveNotes, sharedNotes } from "./shared-memory";
@@ -205,6 +207,8 @@ async function organizeThread(request: Extract<OmpChatRequest, { op: "omp-chat-o
   const activity = withBotActivity(await ompChatActivity(), store.read().workspace, pendingConversationApprovals())[chatId];
   const now = Date.now();
   if (action === "settle" && (activity?.working || activity?.attention)) throw new OmpError("Wait for this conversation before settling it.");
+  // Archived work is put away, and a goal left there would start again with the next word.
+  if (action === "settle") await endOwnGoal(chatId);
   if (action === "snooze") {
     if (activity?.attention) throw new OmpError("Answer the conversation’s request before snoozing it.");
     if (!Number.isSafeInteger(until) || until! <= now || until! > indefiniteSnooze) throw new OmpError("Choose a future wake time.");
@@ -230,14 +234,14 @@ async function shareMentions(mentions: ComposerMentionRef[], scope: ComposerMent
   return described;
 }
 
-/** Harnesses without a native goal loop use Ryoni's monitored assignments. */
+/** A goal the owner handed to a bot. Every other goal runs in the chat itself. */
 async function monitoredGoal(request: Extract<OmpChatRequest, { op: "omp-chat-goal" }>) {
   const { chatId, action } = request;
   const chat = await findOmpChat(chatId);
   const workspace = store.read().workspace;
   const source = assignmentSource(workspace, localOrigin(chat));
   if (action === "create") {
-    if (request.budget !== undefined) throw new OmpError("Token budgets are only available for OMP goals.");
+    if (request.budget !== undefined) throw new OmpError("A token budget needs a goal in this chat, not one for a bot.");
     const text = request.objective?.trim() ?? "";
     const taskId = await flows.handle({ op: "task-create", text, botId: request.botId, goal: true, ...source });
     // Naming the chat is optional. Never invite a second submission after the job has started.
@@ -301,26 +305,27 @@ function chatRequest(request: OmpChatRequest): Promise<OmpChatReply> {
 }
 
 async function nativeChat(request: HarnessChatRequest) {
-  if (request.op === "omp-chat-goal" && harnessOf(request.chatId) !== "omp") return monitoredGoal(request);
-  if (request.op === "omp-send") {
-    refuseDeletingChat(request.chatId);
-    if (typeof request.text !== "string" || request.text.length > chatMessageLimit) {
+  const own = request.op === "omp-chat-goal" && harnessOf(request.chatId) !== "omp";
+  if (own && (request.botId || request.action !== "create" && !await hasOwnGoal(request.chatId))) return monitoredGoal(request);
+  const said = request.op === "omp-send" ? request : own && request.objective ? { ...request, text: request.objective } : undefined;
+  if (said) {
+    refuseDeletingChat(said.chatId);
+    if (typeof said.text !== "string" || said.text.length > chatMessageLimit) {
       throw new OmpError("Enter a message of up to 24,000 characters.");
     }
   }
-  const modelContext = request.op === "omp-send" && request.mentions?.length
-    ? (await shareMentions(request.mentions, { chatId: request.chatId }, request.chatId)).context : undefined;
-  const linked = request.op === "omp-send" && !request.text.trimStart().startsWith("/")
-    ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: request.chatId })) : undefined;
+  const modelContext = said?.mentions?.length
+    ? (await shareMentions(said.mentions, { chatId: said.chatId }, said.chatId)).context : undefined;
+  const linked = said && !said.text.trimStart().startsWith("/")
+    ? taskContext(store.read().workspace, ryoniChatLink({ kind: "omp", id: said.chatId })) : undefined;
   // Ryoni has to know it cannot see the screen, or it describes shortcuts it has never looked at.
-  const ryoku = request.op === "omp-send" ? await (await desktop())?.message(ryokuSwitches) : undefined;
-  const context = request.op === "omp-send" ? [await attachmentContext(modelContext, request.images), linked,
-    productContext(request.text, { ryoku: !!ryoku, desktop: ryoku?.reachable }), ryoku?.text].filter(Boolean).join("\n\n") : undefined;
+  const ryoku = said ? await (await desktop())?.message(ryokuSwitches) : undefined;
+  const context = said ? [await attachmentContext(modelContext, said.images), linked,
+    productContext(said.text, { ryoku: !!ryoku, desktop: ryoku?.reachable }), ryoku?.text].filter(Boolean).join("\n\n") : undefined;
   const reply = await ompChatRequest(request, context);
-  if (request.op === "omp-send" || (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove")) {
-    await writeNativeDraft(request.chatId, "", false, request.text);
-  }
-  if (request.op === "omp-cancel" && reply.ompStoppedDraft) {
+  const sent = said ?? (request.op === "omp-chat-queue" && "text" in request && request.action !== "remove" ? request : undefined);
+  if (sent) await writeNativeDraft(sent.chatId, "", false, sent.text);
+  if ((request.op === "omp-cancel" || own) && reply.ompStoppedDraft) {
     await store.write(({ workspace }) => {
       const draft = [workspace.ompDrafts?.[request.chatId], reply.ompStoppedDraft].filter(Boolean).join("\n\n");
       return { result: undefined, workspace: { ...workspace, ompDrafts: { ...workspace.ompDrafts, [request.chatId]: draft } } };
@@ -731,10 +736,24 @@ const ompOnlyOps = new Set(["omp-settings", "omp-setting-set", "omp-setting-rese
   "omp-auth-key", "omp-auth-provider-add", "omp-auth-import", "omp-auth-accounts", "omp-auth-remove"]);
 const ompLibraryOps = new Set(["omp-library", "omp-note", "omp-save-note", "omp-library-setting", "omp-skill-access", "omp-skill-detail", "omp-skill-save",
   "omp-skill-change", "omp-skill-restore", "omp-skill-search", "omp-skill-registry-action"]);
+/** Plain words can set a goal or pick a paused one up. Only what the owner typed: an agent's message never does. */
+async function ownerGoal(request: HarnessChatRequest): Promise<HarnessChatRequest> {
+  if (request.op !== "omp-send" || harnessOf(request.chatId) === "omp" || typeof request.text !== "string") return request;
+  const text = typedPart(request.text), { chatId, images, mentions } = request;
+  const starts = startsGoal(text);
+  if (!starts && !resumesGoal(text)) return request;
+  const { ompChat } = await ompChatRequest({ op: "omp-chat", chatId });
+  const goal = ompChat?.goal;
+  if (goal?.status === "active" || !goal && !starts) return request;
+  return { op: "omp-chat-goal", chatId, action: goal ? "resume" : "create", objective: request.text.trim(), images, mentions };
+}
+
 /** Only the owner's window reaches this. A message an agent sends to a chat goes through chatRequest and is never learned from. */
 async function ownerTyped(request: HarnessChatRequest) {
   if (request.op === "omp-send" || request.op === "omp-chat-queue" && "text" in request && request.action !== "remove") {
     heard(chatKey(request.chatId), request.text as string, chatHarness(request.chatId)?.model?.provider);
+  } else if (request.op === "omp-chat-goal" && request.objective && !request.botId && harnessOf(request.chatId) !== "omp") {
+    heard(chatKey(request.chatId), request.objective.trim(), chatHarness(request.chatId)?.model?.provider);
   } else if (request.op === "omp-chat-action" && request.action === "clear") await newTopic(chatKey(request.chatId)).catch(() => undefined);
 }
 
@@ -1010,9 +1029,11 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-chat-delete": case "omp-chat-restore": case "omp-chat-trash": case "omp-chat-purge": case "omp-chat-show-trash": return trashChats(request);
     case "omp-chats": case "omp-chat-activity": case "omp-chat": case "omp-connect": case "omp-disconnect": case "omp-send": case "omp-cancel":
     case "omp-model-picker": case "omp-chat-model": case "omp-chat-thinking": case "omp-dialog-answer": case "omp-dialog-link":
-    case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents":
-      await ownerTyped(request);
-      return nativeChat(request);
+    case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents": {
+      const asked = await ownerGoal(request);
+      await ownerTyped(asked);
+      return nativeChat(asked);
+    }
     case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
     case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-import": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
     case "harnesses": case "harness-catalog": case "harness-fetch-models": case "acp-agents": case "acp-add": case "acp-remove": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install":

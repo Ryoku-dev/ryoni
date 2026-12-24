@@ -7,7 +7,7 @@ import type { HarnessId } from "../../../desktop/src/harness/harness-api";
 import type { ProjectChatAccess } from "../../../desktop/src/model";
 import { ompSessionRoots, type Entry } from "../chat/saved-chats";
 import { openChatClient } from "./chat-client";
-import { chatHarness, chatWorkdir, createRyoniChat, rememberNative } from "./chat-state";
+import { chatHarness, chatWorkdir, createRyoniChat, rememberNative, saveChatGoal } from "./chat-state";
 import { learnedFolders } from "../learning/skills";
 import { isChatChat } from "../../../desktop/src/chat/chat-kind";
 import { noProjectRules } from "./ryoni/prompt";
@@ -43,6 +43,7 @@ export async function openHarnessChat(entry: Entry, access: ProjectChatAccess | 
     // A chat without a name is listed by its first message.
     chat: { ...entry, title: entry.title === untitled ? undefined : entry.title }, model: own?.model ?? await firstModel(id), effort: own?.effort, access, workdir,
     instructions: (typeof instructions === "string" ? instructions : await instructions(kind)) + rules + where, kind, plan: () => !!chatHarness(entry.id)?.plan,
+    goal: { load: () => chatHarness(entry.id)?.goal, save: (goal, chatId) => saveChatGoal(chatId, goal), plan: () => !!chatHarness(entry.id)?.plan },
     skills: [...await skillFolders(), ...id === "ryoni" ? learnedFolders(kind === "chat" ? [{ scope: "chat" }] : [{ scope: "project", cwd: entry.cwd }, { scope: "code" }]) : []],
     models: () => harnessModels(id), native: own?.native?.[id],
     remember: (native, chatId) => { void rememberNative(entry.id, chatId, id, native); },

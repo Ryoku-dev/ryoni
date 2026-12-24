@@ -103,9 +103,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // they defer the optional workspace tools like a small model does. Bot answers and desktop actions
   // stay pinned: the owner asks those in chat, and companion work runs on ryoni_ryoku.
   const pooled = model.provider === "pool";
-  const pinned = general ? ["ryoni_secret", "ryoni_ask_owner", "ryoni_memory", "ryoni_ryoku"]
-    : tiny ? ["ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"]
-    : ["ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks", ...(pooled ? ["ryoni_bots", "ryoni_ryoku"] : [])];
+  const pinned = general ? ["ryoni_goal", "ryoni_secret", "ryoni_ask_owner", "ryoni_memory", "ryoni_ryoku"]
+    : tiny ? ["ryoni_goal", "ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"]
+    : ["ryoni_goal", "ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks", ...(pooled ? ["ryoni_bots", "ryoni_ryoku"] : [])];
   // A general chat starts with the few tools it nearly always needs and loads the rest by name.
   const deferred = !options.ephemeral && (general || tiny || (small || pooled) && full && !options.persona) && host.length > 4
     ? host.map(tool => tool.name).filter(name => name !== panelTool && !pinned.includes(name)) : [];
@@ -241,7 +241,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     // The host tools reach this machine even when the harness builtins are off, so they ask
     // whenever the chat is not full access. That is where OMP would run with always-ask.
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");
-    if ((full || hostTool) && (options.access !== "full" || planning && (name === "bash" || hostTool)) && !ryoku?.studio.reads.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner", "ryoni_memory", "ryoni_remember", "ryoni_recall"].includes(name)) {
+    if ((full || hostTool) && (options.access !== "full" || planning && (name === "bash" || hostTool)) && !ryoku?.studio.reads.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner", "ryoni_memory", "ryoni_remember", "ryoni_recall", "ryoni_goal"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });
@@ -334,7 +334,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     const named = /^\s*\/skill:([\w-]+)/.exec(message)?.[1];
     if (named) skillUsed(learned.find(skill => skill.name === named)?.filePath ?? "");
     watch.reset();
-    pace.turn(asksToBuild(ownerText) || asksToKeepGoing(ownerText));
+    pace.turn(!!options.goal?.() || asksToBuild(ownerText) || asksToKeepGoing(ownerText));
     earlier.clear();
     if (hasPanel) {
       panelRequested = asksForPanel(ownerText);

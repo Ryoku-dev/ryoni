@@ -27,6 +27,8 @@ export interface HarnessStart {
   kind?: "chat" | "code";
   /** True while the owner asked to plan first: no edits, and a question before any shell command. Read on every call. */
   plan?: () => boolean;
+  /** True while the chat works on a goal, so no turn of it is asked to wind up and answer. */
+  goal?: () => boolean;
   /** A bot on assigned work nobody watches: Ryoni gives it a wider step budget before it asks to answer. */
   assigned?: boolean;
   tools: { url: string; token: string; owner?: ToolOwner };

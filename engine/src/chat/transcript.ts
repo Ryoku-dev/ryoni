@@ -470,6 +470,12 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
     return { type: "message", value: { id: identifier(entry.id) || `${prefix}:compacted:${index}`, role: "event", at,
       text: "Earlier messages were shortened to keep this chat quick." } };
   }
+  if (entry.type === "custom" && entry.customType === "ryoni-goal-done") {
+    const { objective, evidence } = record(entry.data), at = typeof entry.timestamp === "string" ? Date.parse(entry.timestamp) || 0 : 0;
+    if (typeof objective !== "string" || typeof evidence !== "string") return;
+    return { type: "message", value: { id: identifier(entry.id) || `${prefix}:goal:${index}`, role: "event", at, text: "Goal done",
+      goalDone: { objective: objective.slice(0, textLimit), evidence: evidence.slice(0, textLimit) } } };
+  }
   if (row.role === "custom" || row.type === "custom_message") {
     const value = skillMessage(row, identifier(entry.id) || `${prefix}:skill:${index}`, textLimit);
     return value && { type: "message", value };

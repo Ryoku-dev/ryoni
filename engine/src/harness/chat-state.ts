@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { harnessIds, isHarness, type HarnessId } from "../../../desktop/src/harness/harness-api";
 import type { OmpChatModel } from "../../../desktop/src/chat/chat-api";
 import { engineHome } from "../paths";
+import type { ChatGoal } from "./goal";
 
 /** A harness's own session for a chat, and the last line of the chat it has seen. */
 export interface NativeSession { id: string; file?: string; upTo: string | null }
@@ -18,6 +19,8 @@ export interface ChatHarness {
   workdir?: string;
   /** Plan first: the chat may read and plan but not edit, and asks before any shell command, until the owner starts building. */
   plan?: boolean;
+  /** What this chat keeps working on by itself. A fork never takes it along. */
+  goal?: ChatGoal;
   /** Set once, when Ryoni writes the chat file. A delete only moves a chat it is present on. */
   origin?: "ryoni";
   used: number;
@@ -91,6 +94,11 @@ export function updateChatHarness(chatId: string, change: ChatChange) {
   saved.chats[chatId] = { ...previous, ...change, harness: change.harness ?? previous?.harness ?? "omp", native: { ...previous?.native, ...change.native }, used: Date.now() };
   const cleared = change.native && Object.hasOwn(change.native, "ryoni") && !change.native.ryoni;
   return save(cleared ? previous?.native?.ryoni : undefined);
+}
+
+/** A chat that is gone keeps no goal: a late save must not bring its record back. */
+export function saveChatGoal(chatId: string, goal: ChatGoal | undefined) {
+  if (saved.chats[chatId]) void updateChatHarness(chatId, { goal });
 }
 
 /** Ryoni wrote this chat file. Only this mark lets a delete move it, and a harness switch never takes it away. */

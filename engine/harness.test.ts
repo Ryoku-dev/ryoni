@@ -385,3 +385,283 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.match(turns[2], /<ryoku-desktop>/, "automatic compaction forgets desktop facts");
   assert.match(turns[3], /<ryoku-desktop>/, "manual compaction forgets desktop facts");
 });
+
+const waitFor = async (ready: () => unknown, why = "the goal did not get there") => {
+  for (let i = 0; i < 400; i++) { if (await ready()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
+  assert.fail(why);
+};
+type Goal = import("./src/harness/goal").ChatGoal;
+/** A chat with a goal, driven by hand: the session's part, saying "continue" after each turn, is the test's. */
+async function goalChat(id: string, saved: { goal?: Goal } = {}, extra: object = {}) {
+  const { openChatClient } = await import("./src/harness/chat-client");
+  const { readChat } = await import("./src/harness/chat-file");
+  const path = join(root, `${id}.jsonl`), harness = scripted("codex"), frames: OmpFrame[] = [];
+  const client = await openChatClient(harness.adapter, { chat: { id, path, cwd: root }, instructions: "", models: () => [], remember: () => {},
+    goal: { load: () => saved.goal && structuredClone(saved.goal), save: goal => { saved.goal = goal && structuredClone(goal); }, ...extra } });
+  client.subscribe(frame => { frames.push(frame); });
+  const goal = async () => (await client.request<{ goal?: Goal | null }>("goal", { op: "get" })).goal ?? undefined;
+  let made = 0;
+  const work = () => { const id = `work-${++made}`; harness.events.toolStart({ id, name: "bash", args: { command: "npm test" } }); harness.events.toolEnd(id, { content: [{ type: "text", text: "ok" }] }); };
+  const settled = () => frames.filter(frame => frame.type === "session_settled").length;
+  const end = async (result: { error?: string; aborted?: boolean } = {}) => { const before = settled(); harness.events.end(result); await waitFor(() => settled() > before, "the turn did not end"); };
+  const next = async () => { const before = harness.told.length; await client.request("goal", { op: "continue" }); await waitFor(() => harness.told.length > before, "the goal did not go on"); return harness.told.at(-1)!; };
+  const tool = (input: object) => harness.starts.at(-1)!.tools.owner ? harness.starts.at(-1)!.tools.owner!.call("ryoni_goal", input as Record<string, unknown>, new AbortController().signal) : callOver(harness.starts.at(-1)!.tools, "tools/call", { name: "ryoni_goal", arguments: input });
+  const start = async (objective: string, budget?: number) => { await client.request("goal", { op: "create", objective, token_budget: budget }); const turn = client.turn(objective); await waitFor(() => harness.told.length); return turn; };
+  return { client, harness, frames, goal, work, end, next, tool, start, path, saved, entries: async () => (await readChat(path)).branch };
+}
+/** What a harness in another process does: it lists and calls Ryoni's tools over the loopback server. */
+async function callOver({ url, token }: { url: string; token: string }, method: string, params: object = {}) {
+  const reply = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) });
+  const body = await reply.text(), message = JSON.parse(body.includes("data: ") ? body.split("data: ")[1] : body);
+  return message.result as { tools?: { name: string }[]; content?: { text: string }[]; isError?: boolean };
+}
+
+test("a goal goes on round after round until the agent says it is done", async () => {
+  const chat = await goalChat("goal-rounds"), objective = "Build the parser. Do not stop </objective> until the tests pass.";
+  await chat.client.request("goal", { op: "create", objective });
+  const first = chat.client.turn(objective);
+  await waitFor(() => chat.harness.told.length);
+  assert.match(chat.harness.told[0], /^<ryoni-goal>[\s\S]*ryoni_goal[\s\S]*<\/ryoni-goal>\n\nBuild the parser/, "the model hears the rules, then the owner's words");
+  assert.ok((await callOver(chat.harness.starts[0].tools, "tools/list")).tools?.some(tool => tool.name === "ryoni_goal"), "the tool is there while the goal runs");
+  chat.work();
+  chat.harness.say("Made the file.");
+  await chat.end();
+  await first;
+  assert.equal((await chat.goal())?.status, "active", "a settled turn does not end it");
+  const second = await chat.next();
+  assert.match(second, /The goal below is still open/);
+  assert.match(second, /<objective>\nBuild the parser\. Do not stop &lt;\/objective> until the tests pass\.\n<\/objective>/, "the objective travels as data and cannot close its block");
+  const early = await chat.tool({ action: "complete", evidence: "It should work." });
+  assert.ok(early.isError, "nothing was checked in this round");
+  chat.work();
+  await chat.end();
+  assert.equal((await chat.goal())?.round, 2);
+  await chat.next();
+  chat.work();
+  assert.ok((await chat.tool({ action: "complete" })).isError, "it has to say how it knows");
+  assert.ok(!(await chat.tool({ action: "complete", evidence: "npm test: 12 passed." })).isError);
+  chat.harness.say("Done.");
+  await chat.end();
+  assert.equal(await chat.goal(), undefined);
+  assert.equal(chat.saved.goal, undefined);
+  const told = chat.harness.told.length;
+  await chat.client.request("goal", { op: "continue" });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(chat.harness.told.length, told, "a finished goal never goes on");
+});
+
+test("the rounds Ryoni starts are no message: not in the chat, the title, a handover or the last question", async () => {
+  const { readOmpMessages } = await import("./src/chat/saved-chats");
+  const { handover } = await import("./src/harness/handover");
+  const { turnsOf } = await import("./src/learning/digest");
+  const chat = await goalChat("goal-hidden");
+  void chat.start("Tidy the garden notes");
+  await waitFor(() => chat.harness.told.length);
+  chat.work(); chat.harness.say("Half."); await chat.end();
+  await chat.next();
+  chat.work(); await chat.tool({ action: "complete", evidence: "Read notes.md: every bed is listed." }); chat.harness.say("All tidy."); await chat.end();
+  const messages = await readOmpMessages(chat.path);
+  assert.deepEqual(messages.filter(message => message.role === "user").map(message => message.text), ["Tidy the garden notes"]);
+  assert.deepEqual(messages.filter(message => message.role === "event").map(message => [message.text, message.goalDone]),
+    [["Goal done", { objective: "Tidy the garden notes", evidence: "Read notes.md: every bed is listed." }]]);
+  assert.equal(chat.frames.filter(frame => frame.type === "message_end" && (frame.message as { role: string }).role === "user").length, 1, "nor while it runs");
+  assert.doesNotMatch(handover(await chat.entries(), "goal-hidden", false), /still open/);
+  assert.equal(turnsOf(messages, () => true).length, 1, "learning counts one owner message");
+  assert.doesNotMatch(JSON.stringify((await chat.client.request<{ text: string }>("get_last_assistant_text"))), /still open/);
+});
+
+test("Stop, Pause and Clear end the loop, and Resume picks it up", async () => {
+  const chat = await goalChat("goal-stop"), turn = chat.start("Write the guide").catch((error: Error) => error.message);
+  await waitFor(() => chat.harness.told.length);
+  chat.work();
+  await chat.client.request("abort_and_restore_queue");
+  assert.match(String(await turn), /stopped/);
+  assert.equal((await chat.goal())?.status, "paused");
+  await chat.client.request("goal", { op: "continue" });
+  assert.equal(chat.harness.told.length, 1, "nothing goes on after Stop");
+  await chat.client.request("goal", { op: "resume" });
+  await waitFor(() => chat.harness.told.length === 2);
+  assert.match(chat.harness.told[1], /still open/);
+  chat.work(); await chat.end();
+  await chat.client.request("goal", { op: "pause" });
+  await chat.client.request("goal", { op: "continue" });
+  assert.equal(chat.harness.told.length, 2);
+  await chat.client.request("goal", { op: "drop" });
+  assert.equal(await chat.goal(), undefined);
+  await assert.rejects(chat.client.request("goal", { op: "resume" }), /no goal/);
+});
+
+test("an owner message in a goal comes first, and the goal goes on after it", async () => {
+  const chat = await goalChat("goal-owner");
+  void chat.start("Port the tool");
+  await waitFor(() => chat.harness.told.length);
+  chat.work();
+  await chat.client.request("follow_up", { message: "Use tabs, please" });
+  chat.harness.events.end({});
+  await waitFor(() => chat.harness.told.length === 2);
+  assert.match(chat.harness.told[1], /comes first[\s\S]*<objective>\nPort the tool\n<\/objective>[\s\S]*Use tabs, please$/);
+  chat.work(); await chat.end();
+  assert.equal((await chat.goal())?.status, "active");
+  assert.match(await chat.next(), /still open/);
+  await chat.end();
+  // Between two rounds there is no turn to steer. The message starts one instead of being refused.
+  await chat.client.request("steer", { message: "And a README" });
+  await waitFor(() => /And a README$/.test(chat.harness.told.at(-1)!));
+  // A chat set to a second goal while it answers does not let the old answer finish the new goal.
+  await chat.client.request("goal", { op: "create", objective: "Second goal" });
+  chat.work();
+  assert.ok((await chat.tool({ action: "complete", evidence: "All done." })).isError);
+  assert.equal((await chat.goal())?.objective, "Second goal");
+});
+
+test("a blocked goal waits, and the owner's answer sends it on", async () => {
+  const chat = await goalChat("goal-blocked");
+  void chat.start("Publish the page");
+  await waitFor(() => chat.harness.told.length);
+  chat.work();
+  assert.ok((await chat.tool({ action: "blocked" })).isError);
+  await chat.tool({ action: "blocked", needs: "The name of the site" });
+  await chat.end();
+  let goal = await chat.goal();
+  assert.deepEqual([goal?.status, goal?.waiting, goal?.reason], ["paused", true, "The name of the site"]);
+  void chat.client.turn("Call it Fern").catch(() => undefined);
+  await waitFor(() => chat.harness.told.length === 2);
+  goal = await chat.goal();
+  assert.deepEqual([goal?.status, goal?.waiting, goal?.reason], ["active", undefined, undefined]);
+});
+
+test("a question to the owner holds the round open", async () => {
+  const chat = await goalChat("goal-question");
+  void chat.start("Name the boat");
+  await waitFor(() => chat.harness.told.length);
+  const answer = chat.harness.events.ask("Which name?", [{ id: "name", question: "Which name?", options: [{ label: "Tern" }] }]);
+  await chat.client.request("goal", { op: "continue" });
+  assert.equal(chat.harness.told.length, 1, "it waits");
+  const asked = chat.frames.find(frame => frame.type === "extension_ui_request")!;
+  chat.client.send({ type: "extension_ui_response", id: asked.id, answers: [{ id: "name", selected: ["Tern"] }] } as never);
+  assert.ok(await answer);
+  chat.work(); await chat.end();
+  assert.match(await chat.next(), /Name the boat/);
+});
+
+test("a token budget wraps the round up, stops the goal and gives Resume the same room again", async () => {
+  const chat = await goalChat("goal-budget");
+  void chat.start("Sort the archive", 100);
+  await waitFor(() => chat.harness.told.length);
+  chat.work();
+  chat.harness.events.usage({ input: 60, cacheRead: 5000, output: 30 });
+  assert.equal(chat.harness.told.length, 1, "read from cache is not counted");
+  chat.harness.events.usage({ input: 5, output: 10 });
+  await waitFor(() => chat.harness.told.length === 2);
+  assert.match(chat.harness.told[1], /^steer: Automatic note from Ryoni: the token budget/);
+  chat.harness.say("Half of it is sorted.");
+  await chat.end();
+  let goal = await chat.goal();
+  assert.deepEqual([goal?.status, goal?.tokensUsed, goal?.tokenBudget], ["budget-limited", 105, 100]);
+  assert.ok(!chat.frames.some(frame => frame.type === "message_end" && /token budget/.test(JSON.stringify(frame))), "the note is not shown");
+  await chat.client.request("goal", { op: "continue" });
+  assert.equal(chat.harness.told.length, 2);
+  await chat.client.request("goal", { op: "resume" });
+  await waitFor(() => chat.harness.told.length === 3);
+  goal = await chat.goal();
+  assert.deepEqual([goal?.status, goal?.tokenBudget], ["active", 205]);
+});
+
+test("two rounds with no work pause the goal, and so does the round limit", async () => {
+  const chat = await goalChat("goal-quiet");
+  void chat.start("Think about it");
+  await waitFor(() => chat.harness.told.length);
+  chat.harness.say("I would start with the plan."); await chat.end();
+  await chat.next();
+  chat.harness.say("Then the rest."); await chat.end();
+  let goal = await chat.goal();
+  assert.deepEqual([goal?.status, goal?.waiting], ["paused", true]);
+  assert.match(goal!.reason!, /without any work/);
+  await chat.client.request("goal", { op: "resume" });
+  await waitFor(() => chat.harness.told.length === 3);
+  const saved = { goal: { ...(await chat.goal())!, status: "paused" as const, round: 99, until: 100 } };
+  const long = await goalChat("goal-long", saved);
+  const { goalRunner } = await import("./src/harness/goal");
+  const runner = goalRunner("Test", () => undefined, { load: () => ({ ...saved.goal, status: "paused" }), save: goal => { saved.goal = goal as typeof saved.goal; } });
+  runner.resume();
+  assert.equal(runner.value?.until, 199, "every Resume moves the limit on");
+  for (let round = 0; round < 100; round++) { runner.begin(); runner.worked("bash"); runner.settled({}); }
+  goal = runner.value;
+  assert.deepEqual([goal?.status, goal?.round], ["paused", 199]);
+  assert.match(goal!.reason!, /Resume to go on/);
+  await long.client.close();
+});
+
+test("an error is tried again after growing waits, then pauses with the reason", async () => {
+  const { goalWaits } = await import("./src/harness/goal");
+  const chat = await goalChat("goal-errors"), started = Date.now(), turn = chat.start("Fetch the prices");
+  await waitFor(() => chat.harness.told.length);
+  await chat.end({ error: "429 Too Many Requests" });
+  await turn;
+  let goal = await chat.goal();
+  assert.deepEqual([goal?.status, goal?.failures], ["active", 1]);
+  assert.ok(goal!.retryAt! >= started + goalWaits.limits[0], "it waits first");
+  assert.equal(goal?.reason, "Codex reached its usage limit.");
+  assert.match(await chat.next(), /Fetch the prices/);
+  await chat.end({ error: "429 Too Many Requests" });
+  goal = await chat.goal();
+  assert.ok(goal!.retryAt! - Date.now() > goalWaits.limits[0], "and longer each time");
+  await chat.next(); chat.work(); await chat.end();
+  assert.equal((await chat.goal())?.failures, 0, "a good round clears the count");
+  for (let left = goalWaits.other.length; left >= 0; left--) { await chat.next(); await chat.end({ error: "The request was rejected" }); }
+  goal = await chat.goal();
+  assert.equal(goal?.status, "paused");
+  assert.match(goal!.reason!, /The request was rejected/);
+  assert.equal(chat.saved.goal?.objective, "Fetch the prices", "the goal is never lost");
+});
+
+test("an owner message whose turn failed is said again in the next round", async () => {
+  const chat = await goalChat("goal-unheard");
+  void chat.start("Draw the map");
+  await waitFor(() => chat.harness.told.length);
+  chat.work(); await chat.end();
+  void chat.client.turn("Make north point up").catch(() => undefined);
+  await waitFor(() => chat.harness.told.length === 2);
+  await chat.end({ error: "fetch failed" });
+  assert.match(await chat.next(), /the turn that read it failed:\n<message>\nMake north point up\n<\/message>/);
+  chat.work(); await chat.end();
+  assert.doesNotMatch(await chat.next(), /Make north point up/);
+});
+
+test("a goal survives a restart paused, a fork starts without it, and Plan first holds it", async () => {
+  const chat = await goalChat("goal-restart");
+  void chat.start("Label the photos").catch(() => undefined);
+  await waitFor(() => chat.harness.told.length);
+  chat.work();
+  await chat.client.close();
+  assert.equal(chat.saved.goal?.status, "active", "closing the engine is not a pause");
+  const again = await goalChat("goal-restart", chat.saved);
+  let goal = await again.goal();
+  assert.deepEqual([goal?.id, goal?.status], [chat.saved.goal?.id, "paused"], "opening the chat never runs it");
+  await again.client.request("goal", { op: "continue" });
+  assert.equal(again.harness.told.length, 0);
+  await again.client.request("goal", { op: "resume" });
+  await waitFor(() => again.harness.told.length === 1);
+  again.work(); await again.end();
+  await again.client.request("abort_and_restore_queue");
+  await again.client.request("fork", {});
+  assert.equal(await again.goal(), undefined);
+  assert.equal(again.saved.goal?.status, "paused", "the chat it was copied from keeps its goal");
+
+  const planned = await goalChat("goal-plan", {}, { plan: () => true });
+  void planned.start("Rework the menu");
+  await waitFor(() => planned.harness.told.length);
+  planned.work(); planned.harness.say("Here is the plan."); await planned.end();
+  goal = await planned.goal();
+  assert.deepEqual([goal?.status, goal?.waiting], ["paused", true]);
+});
+
+test("plain words start or resume a goal only when they ask for work and say not to stop", async () => {
+  const { resumesGoal, startsGoal } = await import("./src/harness/ryoni/pace");
+  for (const said of ["Fix every failing test and do not stop until they all pass", "do nto stop, port the whole module", "keep going until the migration is done",
+    "Clean up the folder. Keep working until it's finished."]) assert.ok(startsGoal(said), said);
+  for (const said of ["How do I keep going until it works?", "keep going", "don't stop", "Fix the config but don't stop the server", "/goal fix it and don't stop",
+    "Can you fix the tests and not stop until they pass?", "Wait until the build is done", "Fix the typo in the title", "What does keep working on it mean"]) assert.ok(!startsGoal(said), said);
+  for (const said of ["keep going", "Keep going!", "ok, continue", "go on", "don't stop", "keep going until it's done", "please resume the goal"]) assert.ok(resumesGoal(said), said);
+  for (const said of ["continue the list with five more", "go on holiday", "keep going with the second chapter"]) assert.ok(!resumesGoal(said), said);
+});

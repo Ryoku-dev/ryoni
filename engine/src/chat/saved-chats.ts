@@ -279,7 +279,7 @@ export async function readOmpMessages(path: string, promptId?: string, before?: 
       if (!entry.id || entry.type === "session") continue;
       leaf = entry.id;
       const parent = entry.parentId || undefined;
-      branch.set(leaf, { parent, row: entry.type === "message" || entry.type === "custom_message" ? transcriptEntry(entry, "history", branch.size, 18000) : undefined });
+      branch.set(leaf, { parent, row: entry.type === "message" || entry.type === "custom_message" || entry.type === "custom" ? transcriptEntry(entry, "history", branch.size, 18000) : undefined });
     }
   } finally { file.destroy(); }
   const records: TranscriptRow[] = [];

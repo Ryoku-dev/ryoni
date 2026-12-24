@@ -19,6 +19,18 @@ export const paceLine = "You have made many tool calls without replying. If the 
 export const asksToKeepGoing = (text: string) =>
   /\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop|\bkeep\s+(?:going|working|at\s+it)\b|\buntil\b[^.?!\n]{0,40}\b(?:done|finished|complete[d]?|works?|working|pass(?:es)?|fixed|ready)\b/i.test(text);
 
+const work = /\b(?:add|build|change|check|clean|code|complete|convert|create|debug|design|do|draw|finish|fix|generate|go through|implement|improve|install|make|migrate|move|optimi[sz]e|polish|port|program|redesign|refactor|remove|rename|repair|replace|research|review|rewrite|set up|solve|sort|test|translate|update|work(?:ing)? on|write)\b|\buntil\s+(?!(?:it|you|this|that|we|i)\b)[^.!\n]{2,40}\b(?:done|finished|complete[d]?|works?|pass(?:es)?|fixed|ready)\b/i;
+const noStop = /\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop(?:ping)?\b/gi;
+/** The owner asks for work and says not to stop, so the message is a goal. A question never is, nor is "don't stop the server". */
+export const startsGoal = (text: string) => {
+  const said = text.trim();
+  return !said.startsWith("/") && !/\?(?:\s|$)/.test(said) && !/^(?:how|what|why|which|when|where|who|is|are|can|could|does|do you|did|should|would|will|explain)\b/i.test(said)
+    && !/\b(?:wait|hold on|hold off)\b/i.test(said)
+    && asksToKeepGoing(said.replace(/\b(?:do\s+n\w{1,2}|don['’]?t|never|without)\s+stop(?:ping)?\s+(?:the|my|your|any|this|that|these|those|its|our)\b/gi, " ")) && work.test(said.replace(noStop, " "));
+};
+/** Nothing but the word to go on: it picks a paused goal up again. */
+export const resumesGoal = (text: string) => /^(?:(?:ok(?:ay)?|yes|yeah|please|now|just|and)[\s,.]+)*(?:keep\s+(?:going|working|at\s+it)|go\s+on|carry\s+on|continue|resume|proceed|do(?:\s+not|n['’]?t)\s+stop)(?:\s+(?:with\s+)?(?:it|this|the\s+goal|working|please|until\s+(?:it['’]?s|it\s+is|you['’]?re|you\s+are)?\s*(?:all\s+)?(?:done|finished)))*[\s.!]*$/i.test(text.trim());
+
 // Reading the web is how a news or price question gets answered, not probing, so it counts against its own budget.
 const research = /^(?:web_|show_)/;
 

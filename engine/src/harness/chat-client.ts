@@ -10,6 +10,7 @@ import { count, list, record, string, text as textContent, type Choice, type Har
 import { displayUserText } from "../chat/transcript";
 import { branchTo, ChatWriter, copyChat, newChatId, readChat, renameChat, type ChatEntry } from "./chat-file";
 import type { NativeSession } from "./chat-state";
+import { goalRunner, goalTool, goalWrapUp, type GoalStore } from "./goal";
 import { handover } from "./handover";
 import { OmpDisconnected, OmpError, type OmpClient, type OmpFrame } from "./omp/client";
 import { readableFailure } from "./process";
@@ -28,6 +29,8 @@ export interface ChatClientOptions {
   kind?: HarnessStart["kind"];
   plan?: HarnessStart["plan"];
   assigned?: boolean;
+  /** Where this chat keeps its goal. Without it, the chat has none. */
+  goal?: GoalStore;
   /** The typed part of a bot turn, before the worker brief or history is added. */
   ownerText?: string | (() => string);
   /** Oni Helper's one-off chat: nothing saved, and the harness refuses to start otherwise. */
@@ -70,18 +73,22 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   let totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, context: { tokens?: number; contextWindow?: number } = {};
   let spent: Record<string, number> | undefined, routed: string | undefined;
   let reply = undefined as Reply | undefined, run: HarnessRun | undefined, starting: Promise<HarnessRun> | undefined, turn: Turn | undefined;
-  let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, finishing = Promise.resolve();
+  let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, goalOffered = false, finishing = Promise.resolve();
   let settle = () => {};
   const closed = new Promise<void>(resolve => { settle = resolve; });
 
   const emit = (frame: OmpFrame) => { for (const listener of listeners) listener(frame); };
   const save = (task: () => Promise<unknown>) => saving = saving.then(task).then(() => undefined, () => { emit({ type: "notice", message: "Ryoni could not save the latest part of this chat." }); });
-  const queue = () => emit({ type: "queue_update", steering: [...heard, ...steering], followUp: [...followUp] });
+  // Ryoni's own word to a running goal travels as steering, but it is not the owner's.
+  const queued = () => [...heard, ...steering].filter(said => said !== goalWrapUp);
+  const queue = () => emit({ type: "queue_update", steering: queued(), followUp: [...followUp] });
   const info = () => options.models().find(row => row.id === model?.id && row.provider === model.provider);
 
+  const goals = goalRunner(name, () => emit({ type: "goal_updated", goal: goals.value ?? null }),
+    options.goal && { ...options.goal, save: goal => options.goal!.save(goal, chat.id) });
   const toolServer = await offerTools({
-    tools: () => offered,
-    call: (tool, input, signal) => new Promise(resolve => {
+    tools: () => goals.active ? [...offered, goalTool] : offered,
+    call: (tool, input, signal) => tool === goalTool.name ? Promise.resolve(goals.call(input)) : new Promise(resolve => {
       const id = randomUUID();
       calls.set(id, result => { calls.delete(id); resolve(result); });
       signal.addEventListener("abort", () => { if (calls.delete(id)) { emit({ type: "host_tool_cancel", id: randomUUID(), targetId: id }); resolve({ content: [], isError: true }); } }, { once: true });
@@ -117,12 +124,16 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     save(async () => { for (const item of [message, ...results]) await writer.message(item); });
   }
 
+  /** Kept in the chat file for the record. The transcript, titles, recall and learning read only real messages. */
+  const unseen = (content: string) => writer.append("custom_message", { customType: "ryoni-goal", content, display: false });
+
   /** What was sent during an answer belongs after it, not in the middle of a sentence. */
   function writeHeard() {
     const count = heard.length - (run?.pendingSteering?.().length ?? 0);
     if (count <= 0) return;
     flush();
     for (const said of heard.splice(0, count)) {
+      if (said === goalWrapUp) { save(() => unseen(said)); continue; }
       const message = { role: "user", content: plain(said), attribution: "user", timestamp: Date.now() };
       save(() => writer.message(message));
       emit({ type: "message_end", message });
@@ -163,7 +174,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
 
   function reclaimSteering() {
     const pending = run?.pendingSteering?.(true);
-    if (pending?.length) steering.unshift(...heard.splice(-pending.length));
+    if (pending?.length) steering.unshift(...heard.splice(-pending.length).filter(said => said !== goalWrapUp));
   }
 
   async function finish(result: { error?: string; aborted?: boolean }) {
@@ -173,10 +184,12 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     reclaimSteering();
     writeHeard();
     tools.clear();
+    const more = !result.aborted && !result.error && !stopping && (steering.length || followUp.length);
+    const goal = goals.settled({ ...result, stopping, more: !!more });
+    if (goal.done) { const data = goal.done; save(() => writer.append("custom", { customType: "ryoni-goal-done", data })); }
     await saving;
     const { leaf } = await readChat(chat.path);
     if (native) { native = { ...native, upTo: leaf }; options.remember(native, chat.id); }
-    const more = !result.aborted && !result.error && !stopping && (steering.length || followUp.length);
     if (more) {
       const next = steering.length ? steering.splice(0).join("\n\n") : followUp.shift()!;
       queue();
@@ -187,7 +200,9 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const waiting = turn;
     turn = undefined;
     emit({ type: "session_settled" });
-    if (result.aborted) waiting?.reject(new OmpError(`${name} stopped this turn.`));
+    // The goal's own row says what went wrong and when it tries again.
+    if (goal.held) waiting?.resolve();
+    else if (result.aborted) waiting?.reject(new OmpError(`${name} stopped this turn.`));
     else if (result.error !== undefined) waiting?.reject(options.ephemeral ? new Error(result.error) : new OmpError(readableFailure(name, result.error)));
     else waiting?.resolve();
   }
@@ -218,6 +233,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       } else {
         current().blocks.push({ type: "toolCall", id: tool.id, name: shown, arguments: tool.args });
         tools.set(tool.id, { name: shown });
+        goals.worked(shown);
       }
       emit({ type: "tool_execution_start", toolCallId: tool.id, toolName: shown, args: tool.args });
     },
@@ -239,6 +255,13 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
         spent[key] = (spent[key] ?? 0) + (usage[key] ?? 0);
       }
       context = { tokens: usage.context ?? context.tokens, contextWindow: usage.window ?? context.contextWindow ?? info()?.context };
+      // Cached input is left out, as OMP leaves it out: it is the same words read again.
+      const over = goals.spend((usage.input ?? 0) + (usage.cacheWrite ?? 0) + (usage.output ?? 0));
+      if (over === "stop") void interrupt();
+      else if (over && run?.steer) {
+        heard.push(goalWrapUp);
+        void run.steer(goalWrapUp).catch(() => { const at = heard.indexOf(goalWrapUp); if (at >= 0) heard.splice(at, 1); });
+      }
     },
     subagent(type, payload) { emit({ type, payload }); },
     commands(next) { commands = next; emit({ type: "available_commands_update", commands }); },
@@ -278,12 +301,14 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   };
 
   const launch = (resume?: string, spent?: number) => adapter.start({ cwd: options.workdir ?? chat.cwd, resume, spent, model, effort, access: options.access, instructions: options.instructions,
-    builtins: options.builtins ?? "all", persona: options.persona, kind: options.kind, plan: options.plan, assigned: options.assigned, ephemeral: options.ephemeral, strict: options.ephemeral, signal: options.signal, tools: toolServer, skills: options.skills ?? [] }, events);
+    builtins: options.builtins ?? "all", persona: options.persona, kind: options.kind, plan: options.plan, goal: () => goals.active, assigned: options.assigned, ephemeral: options.ephemeral, strict: options.ephemeral, signal: options.signal, tools: toolServer, skills: options.skills ?? [] }, events);
 
   /** Starts the harness, or resumes its own session for this chat, and works out what it has not seen yet. */
   async function ready() {
-    if (stale || run?.stale?.()) { stale = false; await stopRun(); }
+    // The goal's tool is there only while a goal runs, and a harness reads its tools when it starts.
+    if (stale || run?.stale?.() || run && goalOffered !== goals.active) { stale = false; await stopRun(); }
     if (run) return run;
+    goalOffered = goals.active;
     return run = await (starting ??= (async () => {
       const { entries, leaf, branch } = await readChat(chat.path);
       const earlier = branch.filter(entry => entry.type === "message" || entry.type === "compaction");
@@ -310,23 +335,26 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     await ending?.close().catch(() => undefined);
   }
 
-  async function deliver(said: string, images: ChatImageBlock[]) {
+  /** `hidden` is Ryoni going on with the goal by itself. The owner never sees it as a message. */
+  async function deliver(said: string, images: ChatImageBlock[], hidden = false) {
     const at = Date.now();
+    goals.begin(hidden ? undefined : displayUserText(said));
+    if (hidden) said = goals.continuation();
     // The harness is told what came before this message, so it has to be read before the message is written.
     const live = await ready();
     const content = [...(said ? plain(said) : []), ...images];
-    save(() => writer.message({ role: "user", content, attribution: "user", timestamp: at }));
-    emit({ type: "message_end", message: { role: "user", content, timestamp: at } });
+    save(() => hidden ? unseen(said) : writer.message({ role: "user", content, attribution: "user", timestamp: at }));
+    if (!hidden) emit({ type: "message_end", message: { role: "user", content, timestamp: at } });
     await saving;
-    const note = pendingNote;
+    const note = [pendingNote, hidden ? "" : goals.note(displayUserText(said))].filter(Boolean).join("\n\n");
     pendingNote = "";
     if (stopping) throw new OmpError(`${name} stopped this turn.`);
     // Mention blocks and bot history can contain links written by a model. Only the typed part
     // names a page or asks for the panel.
-    await live.send(note ? `${note}\n\n${said}` : said, images, (typeof options.ownerText === "function" ? options.ownerText() : options.ownerText) ?? (options.persona ? "" : displayUserText(said)));
+    await live.send(note ? `${note}\n\n${said}` : said, images, (typeof options.ownerText === "function" ? options.ownerText() : options.ownerText) ?? (options.persona ? "" : hidden ? goals.value?.objective ?? "" : displayUserText(said)));
   }
 
-  async function begin(said: string, images: ChatImageBlock[] = []) {
+  async function begin(said: string, images: ChatImageBlock[] = [], hidden = false) {
     if (closedHere) throw new OmpDisconnected(`${name} closed the connection.`);
     if (streaming) throw new OmpError(`${name} is already working in this chat.`);
     streaming = true;
@@ -334,12 +362,20 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     return new Promise<void>((resolve, reject) => {
       turn = { resolve, reject };
       emit({ type: "agent_start" });
-      deliver(said, images).catch(error => events.end({ error: error instanceof Error ? error.message : undefined }));
+      deliver(said, images, hidden).catch(error => events.end({ error: error instanceof Error ? error.message : undefined }));
     });
   }
 
   /** A turn nobody waits for. What goes wrong in it shows in the chat. */
   function restart(said: string) { void begin(said).catch(error => emit({ type: "notice", message: error instanceof OmpError ? error.message : undefined })); }
+
+  /** The next round, or what the owner sent while the last one was failing. */
+  function goOn() {
+    if (streaming || closedHere || !goals.active) return;
+    const waiting = steering.length ? steering.splice(0).join("\n\n") : followUp.shift();
+    if (waiting !== undefined) { queue(); restart(waiting); return; }
+    void begin("", [], true).catch(() => undefined);
+  }
 
   async function interrupt() {
     if (!streaming) return;
@@ -355,6 +391,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   }
 
   async function steer(said: string) {
+    if (!streaming && goals.active) { restart(said); return; }
     if (!streaming) throw new OmpError(`${name} is between turns. Send it as a message.`);
     if (!run?.steer) { steering.push(said); queue(); return; }
     heard.push(said);
@@ -432,7 +469,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
 
   const requests: Record<string, (data: Record<string, unknown>) => unknown> = {
     get_state: () => ({ sessionId: chat.id, sessionFile: chat.path, sessionName: chat.title, model: model && { ...model, provider: model.provider }, todoPhases: todos,
-      configuredThinkingLevel: effort ?? info()?.effort, thinkingLevels: info()?.efforts ?? [], isStreaming: streaming, isSettled: !streaming, queuedMessages: { steering: [...heard, ...steering], followUp } }),
+      configuredThinkingLevel: effort ?? info()?.effort, thinkingLevels: info()?.efforts ?? [], isStreaming: streaming, isSettled: !streaming, queuedMessages: { steering: queued(), followUp }, goal: goals.value && { goal: goals.value } }),
     get_available_commands: () => ({ commands }),
     get_session_stats: () => ({ tokens: { ...totals, cost: undefined }, cost: totals.cost, contextUsage: context }),
     get_subagents: () => ({ subagents: run?.subagents?.list() ?? [] }),
@@ -488,6 +525,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       return { removed: index >= 0 };
     },
     abort_and_restore_queue: async () => {
+      goals.pause();
       reclaimSteering();
       const held = { steering: steering.map(text => ({ text })), followUp: followUp.map(text => ({ text })) };
       steering = []; followUp = [];
@@ -516,7 +554,20 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       emit({ type: "btw_record", record: structuredClone(entry) });
       return {};
     },
-    goal: () => { throw new OmpError("Start a monitored goal from the chat composer."); },
+    goal: data => {
+      if (!options.goal) throw new OmpError("This conversation cannot have a goal.");
+      const objective = string(data.objective);
+      if (data.op === "create" && objective) goals.create(objective, count(data.token_budget));
+      else if (data.op === "pause") goals.pause();
+      else if (data.op === "drop") goals.drop();
+      else if (data.op === "continue") goOn();
+      else if (data.op === "resume") {
+        if (!goals.value) throw new OmpError("This conversation has no goal to resume.");
+        goals.resume();
+        if (!data.arm) goOn();
+      }
+      return { goal: goals.value ?? null };
+    },
     get_tree: tree,
     navigate_tree: async data => {
       const { target, editorText } = await place(string(data.entryId));
@@ -530,6 +581,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       await copyChat(chat.path, path, { id, cwd: chat.cwd, title: chat.title }, target);
       await stopRun();
       native = undefined;
+      goals.leave();
       chat = { ...chat, id, path };
       writer = new ChatWriter(path, chat);
       totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 };

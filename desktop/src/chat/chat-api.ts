@@ -99,6 +99,14 @@ export interface OmpGoal {
   status: "active" | "paused" | "budget-limited";
   tokensUsed: number;
   tokenBudget?: number;
+  /** The rest is Ryoni's own goal loop. OMP keeps its goals to itself. */
+  round?: number;
+  /** Why it is paused, or what it waits for. */
+  reason?: string;
+  /** It needs the owner: an answer, or a word on what to do next. */
+  waiting?: boolean;
+  /** When it tries again after an error. */
+  retryAt?: number;
 }
 
 export type OmpTodoStatus = "pending" | "in_progress" | "completed" | "abandoned";
@@ -171,7 +179,7 @@ export type OmpChatRequest =
   | { op: "omp-dialog-link"; chatId: string; dialogId: string }
   | { op: "omp-chat-new"; cwd?: string; permission?: "ask" | "full" | "default"; harness?: HarnessId; model?: OmpChatModel; thinkingLevel?: string; plan?: boolean }
   | { op: "omp-chat-question"; chatId: string; action: "ask" | "history" | "stop"; question?: string; recordId?: string }
-  | { op: "omp-chat-goal"; chatId: string; action: "get" | "create" | "pause" | "resume" | "drop" | "work"; objective?: string; budget?: number; botId?: string }
+  | { op: "omp-chat-goal"; chatId: string; action: "get" | "create" | "pause" | "resume" | "drop" | "work"; objective?: string; budget?: number; botId?: string; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
   | { op: "omp-chat-subagents"; chatId: string; agentId?: string; action?: "steer" | "cancel"; text?: string; before?: string }
   | { op: "omp-chat-export"; chatId: string; outputPath: string }
   | { op: "omp-chat-action"; chatId: string; action: "fork" | "rename" | "history" | "navigate" | "clear" | "resume" | "compact" | "plan"; value?: string }

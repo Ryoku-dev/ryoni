@@ -20,7 +20,7 @@ export function approveOwnTool(client: OmpClient, frame: OmpFrame, memory = fals
   if (frame.type !== "extension_ui_request" || frame.method !== "select" || frame.approval !== true || !Array.isArray(frame.options)) return false;
   const text = [frame.title, frame.message].filter(value => typeof value === "string").join("\n");
   const value = ["Approve Once", "Approve"].find(option => (frame.options as unknown[]).includes(option));
-  const tool = /^Allow tool: ryoni_(show|secret|doctor|memory|recall|remember|ask_owner)(\nArguments:|$)/.exec(text)?.[1];
+  const tool = /^Allow tool: ryoni_(show|secret|doctor|memory|recall|remember|ask_owner|goal)(\nArguments:|$)/.exec(text)?.[1];
   if (!value || !tool || tool === "remember" && !memory) return false;
   client.send({ id: frame.id, type: "extension_ui_response", value });
   return true;
