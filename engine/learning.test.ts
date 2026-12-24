@@ -685,6 +685,21 @@ test("recall stays inside Chat, inside the project, and on Ryoni's own chats", a
   assert.ok(inShop.includes("Shop work") && !/Holiday|Blog|Codex/.test(inShop), inShop);
 });
 
+test("recall gives the answer with the question that was asked, in one call", async () => {
+  const mail = `Here is the email for the supplier:\n\nDear Marta,\nplease send 40 kg of flour on Thursday.${" The rest of it.".repeat(20)}\nRegards, Sam`;
+  const old = await chat({ cwd: homedir(), title: "Supplier" });
+  await old.turn("Write a short email to our supplier about the flour", { reply: mail });
+  await old.turn("Thank you", { reply: "You are welcome. The supplier password is Tulip-4471" });
+  const found = String(await recallTool(() => ({ id: "new", cwd: homedir(), harness: "ryoni" })).run({ query: "supplier email" }, AbortSignal.timeout(5000)));
+  assert.match(found, /user: Write a short email to our supplier[^]*Ryoni: Here is the email[^]*40 kg of flour[^]*Regards, Sam/);
+  assert.equal(found.match(/40 kg/g)?.length, 1);
+  assert.doesNotMatch(found, /Tulip/);
+  const long = await chat({ cwd: homedir(), title: "Long" });
+  await long.turn("Tell me about zeppelins", { reply: `${"Filler words here. ".repeat(400)}The zeppelin landed.${" More words here.".repeat(400)}` });
+  const cut = String(await recallTool(() => ({ id: "new", cwd: homedir(), harness: "ryoni" })).run({ query: "zeppelin landed" }, AbortSignal.timeout(5000)));
+  assert.ok(cut.includes("The zeppelin landed") && cut.length < 2300, `${cut.length}`);
+});
+
 test("malformed answers of weak models are read as far as they go", () => {
   const notes = [{ sentence: "o1", store: "you" }];
   assert.deepEqual(readOps([JSON.stringify({ notes: JSON.stringify(notes) })], ""), { notes, skills: [] });
