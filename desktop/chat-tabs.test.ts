@@ -6,7 +6,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chatKindOf, isChatChat } from "./src/chat/chat-kind";
 import { parseLastView } from "./src/chat-recovery";
-import { harnessGroups, runningIn, builtInLabel, installedLabel } from "./src/harness/harness-labels";
+import { harnessGroups, missingThere, runningIn, builtInLabel, installedLabel } from "./src/harness/harness-labels";
 import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-start";
 import { ChatWelcome } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
@@ -86,4 +86,12 @@ test("Ryoni is built in and first; other agents say where they run", () => {
   assert.equal(installedLabel, "Installed on this computer");
   assert.equal(runningIn("ryoni"), undefined);
   assert.match(runningIn("claude") ?? "", /^Running in Claude/u);
+  assert.match(missingThere("claude"), /^Claude Code is a program installed on this computer\..*in Ryoni itself only\.$/u);
+  assert.match(missingThere("acp"), /^This agent is a program/u);
+});
+
+test("the Code start names the path, branch and changes once", () => {
+  const chats = read("src/components/chat/chats.tsx");
+  assert.match(chats, /!chatTab && !\(welcome && activeProject\) && <OmpWorkspaceStatusStrip/u, "no strip repeats the start's own facts");
+  assert.doesNotMatch(chats, /new-chat-branch/u, "the branch is not said again under the message box");
 });

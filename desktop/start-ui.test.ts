@@ -38,6 +38,7 @@ test("the welcome claims only what is true: the pool's state, the chat's access,
   const other = html({ ryoku: false });
   assert.doesNotMatch(other, /desktop using|keyboard shortcuts/u, "no Ryoku-only examples off Ryoku");
   assert.equal([...other.matchAll(/<li>/gu)].length, 3);
+  for (const page of [other, html({ ryoku: true })]) assert.doesNotMatch(page, /project/iu, "projects belong to Code");
 });
 
 test("the welcome shows until the first message is sent, then never again", () => {

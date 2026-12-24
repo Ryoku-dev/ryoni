@@ -9,7 +9,7 @@ import { ChatComposerInput, type ComposerInputHandle } from "../chat-composer-in
 import { ChatAccessMenu, type ChatAccessChoice } from "../chat-access-menu";
 import { maxChatImages } from "../../chat-images-api";
 import {
-  ArrowRightIcon, BrowserIcon, GitBranchIcon, BookOpenIcon, ArrowDownIcon as ArrowDown, ArrowLeftIcon as ArrowLeft, ArrowUpIcon as ArrowUp,
+  ArrowRightIcon, BrowserIcon, BookOpenIcon, ArrowDownIcon as ArrowDown, ArrowLeftIcon as ArrowLeft, ArrowUpIcon as ArrowUp,
   CaretDownIcon as ChevronDown, WarningCircleIcon as CircleAlert, FolderIcon as Folder, FolderOpenIcon as FolderOpen,
   FolderPlusIcon as FolderPlus,
   GitForkIcon as GitFork, ImageSquareIcon as ImagePlus, GitDiffIcon, ListChecksIcon, TerminalWindowIcon,
@@ -1605,7 +1605,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               ? "Choose an available model or add a provider under Ryoni."
               : `${harnessName} is unavailable. Choose another harness or check Settings.`}
             {nextChat.missingModel ? <Button size="compact" variant="outline" onClick={() => onSettings("providers")}>Add provider</Button>
-              : <Button size="compact" variant="outline" onClick={() => onSettings("harnesses")}>Manage harnesses</Button>}
+              : <Button size="compact" variant="outline" onClick={() => onSettings("harnesses")}>Manage agents</Button>}
           </div>}
           {(error || detail?.error) && <div className="omp-status" role="alert"><CircleAlert size={14} /><span>{error || detail?.error}</span>
             {/comes with Ryoku Ember/.test(error || detail?.error || "") && <Button variant="outline" size="compact"
@@ -1712,7 +1712,6 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 choose={chooseScope} folder={() => void addFolder()} clone={source => setProjectSetup(source ?? "clone")}
                 create={() => setProjectSetup("create")} refresh={() => void refresh(true)} />
               {harness !== "ryoni" && <AgentLabel harness={harness} />}
-              {workspaceStatus?.git?.branch && <span className="new-chat-branch"><GitBranchIcon size={14} />{workspaceStatus.git.branch}</span>}
               {activeProject && !draft && !attachments.length && !creating && <div className="new-chat-starters">
                 <Button size="xs" variant="ghost-muted" onClick={() => draftRequest("Explain how this project is organized, where it starts, and how to run its tests.")}><BookOpenIcon />Explore project</Button>
                 {changes && <Button size="xs" variant="ghost-muted" onClick={() => draftRequest("Review the current Git diff. Flag regressions, missed edge cases and missing tests with file references.")}><GitDiffIcon />Review changes</Button>}
@@ -1720,7 +1719,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             </div>}
             {!busy && !activeDialog && (notice || detail?.status) && <p className="omp-status-note" role="status">{notice || detail?.status}</p>}
           </form>}
-          {!chatTab && <OmpWorkspaceStatusStrip status={workspaceStatus}
+          {/* The Code start already names the path, the branch and the changes. */}
+          {!chatTab && !(welcome && activeProject) && <OmpWorkspaceStatusStrip status={workspaceStatus}
             home={current?.local && workdir ? current.cwd : undefined}
             onReveal={path => { void window.ryoni?.revealWorkspace(path); }} onOpenPort={port => { if (current) void browse(workspaceStatus?.ports.find(item => item.port === port) ?? { port }); else void window.ryoni?.openWorkspacePort(port); }}
             lineage={origin ? origin.title : undefined} onLineage={sourceChat ? () => show(sourceChat) : undefined} />}

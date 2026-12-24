@@ -17,7 +17,7 @@ export function AgentLabel({ harness }: { harness: HarnessId }) {
     <Popover.Portal><Popover.Positioner className="agent-label-positioner" side="bottom" align="start" sideOffset={6} collisionPadding={10}>
       <Popover.Popup className="agent-label-popover" aria-label={label}>
         <strong>{label}</strong>
-        <p>{missingThere}</p>
+        <p>{missingThere(harness)}</p>
       </Popover.Popup>
     </Popover.Positioner></Popover.Portal>
   </Popover.Root>;
