@@ -36,6 +36,8 @@ test("Retry sends the unanswered message again, and goes on when part of the wor
   assert.deepEqual(retryTurn([said("old", "bot"), said("ask", "user")], saved), said("ask", "user"));
   assert.equal(retryTurn([said("ask", "user"), said("half", "bot")], saved), "Continue");
   assert.equal(retryTurn([said("live:1", "user")], saved), "Continue", "a row with no saved id cannot be sent from its place");
+  const shortened = { ...said("note", "bot"), role: "event" as const };
+  assert.deepEqual(retryTurn([said("ask", "user"), shortened], saved), said("ask", "user"), "Ryoni's own line is not an answer");
   assert.equal(retryTurn([], saved), undefined);
 });
 

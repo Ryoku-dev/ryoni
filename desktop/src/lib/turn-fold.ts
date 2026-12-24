@@ -143,7 +143,7 @@ export function splitWork(items: readonly OmpActivity[] = []) {
 
 /** What a failed turn sends again: the message nothing answered yet, or "Continue" when part of the work is there. */
 export function retryTurn(messages: readonly OmpTranscriptMessage[], resendable: (message: OmpTranscriptMessage) => boolean) {
-  const last = messages.at(-1);
+  const last = [...messages].reverse().find(message => message.role !== "event");
   return last && last.role === "user" && resendable(last) ? last : messages.length ? "Continue" as const : undefined;
 }
 

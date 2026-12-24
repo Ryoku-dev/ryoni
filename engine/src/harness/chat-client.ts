@@ -73,7 +73,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   let totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, context: { tokens?: number; contextWindow?: number } = {};
   let spent: Record<string, number> | undefined, routed: string | undefined;
   let reply = undefined as Reply | undefined, run: HarnessRun | undefined, starting: Promise<HarnessRun> | undefined, turn: Turn | undefined;
-  let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, goalOffered = false, goalKnown = false, finishing = Promise.resolve();
+  let streaming = false, stopping = false, closedHere = false, pendingNote = "", saving = Promise.resolve(), stale = false, goalOffered = false, goalKnown = false, unread = false, finishing = Promise.resolve();
   let settle = () => {};
   // The owner's message being answered, and the wait for a limit it met.
   let owed: { said: string; images: ChatImageBlock[] } | undefined, limit: { since: number; tries: number; timer?: ReturnType<typeof setTimeout> } | undefined;
@@ -191,7 +191,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     if (goal.done) { const data = goal.done; save(() => writer.append("custom", { customType: "ryoni-goal-done", data })); }
     await saving;
     const { leaf } = await readChat(chat.path);
-    if (native) { native = { ...native, upTo: leaf }; options.remember(native, chat.id); }
+    // A message its session never got stays ahead of that mark, so the next turn hands it over.
+    if (native && !unread) { native = { ...native, upTo: leaf }; options.remember(native, chat.id); }
     if (more) {
       const next = steering.length ? steering.splice(0).join("\n\n") : followUp.shift()!;
       queue();
@@ -371,11 +372,16 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       if (hidden) said = goals.continuation();
     }
     // The harness is told what came before this message, so it has to be read before the message is written.
-    const live = await ready();
     const content = [...(said ? plain(said) : []), ...images];
-    save(() => hidden ? unseen(said) : writer.message({ role: "user", content, attribution: "user", timestamp: at }));
-    if (!hidden) emit({ type: "message_end", message: { role: "user", content, timestamp: at } });
-    await saving;
+    const write = () => {
+      save(() => hidden ? unseen(said) : writer.message({ role: "user", content, attribution: "user", timestamp: at }));
+      if (!hidden) emit({ type: "message_end", message: { role: "user", content, timestamp: at } });
+      return saving;
+    };
+    // The message box is empty by now: a message no harness could take is kept here, where Retry finds it.
+    const live = await ready().catch(async error => { unread = true; if (!hidden) await write(); throw error; });
+    unread = false;
+    await write();
     const note = [pendingNote, hidden ? "" : goals.note(displayUserText(said))].filter(Boolean).join("\n\n");
     pendingNote = "";
     if (stopping) throw new OmpError(`${name} stopped this turn.`);

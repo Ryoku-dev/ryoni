@@ -704,6 +704,31 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   await chat.client.close();
 });
 
+test("a message is never lost when the answer cannot start, and the next turn reads it", async () => {
+  const { openChatClient } = await import("./src/harness/chat-client");
+  const { readChat } = await import("./src/harness/chat-file");
+  const path = join(root, "no-provider.jsonl"), harness = scripted("codex");
+  let off = false, native: NativeSession | undefined;
+  const adapter = { ...harness.adapter, start: async (...input: Parameters<HarnessAdapter["start"]>) => { if (off) throw new Error("Codex is not signed in."); return harness.adapter.start(...input); } };
+  const open = () => openChatClient(adapter, { chat: { id: "no-provider", path, cwd: root }, instructions: "", models: () => [], native, remember: next => { native = next; } });
+  const said = async () => (await readChat(path)).branch.flatMap(entry => { const message = entry.message as { role?: string; content?: { text?: string }[] } | undefined; return message?.role === "user" ? [message.content?.[0].text] : []; });
+  let client = await open();
+  const first = client.turn("Which bakery opens early?"); await waitFor(() => harness.told.length); harness.say("Fern."); harness.events.end({}); await first;
+  await client.close();
+  off = true; client = await open();
+  await assert.rejects(client.turn("And on Sundays?"), /signed in/);
+  assert.deepEqual(await said(), ["Which bakery opens early?", "And on Sundays?"], "it stays in the chat");
+  // Retry goes back to just before the message and sends it again.
+  const { branch } = await readChat(path), entryId = branch.findLast(entry => (entry.message as { role?: string } | undefined)?.role === "user")!.id;
+  assert.equal((await client.request<{ editorText?: string }>("navigate_tree", { entryId })).editorText, "And on Sundays?");
+  await assert.rejects(client.turn("And on Sundays?"), /signed in/);
+  assert.deepEqual(await said(), ["Which bakery opens early?", "And on Sundays?"], "once, however often it fails");
+  off = false;
+  const next = client.turn("Or on Mondays?"); await waitFor(() => harness.told.length === 2);
+  assert.match(harness.told[1], /And on Sundays\?[\s\S]*Or on Mondays\?$/, "a new message instead of Retry carries it along");
+  harness.events.end({}); await next; await client.close();
+});
+
 test("a message during a goal goes into the running round, and the goal is not done before it is read", async () => {
   const chat = await goalChat("goal-steer"), turn = chat.start("Convert the prices with 5000");
   await waitFor(() => chat.harness.told.length);

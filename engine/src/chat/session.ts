@@ -769,7 +769,8 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   void (async () => {
     try {
       const synced = await syncHostTools(session).then(() => true, () => false);
-      const seen = synced && !command ? await (await desktop())?.turn(`omp:${chatId}`, !!session.hostDesktop) : undefined;
+      // The message goes out without the desktop line when that fails; it is not worth the owner's words.
+      const seen = synced && !command ? await desktop().then(host => host?.turn(`omp:${chatId}`, !!session.hostDesktop)).catch(() => undefined) : undefined;
       controller.signal.throwIfAborted();
       session.unsentDraft = undefined;
       await session.client.turn(turnContext(text, [seen?.block, mentionBlock(modelContext)]),

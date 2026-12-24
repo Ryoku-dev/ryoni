@@ -9,7 +9,8 @@ import { useChatTasks } from "../chat-tasks";
 import { GoalRow } from "./goal";
 import { ChatComposerInput, type ComposerInputHandle } from "../chat-composer-input";
 import { ChatAccessMenu, type ChatAccessChoice } from "../chat-access-menu";
-import { maxChatImages } from "../../chat-images-api";
+import { maxChatImages, type OmpImage } from "../../chat-images-api";
+import type { ComposerMentionRef } from "../../composer-mentions-api";
 import {
   ArrowRightIcon, BrowserIcon, BookOpenIcon, ArrowDownIcon as ArrowDown, ArrowLeftIcon as ArrowLeft, ArrowUpIcon as ArrowUp,
   CaretDownIcon as ChevronDown, WarningCircleIcon as CircleAlert, FolderIcon as Folder, FolderOpenIcon as FolderOpen,
@@ -1256,7 +1257,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     }
   }
 
-  async function sendPlain(text: string) {
+  async function sendPlain(text: string, attached?: { images: OmpImage[]; mentions?: ComposerMentionRef[] }) {
     if (busy || sendLock.current || composing) return;
     sendLock.current = true;
     setSending(true);
@@ -1265,7 +1266,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     follow.current = true;
     setNotice("");
     try {
-      const response = await call({ op: "omp-send", chatId: selected, text });
+      const response = await call({ op: "omp-send", chatId: selected, text, ...attached });
       if (response?.ompChat) { if (selectedId.current === selected) setDetail(response.ompChat); }
       else if (selectedId.current === selected) {
         const current = await call({ op: "omp-chat", chatId: selected });
@@ -1295,10 +1296,17 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   }
 
   async function tryAgain(message: OmpTranscriptMessage) {
+    // Its pictures are read before the chat goes back, so one that is gone leaves everything as it was.
+    const images: OmpImage[] = [];
+    for (const image of message.images ?? []) {
+      const data = (await call({ op: "chat-image", image, chatId: selected }))?.chatImage;
+      if (!data) { setError("A picture of this message is no longer there. Attach it again."); return; }
+      images.push({ name: image.name, mimeType: image.mimeType, videoPath: image.videoPath, data });
+    }
     const response = await action("navigate", message.id);
     if (!response) return;
     claimReplacement(response);
-    await sendPlain(message.text);
+    await sendPlain(message.text, { images, mentions: message.references });
   }
 
   async function stopCurrentTurn(clearGoal = false) {
@@ -1385,13 +1393,13 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const forkDivider = origin ? <OmpForkOrigin key="fork-origin" origin={origin} open={sourceChat ? () => show(sourceChat) : undefined} /> : null;
   const messages = historyRows ?? detail?.messages ?? [];
   // A saved entry carries the harness's own id. A live or rebuilt row has a colon in it and cannot be rewound to.
-  const rewindable = (message: OmpTranscriptMessage) => !busy && !waiting && !historyRows && message.role === "user" && !!message.text
-    && !message.images?.length && !message.id.includes(":");
+  const resendable = (message: OmpTranscriptMessage) => !busy && !waiting && !historyRows && message.role === "user" && !message.id.includes(":");
+  const rewindable = (message: OmpTranscriptMessage) => resendable(message) && !!message.text && !message.images?.length;
   const lastReply = [...messages].reverse().find(message => message.role === "bot" && message.text);
   const askedFirst = lastReply ? messages.slice(0, messages.indexOf(lastReply)).reverse().find(message => message.role === "user") : undefined;
   // Only a turn that broke can go again; "Could not export" and the like are not one.
   const failedTurn = detail?.error && detail.connected && !busy && !waiting && !historyRows && (!error || error === detail.error) && detail.goal?.status !== "active"
-    ? retryTurn(messages, rewindable) : undefined;
+    ? retryTurn(messages, resendable) : undefined;
   const retryFrom = askedFirst && rewindable(askedFirst) ? askedFirst : undefined;
   const queuedUser = !!(detail?.queued || detail?.queuedImages?.length) && !liveOutput?.streamParts?.some(part => part.kind === "prompt");
   const turns = useMemo(() => {
