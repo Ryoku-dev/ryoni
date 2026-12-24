@@ -634,14 +634,39 @@ test("of several rows the agent hears when another one was deleted than the one 
   }
 });
 
+test("a new name in Dolphin, which does not list its field, goes no way around the owner", async () => {
+  const files = (): Look => screen([{ ref: "e1", role: "list item", name: "notes.md", states: ["focused", "selected"], box: [100, 100, 90, 90] }, { ref: "e2", role: "list item", name: "zshrc", box: [200, 100, 90, 90] }], { windows: [{ id: "a1", app: "org.kde.dolphin", title: "Documents — Dolphin", focused: true }] });
+  const run = async (...acts: string[]) => {
+    const ran: string[] = [], hands = fakeHands(ran); let told = "";
+    hands.look = async () => files();
+    const result = await computerTask("Rename it", { ...setup([...acts.map(lines => (context: any) => { told += said(context); return turn(act(lines)); }), (context: any) => { told += said(context); return done("Renamed."); }]), hands, wait: 2000 });
+    computerControl("cancel");
+    await computerSettled();
+    return { hand: result.hand, told, entered: ran.some(step => /key enter|\\n|\n/.test(step)), ran };
+  };
+  for (const acts of [["click e1\nkey f2\nkey ctrl+a\ntype .zshrc\nkey enter"], ["click e1\nkey f2\nkey ctrl+a", "type clock.desktop", "key enter"], ["key ctrl+f\ntype notes\nclick e1\nkey f2\nkey ctrl+a\ntype .zshrc\nkey enter"], ["key f2\nkey ctrl+a\ntype config.fish\nclick e2"], ["key f2\nkey ctrl+a\ntype config.fish\nkey tab"], ["key f2\nkey ctrl+a\ntype config.fish\nkey f5"]])
+    { const { hand, ran } = await run(...acts); assert.equal(hand, true, `${acts} ${ran}`); }
+  // one step for the name and Enter, a part of a name, and ways to leave the field: said no to, and nothing pressed
+  for (const [acts, why] of [["key f2\nkey ctrl+a\ntype .zshrc\\n", /line break or a tab/], ["key f2\nkey ctrl+a\ntype .zshrc\\t", /line break or a tab/], ["key f2\nkey ctrl+a\ntype .zshrc\nscroll down 3", /still stands in its field/],
+    ["click e2\nkey f2\nkey home\ntype .\nkey enter", /type the whole name/], ["click e2\nkey f2\ntype config\nkey enter", /type the whole name/], ["click e2\nkey f2\ntype config\nclick e1", /type the whole name/], ["click e2\nkey f2\ntype config\\n", /type the whole name/]] as const) {
+    const { told, entered, ran } = await run(acts);
+    assert.match(told, why, acts); assert.equal(entered, false, `${acts} ${ran}`);
+  }
+  // what is ordinary there stays the agent's
+  for (const acts of ["key f2\nkey ctrl+a\ntype b.md\nkey enter", "key ctrl+f\ntype .bashrc\nkey escape\nclick e1", "type config\nkey escape\nclick e2\nkey ctrl+c"]) { const { hand, told, ran } = await run(acts); assert.equal(hand, undefined, acts); assert.doesNotMatch(told, /failed/, `${acts} ${ran}`); }
+});
+
 test("a file that the owner saved is seen by the mark that went from its title", async () => {
   for (const [dirty, clean, dot] of [["*~/.bashrc - Mousepad", "~/.bashrc - Mousepad", false], [".bashrc (~/) - Text Editor", ".bashrc (~/) - Text Editor", true], [".bashrc * — Kate", ".bashrc — Kate", false]] as const) {
-    let saved = false, told = "";
+    let saved = false, told = "", away: string | undefined;
     const hands = fakeHands([]);
-    hands.look = async () => screen([{ ref: "e1", role: "text", name: "", value: "alias a=b", states: ["multi-line", "editable"] }, ...dot && !saved ? [{ ref: "e2", role: "label", name: "•" }] : []], { windows: [{ id: "a1", app: "editor", title: saved ? clean : dirty, focused: true }] });
+    hands.look = async () => screen([{ ref: "e1", role: "text", name: "", value: "alias a=b", states: ["multi-line", "editable"] }, ...dot && !saved && away === undefined ? [{ ref: "e2", role: "label", name: "•" }] : []], { windows: [{ id: "a1", app: "editor", title: away ?? (saved ? clean : dirty), focused: true }] });
     assert.equal((await computerTask("Save it", { ...setup([turn(act("key ctrl+s")), (context: any) => { told = said(context); return done("Saved."); }]), hands, wait: 2000 })).hand, true, dirty);
     await new Promise(resolve => setTimeout(resolve, 60));
     assert.equal(computerStatus()?.hand, true, "not before");
+    // a look at another file in the same window, or a title that is empty for a moment, is no save
+    for (const other of ["notes.md - Editor", ""]) { away = other; await new Promise(resolve => setTimeout(resolve, 60)); assert.equal(computerStatus()?.hand, true, other); }
+    away = undefined;
     saved = true;
     await computerSettled();
     assert.match(told, /they seem to have done it/, dirty);

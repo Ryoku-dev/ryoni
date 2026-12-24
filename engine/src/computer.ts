@@ -16,7 +16,7 @@ import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
-import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, lastLine, holdsSecret, risk, searching, yesOrNo, type Risk } from "./computer-safety";
+import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Risk } from "./computer-safety";
 import { controlAt, findControl, HandsHeld, lookText, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop, desktopHands } from "./desktop";
 
@@ -208,6 +208,7 @@ interface Run {
   /** the field that had the keys before that */
   barFrom?: string;
   typed?: string;
+  renaming?: "open" | "whole" | "part";
   edited?: boolean;
   // the same for the windows that are not in front
   /** what stood unsent in the other windows before the engine started again is not known */
@@ -519,12 +520,13 @@ async function handOver(run: Run, line: string, hand: string, on: Control | unde
   const picked = before.filter(c => c.name && c.states?.includes("selected") && !/tab$/.test(c.role));
   // editors mark a file that is not saved yet, in the title or as a dot beside it
   const unsaved = (look: Look, controls: Control[]) => /^[*●•]|[*●•](?=\s|$)/.test(look.windows.find(w => w.id === window)?.title?.trim() ?? "") || controls.some(c => /^[*●•]$/.test(c.name?.trim() ?? ""));
-  const saves = /\bsave\b/i.test(hand) && unsaved(run.look!, before);
+  const saves = /\bsave\b/i.test(hand) && unsaved(run.look!, before), plain = (text = "") => text.replace(/[*●•]/g, "").replace(/\s+/g, " ").trim();
   const gone = (look: Look, controls: Control[]) => {
     // another tab is only looked at
     const was = tab(before), renamed = look.windows.find(w => w.id === window)?.title !== title;
     if (was && tab(controls) !== was && controls.some(c => /tab$/.test(c.role) && c.name === was) || renamed && !tab(controls) && before.some(c => c.role === "document web")) return false;
-    return saves && !unsaved(look, controls) || count(controls) < count(before) || (field ? holds(before) && !holds(controls) : seen(before) > 0 && seen(controls) * 2 <= seen(before)) || picked.some(p => !controls.some(c => c.role === p.role && c.name === p.name)) || !!typing && !emptyPrompt(before[0]?.name) && emptyPrompt(controls[0]?.name);
+    // the same file still has to be in front
+    return saves && !unsaved(look, controls) && !!plain(title) && plain(look.windows.find(w => w.id === window)?.title) === plain(title) || count(controls) < count(before) || (field ? holds(before) && !holds(controls) : seen(before) > 0 && seen(controls) * 2 <= seen(before)) || picked.some(p => !controls.some(c => c.role === p.role && c.name === p.name)) || !!typing && !emptyPrompt(before[0]?.name) && emptyPrompt(controls[0]?.name);
   };
   const watch = async () => {
     for (let times = 0, pace = Math.min(hold, 700), picture: string | undefined; run.answer === mine; pace = Math.min(pace * 1.05, 5000)) {
@@ -621,7 +623,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const left = run.focused && textual(run.focused.role) && run.focused.role !== "document web" && fieldKey(run.focused) !== run.barFrom && !searching(run.focused);
     const bar = run.bar && !left ? addressBar(look) : undefined;
     const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed?.trim() && bar.value?.includes(run.typed.trim()) && !run.focused?.value?.includes(run.typed.trim())) ? bar : run.focused;
-    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, menu: run.menu && (run.menu.sure ? "open" : "maybe"), bar: !!bar, prompt: run.prompt }, control, label);
+    const danger = risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, renaming: run.renaming, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, menu: run.menu && (run.menu.sure ? "open" : "maybe"), bar: !!bar, prompt: run.prompt }, control, label);
     return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };
   let first = await judge();
@@ -690,6 +692,11 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   // it fills the field and leaves the keys where they were
   if (step.do === "set") { run.typed = step.text; run.edited = false; run.setIn = control; }
   else if (!/^(?:type|wait|scroll|hover)$/.test(step.do)) run.setIn = undefined;
+  // a new name begins with F2 or ctrl+a, and a click or escape ends what was typed before
+  if (run.look) {
+    run.renaming = renamingAfter(step, run.look, control, run.renaming);
+    if (inFiles(run.look) && (step.do === "click" || step.do === "key" && /^(?:f2|ctrl\+a|esc|escape)$/.test(chord(step.keys)))) run.typed = undefined;
+  }
   const adds = step.do === "type" ? step.text : clipboard && (first.clip ?? "what was on the clipboard");
   // a command line may hold something already, and a pasted text that is not known is only called that
   if (adds && (!run.typed && run.look?.typing && !emptyPrompt(first.line) || run.look?.typing && adds.includes("\t") || clipboard && first.clip === undefined)) run.edited = true;
