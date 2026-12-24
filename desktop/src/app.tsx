@@ -653,7 +653,7 @@ export function App() {
       changeMemory={memoryUse => updateBot(editor.bot.id, { memoryUse })}
       close={closeEditor} save={changes => { updateBot(editor.bot.id, changes); closeEditor(); setNotice("Bot settings saved"); }}
       call={call} openThread={openBotThread}
-      inherited={workspace.preferences.sharedModel} credentials={() => setEditor({ type: "settings", section: "credentials" })}
+      inherited={workspace.preferences.sharedModel}
       workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
       automations={{ tasks: workspace.tasks.filter(item => item.botId === editor.bot.id), routines: workspace.routines.filter(item => item.botId === editor.bot.id),
         timer: timers[editor.bot.id], pending: timerPending, changeTimer: active => void changeTimer(editor.bot.id, active),

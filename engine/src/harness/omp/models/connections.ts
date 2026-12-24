@@ -1,9 +1,7 @@
 import type { AgentProvider } from "../../../../../desktop/src/engine-api";
-import { providerName, type ModelSelection } from "../../../../../desktop/src/model";
-import type { OmpModelRow } from "../../../../../desktop/src/chat/chat-api";
-import { modelKey, openOmp, openOmpCatalog, ompModels, OmpError, type OmpClient, type OmpModel } from "../client";
+import { providerName, ryoniDefault, type ModelSelection } from "../../../../../desktop/src/model";
+import { openOmpCatalog, ompModels } from "../client";
 import { engineHome } from "../../../paths";
-import { isHarness } from "../../../../../desktop/src/harness/harness-api";
 import { botHarnessModel } from "../../registry";
 
 type LoginChoice = { id: string; name: string; available?: boolean; authenticated?: boolean };
@@ -33,49 +31,15 @@ export async function providerModels(provider: string) {
   finally { await client.close(); }
 }
 
-export async function resolveBotModel(client: OmpClient, selection: ModelSelection) {
-  if (selection.provider === "auto") return (await client.request<{ model?: OmpModel }>("get_state")).model;
-  return (await ompModels(client)).find(model => model.provider === selection.provider && (!selection.model || model.id === selection.model));
-}
-
+/** What a bot runs on: its own Ryoni model, or the shared default. Anything else follows the default. */
 export function botModelSelection(bot: ModelSelection, shared: ModelSelection): ModelSelection {
-  if (bot.provider !== "auto") return bot;
-  return { ...shared, thinkingLevel: bot.thinkingLevel ?? shared.thinkingLevel };
+  const own = bot.provider !== "auto" && bot.harness === "ryoni";
+  const base = shared.harness === "ryoni" ? shared : ryoniDefault;
+  return own ? bot : { ...base, thinkingLevel: bot.thinkingLevel ?? base.thinkingLevel };
 }
 
-export async function modelEffort(client: OmpClient, model: OmpModel) {
-  const picker = await client.request<{ rows?: OmpModelRow[] }>("get_model_picker", { query: model.provider + "/" + model.id, limit: 5 });
-  return picker.rows?.find(row => row.id === model.id && row.provider === model.provider && !row.role);
-}
-
-export async function openBotSession(client: OmpClient, choice: ModelSelection, sessionDir: string) {
-  const model = await resolveBotModel(client, choice);
-  if (!model?.id || !model.provider) throw new OmpError("Choose an available model in Bot settings or set the default model in Settings › Other agents.");
-  // Opening an existing session restores its old effort even after a model switch.
-  const effort = choice.thinkingLevel ?? (await modelEffort(client, model).catch(() => undefined))?.thinkingLevel;
-  const session = await client.request<{ resumed: boolean; cancelled?: boolean }>("open_session", { sessionDir, ...modelKey(model) }, 45_000);
-  if (session.cancelled) throw new OmpError("OMP canceled opening this bot conversation.");
-  if (effort && (session.resumed || choice.thinkingLevel)) {
-    const state = await client.request<{ thinkingLevels?: string[]; configuredThinkingLevel?: string; thinkingLevel?: string }>("get_state");
-    if (state.thinkingLevels?.includes(effort) && (state.configuredThinkingLevel ?? state.thinkingLevel) !== effort) {
-      await client.request("set_thinking_level", { level: effort });
-    }
-  }
-  return { model, resumed: session.resumed };
-}
-
-export async function previewBotModel(selection: ModelSelection, cwd = engineHome) {
-  if (!selection || typeof selection.provider !== "string" || typeof selection.model !== "string") return;
-  if (isHarness(selection.harness) && selection.harness !== "omp") {
-    const row = await botHarnessModel(selection.harness, selection.provider, selection.model);
-    return row && { harness: selection.harness, id: row.id, provider: row.provider, name: row.name };
-  }
-  try {
-    const client = await openOmp(cwd, ["--no-session"]);
-    try {
-      const model = await resolveBotModel(client, selection);
-      if (model) return { id: model.id, provider: model.provider, name: model.name };
-    }
-    finally { await client.close(); }
-  } catch { return undefined; }
+export async function previewBotModel(selection: ModelSelection) {
+  if (!selection || typeof selection.provider !== "string" || typeof selection.model !== "string" || selection.harness !== "ryoni") return;
+  const row = await botHarnessModel("ryoni", selection.provider, selection.model);
+  return row && { harness: "ryoni" as const, id: row.id, provider: row.provider, name: row.name };
 }

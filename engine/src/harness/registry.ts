@@ -99,19 +99,8 @@ export function usableHarness(value: unknown): HarnessId {
   return value;
 }
 
-/**
- * The harness a bot runs on. A bot never given one runs OMP, as it always has: its provider and
- * model may only exist there. Where OMP is not installed it follows the default harness instead of
- * failing. Naming OMP on the bot still means OMP.
- */
-export const botHarness = (value: HarnessId | undefined): HarnessId =>
-  value ?? (found.get("omp")?.installed === false ? defaultHarness() : "omp");
-
-/** botHarness once OMP has been looked for, so a bot's first turn does not guess. */
-export async function runBotHarness(value: HarnessId | undefined) {
-  if (!value && !found.has("omp")) await check("omp").catch(() => undefined);
-  return botHarness(value);
-}
+/** Bots run on the built-in Ryoni harness and on nothing else. */
+export const botHarness = (_value?: HarnessId): "ryoni" => "ryoni";
 
 const installing = new Map<HarnessId, Promise<void>>();
 function install(id: Exclude<HarnessId, "omp" | "ryoni" | "acp">) {

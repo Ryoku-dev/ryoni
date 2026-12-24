@@ -61,6 +61,7 @@ import { ompLibrary } from "./harness/omp/library/library";
 import { sourceControl } from "./source-control";
 import { ompWorkspaceStatus } from "./projects/workspace-status";
 import { openStore } from "./store";
+import { moveBotsAtStart, moveBotsToRyoni, requireRyoniBots } from "./bot-move";
 import { installed } from "./commands";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { busySkip, freshThread, nextOccurrence, runOrigin, runnableTask, syncSchedule, unattended } from "./schedule";
@@ -99,6 +100,7 @@ import { closeTerminal, closeTerminals, holdTerminal, openTerminal, resizeTermin
 process.umask(0o077);
 clearSecretFiles();
 const store = await openStore();
+await moveBotsAtStart(store);
 await recoverChatTrash(store).catch(() => console.error("Could not check Recently deleted for interrupted changes."));
 const active = new Set<string>();
 const activeRoutines = new Set<string>();
@@ -347,9 +349,12 @@ function attachments(value: Attachment[] = []) {
       path: localAttachmentPath(item.path) ? item.path : undefined }));
 }
 
-function normalizeForWrite(input: unknown, prior: Workspace) {
-  const workspace = normalizeWorkspace(input);
-  if (!workspace) throw new Error("Invalid workspace changes.");
+function normalizeForWrite(input: unknown, prior: Workspace, moving = false) {
+  const read = normalizeWorkspace(input);
+  if (!read) throw new Error("Invalid workspace changes.");
+  // A copy saved by an older build is moved; a window that offers another harness is told no.
+  const workspace = moving ? moveBotsToRyoni(read) : read;
+  requireRyoniBots(workspace);
   const assigned = new Set(prior.tasks.filter(t => t.assignment).map(t => t.id));
   const managed = new Set(prior.routines.filter(r => r.goalId).map(r => r.id));
   if (prior.teams?.some(team => team.members.some(m => !workspace.bots.some(b => b.id === m.botId)))) {
@@ -768,7 +773,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "init": {
       await store.write(({ imported, workspace, revision }) => {
         if (imported) return { result: undefined };
-        if (revision === 0) return { workspace: normalizeForWrite(request.workspace, workspace), imported: true, result: undefined };
+        if (revision === 0) return { workspace: normalizeForWrite(request.workspace, workspace, true), imported: true, result: undefined };
         // The service may have hired workers before this desktop profile first connected.
         // Validate membership against the merged roster, since imports only add records.
         const incoming = normalizeWorkspace(request.workspace);
@@ -785,7 +790,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
           bots: merge(incoming.bots, workspace.bots), threads: merge(incoming.threads, currentThreads),
           tasks: merge(incoming.tasks, workspace.tasks), routines: merge(incoming.routines, workspace.routines),
           approvals: merge(incoming.approvals, workspace.approvals), runs: merge(incoming.runs, workspace.runs),
-        }, workspace) };
+        }, workspace, true) };
       });
       return result();
     }
@@ -933,10 +938,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       if (!routine) throw new OmpError("This automation no longer exists.");
       return runTask(routine.taskId, { routine });
     }
-    case "bot-model-preview": {
-      const owner = request.botId && store.read().workspace.bots.find(bot => bot.id === request.botId);
-      return result({ botModel: await previewBotModel(request.selection, owner ? await openBotHome(owner.id) : undefined) });
-    }
+    case "bot-model-preview": return result({ botModel: await previewBotModel(request.selection) });
     case "providers": return result({ providers: await providerCatalog() });
     case "provider-models": return result({ models: await providerModels(request.provider) });
     case "omp-project-add": case "omp-project-remove": {

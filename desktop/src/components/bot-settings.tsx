@@ -40,7 +40,7 @@ const sections: SettingsDestination[] = [
   { id: "automations", label: "Automations", icon: CalendarDotsIcon, group: "Agent", heading: "Automations", keywords: "schedule calendar cron timer" },
 ];
 
-export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "profile", close, save, duplicate, remove, call, openThread, automations, inherited, credentials, workspaceConnectors }: {
+export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "profile", close, save, duplicate, remove, call, openThread, automations, inherited, workspaceConnectors }: {
   bot: Bot;
   memoryUse: Bot["memoryUse"];
   changeMemory: (value: NonNullable<Bot["memoryUse"]>) => void;
@@ -50,7 +50,6 @@ export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "p
   duplicate: () => void;
   remove: () => void;
   inherited: ModelSelection;
-  credentials: () => void;
   workspaceConnectors: () => void;
   call: EngineCall;
   openThread: (id: string) => void;
@@ -172,7 +171,7 @@ export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "p
         <BotInstructionPane onDirty={onDirty} botId={bot.id} document="SYSTEM.md" title="Custom system prompt" call={call} />
       </TabsContent>
       <TabsContent value="model" className="settings-fields">
-        <ModelFields value={draft} change={update} call={call} inherited={inherited} credentials={() => leave(credentials)} inline botId={bot.id} />
+        <ModelFields value={draft} change={update} call={call} inherited={inherited} inline botId={bot.id} />
       </TabsContent>
       <TabsContent value="access" className="settings-fields">
         <PermissionField manager={bot.id === controllerBotId} permission={botAccess(draft)} change={permission => update({ permission })} />

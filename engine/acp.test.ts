@@ -121,15 +121,12 @@ test("a removed ACP agent or model cannot silently route a prompt elsewhere", as
   }
 });
 
-test("a bot's default model belongs to the provider selected in its settings", async () => {
+test("a bot cannot run on an ACP agent", async () => {
   const { previewBotModel } = await import("./src/harness/omp/models/connections");
   const { openBotChat } = await import("./src/harness/open-bot");
   const choice = { harness: "acp", provider: "custom-signing-agent", model: "" } as const;
-  assert.equal((await previewBotModel(choice))?.provider, choice.provider);
-  const bot = await openBotChat(choice, root, root, { instructions: "", builtins: "none" });
-  await bot.client.close();
-  assert.equal(bot.model.provider, choice.provider);
-  await assert.rejects(openBotChat({ ...choice, provider: "missing" }, root, root, { instructions: "", builtins: "none" }), /available model/);
+  assert.equal(await previewBotModel(choice), undefined);
+  await assert.rejects(openBotChat(choice, root, root, { instructions: "", builtins: "none" }), /Bots run on Ryoni/);
 });
 
 test("a model picked in Ryoni is the one the agent answers with, either way it lists them", async () => {

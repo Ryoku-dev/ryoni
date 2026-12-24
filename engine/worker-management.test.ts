@@ -1,20 +1,19 @@
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
-test("Controller manages workers through an isolated OMP provider", async t => {
+test("Controller manages workers on Ryoni with OMP missing", async t => {
   const root = await mkdtemp(join(tmpdir(), "ryoni-workers-"));
-  const agent = join(root, "omp", "agent");
   const home = join(root, "home");
-  await mkdir(agent, { recursive: true });
+  await mkdir(join(root, "bin"), { recursive: true });
   await mkdir(home, { recursive: true });
   const env = {
     RYONI_ENGINE_HOME: join(root, "engine"), HOME: home, XDG_CONFIG_HOME: join(home, "config"),
     XDG_STATE_HOME: join(home, "state"), XDG_DATA_HOME: join(home, "data"), XDG_CACHE_HOME: join(home, "cache"),
-    PI_CONFIG_DIR: join(root, "omp"), PI_CODING_AGENT_DIR: agent, OMP_PROFILE: "default",
+    PATH: join(root, "bin"), PI_OFFLINE: "1",
   };
   const previous = Object.keys(env).map(key => [key, process.env[key]] as const);
   Object.assign(process.env, env);
@@ -26,32 +25,21 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     await rm(root, { recursive: true, force: true });
   });
 
-  await writeFile(join(agent, "models.yml"), `providers:
-  mock-provider:
-    baseUrl: http://127.0.0.1:1/v1
-    api: openai-completions
-    auth: none
-    models:
-      - id: swift
-        name: Swift Luna 6
-        input: [text, image]
-        cost: { input: 0.1, output: 0.2, cacheRead: 0, cacheWrite: 0 }
-      - id: smart
-        name: Smart Luna 5.6
-        reasoning: true
-        cost: { input: 4, output: 8, cacheRead: 0, cacheWrite: 0 }
-`);
-  await writeFile(join(agent, "config.yml"), "modelRoles:\n  default: mock-provider/smart\n  smol: mock-provider/swift\n");
   const { openStore } = await import("./src/store");
   const { botAutomationTools, saveAutomation } = await import("./src/bot-automation");
-  const { botModelSelection, openBotSession } = await import("./src/harness/omp/models/connections");
-  const { openOmp } = await import("./src/harness/omp/client");
+  const { botModelSelection } = await import("./src/harness/omp/models/connections");
+  const { harnessModels, harnessRequest } = await import("./src/harness/registry");
   const { pendingConversationApprovals, answerConversationApproval } = await import("./src/conversation-approvals");
   const store = await openStore();
   const { initialWorkspace } = await import("../desktop/test-workspace");
   const workspace = initialWorkspace();
-  // This fixture explicitly tests the optional OMP catalog, including its default.
-  workspace.preferences = { ...workspace.preferences, sharedModel: { provider: "mock-provider", model: "smart" } };
+  // OMP is not on PATH. The catalogue of a built-in provider carries prices and reasoning levels.
+  await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "openai", apiKey: "fixture-only-key" });
+  const priced = harnessModels("ryoni").filter(m => m.provider === "openai" && m.cost && m.cost.input + m.cost.output > 0 && m.efforts?.includes("low") && m.efforts.includes("medium"));
+  const total = (m: { cost?: { input: number; output: number } }) => m.cost!.input + m.cost!.output;
+  const dear = priced.sort((a, b) => total(b) - total(a))[0], swift = priced.filter(m => total(m) < total(dear)).sort((a, b) => total(a) - total(b))[0];
+  assert.ok(dear && swift);
+  workspace.preferences = { ...workspace.preferences, sharedModel: { harness: "ryoni", provider: "openai", model: dear.id } };
   store.read().workspace = workspace;
   await t.test("Controller never requests interactive tools during a background decision", async () => {
     const { newController } = await import("../desktop/src/fixtures");
@@ -188,17 +176,15 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     throw new Error("No owner approval was requested.");
   }
   await t.test("model lookup resolves the actual default and exposes safe availability, price and effort metadata", async () => {
-    const catalog = await execute({ action: "models", provider: "mock-provider", query: "Swift mock" });
-    assert.equal(catalog.defaultModel.id, "smart");
-    assert.equal(catalog.routineCandidate.id, "swift");
-    assert.equal(catalog.total, 1);
-    assert.equal(catalog.models[0].estimatedUsdPerMillionTokens.output, 0.2);
+    const catalog = await execute({ action: "models", provider: "openai", query: swift.id });
+    assert.equal(catalog.defaultModel.id, dear.id);
+    assert.equal(catalog.routineCandidate.id, swift.id);
+    assert.ok(catalog.models.every((m: { harness: string }) => m.harness === "ryoni"));
+    assert.equal(catalog.models.find((m: { id: string }) => m.id === swift.id).estimatedUsdPerMillionTokens.output, swift.cost!.output);
     assert.ok(catalog.models[0].thinkingLevels.includes("low"));
     assert.ok(!JSON.stringify(catalog).includes("127.0.0.1"));
-    const version = await execute({ action: "models", provider: "mock-provider", query: "6 Luna" });
-    assert.deepEqual(version.models.map((m: { id: string }) => m.id), ["swift"]);
     const before = await execute({ action: "inspect", botId: "demo:disk" });
-    assert.equal(before.effectiveModel.id, "smart");
+    assert.equal(before.effectiveModel.id, dear.id);
     assert.deepEqual(sent.splice(0), ["demo:disk"]);
   });
   await t.test("owner denial rejects an elevated hire without creating a bot", async () => {
@@ -206,7 +192,7 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     const request = await pending();
     assert.equal(request.action, "hire");
     assert.match(request.detail!, /Full access/);
-    assert.match(request.detail!, /mock-provider\/swift/);
+    assert.match(request.detail!, new RegExp("openai/" + swift.id.replace(/\W/g, ".")));
     answerConversationApproval(request.id, false);
     await assert.rejects(job, /did not approve/);
     assert.equal(store.read().revision, 0);
@@ -217,16 +203,16 @@ test("Controller manages workers through an isolated OMP provider", async t => {
   const botId = created.id;
   const current = () => store.read().workspace.bots.find(bot => bot.id === botId)!;
   await t.test("a trusted Controller can select and reconfigure a worker, preserving its chat and portrait", async () => {
-    assert.equal(created.model, "swift");
+    assert.equal(created.model, swift.id);
     assert.equal(created.character, "Slice");
     assert.equal(current().character, "rocket");
     assert.equal(created.permission, "ask");
     const prior = current();
     const chat = store.read().workspace.selectedThreads[botId];
-    const result = await execute({ action: "update", botId, model: "smart", provider: "mock-provider", thinkingLevel: "low", permission: "full", purpose: "Compress movies" });
+    const result = await execute({ action: "update", botId, model: dear.id, provider: "openai", thinkingLevel: "low", permission: "full", purpose: "Compress movies" });
     assert.equal(result.status, "updated");
     assert.equal(result.effectiveModel.thinkingLevel, "low");
-    assert.equal(current().model, "smart");
+    assert.equal(current().model, dear.id);
     assert.equal(current().permission, "full");
     assert.equal(current().jobTitle, prior.jobTitle);
     assert.equal(current().character, prior.character);
@@ -234,44 +220,18 @@ test("Controller manages workers through an isolated OMP provider", async t => {
     assert.deepEqual(sent.splice(0), [botId, botId]);
     assert.deepEqual(pendingConversationApprovals(), []);
     const inherited = await execute({ action: "update", botId, provider: "auto", thinkingLevel: "medium" });
-    assert.equal(inherited.effectiveModel.id, "smart");
+    assert.equal(inherited.effectiveModel.id, dear.id);
     assert.equal(botModelSelection(current(), store.read().workspace.preferences.sharedModel).thinkingLevel, "medium");
     assert.equal((await openStore()).read().workspace.bots.at(-1)?.thinkingLevel, "medium");
     await execute({ action: "assign", title: "Check audio", prompt: "Check the new clip.", botId });
     await execute({ action: "list", botId: "demo:disk" }, 1);
     assert.deepEqual(sent.splice(0), [botId, botId, "demo:disk"]);
   });
-  await t.test("the next turn in an existing session uses the new model and resets stale effort", async () => {
-    const workspace = join(root, "worker");
-    const dir = join(workspace, "sessions");
-    await mkdir(dir, { recursive: true });
-    const timestamp = new Date().toISOString();
-    const history = [
-      { type: "session", version: 3, id: "test", cwd: workspace },
-      { type: "model_change", id: "716a4055", parentId: null, model: "mock-provider/smart" },
-      { type: "thinking_level_change", id: "716a4056", parentId: "716a4055", thinkingLevel: "minimal" },
-      { type: "message", id: "716a4057", parentId: "716a4056",
-        message: { role: "user", content: [{ type: "text", text: "test" }], timestamp: Date.now() } },
-    ];
-    await writeFile(join(dir, "test.jsonl"), history.map(row => JSON.stringify({ ...row, timestamp })).join("\n") + "\n");
-    async function resume(model: string, thinkingLevel?: string) {
-      const client = await openOmp(workspace, ["--session-dir", dir]);
-      try {
-        const result = await openBotSession(client, { provider: "mock-provider", model, thinkingLevel }, dir);
-        assert.equal(result.resumed, true);
-        const state = await client.request<{ model: { id: string }; thinkingLevel: string }>("get_state");
-        assert.equal(state.model.id, model);
-        return state.thinkingLevel;
-      } finally { await client.close(); }
-    }
-    assert.equal(await resume("swift", "low"), "low");
-    assert.equal(await resume("smart"), "high");
-  });
   await t.test("invalid choices, project chats, self-edits and workers cannot elevate access", async () => {
     const revision = store.read().revision;
     await assert.rejects(execute({ action: "update", botId: "controller", permission: "full" }), /Only the owner/);
     await assert.rejects(execute({ action: "update", botId, permission: "invalid" }), /Choose read-only/);
-    await assert.rejects(execute({ action: "update", botId, model: "missing" }), /exact harness, provider/);
+    await assert.rejects(execute({ action: "update", botId, model: "missing" }), /exact provider/);
     await assert.rejects(execute({ action: "update", botId, thinkingLevel: "maximum" }), /supported reasoning/);
     const project = botAutomationTools(store, () => ({ id: "project", kind: "project", title: "Project" }))[0];
     await assert.rejects(project.run({ action: "update", botId, permission: "full" }, AbortSignal.timeout(2000)), /Only Controller/);
@@ -282,11 +242,11 @@ test("Controller manages workers through an isolated OMP provider", async t => {
   });
   await t.test("approval only applies to the settings and worker the owner reviewed", async () => {
     origin.fullAccess = false;
-    const job = execute({ action: "update", botId, permission: "ask", model: "swift" });
+    const job = execute({ action: "update", botId, permission: "ask", model: swift.id });
     const ask = await pending();
     assert.equal(ask.action, "configure");
     assert.match(ask.detail!, /Full access → Ask for approval/);
-    assert.match(ask.detail!, /mock-provider\/swift/);
+    assert.match(ask.detail!, new RegExp("openai/" + swift.id.replace(/\W/g, ".")));
     await store.write(({ workspace }) => ({
       workspace: { ...workspace, bots: workspace.bots.map(bot => bot.id === botId ? { ...bot, permission: "read-only" } : bot) },
       result: undefined,

@@ -2,7 +2,6 @@ import { botCharacters, characterIds, characterOf, nextCharacters } from "../../
 import { startNoticeText, type BotAutomationRequest } from "../../desktop/src/bot-automation-api";
 import type { ConversationApproval } from "../../desktop/src/conversation-tools-api";
 import { cadences, capabilityLabels, controllerBotId, icons, newBot, newRoutine, newTask, newThread, replaceById, routineDestination, weekdays, type Bot, type Routine, type Workspace } from "../../desktop/src/model";
-import { harnessIds } from "../../desktop/src/harness/harness-api";
 import { dayKey } from "../../desktop/src/lib/calendar";
 import { scheduleError } from "../../desktop/src/lib/automation-timing";
 import { ryoniChatLink } from "../../desktop/src/chat-links-api";
@@ -181,7 +180,6 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
       instructions: param("Initial worker instructions, create only", 6000), icon: oneOf(...icons),
       character: { ...oneOf(...characterIds.map(id => botCharacters[id].name)), description: "Pet name. Omit to choose an unused pet for a new worker." },
       systemPrompt: param("Initial system prompt, create only", 12000),
-      harness: { ...oneOf(...harnessIds), description: "The harness that runs the worker. Inherit Ryoni or the configured bot default unless the owner chooses another." },
       provider: param("Exact provider ID from models, or auto for the default model for bots", 64), model: param("Exact model ID from models", 240),
       capabilities: { type: "array", items: oneOf(...Object.keys(capabilityLabels)) },
     } },
@@ -193,7 +191,7 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
       const shared = snapshot.preferences.sharedModel;
       if (input.action === "models") {
         if (!controller) throw new OmpError("Ask Controller to select worker models.");
-        return JSON.stringify(modelOptions(await workerModels(shared, undefined, text(input.query, 120), input.harness), input));
+        return JSON.stringify(modelOptions(await workerModels(shared, input.harness), { ...input, query: text(input.query, 120) }));
       }
       if (input.action === "list") {
         const counts = assignmentCounts(snapshot, pendingConversationApprovals());
@@ -205,7 +203,7 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
       }
       if (input.action === "inspect") {
         const bot = requireBot(snapshot, input.botId);
-        const catalog = controller ? await workerModels(shared, await openBotHome(bot.id)).catch(() => undefined) : undefined;
+        const catalog = controller ? await workerModels(shared).catch(() => undefined) : undefined;
         return respond(bot.id, { bot: botHome(snapshot, bot, catalog), provider: bot.provider, model: bot.model,
           thinkingLevel: bot.thinkingLevel, effectiveModel: catalog?.resolve(bot) ?? null,
           capabilities: bot.capabilities, chatOverrides: snapshot.threads.filter(t => t.botId === bot.id && t.permission)
@@ -225,11 +223,10 @@ export function botAutomationTools(store: Store, getOrigin: () => Origin, onWork
       }
       const previous = editing ? requireBot(snapshot, input.botId) : undefined;
       if (previous?.id === controllerBotId) throw new OmpError("Only the owner can change Controller’s own settings.");
-      const cwd = previous ? await openBotHome(previous.id) : undefined;
-      const needsCatalog = input.harness || input.provider || input.model || input.thinkingLevel || input.workload === "routine";
-      const catalog = needsCatalog ? await workerModels(shared, cwd, "", input.harness).catch(() => undefined) : undefined;
+      const needsCatalog = input.provider || input.model || input.thinkingLevel || input.workload === "routine";
+      const catalog = needsCatalog ? await workerModels(shared, input.harness).catch(() => undefined) : undefined;
       const seed = previous ?? { ...newBot(), project: assignmentSource(snapshot, origin).project, instructions: text(input.instructions, 6000), systemPrompt: text(input.systemPrompt, 12000) };
-      const bot = await configureWorker(seed, input, catalog, cwd);
+      const bot = await configureWorker(seed, input, catalog);
       const matching = (ws: Workspace) => ws.bots.find(row => row.id !== bot.id && row.name.toLocaleLowerCase() === bot.name.toLocaleLowerCase());
       const duplicate = matching(snapshot);
       if (duplicate) {

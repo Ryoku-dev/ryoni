@@ -16,6 +16,11 @@ export const icons = ["bot", "disk", "memory", "radar", "focus", "shield", "term
 export type IconName = typeof icons[number];
 /** Without a harness it is OMP's. Provider "auto" follows the default, whichever harness that uses. */
 export interface ModelSelection { harness?: HarnessId; provider: string; model: string; thinkingLevel?: string }
+/** What a bot ran on before it moved to Ryoni. Kept so nothing is lost; `dismissed` hides the notice. */
+export interface MovedFrom extends ModelSelection { at: number; dismissed?: boolean }
+export const botLevels = ["off", "minimal", "low", "medium", "high", "xhigh"];
+/** A bot runs on Ryoni: it follows the shared default, or names a Ryoni model. */
+export const botOnRyoni = (bot: ModelSelection) => bot.provider === "auto" || bot.harness === "ryoni";
 /** A bot may follow the shared choice. The shared choice itself must name a real harness. */
 export const sharedModel: ModelSelection = { provider: "auto", model: "" };
 export const ryoniAuto: ModelSelection = { harness: "ryoni", provider: "pool", model: "auto" };
@@ -57,6 +62,8 @@ export interface Preferences {
   chatAlerts?: AlertMode;
   reading?: ChatReading;
   sharedModel: ModelSelection;
+  /** The default for bots before it moved to Ryoni. */
+  sharedModelMovedFrom?: MovedFrom;
   knowledge: Record<keyof typeof knowledgeSources, boolean>;
   ompAutoSettleDays?: number | null;
   prowlEnabled?: boolean;
@@ -107,6 +114,8 @@ export interface Bot extends ModelSelection {
   capabilities: Capability[];
   /** Holds scheduled, manual and team work. Its chats still answer. */
   paused?: boolean;
+  /** Set once, when the bot moved to Ryoni from another harness. */
+  movedFrom?: MovedFrom;
 }
 
 export interface Attachment {

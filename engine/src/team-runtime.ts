@@ -6,7 +6,6 @@ import { agentReply } from "./agent";
 import { botAutomationTools } from "./bot-automation";
 import { cancelBotLive, startBotLive } from "./bot-live";
 import { OmpError, type OmpFrame } from "./harness/omp/client";
-import { ompUsageAllowances } from "./harness/omp/usage/allowances";
 import { usageFields } from "./harness/omp/usage/usage";
 import { claimTurn, finishTurn } from "./team-dispatch";
 import { budgetStop, controlGoal, createGoal } from "./team-goals";
@@ -60,9 +59,8 @@ export function openTeamRuntime(store: TeamStore, active: Set<string>, startTask
     try {
       const bot = ws.bots.find(b => b.id === turn.botId);
       if (!bot || !team) throw new OmpError("A worker is missing from this team.");
-      live.phase("Checking usage");
-      const harness = bot.provider === "auto" ? ws.preferences.sharedModel.harness : bot.harness;
-      const allowances = goal && (!harness || harness === "omp") ? await ompUsageAllowances() : [];
+      // Plan allowances came from OMP's own accounts. Ryoni bots keep the turn, token, dollar and deadline limits.
+      const allowances: UsageAllowance[] = [];
       const beforePrompt = async (provider: string) => {
         if (!goal) return;
         const current = store.read().workspace.goals?.find(g => g.id === goal.id);

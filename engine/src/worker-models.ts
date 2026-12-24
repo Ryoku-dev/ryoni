@@ -1,10 +1,10 @@
 import type { ModelSelection } from "../../desktop/src/model";
 import type { OmpModelRow } from "../../desktop/src/chat/chat-api";
-import { OmpError, openOmp, ompModels, type OmpModel } from "./harness/omp/client";
-import { botModelSelection, modelEffort } from "./harness/omp/models/connections";
-import { engineHome } from "./paths";
+import { OmpError, type OmpModel } from "./harness/omp/client";
+import { botModelSelection } from "./harness/omp/models/connections";
+import { refuseOtherHarness } from "./bot-move";
 import { knownHarnesses, readyModels, ryoniOpensWith } from "./harness/registry";
-import { emberStandsIn, harnessNames, isRyoniDefault, type HarnessId, type HarnessStatus } from "../../desktop/src/harness/harness-api";
+import { emberStandsIn, isRyoniDefault, type HarnessId, type HarnessStatus } from "../../desktop/src/harness/harness-api";
 
 interface ModelInfo extends OmpModel {
   harness?: HarnessId;
@@ -44,42 +44,22 @@ export function routineModel(models: Available[], current?: Available) {
   return candidates.filter(cheaper).sort((a, b) => total(a) - total(b))[0];
 }
 
-function otherModels(rows: HarnessStatus[]) {
-  return rows.flatMap(({ id: harness, installed, enabled, models }) => harness === "omp" || !installed || !enabled ? []
-    : models.map(({ provider, id, name, efforts, effort }) => ({ ...modelInfo({ harness, provider, id, name } as ModelInfo), thinkingLevels: efforts, defaultEffort: effort })));
+function ryoniModels(rows: HarnessStatus[]) {
+  return rows.flatMap(({ id: harness, installed, enabled, models }) => harness !== "ryoni" || !installed || !enabled ? []
+    : models.map(({ provider, id, name, efforts, effort, cost }) => ({ ...modelInfo({ harness, provider, id, name, cost } as ModelInfo), thinkingLevels: efforts, defaultEffort: effort })));
 }
 
-async function ompCatalog(cwd: string, query: string) {
-  const client = await openOmp(cwd, ["--no-session"]);
-  try {
-    const all = await ompModels(client);
-    const current = (await client.request<{ model?: OmpModel }>("get_state")).model;
-    const picker = await client.request<{ rows?: OmpModelRow[] }>("get_model_picker", { query: all.length > 100 ? query : "", limit: 100 })
-      .catch(() => undefined);
-    const rows = picker?.rows?.filter(row => !row.role) ?? [];
-    return { current, models: all.map(model => modelInfo(model, rows.find(row => row.id === model.id && row.provider === model.provider))) };
-  } finally { await client.close(); }
-}
-
-export async function workerModels(shared: ModelSelection, cwd = engineHome, query = "", requested?: unknown) {
-  // Native model discovery works on a fresh start, including machines without OMP.
-  const preferred = shared.harness ?? "omp";
-  const desired = requested === "omp" || preferred === "omp";
-  await Promise.all([...new Set(["ryoni" as const, preferred])].filter(id => id !== "omp")
-    .map(id => readyModels(id).catch(() => [])));
+/** Bots run on Ryoni, so this lists Ryoni models only and never starts OMP. */
+export async function workerModels(shared: ModelSelection, requested?: unknown) {
+  refuseOtherHarness(requested);
+  await readyModels("ryoni").catch(() => []);
   const opens = isRyoniDefault(shared.provider, shared.model) ? await ryoniOpensWith().catch(() => undefined) : undefined;
-  const omp = desired ? await ompCatalog(cwd, query).catch(() => undefined) : undefined;
-  const current = omp?.current;
-  const models = [...otherModels(knownHarnesses()), ...omp?.models ?? []];
-  models.sort((a, b) => Number((b.harness ?? "omp") === preferred) - Number((a.harness ?? "omp") === preferred));
+  const models = ryoniModels(knownHarnesses());
   const resolve = (selection: ModelSelection) => {
     const asked = botModelSelection(selection, shared);
     const choice = opens && isRyoniDefault(asked.provider, asked.model) ? { ...asked, provider: opens.provider, model: opens.id } : asked;
-    const provider = choice.provider === "auto" ? current?.provider : choice.provider;
-    const id = choice.provider === "auto" ? current?.id : choice.model;
-    const row = models.find(m => (m.harness ?? "omp") === (choice.harness ?? "omp") && m.provider === provider && (!id || m.id === id))
-      ?? (choice.harness === "ryoni" && emberStandsIn(choice.provider, choice.model) ? models.find(m => m.harness === "ryoni" && m.provider === "ember") : undefined)
-      ?? (choice.provider === "auto" && current ? modelInfo(current) : undefined);
+    const row = models.find(m => m.provider === choice.provider && (!choice.model || m.id === choice.model))
+      ?? (emberStandsIn(choice.provider, choice.model) ? models.find(m => m.provider === "ember") : undefined);
     return row && { ...row, thinkingLevel: choice.thinkingLevel ?? row.defaultEffort };
   };
   const defaultModel = resolve(shared);
@@ -89,13 +69,14 @@ export async function workerModels(shared: ModelSelection, cwd = engineHome, que
 export type WorkerModels = Awaited<ReturnType<typeof workerModels>>;
 
 export function modelOptions(catalog: WorkerModels, input: Record<string, unknown>) {
+  refuseOtherHarness(input.harness);
   const { defaultModel, routine } = catalog;
   const query = typeof input.query === "string" ? input.query.trim().toLowerCase() : "";
   const terms = query ? query.split(/\s+/) : [];
   const offset = typeof input.offset === "number" && Number.isSafeInteger(input.offset) && input.offset > 0 ? input.offset : 0;
   const matches = catalog.models.filter(m => {
-    if (input.provider && input.provider !== m.provider || input.harness && input.harness !== (m.harness ?? "omp")) return false;
-    const label = ((m.harness ? `${m.harness} ${harnessNames[m.harness]} ` : "") + m.provider + "/" + m.id + " " + (m.name ?? "")).toLowerCase();
+    if (input.provider && input.provider !== m.provider) return false;
+    const label = (m.provider + "/" + m.id + " " + (m.name ?? "")).toLowerCase();
     // A version typed separately ("Luna 6") should not match part of "5.6".
     return terms.every(term => /^\d+(?:\.\d+)*$/.test(term)
       ? label.match(/\d+(?:\.\d+)*/g)?.includes(term) : label.includes(term));
@@ -109,9 +90,10 @@ export function modelOptions(catalog: WorkerModels, input: Record<string, unknow
     total: matches.length, nextOffset: offset + models.length < matches.length ? offset + models.length : undefined };
 }
 
-export async function workerSelection(prior: ModelSelection, input: Record<string, unknown>, catalog: WorkerModels, cwd = engineHome) {
+export async function workerSelection(prior: ModelSelection, input: Record<string, unknown>, catalog: WorkerModels) {
+  refuseOtherHarness(input.harness);
   const next: ModelSelection = { harness: prior.harness, provider: prior.provider, model: prior.model, thinkingLevel: prior.thinkingLevel };
-  const explicit = input.provider !== undefined || input.model !== undefined || input.harness !== undefined;
+  const explicit = input.provider !== undefined || input.model !== undefined;
   if (explicit) {
     if ((input.provider !== undefined && typeof input.provider !== "string") || (input.model !== undefined && typeof input.model !== "string")) {
       throw new OmpError("Provide the exact provider and model IDs from ryoni_bots models.");
@@ -123,18 +105,16 @@ export async function workerSelection(prior: ModelSelection, input: Record<strin
       next.provider = "auto";
       next.model = "";
     } else {
-      const candidates = catalog.models.filter(m => m.id === model && (!provider || m.provider === provider));
-      const harness = input.harness ?? (candidates.length === 1 ? candidates[0].harness : catalog.defaultModel?.harness);
-      const matches = candidates.filter(m => (m.harness ?? "omp") === (harness ?? "omp"));
+      const matches = catalog.models.filter(m => m.id === model && (!provider || m.provider === provider));
       if (!model || matches.length !== 1 || (input.provider !== undefined && !provider)) {
-        throw new OmpError("Choose the exact harness, provider and model IDs from ryoni_bots models, or provider auto to follow the bot default.");
+        throw new OmpError("Choose the exact provider and model IDs from ryoni_bots models, or provider auto to follow the bot default.");
       }
-      next.harness = matches[0].harness;
+      next.harness = "ryoni";
       next.provider = matches[0].provider;
       next.model = matches[0].id;
     }
   } else if (input.workload === "routine" && catalog.routine) {
-    next.harness = catalog.routine.harness;
+    next.harness = "ryoni";
     next.provider = catalog.routine.provider;
     next.model = catalog.routine.id;
   }
@@ -148,12 +128,7 @@ export async function workerSelection(prior: ModelSelection, input: Record<strin
     else {
       const model = catalog.resolve(next);
       if (!model) throw new OmpError("Choose an available model before setting reasoning effort.");
-      let levels = model.thinkingLevels;
-      if (!levels && !next.harness) {
-        const client = await openOmp(cwd, ["--no-session"]);
-        try { levels = (await modelEffort(client, model))?.thinking; }
-        finally { await client.close(); }
-      }
+      const levels = model.thinkingLevels;
       if (typeof level !== "string" || !levels?.includes(level)) {
         throw new OmpError("Choose supported reasoning effort for this model. Available levels include " + (levels?.join(", ") || "default") + ".");
       }

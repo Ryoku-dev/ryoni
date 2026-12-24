@@ -355,7 +355,7 @@ export async function probe(): Promise<HarnessProbe> {
     const models = connections.flatMap(provider => {
       const first = provider === "local" ? config.local?.model : preferred[provider];
       return newestFirst(catalog.getModels(provider)).map(model => ({
-        provider, id: model.id, name: model.name, context: model.contextWindow,
+        provider, id: model.id, name: model.name, context: model.contextWindow, cost: { input: model.cost.input, output: model.cost.output },
         default: (opensEmber && catalog.getModel("ember", "ember") ? provider === "ember" : provider === "pool" && model.id === "auto") || undefined,
         efforts: model.reasoning ? getSupportedThinkingLevels(model) : [],
         effort: model.reasoning ? clampThinkingLevel(model, "medium") : undefined,
