@@ -1129,7 +1129,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
         setNotice("Shortening this chat…");
         const reply = await call({ op: "omp-chat-action", chatId: selected, action: "compact" });
         if (reply?.ompChat) { if (selectedId.current === selected) { setDetail(reply.ompChat); setNotice(""); } }
-        else { setNotice(""); setError("Could not shorten this chat. It may be too short to shorten."); }
+        // The engine already said why.
+        else setNotice("");
         break;
       }
       case "/export": {
