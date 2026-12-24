@@ -1,6 +1,6 @@
 # Ryoni
 
-A Linux desktop for conversations, coding and personal assistants. Ask a question, review a code change, or give a bot a recurring job. Ryoni includes its own harness and OMP, and also runs Claude Code, Codex, OpenCode, Pi and little-coder.
+A Linux desktop for conversations, coding and personal assistants. Ask a question, review a code change, or give a bot a recurring job. Ryoni includes its own harness, which runs chats, coding and every bot. It can also use OMP, Claude Code, Codex, OpenCode, Pi and little-coder for chats and coding when they are installed.
 
 ![A bot chat about a fix and its test, with Orbit’s workspace beside it](docs/bot-chat.png)
 
@@ -27,7 +27,7 @@ If you see **“Existing …/bin/ryoni would be overwritten”**, leave the laun
 
 Use `bash ryoni-install.sh --remove` to uninstall a per-user copy while keeping your workspace.
 
-Open **Ryoni** from the launcher. Connect a provider or explore first. Electron, Node, OMP, [Prowl Engine](https://github.com/neur0map/prowl-engine) and [RTK](https://github.com/rtk-ai/rtk) are included. **Settings → About** controls OMP updates and whether new agent sessions should prefer shorter Git and test output.
+Open **Ryoni** from the launcher. Connect a provider or explore first. Electron, Node, OMP (optional), [Prowl Engine](https://github.com/neur0map/prowl-engine) and [RTK](https://github.com/rtk-ai/rtk) are included. With OMP present, **Settings → About** controls its updates; it also controls whether new agent sessions should prefer shorter Git and test output.
 
 ![Ryoni welcome screen](docs/welcome.png)
 
@@ -37,9 +37,9 @@ Open **Ryoni** from the launcher. Connect a provider or explore first. Electron,
 
 New chats and bots start with **Full access** for local files and commands. To review actions first, select **Ask for approval** before sending. A fresh workspace uses Ryoni and the shared bot model starts on Ryoni's default: **Ryoku Ember** while your plan includes it, otherwise **Ryoni Auto**. Existing model and access choices are kept.
 
-**Harnesses** · A harness is the program that runs the agent. You can change it and its model in the middle of a chat. The next harness reads what was said so far and carries on. Your chats, shared notes, skills and connectors stay the same. **Settings → All harnesses** installs the others, shows how to sign in and sets what new chats and bots use. Each one signs in with its own account. [little-coder](https://github.com/itayinbarr/little-coder) is for small models on your own computer, which you list in `~/.config/little-coder/models.json`. Goals work across harnesses. OMP also supports a token budget for each goal.
+**Harnesses** · A harness is the program that runs the agent. You can change it and its model in the middle of a chat. The next harness reads what was said so far and carries on. Your chats, shared notes, skills and connectors stay the same. **Settings → All harnesses** installs the others, shows how to sign in and sets what new chats use. Bots always run on Ryoni's own harness, so a bot's model list shows Ryoni models only. Bots saved on another harness moved to Ryoni once, kept their chats, notes, schedules and access, and say so in a line you can dismiss. Each one signs in with its own account. [little-coder](https://github.com/itayinbarr/little-coder) is for small models on your own computer, which you list in `~/.config/little-coder/models.json`. Goals run on Ryoni, with limits on turns, tokens, cost and time.
 
-**OMP accounts** · If you use OMP, open **Settings → OMP accounts** and choose **Connect Ollama Cloud** to save a key in the active OMP profile, or **Browse providers** to choose another service. Ryoni checks that OMP can read the saved credential. If setup is interrupted, reopen this page and refresh providers. For environment-based access, set `OLLAMA_CLOUD_API_KEY` for the Ryoni engine. The Ollama CLI variable `OLLAMA_API_KEY` alone does not enable Ollama Cloud in OMP.
+**OMP accounts** · OMP is optional. Turn it off in **Settings → All harnesses** and its Accounts, Settings and Memory pages leave Settings; Ryoni never starts it. If you use OMP, open **Settings → OMP accounts** and choose **Connect Ollama Cloud** to save a key in the active OMP profile, or **Browse providers** to choose another service. Ryoni checks that OMP can read the saved credential. If setup is interrupted, reopen this page and refresh providers. For environment-based access, set `OLLAMA_CLOUD_API_KEY` for the Ryoni engine. The Ollama CLI variable `OLLAMA_API_KEY` alone does not enable Ollama Cloud in OMP.
 
 **Built-in Ryoni** · Open **Settings → Providers**. Save an OpenAI, Anthropic, Google, OpenRouter, Mistral or DeepSeek API key, or choose **Local server** and enter an OpenAI-compatible base URL and one text model ID. The server must be on the same computer as the engine. For an SSH workspace, that means the SSH host.
 
