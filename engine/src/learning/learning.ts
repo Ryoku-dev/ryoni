@@ -124,7 +124,7 @@ async function next() {
   if (running || closed) return;
   for (const [key, job] of queue) {
     const provider = state.chats[key]?.model?.provider;
-    if (!job.now && early || busy.some(row => row.key === key || !job.now && provider && row.provider === provider)) continue;
+    if (!job.now && early || busy.some(row => row.key === key || !job.now && provider && (row.provider ?? state.chats[row.key]?.model?.provider) === provider)) continue;
     queue.delete(key);
     await review(key, job);
     break;
