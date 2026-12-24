@@ -475,6 +475,33 @@ test("a journal line needs a finished tool call, carries the date and reaches Co
   assert.doesNotMatch(memoryContext(other), /export button/);
 });
 
+test("a finished goal, a commit or a release writes one line in the work journal by itself", async () => {
+  const day = new Date().toLocaleDateString("en-CA"), at = homedir(), git = (command: string, output = "", failed = false): [string, Record<string, unknown>, string, boolean] => ["bash", { command }, output, failed];
+  const { turn, writer, key } = await chat(), lines = () => readNotes("journal", project).split("\n").filter(Boolean);
+  await turn("Fix the total", { tools: [git("npm test"), git('git add -A && git commit -m "Round the total up"', "[main 1a2b3c4] Round the total up\n 1 file changed")] });
+  assert.deepEqual(lines(), [`- ${day}: Round the total up`]);
+  await turn("What did you change?");
+  await turn("Try to commit", { tools: [git('git commit -m "Nothing here"', "nothing to commit", true)] });
+  await turn("Which tags are there?", { tools: [git("git tag --list 'v1.*'", "v1.0.0"), git("git tag -d v0.9.0")] });
+  assert.equal(lines().length, 1, "only what was finished");
+  await turn("Release 1.2.0", { tools: [git("git commit -qm 'Set the version to 1.2.0'"), git("git tag -a v1.2.0 -m 'Version 1.2.0' && git push --tags"), git("gh release create v1.2.0 --notes-file notes.md")] });
+  assert.equal(lines()[0], `- ${day}: Released v1.2.0: Set the version to 1.2.0`);
+  await turn("Commit it", { tools: [git("git commit -qF- <<'EOF'\nx\nEOF"), git(`git commit -q -m "$(cat <<'EOF'\nShow the sum in euro\n\nLonger text.\nEOF\n)"`)] });
+  assert.equal(lines()[0], `- ${day}: Show the sum in euro`);
+  heard(key, "Build the export. Do not stop before the tests pass.", "local");
+  await writer.message({ role: "user", content: "Build the export. Do not stop before the tests pass.", timestamp: Date.now() });
+  await writer.append("custom", { customType: "ryoni-goal-done", data: { objective: "Build the export. Do not stop before the tests pass.", evidence: "All tests pass.", rounds: 2 } });
+  await settled(key);
+  await settled(key);
+  assert.equal(lines()[0], `- ${day}: Goal done: Build the export.`);
+  assert.equal(lines().length, 4, "once each");
+  await turn("Save the key", { tools: [git('git commit -m "Use password: hunter2-Alpha"', "[main 1a2b3c5] Use password: hunter2-Alpha")] });
+  assert.equal(lines().length, 4);
+  const home = await chat({ cwd: at });
+  await home.turn("Commit my notes", { tools: [git('git commit -m "Add notes"', "[main 1a2b3c6] Add notes")] });
+  assert.equal(lines().length, 4, "Chat has no journal");
+});
+
 test("Chat and Code never see each other's notes", async () => {
   await review({ memory: [add("chat", "Trip to Lisbon is planned for May", "trip to Lisbon in May"), add("project", "Uses Lisbon time in May", "trip to Lisbon in May")], skills: [] }, { cwd: homedir() }, [["We plan a trip to Lisbon in May"]]);
   await review({ memory: [add("project", "Prices are stored in cents", "store prices in cents"), add("chat", "Prices are stored in cents", "store prices in cents")], skills: [] }, undefined, [["Always store prices in cents"]]);

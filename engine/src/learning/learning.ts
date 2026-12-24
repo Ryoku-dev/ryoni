@@ -14,6 +14,7 @@ import { projectNotes, readNotes, saveNotes } from "../shared-memory";
 import { applyOps, shelf, shelfInput } from "./apply";
 import { counts, digest, turnsOf, typedIn, typedPart, unread, type Turn } from "./digest";
 import { askedToRemember, hasSecret, sameNote, toRemember } from "./ground";
+import { finishedWork, writeWork } from "./journal";
 import { changeLine, linesOf, readPlace, undoLine, undoneLines, type Place, type Source } from "./notes";
 import { askModel, type Choice } from "./review";
 import { archiveUnused, learnedSkills, skillAction, skillsFor, undoSkill, type SkillAt } from "./skills";
@@ -26,7 +27,7 @@ export interface LearningHost {
   busy(): Promise<{ key: string; provider?: string }[]>;
   skillFolders(): Promise<string[]>;
 }
-interface Subject { source: Source; choice?: Choice; places: Place[]; scopes: Omit<SkillAt, "name">[]; turns: Turn[]; failed: boolean }
+interface Subject { source: Source; choice?: Choice; places: Place[]; scopes: Omit<SkillAt, "name">[]; turns: Turn[]; failed: boolean; /** What was finished since the owner's last message. */ work?: string }
 interface Waiting { now?: boolean; turns?: Turn[] }
 
 /** Tests shorten these and answer for the model. */
@@ -67,7 +68,7 @@ async function subject(key: string, typed?: string): Promise<Subject | undefined
   const messages = composeTranscript(branch.slice(-3000).flatMap((item, index) => transcriptEntry(item, id, index) ?? []), 1500);
   const chat = isChatChat({ local: entry.cwd === homedir(), harness: "ryoni" }), cwd = entry.cwd;
   return { source: chat ? { chatId: id } : { chatId: id, cwd }, choice: row?.model ?? own.model, turns: turnsOf(plus(messages, typed), typedIn(row)).filter(turn => turn.at >= (state.since ?? 0)), failed: last?.stopReason === "error" || last?.stopReason === "aborted",
-    places: chat ? [{ store: "you" }, { store: "chat" }] : [{ store: "you" }, { store: "project", cwd }, { store: "journal", cwd }],
+    work: chat ? undefined : finishedWork(branch), places: chat ? [{ store: "you" }, { store: "chat" }] : [{ store: "you" }, { store: "project", cwd }, { store: "journal", cwd }],
     scopes: chat ? [{ scope: "chat" }] : [{ scope: "project", cwd }, { scope: "code" }] };
 }
 
@@ -117,6 +118,8 @@ export async function settled(key: string, model?: Choice) {
   if (choice) row.model = { provider: choice.provider, id: choice.id };
   const now = await subject(key);
   if (now) await keepOwed(key, now);
+  const journal = now?.places.find(place => place.store === "journal");
+  if (now?.work && journal) await writeWork(now.work, journal, now.source).catch(() => undefined);
   if (!now || now.failed || state.chats[key] !== row) return;
   const next = due(key, now);
   row.idleAt = next.messages >= pace.idleMessages ? Date.now() + pace.idle : undefined;
