@@ -511,16 +511,15 @@ test("an owner message in a goal comes first, and the goal goes on after it", as
   await waitFor(() => chat.harness.told.length);
   chat.work();
   await chat.client.request("follow_up", { message: "Use tabs, please" });
-  chat.harness.events.end({});
-  await waitFor(() => chat.harness.told.length === 2);
-  assert.match(chat.harness.told[1], /comes first[\s\S]*<objective>\nPort the tool\n<\/objective>[\s\S]*Use tabs, please$/);
-  chat.work(); await chat.end();
+  assert.equal(chat.harness.told[1], "steer: Use tabs, please");
+  chat.harness.say("With tabs."); chat.work(); await chat.end();
   assert.equal((await chat.goal())?.status, "active");
   assert.match(await chat.next(), /still open/);
   await chat.end();
   // Between two rounds there is no turn to steer. The message starts one instead of being refused.
   await chat.client.request("steer", { message: "And a README" });
   await waitFor(() => /And a README$/.test(chat.harness.told.at(-1)!));
+  assert.match(chat.harness.told.at(-1)!, /comes first[\s\S]*<objective>\nPort the tool\n<\/objective>[\s\S]*And a README$/);
   // A chat set to a second goal while it answers does not let the old answer finish the new goal.
   await chat.client.request("goal", { op: "create", objective: "Second goal" });
   chat.work();
@@ -691,6 +690,33 @@ test("a message that meets a limit waits and goes on by itself, and Stop ends th
   chat.harness.events.end({ error: "429 Too Many Requests" });
   await unknown;
   await chat.client.close();
+});
+
+test("a message during a goal goes into the running round, and the goal is not done before it is read", async () => {
+  const chat = await goalChat("goal-steer"), turn = chat.start("Convert the prices with 5000");
+  await waitFor(() => chat.harness.told.length);
+  chat.harness.say("Converting."); chat.work();
+  await chat.client.request("follow_up", { message: "Use 6000" });
+  assert.equal(chat.harness.told[1], "steer: Use 6000", "it does not wait for the end of the goal");
+  const early = await chat.tool({ action: "complete", evidence: "Converted with 5000." });
+  assert.match(JSON.stringify(early.content), /owner just sent a message/);
+  assert.equal((await chat.goal())?.status, "active");
+  chat.harness.say("Now with 6000."); chat.work();
+  assert.match(JSON.stringify((await chat.tool({ action: "complete", evidence: "Converted with 6000." })).content), /goal is done/);
+  await chat.end();
+  await turn;
+  assert.equal(await chat.goal(), undefined);
+  assert.equal(chat.harness.told.length, 2);
+  await chat.client.close();
+
+  const later = await goalChat("goal-after-answer"), answer = later.client.turn("What is a hash?");
+  await waitFor(() => later.harness.told.length);
+  await later.client.request("goal", { op: "create", objective: "Hash the files" });
+  await later.client.request("follow_up", { message: "Hash the files" });
+  assert.equal(later.harness.told.length, 1, "a goal started during an answer still begins after it");
+  later.harness.events.end({});
+  await waitFor(() => later.harness.told.length === 2);
+  await later.end(); await answer; await later.client.close();
 });
 
 test("a call to end a goal that is over gets an answer, not a missing tool", async () => {

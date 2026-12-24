@@ -90,7 +90,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     options.goal && { ...options.goal, save: goal => options.goal!.save(goal, chat.id) });
   const toolServer = await offerTools({
     tools: () => goals.active || goalKnown ? [...offered, goalTool] : offered,
-    call: (tool, input, signal) => tool === goalTool.name ? Promise.resolve(goals.call(input)) : new Promise(resolve => {
+    call: (tool, input, signal) => tool === goalTool.name ? Promise.resolve(goals.call(input, queued().length + followUp.length > 0)) : new Promise(resolve => {
       const id = randomUUID();
       calls.set(id, result => { calls.delete(id); resolve(result); });
       signal.addEventListener("abort", () => { if (calls.delete(id)) { emit({ type: "host_tool_cancel", id: randomUUID(), targetId: id }); resolve({ content: [], isError: true }); } }, { once: true });
@@ -553,6 +553,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     steer: data => steer(String(data.message)),
     follow_up: data => {
       const said = String(data.message);
+      // A goal has no "after this turn" the owner could mean: it goes on until it is done, so the round that runs reads it.
+      if (streaming && goals.active && goals.value!.round) return steer(said);
       if (streaming) { followUp.push(said); queue(); } else restart(said);
       return {};
     },

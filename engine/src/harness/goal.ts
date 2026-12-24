@@ -110,7 +110,8 @@ export function goalRunner(name: string, changed: () => void, store?: Omit<GoalS
       over += 1;
       return over === 1 ? "wrap-up" : over === 6 ? "stop" : undefined;
     },
-    call(input: Record<string, unknown>): ToolResult {
+    /** `unread` is true while a message of the owner waits, which may change what "done" means. */
+    call(input: Record<string, unknown>, unread = false): ToolResult {
       const say = (value: string, isError = false) => ({ content: text(value), isError });
       if (!goal || !active()) return say("No goal is active in this chat, so there is nothing to end. Go on with the owner's message.");
       if (!goal.round) return say("This goal starts after your current answer. Finish that answer first.", true);
@@ -121,6 +122,7 @@ export function goalRunner(name: string, changed: () => void, store?: Omit<GoalS
         return say("The goal now waits for the owner. End your turn with one or two sentences that say what you need.");
       }
       if (input.action !== "complete") return say("Use action \"complete\" or \"blocked\".", true);
+      if (unread) return say("Not yet: the owner just sent a message, and you read it next. Do what it says, then check the requirements again.");
       if (!evidence) return say("Give the evidence: each requirement and how you checked it.", true);
       if (!calls && !sent) {
         sent = true;
