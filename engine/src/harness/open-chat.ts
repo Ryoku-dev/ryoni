@@ -8,6 +8,7 @@ import type { ProjectChatAccess } from "../../../desktop/src/model";
 import { ompSessionRoots, type Entry } from "../chat/saved-chats";
 import { openChatClient } from "./chat-client";
 import { chatHarness, chatWorkdir, createRyoniChat, rememberNative } from "./chat-state";
+import { learnedFolders } from "../learning/skills";
 import { noProjectRules } from "./ryoni/prompt";
 import { harnessAdapter, harnessModels, readyModels, ryoniOpensWith } from "./registry";
 import type { OmpChatModel } from "../../../desktop/src/chat/chat-api";
@@ -40,7 +41,8 @@ export async function openHarnessChat(entry: Entry, access: ProjectChatAccess | 
     // A chat without a name is listed by its first message.
     chat: { ...entry, title: entry.title === untitled ? undefined : entry.title }, model: own?.model ?? await firstModel(id), effort: own?.effort, access, workdir,
     instructions: instructions + rules + where,
-    skills: await skillFolders(), models: () => harnessModels(id), native: own?.native?.[id],
+    skills: [...await skillFolders(), ...id === "ryoni" ? learnedFolders(entry.cwd === homedir() ? [{ scope: "chat" }] : [{ scope: "project", cwd: entry.cwd }, { scope: "code" }]) : []],
+    models: () => harnessModels(id), native: own?.native?.[id],
     remember: (native, chatId) => { void rememberNative(entry.id, chatId, id, native); },
   });
 }

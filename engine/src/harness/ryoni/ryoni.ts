@@ -1,5 +1,5 @@
 import { mkdir } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { ChatImageBlock } from "../../chat-images";
@@ -15,6 +15,7 @@ import { rewriteShell, rtkEnabled } from "./tooling";
 import { createPace, repeatKey, repeatsOnce } from "./pace";
 import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext } from "./context";
+import { builtInSkills, isLearnedFolder, learnedList, skillUsed } from "../../learning/skills";
 import { asksToBuild, buildNudge, codingRules, imageResearch, instructions, loadTool, skillTool, today } from "./prompt";
 import { poolAvoid, poolForceClear } from "./pool";
 import { createSubagents } from "./subagents";
@@ -81,9 +82,12 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // A form-filling browser needs the approval path, so only a chat with the full tools gets one.
   const obscura = full ? obscuraBinary() : undefined;
   const small = model.contextWindow <= 32768;
-  const builtInSkills = join(dirname(process.argv[1]), "..", "skills-native");
-  const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full ? [...options.skills, builtInSkills] : [] });
-  const catalog = small ? { ...skills, skills: skills.skills.map(skill => ({ ...skill, disableModelInvocation: true })) } : skills;
+  // The first folder with a name wins, so a learned skill can never stand in for the owner's or a built-in one.
+  const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full
+    ? [...options.skills.filter(path => !isLearnedFolder(path)), builtInSkills, ...options.skills.filter(isLearnedFolder)] : [] });
+  const learned = skills.skills.filter(skill => isLearnedFolder(skill.filePath));
+  // Learned skills get one short line each instead of the SDK's longer entry, and the skill tool reads them.
+  const catalog = { ...skills, skills: skills.skills.map(skill => small || learned.includes(skill) ? { ...skill, disableModelInvocation: true } : skill) };
   const host = owner?.tools() ?? [];
   const panelTool = "ryoni_browser";
   const hasPanel = host.some(tool => tool.name === panelTool);
@@ -131,6 +135,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     getAgentsFiles: () => ({ agentsFiles }),
     getSystemPrompt: () => system(),
     getAppendSystemPrompt: () => options.persona ? [] : [small ? projectNotes(options.instructions, model.contextWindow) : options.instructions,
+      ...(small || !learned.length ? [] : [learnedList(learned)]),
       ...new Set(host.flatMap(tool => tool.instructions ?? []))],
     getSystemPromptSource: () => undefined, getAppendSystemPromptSources: () => [],
     extendResources() {}, async reload() {},
@@ -171,7 +176,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const subagents = full && !options.persona ? createSubagents({ cwd, resources, modelRuntime, model, thinkingLevel, events,
     prowl: customTools.find(tool => tool.name === "ryoni_prowl") }) : undefined;
   if (full) {
-    if (small) customTools.push(skillTool(skills.skills));
+    if (small || learned.length) customTools.push(skillTool(small ? skills.skills : learned));
     if (subagents) customTools.push(subagents.tool);
     customTools.push(...repeatsOnce([sdk.createReadToolDefinition(cwd) as ToolDefinition,
       sdk.createBashToolDefinition(cwd, { exposeSessionEnvironment: false,
@@ -225,7 +230,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     // The host tools reach this machine even when the harness builtins are off, so they ask
     // whenever the chat is not full access. That is where OMP would run with always-ask.
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");
-    if ((full || hostTool) && options.access !== "full" && !ryoku?.studio.reads.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner"].includes(name)) {
+    if ((full || hostTool) && options.access !== "full" && !ryoku?.studio.reads.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner", "ryoni_memory", "ryoni_remember", "ryoni_recall"].includes(name)) {
       const { command, path, ...rest } = record(args);
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
       const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });
@@ -315,6 +320,8 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
     if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
     pages.named(ownerText);
+    const named = /^\s*\/skill:([\w-]+)/.exec(message)?.[1];
+    if (named) skillUsed(learned.find(skill => skill.name === named)?.filePath ?? "");
     watch.reset();
     pace.turn();
     earlier.clear();

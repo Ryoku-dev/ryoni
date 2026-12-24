@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Skill, ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { skillUsed } from "../../learning/skills";
 import { record, text } from "../adapter";
 
 /** The local calendar day, which is the one the owner's question means. */
@@ -49,6 +50,7 @@ export function skillTool(skills: Skill[]): ToolDefinition {
     async execute(_id, input) {
       const { name, query } = record(input);
       const match = available.find(skill => skill.name === name);
+      if (match) skillUsed(match.filePath);
       if (match) return { content: text(match.filePath + "\n" + await readFile(match.filePath, "utf8")), details: {} };
       const term = typeof query === "string" ? query.toLowerCase() : "";
       const found = available.filter(s => (s.name + " " + s.description).toLowerCase().includes(term));

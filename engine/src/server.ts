@@ -30,7 +30,8 @@ async function touchedByChat(path: string) {
   return files;
 }
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
-import { harnessOf, harnessOff, sweepChatWorkdirs } from "./harness/chat-state";
+import { chatHarness, harnessOf, harnessOff, sweepChatWorkdirs } from "./harness/chat-state";
+import { skillFolders } from "./harness/open-chat";
 import { opencodePort } from "./harness/opencode/opencode";
 import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
@@ -45,7 +46,7 @@ import { handleBotFiles, readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
-import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, trackOmpFinished, watchOmpChat } from "./chat/session";
+import { activeChatPid, recoverOmpChats, dropChatSession, exposeOmpConversationTools, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, trackOmpCompacted, trackOmpFinished, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
 import { chatTrashBusy, deletedChats, purgeStoredChat, refuseDeletingChat, showTrashFiles, trackChatTrash, waitForChatTrash } from "./chat/chat-trash";
 import { deleteChatBatch, recoverChatTrash, restoreChatBatch, trashError } from "./chat/trash-requests";
@@ -55,7 +56,9 @@ import { projectArtwork } from "./projects/artwork";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
 import { OmpError, ompOffMessage } from "./harness/omp/client";
 import { harnesses, harnessRequest } from "./harness/registry";
-import { memoryContext, memoryTool, saveNotes, sharedNotes } from "./shared-memory";
+import { botKey, chatKey, compacted, forgetChats, forgetGoneBots, heard, learnedByThread, learningRequest, newTopic, ownerSaved, saidIn, settled, startLearning } from "./learning/learning";
+import { botRecallTool, memoryTool, recallTool } from "./learning/tools";
+import { memoryContext, saveNotes, sharedNotes } from "./shared-memory";
 import { handleOmpSettings } from "./harness/omp/settings/settings";
 import { ompLibrary } from "./harness/omp/library/library";
 import { sourceControl } from "./source-control";
@@ -151,7 +154,7 @@ if (engineChatAlerts) {
 
 function result(fields: Partial<EngineResponse> = {}): EngineResponse {
   const { revision, workspace } = store.read();
-  return { revision, workspace, engineChatAlerts, active: Array.from(active), conversationApprovals: pendingConversationApprovals(), startNotice: startNotice(), ...fields };
+  return { revision, workspace, engineChatAlerts, active: Array.from(active), conversationApprovals: pendingConversationApprovals(), startNotice: startNotice(), botLearned: learnedByThread(), ...fields };
 }
 
 async function writeNativeDraft(chatId: string, text: string, refuseOverwrite = false, expected?: string) {
@@ -189,7 +192,11 @@ trackOmpAttention(id => {
   alerts.send({ kind: "omp", id }, "attention");
   void wakeThread(id, true).catch(error => console.error(error));
 });
-trackOmpFinished(id => alerts.send({ kind: "omp", id }, "finished"));
+trackOmpFinished(id => {
+  alerts.send({ kind: "omp", id }, "finished");
+  void settled(chatKey(id)).catch(() => undefined);
+});
+trackOmpCompacted(id => compacted(chatKey(id)));
 
 async function organizeThread(request: Extract<OmpChatRequest, { op: "omp-chat-organize" }>) {
   const { chatId, action, until } = request;
@@ -279,6 +286,7 @@ async function handleTrash(request: LocalChatRequest) {
     return approvals.some(item => item.origin.kind === "project" && item.origin.id === id) ? { ...activity, attention: true } : activity;
   }, dropChatSession);
   const ompDeleted = ompDeleteResults.flatMap(row => "chat" in row ? [row.chat] : []);
+  forgetChats(ompDeleteResults.filter(row => row.status === "deleted" || row.status === "hidden").map(row => row.id));
   return result({ ompDeleteResults, ompDeleted });
 }
 
@@ -376,6 +384,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
   const initial = store.read();
   const live = startBotLive(origin.id);
   let answered = false;
+  let learnFrom: { provider: string; id: string } | undefined;
   // The owner handed this over, so the bot works with the same tools and questions as in its own chat.
   const ownerChat = direct && !work;
   const handed = !!work?.task.flow && !work.inbound && !work.timed;
@@ -416,7 +425,8 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
       const tools = work && !handed ? (ownTools.length ? () => ownTools : undefined) : (cwd: string) => [
         ...(watch ? [githubOpenTool(watch, data => { githubItems = data; })] : []),
         showTool(() => ({ ...turnOrigin, cwd })),
-        ...(ownerChat && usesBotMemory(bot, "chat") ? [botMemoryTool(bot, turnOrigin, () => store.read().workspace.bots.find(row => row.id === bot.id))] : []),
+        ...(ownerChat && usesBotMemory(bot, "chat") ? [botMemoryTool(bot, turnOrigin, () => store.read().workspace.bots.find(row => row.id === bot.id), () => saidIn(botKey(bot.id, origin.id)))] : []),
+        ...(ownerChat && !manager ? [botRecallTool(bot.id, origin.id, () => store.read().workspace.threads)] : []),
         ...(secrets ? [secretTool(() => turnOrigin)] : []),
         ...(pause ? [questionTool(text => { question ??= text; pause.abort(); })] : botAutomationTools(store, assignmentOrigin, manager ? id => workers.add(id) : undefined, flows.tick)),
         ...(direct && !handed ? [taskTool(store, flows, assignmentOrigin)] : []),
@@ -443,6 +453,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     // A routine that reached its bot mid-turn skips with a note; the owner's own turn still fails.
     const skipped = busySkip(work?.timed, error);
     answered = !!reply && !question;
+    if (answered && ownerChat && reply?.harness === "ryoni") learnFrom = reply.model;
     const activity = live.completedActivity();
     // We received the question before interrupting the model. Other unfinished tools stay interrupted.
     if (question && !live.signal.aborted) {
@@ -492,6 +503,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     live.finish();
     if (handed) flows.ended(work.task.id);
     // A stopped or failed reply holds the queue, so nothing is sent into the same problem or past a change of mind.
+    if (learnFrom && !live.signal.aborted) void settled(botKey(bot.id, origin.id), learnFrom).catch(() => undefined);
     if (answered && !live.signal.aborted) void sendQueued(origin.id).catch(() => console.error("A queued bot message could not be sent."));
   });
   return result({ threadId: origin.id, messageId });
@@ -579,6 +591,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
     if (!reserved) return result({ threadId: setup.thread.id, draftThread: setup.thread });
     const linked = focus ? taskContext(store.read().workspace, ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id })) : undefined;
     const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true, ryoku: !!await desktop() })].filter(Boolean).join("\n\n") || undefined;
+    if (focus) heard(botKey(setup.bot.id, setup.thread.id), text);
     return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
   } catch (error) {
     if (reserved) active.delete(reserved);
@@ -601,11 +614,12 @@ async function ryokuGuides() {
   return guides ? guides + "\n" : "";
 }
 exposeOmpConversationTools(async (cwd, harness) => harness === "ryoni"
-  ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${ryoniHarnessContext}`
+  ? `${ryoniContext}\n${memoryContext(cwd, cwd === homedir())}\n${secretContext}\n${ryoniHarnessContext}`
   : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${await ryokuGuides()}${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoku }, ownerPrompt, turn, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
-  memoryTool(() => getChat().cwd),
+  memoryTool(getChat),
+  ...(getChat().harness === "ryoni" ? [recallTool(getChat)] : []),
   ...botAutomationTools(store, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()), ownerText: ownerPrompt() }), undefined, flows.tick),
   teamTool(store, localOrigin(getChat())),
   taskTool(store, flows, () => ({ ...localOrigin(getChat()), ownerQuestion: openingChoice(ownerPrompt()), ownerText: ownerPrompt() })),
@@ -714,6 +728,12 @@ const ompOnlyOps = new Set(["omp-settings", "omp-setting-set", "omp-setting-rese
   "omp-auth-key", "omp-auth-provider-add", "omp-auth-import", "omp-auth-accounts", "omp-auth-remove"]);
 const ompLibraryOps = new Set(["omp-library", "omp-note", "omp-save-note", "omp-library-setting", "omp-skill-access", "omp-skill-detail", "omp-skill-save",
   "omp-skill-change", "omp-skill-restore", "omp-skill-search", "omp-skill-registry-action"]);
+/** Only the owner's window reaches this. A message an agent sends to a chat goes through chatRequest and is never learned from. */
+async function ownerTyped(request: HarnessChatRequest) {
+  if (request.op === "omp-send" || request.op === "omp-chat-queue" && "text" in request && request.action !== "remove") {
+    heard(chatKey(request.chatId), request.text as string, chatHarness(request.chatId)?.model?.provider);
+  } else if (request.op === "omp-chat-action" && request.action === "clear") await newTopic(chatKey(request.chatId)).catch(() => undefined);
+}
 
 async function handle(request: EngineRequest & { vaultOwner?: string }): Promise<EngineResponse> {
   if (handingOff && request?.op !== "get") throw new OmpError("The background service is starting. Try again in a moment.");
@@ -987,7 +1007,9 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-chat-delete": case "omp-chat-restore": case "omp-chat-trash": case "omp-chat-purge": case "omp-chat-show-trash": return trashChats(request);
     case "omp-chats": case "omp-chat-activity": case "omp-chat": case "omp-connect": case "omp-disconnect": case "omp-send": case "omp-cancel":
     case "omp-model-picker": case "omp-chat-model": case "omp-chat-thinking": case "omp-dialog-answer": case "omp-dialog-link":
-    case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents": return nativeChat(request);
+    case "omp-chat-new": case "omp-chat-action": case "omp-chat-question": case "omp-chat-goal": case "omp-chat-queue": case "omp-chat-export": case "omp-chat-subagents":
+      await ownerTyped(request);
+      return nativeChat(request);
     case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
     case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-import": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
     case "harnesses": case "harness-catalog": case "harness-fetch-models": case "acp-agents": case "acp-add": case "acp-remove": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install":
@@ -999,7 +1021,13 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result(reply);
     }
     case "shared-memory": return result({ sharedMemory: sharedNotes() });
-    case "shared-memory-save": return result({ sharedMemory: await saveNotes(request.cwd, request.text) });
+    case "shared-memory-save": {
+      const sharedMemory = await saveNotes(request.cwd, request.text);
+      ownerSaved(request.cwd && request.cwd !== homedir() ? `project:${request.cwd}` : "you", request.text);
+      return result({ sharedMemory });
+    }
+    case "learning-state": case "learning-set": case "learning-undo": case "learning-now": case "learning-notes": case "learning-notes-save": case "learning-skill-read":
+    case "learning-skill-save": case "learning-skill-archive": case "learning-skill-restore": case "learning-skill-delete": return result(await learningRequest(request));
     case "omp-settings": case "omp-setting-set": case "omp-setting-reset":
     case "omp-specialized-settings": case "omp-role-set": case "omp-setting-credential": case "omp-tiny-model-download":
       return result({ ompSettings: await handleOmpSettings(request) });
@@ -1146,6 +1174,16 @@ if (ryoku) await store.write(({ workspace }) => ({ workspace: ryoku.withDoctor(w
 if (ryoku) await store.write(async ({ workspace }) => ({ workspace: await ryoku.refreshDoctor(workspace), result: undefined }));
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); void sweepChatWorkdirs(); });
+const stopLearning = startLearning({
+  bots: () => store.read().workspace,
+  skillFolders,
+  busy: async () => {
+    const { threads } = store.read().workspace;
+    const chats = Object.entries(await ompChatActivity()).filter(([, row]) => row.working).map(([id]) => ({ key: chatKey(id), provider: chatHarness(id)?.model?.provider }));
+    return [...chats, ...threads.filter(thread => active.has(thread.id)).map(thread => ({ key: botKey(thread.botId, thread.id) }))];
+  },
+});
+store.onChange(forgetGoneBots);
 watchBotClients(id => store.read().workspace.threads.some(thread => thread.id === id));
 
 let stopping = false;
@@ -1153,6 +1191,7 @@ async function shutdown(code = 0) {
   if (stopping) return;
   stopping = handingOff = true;
   clearInterval(timer);
+  stopLearning();
   alerts.close();
   await waitForChatTrash();
   clearSecretFiles();
