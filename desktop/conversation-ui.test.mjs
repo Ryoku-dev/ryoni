@@ -1449,8 +1449,8 @@ async function check(capture) {
     await read(() => { window.disconnected = false; });
     await click('[aria-label="Close settings"]');
     await until(() => !document.querySelector(".settings-modal-popup"));
-    await click('[aria-label^="Model:"]');
-    await find('.harness-rail [aria-label="Ryoni"][aria-pressed="true"]');
+    await click('[aria-label^="Model for Ryoni:"]');
+    await until(() => !document.querySelector(".harness-rail"));
     await until(() => document.querySelector(".omp-model-options")?.textContent.includes("Ryoni Auto"));
     await until(() => document.activeElement?.getAttribute("aria-label") === "Search models");
     web.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
