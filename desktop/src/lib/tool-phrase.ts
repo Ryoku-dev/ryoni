@@ -77,6 +77,21 @@ export function commandPhrase(live: boolean, command?: string, state?: OmpActivi
   return command ? (live ? "Running" : "Ran") : toolPhrase("bash", undefined, live);
 }
 
+const commandKinds: [RegExp, string][] = [
+  [/^(?:find|fd|ls|tree|grep|rg|locate|du)$/, "Looking through files"],
+  [/^(?:cat|head|tail|less|wc|sed|awk|jq|diff)$/, "Reading files"],
+  [/^(?:git|gh)$/, "Working with Git"], [/^(?:curl|wget)$/, "Getting something from the web"],
+  [/^(?:mkdir|cp|mv|rm|touch|ln|tar|zip|unzip)$/, "Organising files"],
+];
+
+/** A running command in words, for a card the owner glances at. The command itself stays in the conversation. */
+export function commandWords(command = "") {
+  const run = command.replace(/^\s*(?:cd\s+[^;&|]+(?:&&|;)\s*|\w+=\S*\s+|(?:sudo|timeout\s+\S+|env)\s+)*/, "");
+  if (/^(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|npx\s+(?:vitest|jest)|pytest|(?:cargo|go)\s+test|node\s+--test)/.test(run)) return "Running the tests";
+  const program = run.split(/\s/, 1)[0].split("/").pop() ?? "";
+  return commandKinds.find(([names]) => names.test(program))?.[1] ?? toolPhrase("bash");
+}
+
 /** A command that ran and gave an exit code says so quietly; red is only for a tool that could not run. */
 export function commandExit(name: string, state: OmpActivityState, exit?: number) {
   return name === "bash" && exit !== undefined && exit !== 0 && state !== "running" && state !== "cancelled" ? `exit ${exit}` : "";

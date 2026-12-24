@@ -1,4 +1,4 @@
-import { toolPhrase } from "../../desktop/src/lib/tool-phrase";
+import { commandWords, stepPath, toolPhrase } from "../../desktop/src/lib/tool-phrase";
 import type { OmpChatDetail, OmpLiveState } from "../../desktop/src/chat/chat-api";
 import { applyOmpEvent } from "./chat/events";
 import { OmpError, type OmpFrame } from "./harness/omp/client";
@@ -23,7 +23,9 @@ export function botLiveStep(id: string) {
   if (!detail) return;
   const tools = detail.streamActivity?.filter(row => row.kind !== "reasoning") ?? [];
   const last = tools.findLast(row => row.state === "running") ?? tools.at(-1);
-  return { step: last ? [toolPhrase(last.name, last.visual), last.summary].filter(Boolean).join(" · ") : detail.status, text: detail.stream?.trim().slice(-220) || undefined,
+  const step = last?.name === "bash" ? commandWords(last.summary)
+    : last ? [toolPhrase(last.name, last.visual), stepPath(last.name, last.summary)].filter(Boolean).join(" · ") : detail.status;
+  return { step, text: detail.stream?.trim().slice(-220) || undefined,
     startedAt: detail.startedAt, tools: tools.length };
 }
 
