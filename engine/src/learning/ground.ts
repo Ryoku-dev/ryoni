@@ -132,13 +132,14 @@ export function sentencesOf(message: string): Said[] {
     pasted ||= readsText.test(raw);
     if (raw.includes(cut) || raw.includes("•") || control.test(raw) || hasSecret(raw) || /[a-z][\w+.-]*:\/\/|\bwww\./i.test(raw) || reported.test(raw)) continue;
     if (personal.test(raw) && !asked.test(raw)) continue;
-    let text = own, request = !ask && (question.test(raw) || once.test(raw) || task.test(own) && !standing.test(own) || takeBack.test(raw));
+    const job = task.test(own) && !standing.test(own) || takeBack.test(raw);
+    let text = own, request = !ask && (question.test(raw) || once.test(raw) || job);
     if (asksBack.test(raw)) {
       if (!last || question.test(last.raw)) continue;
       found.pop();
       text = /^\S+(?:\s\S+)??\s+(?:that|this|it)[.!\s]*$/i.test(raw.replace(/^(?:please|also|and|so|ok|okay)[,\s]+/i, "")) ? last.text : `${last.raw} ${raw.replace(/[.!\s]+$/, "")}`;
       request = false;
-    } else if (pointsBack.test(raw) && !takeBack.test(raw)) {
+    } else if (pointsBack.test(raw) && !job) {
       if (!last || question.test(last.raw)) continue;
       found.pop();
       text = `${last.raw.replace(lead, "")} ${own}`;
