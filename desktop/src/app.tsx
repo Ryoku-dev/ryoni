@@ -602,7 +602,7 @@ export function App() {
   };
   const openBotFile = (botId: string, path: string) => { setCompactHome(false); setFile({ botId, path }); };
   const home = bot && (
-    <BotHome key={bot.id} bot={bot} inherited={workspace.preferences.sharedModel} call={call} threads={workspace.threads} openThread={openBotThread} openChats={() => openBotChat(bot)} view={activity} runs={runs} togglePause={() => pauseBot(bot)} dismissMoved={() => updateBot(bot.id, dismissedMove(bot))} tasks={tasks} routines={routines}
+    <BotHome key={bot.id} bot={bot} inherited={workspace.preferences.sharedModel} call={call} threads={workspace.threads} openThread={openBotThread} openChats={() => openBotChat(bot)} view={activity} runs={runs} togglePause={() => pauseBot(bot)} tasks={tasks} routines={routines}
       workspaceConnectors={() => setEditor({ type: "settings", section: "connectors" })}
       timer={timer} timerPending={timerPending} changeTimer={active => void changeTimer(bot.id, active)}
       addAutomation={() => { setCompactHome(false); addRoutine(); }}
