@@ -423,6 +423,10 @@ test("a bot learns from its owner's chat, never from an agent or a routine", asy
   assert.match((await readBotDocuments(bot))["MEMORY.md"], /Send reports on Monday morning/);
   assert.equal(learning.learnedByThread()![thread.id].length, 1);
   assert.match(String(await botRecallTool(bot.id, "elsewhere", () => [thread, { ...thread, id: "x", botId: "someone", title: "Secret plans" }]).run({ query: "reports monday" }, AbortSignal.timeout(1000))), /bot\/worker:1\/bot:thread/);
+  const { botSystemPrompt } = await import("./src/bot-prompt"), documents = await readBotDocuments(bot);
+  await saveNotes(undefined, "- Speaks Portuguese at home");
+  assert.match(botSystemPrompt(bot, documents, "chat"), /Speaks Portuguese/);
+  for (const [mode, direct, owner] of [["chat", true, false], ["automation", false, false], ["connector", false, false]] as const) assert.doesNotMatch(botSystemPrompt(bot, documents, mode, direct, owner), /Speaks Portuguese/);
   await idle();
   workspace.bots = []; workspace.threads = [];
   learning.forgetGoneBots();

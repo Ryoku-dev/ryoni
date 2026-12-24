@@ -1156,6 +1156,28 @@ test("personal skills override Ryoni defaults in both the full catalog and a sma
   assert.equal(await readFile(guide, "utf8"), body);
 });
 
+test("a learned skill costs one short line, opens on demand and never replaces another skill", async t => {
+  const { learnSkill, learnedFolders, learnedSkills } = await import("./src/learning/skills");
+  const place = { scope: "project" as const, cwd: root }, body = "1. Run the marker check first.\n2. Then tag it.";
+  await learnSkill({ ...place, name: "tag-release" }, { description: "Use when tagging a release", body }, {}, []);
+  await learnSkill({ ...place, name: "wayfinder" }, { description: "A learned one with a taken name", body: "1. Never seen.\n2. Never." }, {}, []).catch(() => undefined);
+  const [folder] = learnedFolders([place]);
+  for (const window of [65536, 8192]) {
+    const { model, requests } = await localModel(t, [{ name: "skill", args: { name: "tag-release" } }, "answer"], window);
+    const client = await openChatClient(harnessAdapter("ryoni"), { model, skills: [folder], instructions: "Brief.",
+      chat: { id: "learned" + window, cwd: root, path: join(root, "learned" + window + ".jsonl") }, models: () => [model], remember() {} });
+    try {
+      await client.prompt("Tag the release.");
+      const [first, second] = requests.map(request => JSON.stringify(request.messages));
+      assert.equal(first.includes("- tag-release: Use when tagging a release"), window > 32768, "a small window has the skill tool and no list");
+      assert.ok(!first.includes("marker check") && !first.includes("A learned one with a taken name"));
+      assert.match(second, /Run the marker check first/);
+      assert.equal(first.split("tag-release").length - 1, window > 32768 ? 1 : 0, "it is not in the long catalog too");
+    } finally { await client.close(); }
+  }
+  assert.equal(learnedSkills().find(skill => skill.name === "tag-release")?.uses, 2);
+});
+
 test("the first look at Settings › Models already has OpenCode's providers", async () => {
   const { catalog } = await import("./src/harness/ryoni/providers");
   (await import("./src/harness/ryoni/catalog")).forgetModelsDev();
