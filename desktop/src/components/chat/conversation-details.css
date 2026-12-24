@@ -120,7 +120,7 @@
 .omp-detail-todo[data-status=completed] > svg { color: var(--signal); }
 /* Keep the left text edge fixed where the floating card meets the reading column. */
 @container (min-width: 780px) {
-  .omp-conversation:has(+ .omp-conversation-details) :is(.reading-thread, .composer-footer) {
+  .omp-conversation:has(+ .omp-conversation-details) :is(.reading-thread, .composer-footer, .omp-active-dialog) {
     padding-inline-end: max(24px, calc(324px - (100cqw - 784px) / 2));
   }
 }

@@ -2652,3 +2652,11 @@ test("a goal in a Ryoni chat runs in that chat until it is done", { timeout: 60_
     assert.equal(chat.requests.length, 4);
   });
 });
+
+test("a turn that starts by itself takes down the error of the turn before it", async () => {
+  const { applyOmpEvent } = await import("./src/chat/events");
+  const detail = { error: "Ryoni reached its usage limit." } as Parameters<typeof applyOmpEvent>[0];
+  applyOmpEvent(detail, { type: "agent_start" }, () => {});
+  assert.equal(detail.error, undefined);
+  assert.equal(detail.busy, true);
+});
