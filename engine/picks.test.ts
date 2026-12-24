@@ -84,7 +84,7 @@ test("the tool copy says what the user will actually see", async () => {
     "the gate is useless if the model writes its own link");
 });
 
-test("a pick keeps its price, rating, badge and the picture its page gave", async () => {
+test("a pick keeps its price, badge and the picture its page gave, and no rating of the model's own", async () => {
   const result = await run({ title: "  Mechanical\nkeyboards under $100 ", items: [
     pick({ price: "74.504", currency: "usd", rating: 4.44, badge: "  Best value " }),
     pick({ name: "Royal Kludge RK84", url: "https://93.184.216.35/board", price: 0, currency: "USDD", rating: 6 }),
@@ -94,7 +94,7 @@ test("a pick keeps its price, rating, badge and the picture its page gave", asyn
   const [first, second] = shown(result).picks;
   const { image, priceSource, readAt, ...facts } = first;
   assert.deepEqual(facts, { name: "Keychron C2 Pro", url: "https://93.184.216.34/board",
-    why: "Hot swappable and wireless under the budget.", product: true, price: 74.5, currency: "USD", rating: 4.4, badge: "Best value" });
+    why: "Hot swappable and wireless under the budget.", product: true, price: 74.5, currency: "USD", badge: "Best value" });
   assert.equal(priceSource, "93.184.216.34");
   assert.match(String(readAt), /^\d{4}-\d{2}-\d{2}T/u, "and says when the page was read");
   assert.match(image!.id, /^[a-f0-9]{64}$/u);
@@ -103,8 +103,25 @@ test("a pick keeps its price, rating, badge and the picture its page gave", asyn
   assert.deepEqual({ ...second, image: undefined }, { name: "Royal Kludge RK84", url: "https://93.184.216.35/board",
     why: "Hot swappable and wireless under the budget.", product: true, price: 74.5, currency: "USD", priceSource: "93.184.216.35",
     readAt: second.readAt, image: undefined },
-    "a price of zero, a four letter currency and a rating above five are dropped, and the page’s own price fills the gap");
+    "a price of zero and a four letter currency are dropped, and the page’s own price fills the gap");
   assert.ok(second.image && second.image.id !== image!.id, "different page pictures are not changed");
+});
+
+test("a card shows stars only when its own page gives them", async () => {
+  const rated = (stars: string) => `<html><head><script type="application/ld+json">{"@type":"Product","name":"Mixer","offers":{"@type":"Offer","price":"99","priceCurrency":"USD"},
+    "aggregateRating":{"@type":"AggregateRating","ratingValue":"${stars}","reviewCount":"12"}}</script></head><body></body></html>`;
+  const roundup = `<html><head><script type="application/ld+json">{"@graph":[{"@type":"Product","name":"Mixer","offers":{"@type":"Offer","price":"99"}},
+    {"@type":"Product","name":"Other mixer","aggregateRating":{"@type":"AggregateRating","ratingValue":"4.9"}}]}</script></head><body></body></html>`;
+  const request = async (url: URL) => url.pathname === "/rated" ? html(rated("4.2")) : url.pathname === "/roundup" ? html(roundup) : shop(url);
+  const pages = listed("https://93.184.216.34/rated", "https://93.184.216.35/board", "https://93.184.216.36/roundup");
+  const items = [pick({ name: "Mixer", url: "https://93.184.216.34/rated", rating: 4.9 }), pick({ url: "https://93.184.216.35/board", rating: 4.5 }),
+    pick({ name: "Mixer", url: "https://93.184.216.36/roundup", rating: 4.5 }), pick({ name: "Never read", url: "https://93.184.216.77/x", rating: 4.1 })];
+  const seen: ReadFacts = new Map(), tool = showPicksTool(request, seen, pages);
+  const stars = [4.2, undefined, undefined, undefined];
+  assert.deepEqual(shown(await run({ title: "Mixers", items }, tool)).picks.map(row => row.rating), stars,
+    "not for a page without one, a list of several products or a page nobody read");
+  assert.deepEqual(shown(await run({ title: "Mixers", items }, tool)).picks.map(row => row.rating), stars, "a page read before gives the same stars");
+  assert.doesNotMatch(JSON.stringify(tool.parameters), /"rating"/u, "the model is not asked for one");
 });
 
 test("a pick with no price takes the one its page lists", async () => {
@@ -178,7 +195,7 @@ test("a pick whose page the search never named may search only Bing by name", as
   assert.deepEqual(reads.map(at => [new URL(at).hostname, new URL(at).searchParams.get("q")]),
     [["www.bing.com", "Keychron C2 Pro"], ["www.bing.com", "Royal Kludge RK84"]], "no unlisted page is fetched");
   assert.deepEqual(shown(result).picks.map(row => [row.name, row.url, row.price, row.currency, row.rating, row.badge, row.image]),
-    [["Keychron C2 Pro", "https://93.184.216.34/board", 61, "USD", 4.3, "Best value", undefined],
+    [["Keychron C2 Pro", "https://93.184.216.34/board", 61, "USD", undefined, "Best value", undefined],
       ["Royal Kludge RK84", "https://93.184.216.99/board", 39, undefined, undefined, undefined, undefined]],
     "the card is built from the model's own fields, picture and all");
 });

@@ -124,7 +124,7 @@ async function cardFacts(request: PageRequest, href: string, stop: AbortSignal, 
     // Whatever this read found is what a pick card in this chat may use without fetching again.
     rememberRead(seen, href, { host, readAt: new Date().toISOString(), ...(facts.unavailable && { unavailable: true }), ...(facts.pageDate && { pageDate: facts.pageDate }), ...(image && { image }), ...(favicon && { favicon }),
       ...(facts.price !== undefined && { price: facts.price, ...(facts.currency && { currency: facts.currency }) }),
-      ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }) });
+      ...(facts.products !== undefined && { products: facts.products }), ...(facts.product && { product: facts.product }), ...(facts.rating !== undefined && { rating: facts.rating }) });
     return { url: found.url.href, html: found.html, title: titleOf(found.html), description: describe(found.html),
       ...(facts.site && { site: facts.site }), ...(facts.pageDate && { pageDate: facts.pageDate }), ...(facts.price !== undefined && { price: facts.price }),
       ...(facts.currency && { currency: facts.currency }), ...(image && { image }), ...(favicon && { favicon }) };
