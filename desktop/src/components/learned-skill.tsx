@@ -74,7 +74,7 @@ export function LearnedSkillDialog({ name, call, close, changed }: { name: strin
       <Button size="sm" variant="ghost-destructive" disabled={busy} onClick={() => { setError(""); setConfirm(true); }}>Delete</Button>
       {skill.archived ? <Button size="sm" disabled={busy} onClick={() => void act("restore")}>Restore</Button> : <>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act("archive")}>Archive</Button>
-        <Button size="sm" disabled={busy} onClick={() => edit({ description: skill.description, body: skill.body, base: skill.body })}>Edit</Button></>}
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => edit({ description: skill.description, body: skill.body, base: skill.body })}>Edit</Button></>}
     </>)}>
     <div className="learned-skill">
       {error && !confirm && <p role="alert">{error}</p>}

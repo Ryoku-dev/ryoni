@@ -1740,6 +1740,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
         </AgentContext.Provider></ShownContext>
       </main>
     </div>
+    {learned.dialog}
     {dialog && <Overlay open close={() => setDialog(undefined)} title={dialog === "history" ? "Conversation history" : dialog === "rename" ? "Rename conversation" : dialog === "clear" ? "Clear conversation context" : dialog === "copy" ? "Copy from chat" : "Chat shortcuts"}>
       {dialog === "rename" && <form className="omp-rename" onSubmit={event => { event.preventDefault(); void action("rename", name); }}>
         <input aria-label="Conversation name" value={name} onChange={event => setName(event.target.value)} maxLength={120} required autoFocus />
@@ -1751,7 +1752,6 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
           <Button size="icon-xs" variant="ghost-muted" aria-label="Fork from this point" title="Fork from this point" onClick={() => void action("fork", entry.id)}><GitFork /></Button>
         </div>) : <p>{history ? "No conversation history yet." : "Reading the history…"}</p>}
       </div>}
-      {learned.dialog}
       {dialog === "copy" && <OmpCopyPanel messages={detail?.messages ?? []} copy={copyReply} />}
       {dialog === "clear" && <div className="omp-clear"><p>{harnessName} starts again without what was said so far. The conversation stays saved.</p>
         <Button size="sm" variant="destructive-outline" onClick={() => void action("clear")}>Clear context</Button></div>}

@@ -442,13 +442,13 @@ export function Conversation(props: Props) {
           {bot.id === controllerBotId ? <ControllerAnswer text={message.text} workerIds={message.workerIds} roster={props.roster}
             defaultModel={inheritedModel.model ? modelLabel(inheritedModel.model.provider, inheritedModel.model.id) : modelLabel(props.inherited.provider, props.inherited.model)}
             open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} />}
+          {learned.lines(message.id)}
           {message.text && <ReplyActions id={message.id} discuss={props.discuss} remember={remember} text={message.text} quote={appendToDraft}>
             {!message.preview && <Button size="icon-xs" variant="ghost-muted" aria-label="Bookmark reply" aria-pressed={!!message.bookmarked}
               title={message.bookmarked ? "Remove bookmark" : "Bookmark in bot library"} onClick={() => props.bookmark(message)}>
               <BookmarkSimpleIcon weight={message.bookmarked ? "fill" : "regular"} />
             </Button>}
           </ReplyActions>}
-          {learned.lines(message.id)}
           {task && <TaskCard task={task} open={() => props.onTask(task)} run={() => props.onRun(task)} schedule={() => props.onSchedule(task)} />}
         </div>
       </article>

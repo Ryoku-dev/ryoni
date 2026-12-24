@@ -1,4 +1,7 @@
 .learned-lines { display: grid; margin-block-start: 2px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+/* A bot's reply keeps its name and time on top, so its action row is empty until hover and goes last. */
+.learned-lines:has(+ .reply-meta) { margin-block-start: 6px; }
+.reading-thread > .bot-message:has(.learned-lines:last-child) + .user-message { margin-top: 0; }
 .learned-line { display: grid; grid-template-rows: 1fr; min-width: 0; }
 .learned-line > div { display: flex; align-items: center; gap: 2px 4px; min-width: 0; }
 .learned-line p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
@@ -22,3 +25,5 @@
 .learned-skill textarea { min-height: 38vh; resize: vertical; }
 .overlay-content:has(.learned-skill) { width: min(640px, calc(100vw - 24px)); max-width: none; }
 .overlay-content:has(.learned-skill) .overlay-footer > :first-child:not(:last-child) { margin-inline-end: auto; }
+.learned-skill .document-conflict { border: 1px solid var(--line); border-radius: var(--control-radius); }
+.learned-skill .document-conflict pre { font: inherit; }

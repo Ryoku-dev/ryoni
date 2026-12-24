@@ -11,6 +11,9 @@ const verbs = { add: "Remembered", replace: "Changed a note", remove: "Forgot", 
 export const learnedText = (item: LearnedItem) =>
   `${item.store === "journal" && item.action === "add" ? "Wrote in the work journal" : verbs[item.action]}: ${item.title}`;
 
+/** Under "Remembered 3 things" the word is already said. */
+const foldedText = (item: LearnedItem) => item.kind === "journal" && item.action === "add" ? `Work journal: ${item.title}` : item.action === "add" ? item.title : learnedText(item);
+
 /** What each answer taught, by the ID of the reply that ended its turn. */
 export function learnedByReply(items: LearnedItem[] = [], messages: Pick<OmpTranscriptMessage, "id" | "role" | "at" | "text">[] = []) {
   const turns: { at: number; reply?: string }[] = [];
@@ -27,8 +30,8 @@ export function learnedByReply(items: LearnedItem[] = [], messages: Pick<OmpTran
 }
 
 /** One change, with the button that takes it back. `gone` runs once "Undone" has faded. */
-export function LearnedLine({ item, call, undone, gone, open }: {
-  item: LearnedItem; call: EngineCall; undone: () => void; gone?: () => void; open?: () => void;
+export function LearnedLine({ item, folded, call, undone, gone, open }: {
+  folded?: boolean; item: LearnedItem; call: EngineCall; undone: () => void; gone?: () => void; open?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState("");
@@ -46,7 +49,7 @@ export function LearnedLine({ item, call, undone, gone, open }: {
     onAnimationEnd={event => { if (event.animationName === "learned-leave") gone?.(); }}>
     <div>
       <p aria-live="polite" title={item.undone ? undefined : item.kind === "skill" ? item.title : (item.after ?? item.before ?? item.title).replace(/^- /, "")}>
-        {item.undone ? "Undone" : learnedText(item)}</p>
+        {item.undone ? "Undone" : folded ? foldedText(item) : learnedText(item)}</p>
       {!item.undone && <>
         {open && <Button size="xs" variant="ghost-muted" aria-label={`View the skill ${item.title}`} onClick={open}>View</Button>}
         {(refused || failed) && <span role="alert">{refused || "Could not undo this. Try again."}</span>}
@@ -56,14 +59,14 @@ export function LearnedLine({ item, call, undone, gone, open }: {
   </div>;
 }
 
-function LearnedGroup({ items, line }: { items: LearnedItem[]; line: (item: LearnedItem) => ReactNode }) {
+function LearnedGroup({ items, line }: { items: LearnedItem[]; line: (item: LearnedItem, folded?: boolean) => ReactNode }) {
   const [open, setOpen] = useState(false);
   const left = items.filter(item => !item.undone);
   const adds = items.every(item => item.action === "add");
   return <>
     {!!left.length && <button type="button" className="learned-fold" aria-expanded={open} onClick={() => setOpen(!open)}>
       <CaretRightIcon size={10} />{adds ? "Remembered" : "Changed"} {left.length} {adds ? "thing" : "note"}{left.length === 1 ? "" : "s"}</button>}
-    {open && <div className="learned-more">{items.map(line)}</div>}
+    {open && <div className="learned-more">{items.map(item => line(item, adds))}</div>}
   </>;
 }
 
@@ -75,9 +78,9 @@ export function useLearnedLines({ items, messages, call }: { items?: LearnedItem
   const [taken, setTaken] = useState<LearnedItem[]>([]);
   const [faded, setFaded] = useState<string[]>([]);
   const [viewing, setViewing] = useState<string>();
-  const current = [...(items ?? []).filter(item => !taken.some(row => row.id === item.id)), ...taken].sort((left, right) => left.at - right.at);
+  const current = [...(items ?? []).filter(item => !taken.some(row => row.id === item.id)), ...taken].sort((left, right) => left.at - right.at || left.id.localeCompare(right.id));
   const byReply = learnedByReply(current, messages);
-  const line = (item: LearnedItem) => faded.includes(item.id) ? null : <LearnedLine key={item.id} item={item} call={call}
+  const line = (item: LearnedItem, folded = false) => faded.includes(item.id) ? null : <LearnedLine key={item.id} item={item} folded={folded} call={call}
     open={item.kind === "skill" ? () => setViewing(item.title) : undefined}
     undone={() => setTaken(rows => [...rows, { ...item, undone: true }])} gone={() => setFaded(ids => [...ids, item.id])} />;
   const lines = (reply: string) => {
@@ -85,8 +88,8 @@ export function useLearnedLines({ items, messages, call }: { items?: LearnedItem
     if (!learned) return null;
     const notes = learned.filter(item => item.kind !== "skill");
     return <div className="learned-lines">
-      {notes.length > 1 ? <LearnedGroup items={notes} line={line} /> : notes.map(line)}
-      {learned.filter(item => item.kind === "skill").map(line)}
+      {notes.length > 1 ? <LearnedGroup items={notes} line={line} /> : notes.map(item => line(item))}
+      {learned.filter(item => item.kind === "skill").map(item => line(item))}
     </div>;
   };
   const dialog = viewing && <LearnedSkillDialog name={viewing} call={call} close={() => setViewing(undefined)} />;

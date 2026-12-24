@@ -1,6 +1,7 @@
 // What Ryoni learned shows under the answer it came from: one line, or one fold for several.
 import "./sidebar-dom-stub";
 import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -44,6 +45,18 @@ test("several notes of one review fold, and a skill keeps its own line", () => {
   assert.match(page(two[0], { ...two[1], action: "remove" }), /Changed 2 notes/);
   assert.equal(learnedText(item({ action: "remove" })), "Forgot: Uses pnpm");
   assert.equal(learnedText(item({ kind: "journal", store: "journal" })), "Wrote in the work journal: Uses pnpm");
+});
+
+test("inside a fold of saved notes the line does not repeat the word", () => {
+  const html = (over = {}, folded = true) => renderToStaticMarkup(createElement(LearnedLine, { item: item(over), folded, call, undone() {} }));
+  assert.match(html(), />Uses pnpm</);
+  assert.match(html({ kind: "journal", store: "journal" }), />Work journal: Uses pnpm</);
+  assert.match(html({}, false), />Remembered: Uses pnpm</);
+});
+
+test("the View dialog is not tied to another dialog of the chat", () => {
+  const chats = readFileSync("src/components/chat/chats.tsx", "utf8");
+  assert.ok(chats.indexOf("{learned.dialog}") < chats.indexOf("{dialog && <Overlay open"), "inside it, View would open nothing");
 });
 
 test("an undone line says so and offers nothing more", () => {

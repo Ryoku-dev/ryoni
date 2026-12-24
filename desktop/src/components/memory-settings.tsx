@@ -50,7 +50,7 @@ export function NoteField({ id, label, title, text, hint, placeholder, limit = s
   // Closing Settings with Escape leaves no blur behind.
   useEffect(() => () => void latest.current(), []);
   return <div className="memory-note">
-    {title && <h3>{title}</h3>}
+    {title && <p className="memory-note-title">{title}</p>}
     {conflict && <div className="document-conflict" role="alert">
       <p>{changedMeanwhile} This is saved now, and yours is below.</p>
       <pre>{text || "(Empty)"}</pre>
@@ -142,7 +142,7 @@ export function MemorySettings({ call, project, projects = [], bots, openBot }: 
         <label className="field settings-row"><span>Learn from chats<small>Ryoni looks back after about ten messages, or once a chat has been quiet for ten minutes. What it saves shows under the answer, with Undo.</small></span>
           <Switch aria-label="Learn from chats" checked={learning?.on ?? false} disabled={!learning} onCheckedChange={on => void turn(on)} /></label>
         {learning?.on === false && <p className="memory-problem">Nothing new is saved. What is already here is still used.</p>}
-        {learning?.on && learning.lastError && <p className="memory-problem" role="status">The last look back did not work, and Ryoni tries again later. {learning.lastError}</p>}
+        {learning?.on && learning.lastError && <p className="memory-problem" role="status">Ryoni could not learn from the last chat. {learning.lastError.includes("did not finish in time") ? "The model took too long." : learning.lastError}</p>}
       </div>
     </SettingsGroup>
     <h2 className="settings-subtitle">About you</h2>
@@ -171,9 +171,10 @@ export function MemorySettings({ call, project, projects = [], bots, openBot }: 
         {archived ? "Hide archived" : `Show archived (${put.length})`}</Button></div>}
     </SettingsGroup>
     {openBot && !!team.length && <><h2 className="settings-subtitle">Bots</h2>
+      <p className="memory-aside">Each bot keeps its own notes.</p>
       <SettingsGroup data-setting="bot-notes">
-        {team.map(bot => <div className="field settings-row" key={bot.id}><span>{bot.name}<small>{bot.memoryUse === "off" ? "Memory is off for this bot." : "Keeps its own notes."}</small></span>
-          <Button size="sm" variant="outline" aria-label={`Open the notes of ${bot.name}`} onClick={() => openBot(bot)}>Open notes</Button></div>)}
+        {team.map(bot => <div className="field settings-row" key={bot.id}><span>{bot.name}{bot.memoryUse === "off" && <small>Notes are off for this bot.</small>}</span>
+          <Button size="sm" variant="outline" aria-label={`Open the notes of ${bot.name}`} onClick={() => openBot(bot)}>Open</Button></div>)}
       </SettingsGroup></>}
     <h2 className="settings-subtitle">Recent changes</h2>
     <SettingsGroup data-setting="recent-learned">
