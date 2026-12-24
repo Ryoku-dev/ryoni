@@ -533,7 +533,27 @@ function ChatMedia({ src, alt }: { src?: string; alt?: string }) {
   return <AnswerMedia src={src} alt={alt} />;
 }
 
-export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink, sources }: { text: string;
+/** The files this turn wrote, by the name a reply calls them. */
+const madeFiles = (rows: readonly OmpActivity[]) => rows.flatMap(row =>
+  (row.name === "write" || row.name === "edit") && row.state === "complete" && row.resultFile?.includes(".") ? [row.resultFile] : []);
+
+type TextNode = { type: string; value?: string; url?: string; children?: TextNode[] };
+/** A reply that names a file it made links it, also when the model wrote the name plain or bold. */
+const linkMade = (files: readonly string[]) => () => (tree: TextNode) => {
+  const paths = new Map(files.map(file => [file.split("/").at(-1)!, file]));
+  const names = [...paths.keys()].sort((a, b) => b.length - a.length).map(name => name.replace(/[^\w\s]/g, "\\$&"));
+  const named = new RegExp(`(?<![\\w./-])(${names.join("|")})(?![\\w/-]|\\.\\w)`);
+  const walk = (node: TextNode) => {
+    if (node.type === "link") return;
+    node.children = node.children?.flatMap(child => {
+      if (child.type !== "text") { walk(child); return [child]; }
+      return child.value!.split(named).map((value, at) => at % 2 ? { type: "link", url: encodeURI(paths.get(value)!), children: [{ type: "text", value }] } : { type: "text", value });
+    });
+  };
+  walk(tree);
+};
+
+export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink, sources, made }: { text: string; made?: readonly string[];
   image?: Components["img"]; documentLink?: { resolve: (url: string) => string | undefined; open: (path: string) => void };
   /** The pages this turn read. A paragraph that names one of them gets a chip pointing at it. */
   sources?: readonly OmpSource[] }) {
@@ -566,7 +586,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
     },
   }) };
   return <div className="message-content omp-native-response">
-    <Markdown remarkPlugins={[[gfm, { singleTilde: false }]]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
+    <Markdown remarkPlugins={[[gfm, { singleTilde: false }], ...(made?.length ? [linkMade(made)] : [])]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
       urlTransform={(url, key) => {
         // A link to a page this turn never read or searched is plain text, even when the turn read nothing.
         // Dropped here, not by wrapping `a`: a new link type each render remounts the chips and loses their state.
@@ -636,6 +656,8 @@ function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }:
   const read = parts.flatMap(part => part.kind === "activity" ? [part.activity] : []);
   const seen = read.map(row => `${row.id}:${row.sources?.length ?? 0}:${row.picks?.length ?? 0}:${row.page ? 1 : 0}`).join("|");
   const sources = useMemo(() => citedSources(read), [seen]);
+  const files = madeFiles(read).join("\n");
+  const made = useMemo(() => files.split("\n").filter(Boolean), [files]);
   const ordered = live && reading.activity !== "expanded" ? foldLiveSteps(parts, thinking) : parts;
   let previousReasoning: string | undefined;
   return <>{ordered.map((part, index) => {
@@ -650,7 +672,7 @@ function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }:
       if (previousReasoning === part.text && !(thinking && index === ordered.length - 1)) return null;
       previousReasoning = part.text;
     }
-    if (part.kind === "text") return <OmpAnswerBody key={part.id} text={part.text} sources={sources} />;
+    if (part.kind === "text") return <OmpAnswerBody key={part.id} text={part.text} sources={sources} made={made} />;
     if (part.kind === "thinking") return <LiveReasoning key={part.id} text={part.text}
       thinking={thinking && index === ordered.length - 1} />;
     if (part.kind !== "activity" || ordered[index - 1]?.kind === "activity") return null;
@@ -666,7 +688,7 @@ function OrderedResponseBody({ ordered: parts, live, thinking = false, chatId }:
 
 export function OmpSavedResponse({ message, chatId }: { message: OmpTranscriptMessage; chatId: string }) {
   if (!message.sequence) return <><OmpActivityGroup items={message.activity} chatId={chatId} />
-    {message.text && <OmpAnswerBody text={message.text} sources={message.sources ?? savedSources(message.activity)} />}</>;
+    {message.text && <OmpAnswerBody text={message.text} sources={message.sources ?? savedSources(message.activity)} made={madeFiles(message.activity ?? [])} />}</>;
   const ordered = message.sequence.flatMap<Exclude<OmpOutputPart, { kind: "prompt" }>>((part, index) => {
     if (part.kind === "text") return [{ id: `${message.id}:text:${index}`, ...part }];
     const activity = message.activity?.find(row => row.id === part.id);
