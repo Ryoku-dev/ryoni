@@ -38,7 +38,7 @@ import { environmentStorageKey } from "../../ssh-environment-api";
 import { OmpProjectSetup } from "../projects/project-setup";
 import { chatMatchesProject, OmpProjectSidebar, visibleProjects } from "../projects/project-sidebar";
 import { OmpProjectMenu, type ProjectScope } from "../projects/project-menu";
-import { defaultAutoSettleDays, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity, type OmpThreadState } from "../../chat/thread-state";
+import { defaultAutoSettleDays, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity, type OmpThreadState, topicsToPutAway } from "../../chat/thread-state";
 import { Tooltip } from "../../ui/tooltip";
 import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpAnswerBody, OmpSavedResponse, WorkedFor, OutsideFold, StoppedTurn } from "./transcript";
 import { folderReplies, foldTurns, retryTurn } from "../../lib/turn-fold";
@@ -610,11 +610,10 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       settlingTopic.current = true;
       freshTopic.current = true;
       // Reading an earlier topic leaves the ongoing one at the top of the list, so both go: the start screen says they did.
-      // One that still works stays there, where its answer will show.
-      const seen = selectedId.current, ongoing = newestTopic()?.id;
-      const topics = [chats?.find(chat => chat.id === seen)?.id, ongoing !== seen && ongoing && !(seen && (threadActivity[ongoing]?.working || threadActivity[ongoing]?.attention)) ? ongoing : undefined];
+      const seen = selectedId.current;
+      const topics = topicsToPutAway([chats?.find(chat => chat.id === seen)?.id, newestTopic()?.id], busy ? { ...threadActivity, [seen]: { working: true } } : threadActivity);
       let settled = true;
-      for (const chatId of topics) if (chatId) settled &&= !!(await call({ op: "omp-chat-organize", chatId, action: "settle" }));
+      for (const chatId of topics) settled &&= !!(await call({ op: "omp-chat-organize", chatId, action: "settle" }));
       settlingTopic.current = false;
       if (!settled) {
         freshTopic.current = false;
@@ -632,7 +631,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     select("");
     requestAnimationFrame(() => input.current?.focus());
     return true;
-  }, [activeProject, call, chatTab, chats, freshDraft.edit, freshDraft.value, newestTopic, select, selected, threadActivity]);
+  }, [activeProject, busy, call, chatTab, chats, freshDraft.edit, freshDraft.value, newestTopic, select, selected, threadActivity]);
 
   // Chat opens on the conversation that is still going, so it continues across restarts.
   useEffect(() => {
@@ -1550,7 +1549,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               {current && <ChatUsageBadge usage={detail?.usage} />}
             </div>
             {current && <div className="omp-session-actions">
-              {chatTab && <Button size="sm" variant="ghost-muted" className="chat-new-topic" aria-keyshortcuts="Control+N" disabled={creating || busy} onClick={() => void openDraft()}><SquarePen />New topic</Button>}
+              {chatTab && <Button size="sm" variant="ghost-muted" className="chat-new-topic" aria-keyshortcuts="Control+N" disabled={creating} onClick={() => void openDraft()}><SquarePen />New topic</Button>}
               {!chatTab && !!chatChanges && <Button size="sm" variant="ghost-muted" className="chat-changes" aria-pressed={panel.state.open && panel.tab?.kind === "diff"}
                 aria-label={`Show changes in ${chatChanges.count} ${chatChanges.count === 1 ? "file" : "files"}`} title="Show changes" aria-keyshortcuts="Control+D" onClick={() => togglePanel("diff")}><GitDiffIcon /><DiffNumbers {...chatChanges} /></Button>}
               <Button id={detailsTriggerId} size="icon-sm" variant={detailsOpen && !panel.state.open ? "secondary" : "ghost-muted"} aria-label="Conversation details" title="Conversation details"
