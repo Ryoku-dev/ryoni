@@ -172,6 +172,8 @@ export function findSaid(note: string, messages: string[]) {
 }
 
 const change = /\b(?:actually|from now on|no longer|any ?more|instead|rather|changed|these days|ab jetzt|nicht mehr|ya no|a partir de ahora|désormais)\b/i;
+/** "Actually we also open on Sundays" adds to a line and corrects nothing. */
+export const saysChange = (said: Said) => change.test(said.raw) && !/\b(?:also|too|as well|auch|también|aussi)\b/i.test(said.raw);
 /** Whether a sentence takes a saved line back or gives it a new value. It has to repeat most of the line's own words. */
 export function takesBack(line: string, said: Said): "remove" | "replace" | undefined {
   const own = tokens(line.replace(/^- /, "")), there = new Set(tokens(said.raw)), hit = own.filter(word => there.has(word));

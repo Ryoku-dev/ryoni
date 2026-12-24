@@ -1,7 +1,7 @@
 import type { LearnedStore } from "../../../desktop/src/learning-api";
 import { OmpError } from "../harness/omp/client";
 import type { Digest } from "./digest";
-import { aboutOwner, sameNote, saysHere, takesBack, type Said } from "./ground";
+import { aboutOwner, sameNote, saysChange, saysHere, takesBack, type Said } from "./ground";
 import { requestFor, sameSteps, skillName, stepsIn, writeSkill } from "./procedure";
 import { changeLine, learnedLine, linesOf, placeLimit, plainLine, readPlace, skillUndone, wasUndone, type Place, type Source } from "./notes";
 import type { RawOps, ReviewInput } from "./review";
@@ -39,7 +39,10 @@ export function placeFor(text: string, places: Place[], store?: unknown): Place 
 export async function keepSaid(said: Said, place: Place, places: Place[], source: Source, since = 0): Promise<SavedItem | undefined> {
   if (wasUndone(said.text, since)) throw new OmpError("The user took this back. Save it again only when they ask for it.");
   for (const row of places) if (row.store !== "journal" && linesOf(await readPlace(row)).some(line => sameNote(plainLine(line), said.text))) return;
-  const now = await readPlace(place), own = linesOf(now).filter(line => learnedLine(place, line)).reduce((sum, line) => sum + line.length + 1, 0);
+  const now = await readPlace(place), learned = linesOf(now).filter(line => learnedLine(place, line)), own = learned.reduce((sum, line) => sum + line.length + 1, 0);
+  // Weak models save the new value and do not say which line it corrects, so both would stay.
+  const old = saysChange(said) ? learned.find(line => takesBack(line, said) === "replace") : undefined;
+  if (old) return changeLine(place, { action: "replace", old, text: said.text }, source);
   if (own + said.text.length > room[place.store] || now.length + said.text.length + 4 > placeLimit(place)) throw new OmpError(`${names[place.store]} is full. Remove what you no longer need in Settings, then Ryoni can save more.`);
   return changeLine(place, { action: "add", text: said.text }, source);
 }

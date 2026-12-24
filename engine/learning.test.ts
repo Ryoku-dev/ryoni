@@ -269,6 +269,19 @@ test("a model that repeats a listed sentence instead of its number has picked it
   assert.deepEqual(changed.dropped, ["no sentence has this number"]);
 });
 
+test("a correction replaces the learned line it corrects, also when the model does not say which", async () => {
+  await review(picks(["you", "Mondays"], ["you", "parking"]), undefined, [["we are closed on Mondays"], ["we have parking behind the shop"]]);
+  await review(picks(["you", "Tuesdays"]), undefined, [["Actually we are closed on Tuesdays"]]);
+  assert.equal(readNotes("you"), "- we are closed on Tuesdays\n- we have parking behind the shop");
+  await review(picks(["you", "holidays"]), undefined, [["we are closed on public holidays"]]);
+  assert.match(readNotes("you"), /Tuesdays[^]*holidays/, "without a word of change both stay");
+  await review(picks(["you", "Sundays"]), undefined, [["Actually we are also closed on Sundays"]]);
+  assert.match(readNotes("you"), /Tuesdays[^]*Sundays/, "a second day is not a correction");
+  await saveNotes(undefined, "- we open at nine sharp");
+  await review(picks(["you", "ten"]), undefined, [["Actually we open at ten sharp"]]);
+  assert.match(readNotes("you"), /nine sharp[^]*ten sharp/, "a line the owner wrote is never changed");
+});
+
 test("the owner's statements are on the list as they were typed", () => {
   for (const [said, ...notes] of [
     ["I write in British English", "I write in British English"], ["we're closed on mondays. can you make a menu?", "we're closed on mondays"],
