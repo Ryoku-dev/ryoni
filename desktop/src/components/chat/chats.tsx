@@ -1,6 +1,7 @@
 import { MessageTimeline } from "../message-timeline";
 import { chatMediaAccept, isChatMedia, SentChatImages, useChatImages } from "../chat-images";
 import { PromptActions, PromptText, ReplyActions } from "../prompt-actions";
+import { useLearnedLines } from "./learned-lines";
 import { ryoniChatLink, type RyoniLaunchTarget } from "../../chat-links-api";
 import { useExit } from "../../lib/use-exit";
 import { withBotActivity } from "../../lib/task-view";
@@ -1370,6 +1371,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     const forkIndex = origin?.createdAt === undefined ? -1 : messages.findIndex(message => message.at >= origin.createdAt!);
     return foldTurns(ompTimeline(messages, forkIndex, !!origin));
   }, [messages, origin]);
+  const learned = useLearnedLines({ items: detail?.learned, messages, call });
   const workdir = current?.workdir;
   // Only the reply that ends a turn which wrote inside this chat's folder offers the folder.
   const wroteHere = useMemo(() => folderReplies(turns, workdir ?? ""), [turns, workdir]);
@@ -1562,7 +1564,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                         aria-label="Open the chat folder" onClick={revealFolder}><FolderOpen /></Button>}
                       {message.model && <OutsideFold><span className="reply-model" title={isHarness(message.model.provider) ? harnessNames[message.model.provider] : providerName(message.model.provider)}>
                         {isHarness(message.model.provider) && <HarnessMark harness={message.model.provider} size={11} />}<RouteLabel provider={message.model.provider} id={message.model.id} /></span></OutsideFold>}
-                    </ReplyActions>}</div>
+                    </ReplyActions>}{learned.lines(message.id)}</div>
                 </article>;
               })}
               {queuedUser && <div className="user-message" aria-live="polite"><div className="user-bubble">
@@ -1749,6 +1751,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
           <Button size="icon-xs" variant="ghost-muted" aria-label="Fork from this point" title="Fork from this point" onClick={() => void action("fork", entry.id)}><GitFork /></Button>
         </div>) : <p>{history ? "No conversation history yet." : "Reading the history…"}</p>}
       </div>}
+      {learned.dialog}
       {dialog === "copy" && <OmpCopyPanel messages={detail?.messages ?? []} copy={copyReply} />}
       {dialog === "clear" && <div className="omp-clear"><p>{harnessName} starts again without what was said so far. The conversation stays saved.</p>
         <Button size="sm" variant="destructive-outline" onClick={() => void action("clear")}>Clear context</Button></div>}

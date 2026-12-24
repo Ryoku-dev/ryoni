@@ -1,0 +1,24 @@
+.learned-lines { display: grid; margin-block-start: 2px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+.learned-line { display: grid; grid-template-rows: 1fr; min-width: 0; }
+.learned-line > div { display: flex; align-items: center; gap: 2px 4px; min-width: 0; }
+.learned-line p { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 24px; }
+.learned-line [data-slot=button] { flex: none; }
+/* Why an Undo was refused takes the place of the button and may need a line of its own. */
+.learned-line[data-refused] > div { flex-wrap: wrap; column-gap: 8px; }
+.learned-line [role=alert] { color: var(--ink); overflow-wrap: anywhere; }
+.learned-line[data-undone] > div { overflow: hidden; }
+.learned-line[data-undone] { animation: learned-leave var(--layout-move) var(--layout-curve) 2.5s forwards; }
+@keyframes learned-leave { to { grid-template-rows: 0fr; opacity: 0; } }
+.learned-fold { display: flex; align-items: center; gap: 5px; width: fit-content; min-height: 24px; border-radius: var(--control-radius); }
+.learned-fold:hover { color: var(--ink); }
+.learned-fold svg { transition: rotate 120ms ease; }
+.learned-fold[aria-expanded=true] svg { rotate: 90deg; }
+.learned-fold + .learned-more { padding-inline-start: 15px; }
+
+.learned-skill-meta { color: var(--muted); font-size: 12px; }
+.learned-skill { display: grid; gap: 12px; font-size: 13px; }
+.learned-skill label { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+.learned-skill :is(input, textarea) { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--control-radius); background: transparent; color: var(--ink); font-size: 13px; line-height: 1.55; }
+.learned-skill textarea { min-height: 38vh; resize: vertical; }
+.overlay-content:has(.learned-skill) { width: min(640px, calc(100vw - 24px)); max-width: none; }
+.overlay-content:has(.learned-skill) .overlay-footer > :first-child:not(:last-child) { margin-inline-end: auto; }

@@ -9,6 +9,8 @@ import { runMark } from "../lib/bot-runs";
 import { githubWatchFor } from "../bot-connectors-api";
 import { GitHubWatch } from "./bot-connectors";
 import { PromptActions, PromptText, ReplyActions } from "./prompt-actions";
+import { useLearnedLines } from "./chat/learned-lines";
+import type { LearnedItem } from "../learning-api";
 import { isChatMedia, SentChatImages, useChatImages } from "./chat-images";
 import { ChatComposerInput, type ComposerInputHandle } from "./chat-composer-input";
 import { VoiceComposerControl, type VoiceSubmitHandle } from "./voice-composer-control";
@@ -76,6 +78,8 @@ interface Props {
   notice: (message: string) => void;
   inherited: ModelSelection;
   thread?: Thread;
+  /** What this thread taught the bot. */
+  learned?: LearnedItem[];
   threads: Thread[];
   openBotFile: (botId: string, path: string) => void;
   tasks: Task[];
@@ -174,6 +178,7 @@ export function Conversation(props: Props) {
   const currentThread = useRef("");
   const [atBottom, setAtBottom] = useState(true);
   const messages = thread?.messages;
+  const learned = useLearnedLines({ items: props.learned, messages, call: props.call });
   const assignment = thread && tasks.find(item => item.flow && item.threadId === thread.id);
   const watch = thread?.title === "Home Chat" && bot.id !== controllerBotId && githubWatchFor(bot.purpose);
   const last = messages?.at(-1);
@@ -443,6 +448,7 @@ export function Conversation(props: Props) {
               <BookmarkSimpleIcon weight={message.bookmarked ? "fill" : "regular"} />
             </Button>}
           </ReplyActions>}
+          {learned.lines(message.id)}
           {task && <TaskCard task={task} open={() => props.onTask(task)} run={() => props.onRun(task)} schedule={() => props.onSchedule(task)} />}
         </div>
       </article>
@@ -624,6 +630,7 @@ export function Conversation(props: Props) {
           messages={messages} live={live?.streamActivity} mini={mini} resizing={resizing}
           stopAgent={() => { void call({ op: "bot-cancel", threadId: thread.id }); }} />;
       }} />}
+    {learned.dialog}
     {memory && memory.thread === thread?.id && <RememberNote bot={bot} text={memory.text} call={call} close={() => setMemory(undefined)}
       saved={() => { setMemory(undefined); props.notice(`Saved to ${bot.name}’s memory`); }} />}
     </div></ShownContext>

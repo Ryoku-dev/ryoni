@@ -70,7 +70,7 @@ type Editor = BotEditor
   | { type: "choose-chat"; reply?: string; exclude?: string; sourceChat?: string; project?: string };
 
 export function App() {
-  const { workspace, live, setWorkspace, active, error, engineChatAlerts, conversationApprovals, startNotice, call } = useWorkspace();
+  const { workspace, live, setWorkspace, active, error, engineChatAlerts, conversationApprovals, startNotice, botLearned, call } = useWorkspace();
   const [approvedGuestView, setApprovedGuestView] = useState<ConversationApproval>();
   const host = useRyokuNative(workspace.preferences.ryoku, workspace.preferences.systemTheme ? "system" : workspace.theme);
   const [welcome, showIntro] = useState<"first" | "replay" | null>(() => showWelcome() ? "first" : null);
@@ -746,7 +746,7 @@ export function App() {
                 automate={profile => setEditor({ type: "bot", bot: profile, initialTab: "automations" })}
                 chat={openBotChat} openThread={openBotThread} askController={() => askController()} createWorker={createBot} openTask={openTask} />}
               {showingChat && bot && <Conversation bot={bot} onDockChange={setPanelDocked} inherited={workspace.preferences.sharedModel} thread={thread} tasks={workspace.tasks} taskLive={live} taskApprovals={conversationApprovals} target={target}
-                  threads={workspace.threads} openBotFile={openBotFile}
+                  learned={thread && botLearned?.[thread.id]} threads={workspace.threads} openBotFile={openBotFile}
                   roster={workspace.bots} openWorker={openBotChat} notice={setNotice} configureWorker={(profile, initialTab = "access") => setEditor({ type: "bot", bot: profile, initialTab })}
                   visualBrowser={workspace.preferences.visualBrowser} approvedGuestView={approvedGuestView}
                   busy={!!thread && active.includes(thread.id)} sending={!!thread && sending.includes(thread.id)}
