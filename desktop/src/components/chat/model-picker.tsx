@@ -228,7 +228,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
       {!forHarness && (rail.length > 1 || manage) && <div className="harness-rail" role="group" aria-label="Harness">
         {rail.map(id => <Tooltip key={id} side="left" label={harnessNames[id]} target={<button type="button" aria-label={harnessNames[id]}
           aria-pressed={id === harness} onClick={() => choose(id)}><HarnessMark harness={id} size={18} /></button>} />)}
-        {manage && <Tooltip side="left" label="Manage harnesses" target={<button type="button" className="harness-rail-manage" aria-label="Manage harnesses"
+        {manage && <Tooltip side="left" label="Manage agents" target={<button type="button" className="harness-rail-manage" aria-label="Manage agents"
           onClick={() => { setOpen(false); manage(); }}><GearSixIcon size={16} /></button>} />}
       </div>}
       <div className="omp-model-options">
@@ -325,7 +325,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
           <KeyRound /> Add or manage providers
         </Button>}
         {!ryoniProviders && manage && forHarness === "ryoni" && !shown?.models.length && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); manage(); }}>
-          <KeyRound /> Manage harnesses
+          <KeyRound /> Manage agents
         </Button>}
         {credentials && harness === "omp" && <Button size="sm" type="button" variant="ghost-muted" onClick={() => { setOpen(false); credentials(); }}>
         <KeyRound /> Add or manage providers

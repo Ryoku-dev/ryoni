@@ -1,5 +1,6 @@
 // Run with npm run test:settings. Node only: this pins the index the search box promises from.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { emberLine, hidesColorMode, searchPages, settingsPages, type SettingsMachine } from "./src/lib/settings-pages";
 
@@ -30,6 +31,15 @@ test("search lands on the row it names and ranks the page that owns the word fir
   assert.deepEqual(row("keys folder"), { id: "general", row: "keys-folder", label: "Keys folder" }, "its own row, not the model keys row beside it");
   assert.equal(searchPages(pages(), "spend").groups[0].id, "usage", "Spend is a row on Usage, so Usage leads the Models page that only mentions it");
   assert.ok(hit("shortcut").length, "a shortcut finds the page that sets it");
+});
+
+test("Memory answers for what Ryoni learned, and every row it promises is on the page", () => {
+  assert.deepEqual(row("self learning"), { id: "memory", row: "learn-chats", label: "Learn from chats" });
+  assert.equal(row("work journal")?.row, "project-notes");
+  assert.equal(row("about me")?.row, "about-you");
+  assert.ok(hit("shared notes").some(item => item.id === "memory" && !item.row), "the page's old name still finds it");
+  const source = readFileSync("src/components/memory-settings.tsx", "utf8");
+  for (const [key] of pages().find(page => page.id === "memory")!.rows!) assert.match(source, new RegExp(`data-setting="${key}"`));
 });
 
 test("a nav heading never repeats the item under it", () => {

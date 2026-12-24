@@ -331,6 +331,7 @@ test("a finished procedure becomes a skill in its own scope, and Undo takes it b
   const undone = await learning.learningRequest({ op: "learning-undo", id: state.items[1].id });
   assert.equal(undone.learningError, undefined);
   assert.equal((await skillAction("read", { name: "release-shop", scope: "project", cwd: project }))!.body, steps);
+  assert.match((await learning.learningRequest({ op: "learning-skill-save", name: "release-shop", scope: "project", cwd: project, body: "Mine.", expected: "Older steps" })).learningError!, /changed while you were editing/);
   await learning.learningRequest({ op: "learning-skill-save", name: "release-shop", scope: "project", cwd: project, body: `${steps}\nMine.` });
   assert.equal(learnedSkills()[0].edited, true);
   const refused = await review({ memory: [], skills: [{ ...skill, body: `${steps}\n3. More.` }] }, undefined, released);
@@ -392,6 +393,21 @@ test("undo puts a line back where it was, and refuses once the text changed", as
   await saveNotes(undefined, "- Mine one\n- Answers with metric units, mostly");
   assert.match((await learning.learningRequest({ op: "learning-undo", id: state.items.at(-1)!.id })).learningError!, /edited since/);
   assert.equal(readNotes("you"), "- Mine one\n- Answers with metric units, mostly");
+});
+
+test("a save over text that changed meanwhile is refused and keeps the newer text", async () => {
+  await saveNotes(undefined, "- Mine one");
+  const seen = readNotes("you");
+  await review({ memory: [add("you", "Answers with metric units only", "metric units only")], skills: [] }, undefined, [["metric units only in answers"]]);
+  await assert.rejects(saveNotes(undefined, "- Mine one, longer", undefined, seen), /changed while you were editing/);
+  assert.match(readNotes("you"), /metric units/);
+  await saveNotes(undefined, "- Mine one, longer", undefined, readNotes("you"));
+  assert.equal(readNotes("you"), "- Mine one, longer");
+  const journal = { op: "learning-notes-save", store: "journal", cwd: "/srv/shop" } as const;
+  assert.equal((await learning.learningRequest({ ...journal, text: "- First", expected: "" })).learningError, undefined);
+  assert.match((await learning.learningRequest({ ...journal, text: "- Second", expected: "" })).learningError!, /changed while you were editing/);
+  assert.equal(readNotes("journal", "/srv/shop"), "- First");
+  await saveNotes("/srv/shop", "", "journal");
 });
 
 test("the agent's own save needs the owner's words, and forgetting an owner's line needs them too", async () => {

@@ -114,8 +114,8 @@ const accessWords: Record<Permission | "default", string> = {
   default: "Its access follows your Ryoni settings.",
 };
 const examples = {
-  ryoku: ["What look is my desktop using?", "Where can I change my keyboard shortcuts?", "How can you help me with a project?"],
-  other: ["What can you do on this computer?", "Help me write a short email.", "How can you help me with a project?"],
+  ryoku: ["What look is my desktop using?", "Where can I change my keyboard shortcuts?", "Help me write a short email."],
+  other: ["What can you do on this computer?", "Help me write a short email.", "Plan a week of dinners."],
 };
 
 /** The welcome says only what is true now: free models when the pool has one answering, the chat's real access. */
@@ -168,11 +168,12 @@ export function HarnessMenu({ harness, harnesses, choose, manage, disabled, open
         </Menu.Item>;
         return <>
           {builtIn.map(row => item(row, builtInLabel))}
+          {!!installed.length && <Menu.Separator />}
           {!!installed.length && <Menu.Group aria-label={installedLabel}><Menu.Label>{installedLabel}</Menu.Label>{installed.map(row => item(row))}</Menu.Group>}
         </>;
       })()}
       <Menu.Separator />
-      <Menu.Item onSelect={manage}><GearSixIcon />Manage harnesses</Menu.Item>
+      <Menu.Item onSelect={manage}><GearSixIcon />Manage agents</Menu.Item>
     </Menu.Content></Menu.Portal>
   </Menu.Root>;
 }

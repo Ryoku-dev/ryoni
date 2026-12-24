@@ -34,12 +34,6 @@
 .ryoni-connections .choice-select { min-height: 34px; }
 .ryoni-connections > .harness-actions { min-height: 34px; }
 .ryoni-connections > p { flex-basis: 100%; overflow-wrap: anywhere; }
-.shared-notes { display: grid; gap: 10px; }
-.shared-notes-scope { display: flex; flex-wrap: wrap; gap: 3px; }
-.shared-notes textarea { display: block; width: 100%; min-height: 132px; padding: 12px 15px; resize: vertical; background: transparent; color: var(--ink); font-size: 13px; line-height: 1.55; outline: 0; }
-.shared-notes [data-slot=settings-group]:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
-.shared-notes-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; padding: 5px 8px 5px 15px; color: var(--muted); font-size: 11px; }
-.shared-notes-foot > span:last-child { display: flex; gap: 4px; }
 @media (max-width: 560px) {
   .harness-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .harness-facts { display: block; margin-inline-start: 0; }

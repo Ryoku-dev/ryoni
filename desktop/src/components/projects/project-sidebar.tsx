@@ -230,6 +230,14 @@ export function OmpProjectSidebar({ kind = "code", chats, drafts, registered, hi
     else setCustomError("Could not snooze this chat.");
   }
 
+  const settled = <ThreadShelf key={`${scope}-settled`} name={chatTab ? "Earlier topics" : "Settled"} total={groups.settled.length} forceOpen={!!term} defaultOpen={chatTab}
+    end={!!groups.settled.length && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
+      onClick={() => removeChats(groups.settled, () => search.current ?? undefined)}>{groups.settled.some(chatIsRyoniOwn) ? "Delete" : "Remove"} {chatTab ? "earlier topics" : "settled chats"}…</Button>}>
+    {list("settled", term ? groups.settled : groups.settled.slice(0, settledLimit))}
+    {!term && groups.settled.length > settledLimit && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
+      onClick={() => setSettledLimit(value => value + settledPageSize)}>Show more {chatTab ? "earlier topics" : "settled chats"}</Button>}
+  </ThreadShelf>;
+
   return <>
     {open && <button className="nav-scrim" aria-label="Close chat list" onClick={close} />}
     <aside className="sidebar execution-sidebar" data-expanded={open || undefined} data-kind={kind} aria-label={chatTab ? "Chat topics" : "Chats and bots"}>
@@ -248,18 +256,14 @@ export function OmpProjectSidebar({ kind = "code", chats, drafts, registered, hi
             {list("active", groups.active)}
           </section>}
           <ThreadShelf key={`${scope}-snoozed`} name="Snoozed" total={groups.snoozed.length} forceOpen={!!term}>{list("snoozed", groups.snoozed)}</ThreadShelf>
+          {/* Chat is one conversation, so what came before it follows right under it. */}
+          {chatTab && settled}
           {!sorted.length && <p className="sidebar-empty">{loading ? "Finding chats…" : term ? "No matching chats." : chatTab ? "Your conversation starts when you send a message." : "No chats yet."}</p>}
           {!!elsewhere && <Button size="xs" variant="ghost-muted" className="omp-thread-more" onClick={() => chooseScope(undefined)}>
             {elsewhere} {elsewhere === 1 ? "chat" : "chats"} in other projects</Button>}
         </section>
         <div className="omp-sidebar-dock">
-          <ThreadShelf key={`${scope}-settled`} name={chatTab ? "Earlier topics" : "Settled"} total={groups.settled.length} forceOpen={!!term} defaultOpen={chatTab}
-            end={!!groups.settled.length && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
-              onClick={() => removeChats(groups.settled, () => search.current ?? undefined)}>{groups.settled.some(chatIsRyoniOwn) ? "Delete" : "Remove"} {chatTab ? "earlier topics" : "settled chats"}…</Button>}>
-            {list("settled", term ? groups.settled : groups.settled.slice(0, settledLimit))}
-            {!term && groups.settled.length > settledLimit && <Button size="xs" variant="ghost-muted" className="omp-thread-more"
-              onClick={() => setSettledLimit(value => value + settledPageSize)}>Show more settled chats</Button>}
-          </ThreadShelf>
+          {!chatTab && settled}
           {children}
           {footer}
         </div>

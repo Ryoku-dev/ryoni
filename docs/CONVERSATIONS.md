@@ -46,7 +46,11 @@ Follow the task in the original chat. Open it for details, answer a question or 
 
 Try “Please remember that I like a one-line summary before the details.” In a direct conversation a bot with the memory tool can propose a note. Edit the suggestion and select **Save note**, or skip it. You can also use **Save to bot memory** on a message or selected passage yourself.
 
-Each bot has a separate `MEMORY.md` in its workspace on the engine host. Renaming keeps notes. Duplicating starts with empty memory. A proposed note can contain up to 600 characters. The memory document holds 12,000 characters. **Bot home → Memory** lets you inspect, edit or clear it. Shared notes in **Settings → Memory** have a wider audience.
+Each bot has a separate `MEMORY.md` in its workspace on the engine host. Renaming keeps notes. Duplicating starts with empty memory. A proposed note can contain up to 600 characters. The memory document holds 12,000 characters. **Bot home → Memory** lets you inspect, edit or clear it. Notes in **Settings → Memory** have a wider audience.
+
+### What Ryoni learns by itself
+
+Ryoni looks back at a chat after about ten messages, or once it has been quiet for ten minutes. It keeps lasting facts, decisions, finished work and the steps of a task that worked out. Each change shows as one line under the answer it came from, with **Undo**. **Settings → Memory** holds everything it saved: notes about you, notes and a work journal for each project, the skills it wrote and the recent changes. You can edit all of it, and turn off **Learn from chats** there.
 
 | Include notes in prompts | Where Ryoni adds this bot’s notes |
 | --- | --- |

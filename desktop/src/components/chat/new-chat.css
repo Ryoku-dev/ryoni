@@ -32,15 +32,13 @@
   display: block; padding: 5px 9px; color: var(--muted); font-size: 12px;
 }
 .new-chat-harness-menu .omp-thread-menu-arrow { color: var(--signal); }
-.new-chat-context, .new-chat-branch, .new-chat-starters { display: flex; align-items: center; }
+.new-chat-context, .new-chat-starters { display: flex; align-items: center; }
 .new-chat-context { min-height: 36px; padding-block-start: 7px; gap: 4px; color: var(--muted); font-size: 12px; }
 .new-chat-context .omp-project-scope-button { min-width: 0; max-width: 44%; }
-.new-chat-project, .new-chat-branch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.new-chat-branch { gap: 5px; }
-.new-chat-branch svg, .new-chat-context .omp-project-mark { flex: none; }
+.new-chat-project { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.new-chat-context .omp-project-mark { flex: none; }
 .new-chat-starters { margin-inline-start: auto; gap: 3px; }
 @container composer (max-width: 640px) {
-  .new-chat-branch { display: none; }
   .new-chat-context { flex-wrap: wrap; }
   .omp-conversation[data-welcome] .composer-tools { flex-wrap: wrap; gap: 2px; }
   .omp-conversation[data-welcome] .omp-model-trigger { min-width: 76px; max-width: min(210px, 52cqw); }

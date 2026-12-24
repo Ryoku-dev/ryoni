@@ -16,7 +16,8 @@ export function WorkspaceModal({ label, close, children, onKeyDown, beforeClose 
   return (
     <Dialog.Root open={open} disablePointerDismissal onOpenChange={(next, details) => {
       if (next) return;
-      if (details.reason === "escape-key" && details.event.repeat) return details.cancel();
+      // A dialog on top already used this key press.
+      if (details.reason === "escape-key" && (details.event.repeat || details.event.defaultPrevented)) return details.cancel();
       if (beforeClose && !beforeClose()) return details.cancel();
       setOpen(false);
     }} onOpenChangeComplete={next => { if (!next) close(); }}>

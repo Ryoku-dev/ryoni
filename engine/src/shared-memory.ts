@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join } from "node:path";
 import { homedir } from "node:os";
-import { sharedMemoryLimit, type SharedNotes } from "../../desktop/src/shared-memory-api";
+import { changedMeanwhile, sharedMemoryLimit, type SharedNotes } from "../../desktop/src/shared-memory-api";
 import { OmpError } from "./harness/omp/client";
 import { engineHome } from "./paths";
 import { maskSecrets, secretLike } from "./secret-mask";
@@ -52,11 +52,15 @@ export function changeNotes(store: NoteStore, cwd: string | undefined, edit: (te
   return task;
 }
 
-export async function saveNotes(cwd: unknown, text: unknown, store?: "chat" | "journal") {
+export async function saveNotes(cwd: unknown, text: unknown, store?: "chat" | "journal", expected?: unknown) {
   if (typeof text !== "string" || (cwd !== undefined && (typeof cwd !== "string" || !isAbsolute(cwd) || /[\r\n]/.test(cwd))) || text.length > 40_000) throw new OmpError("These notes could not be saved.");
   const project = scopeOf(cwd as string | undefined);
   if (store === "journal" && !project) throw new OmpError("These notes could not be saved.");
-  await changeNotes(store ?? (project ? "project" : "you"), store === "chat" ? undefined : project, () => text);
+  await changeNotes(store ?? (project ? "project" : "you"), store === "chat" ? undefined : project, current => {
+    // Learning may have written here since the owner opened the page. Checked in line with every other write.
+    if (typeof expected === "string" && current !== expected.trim()) throw new OmpError(changedMeanwhile);
+    return text;
+  });
   return sharedNotes();
 }
 

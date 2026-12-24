@@ -17,6 +17,7 @@ export function useWorkspace() {
   const [error, setError] = useState("");
   const [conversationApprovals, setConversationApprovals] = useState<ConversationApproval[]>([]);
   const [startNotice, setStartNotice] = useState<StartNotice>();
+  const [botLearned, setBotLearned] = useState<EngineResponse["botLearned"]>();
   const [live, setLive] = useState<Record<string, TaskLive>>({});
   const backend = useMemo(() => {
     let confirmed: EngineResponse | undefined;
@@ -41,6 +42,7 @@ export function useWorkspace() {
       if (!confirmed || response.revision >= confirmed.revision) confirmed = response;
       setConversationApprovals(response.conversationApprovals ?? []);
       setStartNotice(response.startNotice);
+      setBotLearned(response.botLearned);
       render();
       setError("");
       return response;
@@ -119,5 +121,5 @@ export function useWorkspace() {
     return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearInterval(timer); };
   }, [backend]);
 
-  return { workspace, live, active, error, engineChatAlerts, conversationApprovals, startNotice, setWorkspace: backend.edit, call: backend.call };
+  return { workspace, live, active, error, engineChatAlerts, conversationApprovals, startNotice, botLearned, setWorkspace: backend.edit, call: backend.call };
 }

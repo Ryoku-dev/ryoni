@@ -11,4 +11,6 @@ export const installedLabel = "Installed on this computer";
 /** The words for a chat on another agent. Ryoni's own chats say nothing. */
 export const runningIn = (harness?: HarnessId) => harness && harness !== "ryoni" ? `Running in ${harnessNames[harness]}` : undefined;
 
-export const missingThere = "Learning from your chats, learned skills and search across past chats work in Ryoni's own agent only.";
+/** Says what the program is and what only Ryoni itself does. */
+export const missingThere = (harness: HarnessId) =>
+  `${harness === "acp" ? "This agent" : harnessNames[harness]} is a program installed on this computer. Learning from your chats, learned skills and search across past chats work in Ryoni itself only.`;

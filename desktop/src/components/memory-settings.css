@@ -1,0 +1,17 @@
+.memory-note textarea { display: block; width: 100%; min-height: 76px; max-height: 44vh; field-sizing: content; padding: 11px 15px 6px; resize: vertical; background: transparent; color: var(--ink); font-size: 13px; line-height: 1.55; outline: 0; }
+.memory-note:has(textarea:focus-visible) { outline: 2px solid var(--focus); outline-offset: -1px; border-radius: var(--radius-xl); }
+.memory-note-title { padding: 11px 15px 0; font-size: 13px; font-weight: 600; }
+.memory-note-title + textarea { padding-block-start: 4px; }
+.memory-note-foot { min-height: 30px; padding: 2px 15px 9px; color: var(--muted); font-size: 12px; line-height: 1.45; }
+.memory-note-foot [role=alert] { color: var(--ink); }
+.memory-note .document-conflict { background: none; }
+.memory-note .document-conflict pre { font: inherit; }
+.memory-problem { padding: 0 15px 12px; color: var(--muted); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.memory-problem.settings-empty { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-block: 11px; }
+.memory-change { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 40px; padding: 7px 15px; color: var(--muted); font-size: 12px; }
+.memory-aside { margin: -4px 2px -5px; color: var(--muted); font-size: 12px; }
+.memory-change > small { font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.memory-change .learned-line p { color: var(--ink); font-size: 13px; }
+.memory-change[data-undone] > p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.memory-more { padding: 7px 8px; }
+@container (max-width: 510px) { .memory-change { grid-template-columns: minmax(0, 1fr); } }
