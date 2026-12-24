@@ -154,7 +154,7 @@ async function computeOverview(): Promise<UsageOverview> {
   const firstDay = today - (days - 1) * day;
   const roots = (await ompSessionRoots().catch(() => []));
   const index = await readOmpUsageIndex(roots, firstDay, now);
-  const found = await discoverUsageFiles([...roots, join(engineHome, "bots"), join(engineHome, "bot-sessions")], firstDay, index?.offsets ?? {});
+  const found = await discoverUsageFiles([...roots, join(engineHome, "bots"), join(engineHome, "bot-sessions"), join(engineHome, "learning")], firstDay, index?.offsets ?? {});
   const daily = new Map(Array.from({ length: days }, (_, index) => {
     const key = date(firstDay + index * day);
     return [key, { date: key, tokens: 0, cost: 0 }];

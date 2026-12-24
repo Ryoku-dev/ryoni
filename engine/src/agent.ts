@@ -126,7 +126,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     if (!answer) throw new OmpError("The model finished without a reply. Start a new chat if this one is long, or try a different model in Bot settings.");
     stop.throwIfAborted();
     keep = !!visual?.keep && !askedForSecret;
-    return { text: answer, reviewedStorage, model: { provider: model.provider, id: model.id } };
+    return { text: answer, reviewedStorage, harness, model: { provider: model.provider, id: model.id } };
   } finally {
     stop.removeEventListener("abort", abortClient);
     canceled.abort();

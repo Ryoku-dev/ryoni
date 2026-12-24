@@ -18,6 +18,7 @@ import { applyOmpEvent, clearOmpLiveOutput, copy, dialogResponse, nativeCommands
 import { modelKey, openOmp, openOmpCatalog, OmpDisconnected, OmpError, OmpModelUnavailable, type OmpClient } from "../harness/omp/client";
 import { projectDirectory } from "../projects/projects";
 import { engineHome } from "../paths";
+import { learnedIn } from "../learning/learning";
 import { approveOwnTool, installHostTools, type HostTool } from "./host-tools";
 import { mentionBlock, turnContext } from "../attachment-context";
 import { desktop, forgetDesktop } from "../desktop";
@@ -78,6 +79,8 @@ function closeSession(session: Session) {
 export function trackOmpAttention(callback: (id: string) => void) { onAttention = callback; }
 let onFinished = (_id: string) => {};
 export function trackOmpFinished(callback: (id: string) => void) { onFinished = callback; }
+let onCompacted = (_id: string) => {};
+export function trackOmpCompacted(callback: (id: string) => void) { onCompacted = callback; }
 
 /** Delete closes the harness client first: a live run still holds its own chat file. */
 export async function dropChatSession(chatId: string) {
@@ -473,6 +476,7 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
     if (frame.type === "agent_start" && !session.interrupting) session.stopped = false;
     if (frame.type === "subagent_event" && frame.payload) childEvent(session, frame.payload as Parameters<typeof childEvent>[1]);
     if (frame.type === "auto_compaction_end" || frame.type === "manual_compaction_end") {
+      onCompacted(session.entry.id);
       forgetDesktop(`omp:${session.entry.id}`);
       const tokens = (frame.result as { tokensBefore?: unknown } | undefined)?.tokensBefore;
       if (typeof tokens === "number" && Number.isFinite(tokens) && tokens >= 0) session.beforeCompaction = tokens;
@@ -661,7 +665,7 @@ async function getDetail(chatId: string): Promise<OmpChatDetail> {
   }
   return {
     ...session?.detail, harness: harnessOf(chatId), model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
-    connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId),
+    connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId), learned: learnedIn(chatId),
   };
 }
 

@@ -1,0 +1,300 @@
+import { homedir } from "node:os";
+import { isChatChat } from "../../../desktop/src/chat/chat-kind";
+import type { LearnedItem, LearningReply, LearningRequest } from "../../../desktop/src/learning-api";
+import { doctorBotId, type Bot, type Thread } from "../../../desktop/src/model";
+import { usesBotMemory } from "../bot-prompt";
+import { findOmpChat } from "../chat/saved-chats";
+import { composeTranscript, transcriptEntry } from "../chat/transcript";
+import { readChat } from "../harness/chat-file";
+import { chatHarness, harnessOf } from "../harness/chat-state";
+import { OmpError } from "../harness/omp/client";
+import { projectNotes, readNotes, saveNotes } from "../shared-memory";
+import { applyOps, shelf, shelfInput } from "./apply";
+import { counts, digest, turnsOf, typedIn, typedPart, unread, type Turn } from "./digest";
+import { undoLine, undoneLines, type Place, type Source } from "./notes";
+import { askModel, type Choice } from "./review";
+import { archiveUnused, learnedSkills, skillAction, skillsFor, undoSkill, type SkillAt } from "./skills";
+import { keepOwn, noteHeard, reviewed, saveState, state } from "./state";
+
+/** What the server knows and this folder does not import. */
+export interface LearningHost {
+  bots(): { bots: Bot[]; threads: Thread[] };
+  /** Conversations at work now, by key, with the provider each one is using. */
+  busy(): Promise<{ key: string; provider?: string }[]>;
+  skillFolders(): Promise<string[]>;
+}
+interface Subject { source: Source; choice?: Choice; places: Place[]; scopes: Omit<SkillAt, "name">[]; turns: Turn[]; failed: boolean }
+interface Waiting { now?: boolean; turns?: Turn[] }
+
+/** Tests shorten these and answer for the model. */
+export const pace = { quiet: 15_000, idle: 10 * 60_000, limit: 90_000, messages: 10, idleMessages: 3, tools: 10 };
+export const reviewer = { ask: askModel, last: undefined as { dropped: string[] } | undefined };
+
+let host: LearningHost | undefined;
+const queue = new Map<string, Waiting>();
+let running: { key: string; source: Source; provider: string; abort: AbortController; job: Waiting } | undefined;
+let quietFrom = 0, timer: ReturnType<typeof setTimeout> | undefined, closed = false;
+// The last words typed, for a save that comes before the chat file has them.
+const latest = new Map<string, string>();
+
+// Bot and thread IDs can hold a colon, so the parts are split by something no ID has.
+export const chatKey = (id: string) => `chat|${id}`;
+export const botKey = (botId: string, threadId: string) => `bot|${botId}|${threadId}`;
+
+/** Everything a review needs to know about one conversation, or undefined where Ryoni does not learn. */
+async function subject(key: string): Promise<Subject | undefined> {
+  const [kind, id, threadId] = key.split("|"), row = state.chats[key];
+  if (kind === "bot") {
+    const { bots, threads } = host!.bots(), bot = bots.find(item => item.id === id), thread = threads.find(item => item.id === threadId && item.botId === id);
+    if (!bot || !thread || bot.id === doctorBotId || !usesBotMemory(bot, "chat", true)) return;
+    return { source: { botId: id, threadId }, choice: row?.model, places: [{ store: "bot", bot }, { store: "you" }], scopes: [],
+      turns: turnsOf(thread.messages, message => !message.source && !message.taskId).filter(turn => turn.at >= (state.since ?? 0)), failed: !!thread.messages.at(-1)?.failed };
+  }
+  const own = chatHarness(id), entry = await findOmpChat(id).catch(() => undefined);
+  if (!entry || own?.harness !== "ryoni" || (own as { plan?: boolean }).plan) return;
+  const { branch } = await readChat(entry.path);
+  const last = branch.findLast(item => (item.message as { role?: string } | undefined)?.role === "assistant")?.message as { stopReason?: string } | undefined;
+  const messages = composeTranscript(branch.slice(-3000).flatMap((item, index) => transcriptEntry(item, id, index) ?? []), 1500);
+  const chat = isChatChat({ local: entry.cwd === homedir(), harness: "ryoni" }), cwd = entry.cwd;
+  return { source: chat ? { chatId: id } : { chatId: id, cwd }, choice: row?.model ?? own.model, turns: turnsOf(messages, typedIn(row)).filter(turn => turn.at >= (state.since ?? 0)), failed: last?.stopReason === "error" || last?.stopReason === "aborted",
+    places: chat ? [{ store: "you" }, { store: "chat" }] : [{ store: "you" }, { store: "project", cwd }, { store: "journal", cwd }],
+    scopes: chat ? [{ scope: "chat" }] : [{ scope: "project", cwd }, { scope: "code" }] };
+}
+
+/** Which reviews are due, counted in the conversation itself so that a restart loses nothing. */
+function due(key: string, { turns, scopes }: Subject, idle = false) {
+  const { seen, failed, compacted } = reviewed(key);
+  const messages = counts(unread(turns, seen.memory)).messages, tools = scopes.length ? counts(unread(turns, seen.skill)).tools : 0;
+  return { messages, tools, memory: messages - (failed?.memory ?? 0) >= pace.messages || idle && messages >= pace.idleMessages || !!compacted && messages > 0,
+    skill: tools - (failed?.skill ?? 0) >= pace.tools };
+}
+
+/** The owner sent something. Whatever is being reviewed on the same provider steps aside for the answer. */
+export function heard(key: string, text: string, provider?: string) {
+  quietFrom = Date.now();
+  if (typeof text !== "string" || !text.trim()) return;
+  latest.set(key, text);
+  if (latest.size > 50) latest.delete(latest.keys().next().value!);
+  if (key.startsWith("chat|")) noteHeard(key, text);
+  const row = reviewed(key);
+  row.idleAt = undefined;
+  if (running && (running.key === key || running.provider === (provider ?? row.model?.provider))) running.abort.abort("later");
+  void saveState();
+}
+
+/** A turn ended and its answer is on screen. */
+export async function settled(key: string, model?: Choice) {
+  quietFrom = Date.now();
+  if (!state.on || !host || key.startsWith("chat|") && harnessOf(key.slice(5)) !== "ryoni") return;
+  const row = reviewed(key), choice = model ?? (key.startsWith("chat|") ? chatHarness(key.slice(5))?.model : undefined);
+  row.at = Date.now();
+  if (choice) row.model = { provider: choice.provider, id: choice.id };
+  const now = await subject(key);
+  if (!now || now.failed || state.chats[key] !== row) return;
+  const next = due(key, now);
+  row.idleAt = next.messages >= pace.idleMessages ? Date.now() + pace.idle : undefined;
+  if (next.memory || next.skill) wait(key);
+  await saveState();
+}
+
+/** The chat's memory of itself was shortened, so what was not reviewed yet should be. */
+export function compacted(key: string) { if (state.on && state.chats[key]) state.chats[key].compacted = true; }
+
+/** Clear starts a new topic in the same chat. What came before is kept aside for one review. */
+export async function newTopic(key: string) {
+  if (!state.on || !host || !state.chats[key]) return;
+  const now = await subject(key);
+  if (now && !now.failed && due(key, now).messages) wait(key, { turns: now.turns });
+}
+
+function wait(key: string, job: Waiting = {}) {
+  // One place in line per conversation. Turns kept aside from before a Clear are not dropped for a newer request.
+  queue.set(key, { ...job, turns: job.turns ?? queue.get(key)?.turns });
+  pump(job.now ? 0 : pace.quiet);
+}
+function pump(after = pace.quiet) {
+  if (closed || running || !queue.size) return;
+  clearTimeout(timer);
+  timer = setTimeout(() => void next().catch(() => undefined), after).unref();
+}
+
+async function next() {
+  if (closed || running || !state.on || !host) return;
+  const busy = await host.busy(), early = Date.now() - quietFrom < pace.quiet;
+  if (running || closed) return;
+  for (const [key, job] of queue) {
+    const provider = state.chats[key]?.model?.provider;
+    if (!job.now && early || busy.some(row => row.key === key || !job.now && provider && row.provider === provider)) continue;
+    queue.delete(key);
+    await review(key, job);
+    break;
+  }
+  pump();
+}
+
+async function review(key: string, job: Waiting) {
+  const abort = new AbortController(), row = reviewed(key);
+  // Held from here, so two reviews never start while this one is still reading its chat.
+  running = { key, source: {}, provider: row.model?.provider ?? "", abort, job };
+  let tried = { messages: 0, tools: 0 };
+  try {
+    const now = await subject(key);
+    if (!now?.choice || now.failed && !job.turns) return;
+    if (job.turns) now.turns = job.turns;
+    const ready = due(key, now, !!row.idleAt && row.idleAt <= Date.now());
+    tried = ready;
+    const all = !!job.now || !!job.turns;
+    const want = { memory: ready.memory || all && ready.messages > 0, skill: ready.skill || all && ready.tools > 0 };
+    if (!want.memory && !want.skill) return;
+    Object.assign(running, { source: now.source, provider: now.choice.provider });
+    const turns = [want.memory && unread(now.turns, row.seen.memory), want.skill && unread(now.turns, row.seen.skill)].filter(list => !!list)
+      .reduce((longest, list) => list.length > longest.length ? list : longest);
+    const shelves = await Promise.all(now.places.map(shelf));
+    let read = digest(turns, 24_000);
+    const ask = () => reviewer.ask(now.choice!, window => {
+      read = digest(turns, Math.min(24_000, window));
+      let bodies = window < 32_768 ? 2000 : 8000;
+      const skills = want.skill ? skillsFor(now.scopes).map(skill => ({ ...skill, body: (bodies -= skill.body.length) > 0 ? skill.body : "" })) : [];
+      return { want, stores: now.places.map(place => place.store), digest: read.text, notes: shelfInput(shelves), skills, undone: undoneLines() };
+    }, AbortSignal.any([abort.signal, AbortSignal.timeout(pace.limit)]));
+    const ops = await ask().catch(error => { if (abort.signal.aborted) throw error; return ask(); });
+    abort.signal.throwIfAborted();
+    // The chat was deleted, or learning was turned off, while the model was thinking.
+    if (!state.on || state.chats[key] !== row) return;
+    const { dropped } = await applyOps(want.memory ? ops : { ...ops, memory: ops.memory.filter(op => op.store === "journal") }, { digest: read, shelves, source: now.source,
+      scopes: want.skill ? now.scopes : [], ownerFolders: await host!.skillFolders().catch(() => []) });
+    reviewer.last = { dropped };
+    const end = turns.at(-1)?.ids.at(-1);
+    if (want.memory) { row.seen.memory = end; row.compacted = row.idleAt = undefined; }
+    if (want.skill) row.seen.skill = end;
+    row.failed = state.lastError = undefined;
+  } catch (error) {
+    // Put off for the owner's own message. The counters did not move, so nothing is lost.
+    if (abort.signal.aborted) { if (abort.signal.reason === "later" && !queue.has(key)) queue.set(key, job); return; }
+    row.failed = { memory: tried.messages, skill: tried.tools };
+    row.idleAt = row.compacted = undefined;
+    state.lastError = error instanceof OmpError ? error.message : "The last review did not finish in time.";
+  } finally {
+    running = undefined;
+    await saveState();
+  }
+}
+
+/** The owner's words in one conversation, for a note the agent saves during a turn. */
+export async function saidIn(key: string) {
+  const now = await subject(key).catch(() => undefined), typed = latest.get(key);
+  return [...now?.turns.slice(-30).map(turn => turn.owner) ?? [], ...(typed ? [typedPart(typed)] : [])].filter(Boolean);
+}
+
+export async function saidInChat(id: string) {
+  const entry = await findOmpChat(id).catch(() => undefined), typed = latest.get(chatKey(id));
+  const branch = entry ? (await readChat(entry.path)).branch : [];
+  const turns = turnsOf(composeTranscript(branch.slice(-600).flatMap((item, index) => transcriptEntry(item, id, index) ?? []), 400), typedIn(state.chats[chatKey(id)]));
+  return [...turns.slice(-30).map(turn => turn.owner), ...(typed ? [typedPart(typed)] : [])].filter(Boolean);
+}
+
+/** A deleted chat, thread or bot takes its counters and the excerpts in its records with it. Saved notes stay. */
+export function forget(gone: (key: string) => boolean) {
+  const keyOf = (item: LearnedItem) => item.chatId ? chatKey(item.chatId) : botKey(item.botId ?? "", item.threadId ?? "");
+  const before = state.items.length;
+  state.items = state.items.filter(item => !gone(keyOf(item)));
+  const keys = [...new Set([...Object.keys(state.chats), ...queue.keys(), ...latest.keys()])].filter(gone);
+  for (const key of keys) { delete state.chats[key]; queue.delete(key); latest.delete(key); }
+  if (running && gone(running.key)) running.abort.abort("gone");
+  if (keys.length || before !== state.items.length) void saveState();
+}
+export const forgetChats = (ids: string[]) => forget(key => ids.some(id => key === chatKey(id)));
+/** Bots and threads leave with a workspace change, not through a request of their own. */
+export function forgetGoneBots() {
+  if (!host || !Object.keys(state.chats).some(key => key.startsWith("bot|")) && !state.items.some(item => item.botId)) return;
+  const { bots, threads } = host.bots(), here = new Set(threads.map(thread => botKey(thread.botId, thread.id))), known = new Set(bots.map(bot => bot.id));
+  forget(key => key.startsWith("bot|") && (!here.has(key) || !known.has(key.split("|")[1])));
+}
+
+export function startLearning(to: LearningHost) {
+  host = to;
+  forgetGoneBots();
+  let cleaned = 0;
+  const tick = () => {
+    if (!state.on) return;
+    const now = Date.now();
+    for (const [key, row] of Object.entries(state.chats)) if (row.idleAt && row.idleAt <= now && !queue.has(key) && running?.key !== key) wait(key);
+    if (now - cleaned > 24 * 60 * 60_000) { cleaned = now; void archiveUnused().catch(() => undefined); }
+  };
+  tick();
+  const every = setInterval(tick, 60_000).unref();
+  return () => { closed = true; clearInterval(every); clearTimeout(timer); running?.abort.abort("closing"); };
+}
+
+const shown = ({ line: _line, own: _own, skill: _skill, ...item }: typeof state.items[number]): LearnedItem => {
+  const short = (text?: string) => text && text.length > 2000 ? `${text.slice(0, 2000)}…` : text;
+  return { ...item, before: short(item.before), after: short(item.after) };
+};
+export const learnedIn = (chatId: string) => { const rows = state.items.filter(item => item.chatId === chatId && !item.undone).slice(-20); return rows.length ? rows.map(shown) : undefined; };
+export function learnedByThread() {
+  const found: Record<string, LearnedItem[]> = {};
+  for (const item of state.items) if (item.threadId && !item.undone) (found[item.threadId] ??= []).push(shown(item));
+  const rows = Object.entries(found).map(([id, items]) => [id, items.slice(-20)] as const);
+  return rows.length ? Object.fromEntries(rows) : undefined;
+}
+
+function learningState(only: { chatId?: string; botId?: string } = {}): LearningReply {
+  const items = state.items.filter(item => (!only.chatId || item.chatId === only.chatId) && (!only.botId || item.botId === only.botId)).slice(-100).reverse().map(shown);
+  return { learning: { on: state.on, items, skills: learnedSkills(), lastError: state.lastError, ...(running ? { running: { chatId: running.source.chatId, botId: running.source.botId } } : {}) } };
+}
+
+function placeOf(item: LearnedItem): Place {
+  if (item.store !== "bot") return { store: item.store as Place["store"], cwd: item.store === "project" || item.store === "journal" ? item.cwd : undefined };
+  const bot = host?.bots().bots.find(row => row.id === item.botId);
+  if (!bot) throw new OmpError("This bot is no longer available.");
+  return { store: "bot", bot };
+}
+
+export async function learningRequest(request: LearningRequest): Promise<LearningReply> {
+  try {
+    switch (request.op) {
+      case "learning-state": return learningState(request);
+      case "learning-set": {
+        if (request.on === true && !state.on) state.since = Date.now();
+        state.on = request.on === true;
+        if (!state.on) { queue.clear(); running?.abort.abort("off"); }
+        await saveState();
+        return learningState();
+      }
+      case "learning-undo": {
+        const item = state.items.find(row => row.id === request.id);
+        if (!item || item.undone) throw new OmpError("There is nothing to undo here.");
+        if (item.kind === "skill") await undoSkill(item); else await undoLine(placeOf(item), item);
+        item.undone = true;
+        await saveState();
+        return learningState();
+      }
+      case "learning-now": {
+        if (!state.on) throw new OmpError("Learning is off.");
+        const key = chatKey(String(request.chatId)), now = await subject(key);
+        if (!now) throw new OmpError("Ryoni does not learn from this chat.");
+        const ready = due(key, now);
+        if (!ready.messages && !ready.tools) throw new OmpError("There is nothing new to learn from in this chat.");
+        wait(key, { now: true });
+        return learningState();
+      }
+      case "learning-skill-read": case "learning-skill-save": case "learning-skill-archive": case "learning-skill-restore": case "learning-skill-delete": {
+        const { name, scope, cwd } = request;
+        const learningSkill = await skillAction(request.op.slice(15) as "read", { name, scope, cwd }, request.op === "learning-skill-save" ? request : {});
+        return { ...learningState(), learningSkill };
+      }
+      case "learning-notes-save":
+        if (request.store !== "chat" && request.store !== "journal") throw new OmpError("These notes could not be saved.");
+        await saveNotes(request.cwd, request.text, request.store);
+        ownerSaved(request.store === "chat" ? "chat" : `journal:${request.cwd}`, request.text);
+      // falls through
+      case "learning-notes": return { learningNotes: [{ store: "chat", text: readNotes("chat") }, ...projectNotes("journal").map(note => ({ store: "journal" as const, ...note }))] };
+    }
+  } catch (error) {
+    if (!(error instanceof OmpError)) throw error;
+    return { ...learningState(), learningError: error.message };
+  }
+}
+
+/** The owner saved a notes file by hand. */
+export function ownerSaved(store: string, text: string) { keepOwn(store, text); void saveState(); }
