@@ -20,6 +20,8 @@ export interface WorkspaceDiff {
   removed: number;
   files: WorkspaceDiffFile[];
   more?: number;
+  /** Commits on this branch that no remote has yet. Absent without a remote or a branch. */
+  unpushed?: number;
 }
 
 export interface WorkspaceFileList { files: string[]; more?: boolean }
@@ -36,6 +38,8 @@ export interface TerminalInfo { id: string; cwd: string; title: string; exited?:
 
 export type WorkspaceToolsRequest =
   | { op: "workspace-diff"; cwd: string; scope: WorkspaceDiffScope }
+  | { op: "workspace-commit"; cwd: string; message: string; paths: string[] }
+  | { op: "workspace-push"; cwd: string }
   | { op: "workspace-files"; cwd: string }
   | { op: "workspace-file"; cwd: string; path: string }
   | { op: "terminal-open"; cwd: string; cols: number; rows: number }
@@ -45,6 +49,9 @@ export type WorkspaceToolsRequest =
 
 export interface WorkspaceToolsReply {
   workspaceDiff?: WorkspaceDiff;
+  /** The new commit as "abc1234 Subject", or where a push went. */
+  workspaceCommitted?: string;
+  workspacePushed?: string;
   workspaceFiles?: WorkspaceFileList;
   workspaceFile?: WorkspaceFile;
   terminal?: TerminalInfo;

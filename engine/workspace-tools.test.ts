@@ -9,7 +9,7 @@ import { chatFolder } from "../desktop/src/chat/chat-kind";
 import { projectCitation } from "../desktop/src/chat/transcript-api";
 import type { TerminalFrame } from "../desktop/src/workspace-tools-api";
 import { closeTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./src/terminal";
-import { workspaceDiff, workspaceFile, workspaceFiles } from "./src/workspace-tools";
+import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush } from "./src/workspace-tools";
 
 async function project(t: { after: (run: () => Promise<void>) => void }) {
   const root = await mkdtemp(join(tmpdir(), "ryoni-tools-"));
@@ -59,6 +59,50 @@ test("the branch diff starts where the branch left its base", async t => {
   const diff = await workspaceDiff(cwd, "branch");
   assert.equal(diff.base, "main");
   assert.deepEqual(diff.files.map(file => [file.path, file.status]), [["src/added.ts", "added"]]);
+});
+
+test("a commit takes only the named files, and a push publishes the branch without forcing", async t => {
+  const { root, cwd, git } = await project(t);
+  git("config", "user.name", "Test"); git("config", "user.email", "test@example.invalid");
+  execFileSync("git", ["init", "--quiet", "--bare", join(root, "remote.git")]);
+  git("remote", "add", "origin", join(root, "remote.git"));
+  // The owner staged work of their own, and the chat changed three files.
+  await writeFile(join(cwd, "mine.ts"), "owner\n"); git("add", "mine.ts");
+  await writeFile(join(cwd, "src/keep.ts"), "one\n2\nthree\n");
+  git("mv", "src/old name.ts", "src/new name.ts");
+  await rm(join(cwd, "gone.ts"));
+  await writeFile(join(cwd, "src/fresh.ts"), "new\n");
+  assert.equal((await workspaceDiff(cwd, "working")).unpushed, 1, "nothing is on the remote yet");
+
+  const made = await workspaceCommit(cwd, "  Tidy the list  ", ["src/keep.ts", "src/new name.ts", "src/old name.ts", "gone.ts", "src/fresh.ts"]);
+  assert.match(made, /^[0-9a-f]{7,} Tidy the list$/);
+  assert.equal(git("show", "--stat", "--format=", "HEAD").split("\n").filter(line => line.includes("|") || line.includes("=>")).length, 4);
+  assert.equal(git("status", "--porcelain").trim(), "A  mine.ts", "the owner's staged file is untouched and still staged");
+  assert.equal((await workspaceDiff(cwd, "working")).unpushed, 2);
+
+  assert.equal(await workspacePush(cwd), "origin/main", "a branch without an upstream is published");
+  assert.equal((await workspaceDiff(cwd, "working")).unpushed, 0);
+  assert.equal(git("rev-parse", "HEAD"), git("rev-parse", "origin/main"));
+  assert.equal(git("rev-parse", "--abbrev-ref", "@{u}").trim(), "origin/main");
+
+  // A hook's own words come back, and nothing is committed.
+  await mkdir(join(cwd, ".git/hooks"), { recursive: true });
+  await writeFile(join(cwd, ".git/hooks/pre-commit"), "#!/bin/sh\necho 'lint: mine.ts has a tab' >&2\nexit 1\n", { mode: 0o755 });
+  await assert.rejects(workspaceCommit(cwd, "Mine", ["mine.ts"]), /lint: mine\.ts has a tab/);
+  assert.equal(git("rev-parse", "HEAD"), git("rev-parse", "origin/main"));
+  await assert.rejects(workspaceCommit(cwd, " ", ["mine.ts"]), /commit message/);
+  for (const paths of [[], ["../outside"], ["/etc/passwd"], ["a\nb"]]) await assert.rejects(workspaceCommit(cwd, "x", paths), /Choose the changed files/);
+
+  // A remote that moved on refuses the push, and Ryoni never forces it.
+  await rm(join(cwd, ".git/hooks/pre-commit"));
+  const other = join(root, "other");
+  execFileSync("git", ["clone", "--quiet", "-b", "main", join(root, "remote.git"), other]);
+  await writeFile(join(other, "theirs.ts"), "x\n");
+  for (const args of [["add", "."], ["-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "--quiet", "-m", "Theirs"], ["push", "--quiet", "origin", "main"]]) execFileSync("git", args, { cwd: other, stdio: "pipe" });
+  await workspaceCommit(cwd, "Mine", ["mine.ts"]);
+  await assert.rejects(workspacePush(cwd), /rejected|fetch first|non-fast-forward/);
+  git("checkout", "--quiet", "--detach");
+  await assert.rejects(workspacePush(cwd), /not on a branch/);
 });
 
 test("folders without Git and repositories without commits still open", async t => {

@@ -207,7 +207,7 @@ async function engine(request: { op?: string; [key: string]: unknown }, scope?: 
   if (!input || input.length > 12 * 1024 * 1024 || !request?.op || request.op === "stop") {
     throw new Error("Invalid workspace request.");
   }
-  const timeout = request.op === "forge-worktree" ? 130_000 : request.op === "omp-skill-registry-action" ? 60_000
+  const timeout = request.op === "forge-worktree" ? 130_000 : request.op === "workspace-commit" || request.op === "workspace-push" ? 140_000 : request.op === "omp-skill-registry-action" ? 60_000
     : request.op === "omp-skill-search" || request.op === "omp-send" || request.op === "omp-cancel" || request.op === "omp-chat-queue" || request.op === "prowl-overview" || request.op.startsWith("forge-") || request.op.startsWith("local") ? 34_000 : 22_000;
   const socket = remote ? scope?.socket ?? await ssh.socket() : undefined;
   if (environment !== ssh.active || remote && !socket) throw new Error("The workspace changed. Retry in the current environment.");

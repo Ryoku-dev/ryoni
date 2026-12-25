@@ -99,7 +99,7 @@ import { attachmentContext, localAttachmentPath, savePastedText } from "./attach
 import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
-import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
+import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush } from "./workspace-tools";
 import { serveShown, showCode, shownFromAnswer, shownText, showTool } from "./shown-media";
 import { answerSecretRequest, clearSecretFiles, secretContext, secretTool } from "./secret-requests";
 import { closeTerminal, closeTerminals, holdTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./terminal";
@@ -1018,6 +1018,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, pid, request.chatId && harnessOf(request.chatId) === "opencode" ? opencodePort(pid) : undefined) });
     }
     case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
+    case "workspace-commit": return result({ workspaceCommitted: await workspaceCommit(request.cwd, request.message, request.paths) });
+    case "workspace-push": return result({ workspacePushed: await workspacePush(request.cwd) });
     case "workspace-files": return result({ workspaceFiles: await workspaceFiles(request.cwd) });
     case "workspace-file": return result({ workspaceFile: await workspaceFile(request.cwd, request.path) });
     case "terminal-open": return result({ terminal: await openTerminal(request.cwd, request.cols, request.rows) });

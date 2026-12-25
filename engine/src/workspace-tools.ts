@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { constants } from "node:fs";
-import { open, readdir, realpath } from "node:fs/promises";
+import { lstat, open, readdir, realpath } from "node:fs/promises";
 import { extname, isAbsolute, join, sep } from "node:path";
 import { promisify } from "node:util";
 import type { WorkspaceDiff, WorkspaceDiffFile, WorkspaceDiffScope, WorkspaceFile, WorkspaceFileList } from "../../desktop/src/workspace-tools-api";
@@ -108,10 +108,55 @@ export async function workspaceDiff(path: string, scope: WorkspaceDiffScope): Pr
     if (file.patch.length > patchLimit || file.patch.length > budget) { file.truncated = true; file.patch = undefined; }
     else budget -= file.patch.length;
   }
-  return { repository: true, scope, branch: branch || undefined, base: base?.name,
+  const remote = scope === "working" && branch && await tryGit(cwd, ["remote"]);
+  const unpushed = remote ? Number(await tryGit(cwd, ["rev-list", "--count", "HEAD", "--not", "--remotes"])) || 0 : undefined;
+  return { repository: true, scope, branch: branch || undefined, base: base?.name, unpushed,
     added: files.reduce((sum, file) => sum + file.added, 0), removed: files.reduce((sum, file) => sum + file.removed, 0),
     files: files.slice(0, fileLimit).sort((a, b) => a.path.localeCompare(b.path)),
     more: Math.max(0, tracked.length + others.length - fileLimit) || undefined };
+}
+
+/** A commit can run hooks and a push reaches the network: they get a minute, and no prompt to hang on. */
+async function slowGit(cwd: string, args: string[]) {
+  try {
+    return (await exec("git", ["--no-pager", "-c", "core.quotePath=false", ...args], { cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024,
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", SSH_ASKPASS_REQUIRE: "never" } })).stdout;
+  } catch (error) {
+    const said = error as { stderr?: string; stdout?: string; killed?: boolean };
+    if (said.killed) throw new OmpError("Git did not finish within a minute. Run it in the terminal to see what it waits for.");
+    // The last lines are where a hook or the remote says why.
+    throw new OmpError((said.stderr || said.stdout || "").trim().split("\n").slice(-6).join("\n").slice(-900) || "Git could not do that.");
+  }
+}
+
+const insideProject = (path: unknown): path is string => typeof path === "string" && !!path && !isAbsolute(path)
+  && !path.split("/").includes("..") && !/[\0\n]/.test(path);
+
+/** Commits just the named files, as they are on disk. Anything else the owner staged stays staged. */
+export async function workspaceCommit(path: string, message: unknown, paths: unknown) {
+  const cwd = await projectDirectory(path);
+  if (typeof message !== "string" || !message.trim() || message.length > 4000) throw new OmpError("Write a commit message of up to 4,000 characters.");
+  if (!Array.isArray(paths) || !paths.length || paths.length > fileLimit * 2 || !paths.every(insideProject)) throw new OmpError("Choose the changed files to commit.");
+  // The old name of a staged rename is already out of the index and off the disk: add would refuse it, commit takes it.
+  const indexed = new Set((await git(cwd, ["ls-files", "-z", "--", ...paths])).split("\0"));
+  const here = await Promise.all(paths.map(file => indexed.has(file) || lstat(join(cwd, file)).then(() => true, () => false)));
+  await slowGit(cwd, ["add", "-A", "--", ...paths.filter((_, index) => here[index])]);
+  await slowGit(cwd, ["commit", "-m", message.trim(), "--", ...paths]);
+  return await tryGit(cwd, ["log", "-1", "--format=%h %s"]);
+}
+
+/** Pushes the current branch to its upstream, or publishes it to the first remote. Never forces. */
+export async function workspacePush(path: string) {
+  const cwd = await projectDirectory(path);
+  const branch = await tryGit(cwd, ["branch", "--show-current"]);
+  if (!branch) throw new OmpError("This checkout is not on a branch. Create a branch before pushing.");
+  const upstream = await tryGit(cwd, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"]);
+  if (upstream) { await slowGit(cwd, ["push"]); return upstream; }
+  const remotes = (await tryGit(cwd, ["remote"])).split("\n").filter(Boolean);
+  const remote = remotes.includes("origin") ? "origin" : remotes[0];
+  if (!remote) throw new OmpError("This repository has no remote to push to.");
+  await slowGit(cwd, ["push", "--set-upstream", remote, branch]);
+  return `${remote}/${branch}`;
 }
 
 async function walk(root: string) {
