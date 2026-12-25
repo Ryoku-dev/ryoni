@@ -187,7 +187,8 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   if (req.type === "set_model") { state.model = { provider: req.provider, id: req.modelId }; state.thinkingLevel = req.thinkingLevel; }
   if (req.type === "set_thinking_level") state.thinkingLevel = req.level;
   if (req.type === "get_state") data = state;
-  console.log(JSON.stringify({ type: "response", id: req.id, success: true, data }));
+  const reply = () => console.log(JSON.stringify({ type: "response", id: req.id, success: true, data }));
+  if (req.type === "set_model" && req.modelId === "slow") setTimeout(reply, 200); else reply();
 });
 `, { mode: 0o755 });
   const { ompChatRequest, stopOmpChats } = await import("./src/chat/session");
@@ -221,6 +222,15 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.equal(reopened?.model?.id, "preferred", "an empty chat keeps its selection when reconnected before the first turn");
   assert.equal(reopened?.thinking, "low");
   assert.equal(defaultHarness(), "codex");
+
+  // The window reconnects with a refresh when it sees a chat closed for a moment, which a switch does.
+  // The refresh waits for the change instead of closing the session under its request.
+  const refreshes: Promise<unknown>[] = [];
+  const timer = setInterval(() => refreshes.push(ompChatRequest({ op: "omp-connect", chatId: omp!.id, refresh: true }).catch(() => undefined)), 40);
+  const slow = await ompChatRequest({ op: "omp-chat-model", chatId: omp!.id, model: { provider: "example", id: "slow", harness: "omp" } })
+    .finally(() => clearInterval(timer));
+  await Promise.all(refreshes);
+  assert.equal(slow.ompChat?.model?.id, "slow");
 });
 
 test("a bot runs on Ryoni whatever harness it was saved with, and whether or not OMP is installed", async () => {

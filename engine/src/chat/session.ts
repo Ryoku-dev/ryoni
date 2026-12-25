@@ -48,6 +48,9 @@ type Session = { entry: Entry; harness: HarnessId; client: OmpClient; detail: Om
   hostDesktop?: boolean; unsentMentions?: ComposerMentionRef[] };
 const sessions = new Map<string, Promise<Session>>();
 const closing = new Map<string, Promise<void>>();
+// A chat whose harness or model is being changed. Opening it meanwhile would start the old harness again,
+// and a refresh would close the session the change just opened, under its request.
+const switching = new Map<string, Promise<unknown>>();
 const errors = new Map<string, string>();
 const redirects = new Map<string, OmpChat>();
 const storedEvents = new Map<string, Message[]>();
@@ -586,8 +589,9 @@ async function makeSession(entry: Entry, fresh?: OmpClient, recovery?: Interrupt
   } catch (error) { await client.close(); throw error; }
 }
 
-async function connect(chatId: string, refresh = false, recovery?: InterruptedChat) {
+async function connect(chatId: string, refresh = false, recovery?: InterruptedChat, changing = false) {
   refuseDeletingChat(chatId);
+  while (!changing && switching.has(chatId)) await switching.get(chatId)!.catch(() => undefined);
   const pendingClose = closing.get(chatId);
   if (pendingClose) await pendingClose;
   let handle = sessions.get(chatId);
@@ -648,13 +652,22 @@ async function checkRyoniModel(model?: OmpChatModel) {
 
 async function changeModel(request: ModelChange) {
   const { chatId } = request;
+  while (switching.has(chatId)) await switching.get(chatId)!.catch(() => undefined);
+  const done = changeModelNow(request);
+  switching.set(chatId, done);
+  try { return await done; }
+  finally { if (switching.get(chatId) === done) switching.delete(chatId); }
+}
+
+async function changeModelNow(request: ModelChange) {
+  const { chatId } = request;
   const model = request.op === "omp-chat-model" ? nativeModel(request.model) : undefined;
   if (request.op === "omp-chat-model" && !model) throw new OmpError("Choose a provider and model.");
   const harness = request.op === "omp-chat-model" ? request.model.harness ?? harnessOf(chatId) : harnessOf(chatId);
   if (harness === "ryoni" && model) await checkRyoniModel(model);
   if (harness !== harnessOf(chatId)) await changeHarness(chatId, harness, model);
   async function apply(refresh = false) {
-    const session = await connect(chatId, refresh);
+    const session = await connect(chatId, refresh, undefined, true);
     if (session.pending && session.detail.status === "Opening conversation…") await session.opening;
     if (!session.bound) await useSavedSession(session, model);
     if (request.op === "omp-chat-model" && model) {
