@@ -30,6 +30,8 @@ import { ShownContext } from "./shown-media";
 import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse, WorkedFor } from "./chat/transcript";
 import { blockedBrowser, browserSummaryRows, splitWork } from "../lib/turn-fold";
 import { AnswerSelection, FindInChat, withQuote } from "./chat-reading";
+import { composerShortcuts, ShortcutList } from "./shortcut-list";
+import { Overlay } from "../ui/overlay";
 import { DraftWarning, useComposerComfort } from "./composer-comfort";
 import { useRecentChat } from "./recent-chats";
 import { useRecoverableDraft } from "../chat-recovery";
@@ -146,6 +148,7 @@ function TaskCard({ task, open, run, schedule }: { task: Task; open: () => void;
 
 export function Conversation(props: Props) {
   const [modelOpen, setModelOpen] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
   const [memory, setMemory] = useState<{ thread?: string; text: string }>();
   const remember = (text: string) => setMemory({ thread: thread?.id, text });
   const [changingAccess, setChangingAccess] = useState(false);
@@ -240,6 +243,7 @@ export function Conversation(props: Props) {
   const panelKey = useEffectEvent((event: globalThis.KeyboardEvent) => {
     if (!event.ctrlKey || event.shiftKey || document.querySelector('[data-app-modal], [role="dialog"][aria-modal="true"]')) return;
     const key = event.key.toLowerCase();
+    if (!event.altKey && key === "/") { event.preventDefault(); setShortcuts(true); return; }
     if (event.altKey ? key !== "b" : key !== "j") return;
     event.preventDefault();
     const tab = panel.state.tabs.find(item => item.kind === "terminal");
@@ -520,6 +524,10 @@ export function Conversation(props: Props) {
         </div>
       </div>
       <FindInChat key={`find-${thread?.id}`} content={readingThread} onJump={() => { followBottom.current = false; }} />
+      {shortcuts && <Overlay open close={() => setShortcuts(false)} title="Keyboard shortcuts">
+        <ShortcutList rows={[["Search chats, bots and actions", "Ctrl K"], ["Find in this chat", "Ctrl F"], ["Terminal", "Ctrl J"],
+          ["Show or hide the side panel", "Ctrl Alt B"], ...composerShortcuts]} />
+      </Overlay>}
       {thread && <AnswerSelection key={thread.id} helperSettings={props.helperSettings} scroll={viewport} quote={appendToDraft} remember={remember} discuss={props.discuss} />}
       <MessageTimeline key={thread?.id} content={readingThread} messages={(messages ?? []).filter(message => message.role === "user" && !message.preview && !message.source &&
         !message.text.startsWith("Configured workflow:\n"))} viewport={viewport} jump={() => { followBottom.current = false; }} />

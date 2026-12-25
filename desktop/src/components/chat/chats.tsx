@@ -20,7 +20,7 @@ import {
   CrosshairIcon as Target, XIcon as X,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
-import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { EngineCall } from "../../engine-api";
 import { ChoiceSelect } from "../../ui/choice-select";
 import { chatGoal } from "../../task-flow-api";
@@ -29,6 +29,7 @@ import { displayOmpTitle, type ChatDeleteResult, type DeletedChat, type OmpChat,
 import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon } from "../../ui/input-group";
 import { Overlay } from "../../ui/overlay";
+import { composerShortcuts, ShortcutList } from "../shortcut-list";
 import { emberPlanPage, harnessNames, isHarness } from "../../harness/harness-api";
 import { HarnessMark } from "../../ui/harness-mark";
 import type { BotSidebarActions } from "../bot-sidebar-group";
@@ -1818,13 +1819,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       {dialog === "copy" && <OmpCopyPanel messages={detail?.messages ?? []} copy={copyReply} />}
       {dialog === "clear" && <div className="omp-clear"><p>{harnessName} starts again without what was said so far. The conversation stays saved.</p>
         <Button size="sm" variant="destructive-outline" onClick={() => void action("clear")}>Clear context</Button></div>}
-      {dialog === "shortcuts" && <dl className="omp-shortcuts">{([["Search chats, bots and actions", "Ctrl K"], ["New chat", "Ctrl N"], ["Show or hide the sidebar", "Ctrl B"],
-          ["Show or hide the side panel", "Ctrl Alt B"], ["Expand the side panel", "Ctrl Alt E"], ["Changes", "Ctrl D"], ["Files", "Ctrl P"], ["Terminal", "Ctrl J"],
-          ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"],
-          ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"], ["Stash or restore the draft", "Ctrl S"], ["This list", "Ctrl /"]] as const).map(([label, keys]) => <Fragment key={keys}><dt>{label}</dt><dd>{keys.split(" ").map(value => <kbd key={value}>{value}</kbd>)}</dd></Fragment>)}
-        <dt>Show session commands</dt><dd><kbd>/</kbd></dd><dt>Send message</dt><dd><kbd>Enter</kbd></dd><dt>Add a line</dt><dd><kbd>Shift</kbd> <kbd>Enter</kbd></dd>
-        <dt>Settle the focused chat in the list</dt><dd><kbd>E</kbd></dd><dt>Delete or remove the focused chat in the list</dt><dd><kbd>Delete</kbd> <kbd>Backspace</kbd></dd>
-        <dt>Earlier messages, in an empty composer</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd><dt>Paste long text in place</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd></dd></dl>}
+      {dialog === "shortcuts" && <ShortcutList rows={[["Search chats, bots and actions", "Ctrl K"], ["New chat", "Ctrl N"], ["Show or hide the sidebar", "Ctrl B"],
+        ["Show or hide the side panel", "Ctrl Alt B"], ["Expand the side panel", "Ctrl Alt E"], ["Changes", "Ctrl D"], ["Files", "Ctrl P"], ["Terminal", "Ctrl J"],
+        ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"], ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"],
+        ["Show session commands", "/"], ...composerShortcuts,
+        ["Settle the focused chat in the list", "E"], ["Delete or remove the focused chat in the list", "Delete Backspace"]]} />}
     </Overlay>}
     {!!deleting?.length && <DeleteChats chats={deleting} busy={removing} close={() => { if (!removing) setDeleting(undefined); }}
       returnFocus={() => removalFocus.current?.removed ? removalFocus.current.next?.() ?? chatFocus() : undefined} confirm={() => void confirmRemove()} />}
