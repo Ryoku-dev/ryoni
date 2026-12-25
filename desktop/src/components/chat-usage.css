@@ -8,3 +8,8 @@
 .chat-usage-popover dt { color: var(--muted); }
 .chat-usage-popover dd { font-variant-numeric: tabular-nums; }
 .chat-usage-total { border-top: 1px solid var(--line); padding-top: 4px; }
+.chat-usage-ring { flex: none; width: 11px; height: 11px; margin-inline-start: 3px; border-radius: 50%;
+  background: conic-gradient(currentColor var(--used), color-mix(in srgb, currentColor 22%, transparent) 0);
+  mask: radial-gradient(circle, transparent 3px, #000 3.5px); }
+.chat-usage-ring[data-level=high], .chat-usage-ring[data-level=high] + span { color: var(--warning); }
+.chat-usage-ring[data-level=full], .chat-usage-ring[data-level=full] + span { color: var(--danger, var(--warning)); }

@@ -15,3 +15,11 @@ test("the cost chip opens its detail on click and Enter", () => {
   const paid = renderToStaticMarkup(createElement(ChatUsageBadge, { usage: { ...usage, totals: { ...usage.totals, cost: .5 } } as never }));
   assert.match(paid, /\$0\.50/);
 });
+
+test("the chip shows how full the context is when the limit is known", () => {
+  const html = renderToStaticMarkup(createElement(ChatUsageBadge, { usage: { ...usage, contextTokens: 164_000, contextLimit: 200_000 } as never }));
+  assert.match(html, /Context 82% used/);
+  assert.match(html, /data-level="high"/);
+  assert.match(html, />82%</);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(ChatUsageBadge, { usage: usage as never })), /chat-usage-ring/, "no meter without a limit");
+});
