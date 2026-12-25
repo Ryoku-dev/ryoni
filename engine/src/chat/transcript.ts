@@ -198,7 +198,8 @@ function textOutput(result: Record<string, unknown>) {
 const outputLimit = 4000;
 /** The end of what a command printed: the last lines are where a build or a test says what went wrong. */
 function commandOutput(result: Record<string, unknown>) {
-  const text = textOutput(result)?.trimEnd();
+  // OMP ends the result with its own notes for the model, such as [took 2.43s] and [exit code 1]: the step already says those.
+  const text = textOutput(result)?.replace(/(?:\s*\[(?:took|ended by|exit code) [^\]\n]*\])+\s*$/, "").trimEnd();
   if (!text) return;
   const tail = text.length > outputLimit ? text.slice(-outputLimit) : text;
   return maskSecrets(tail === text ? text : "…" + tail.slice(tail.indexOf("\n") + 1));

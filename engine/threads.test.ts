@@ -105,6 +105,9 @@ test("a command step carries the end of what it printed, and a declined one carr
   assert.equal(saved(DECLINED_ACTION, { isError: true }).output, undefined);
   assert.equal(saved("Command aborted", { isError: true }).output, undefined);
   assert.equal(saved("", { details: { exitCode: 0 } }).output, undefined);
+  assert.equal(saved("1 failed\n\n\n[took 2.43s]\n[ended by exit/errexit]\n\n[exit code 1]").output, "1 failed", "OMP's closing notes are not output");
+  assert.equal(saved("[took 0.1s]\n[exit code 0]").output, undefined);
+  assert.equal(saved("[exit code 1] is what it printed\nmore").output, "[exit code 1] is what it printed\nmore");
 });
 
 test("the declined text tells the model to stop and ask", () => {
