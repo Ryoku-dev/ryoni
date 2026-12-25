@@ -15,6 +15,7 @@ import { poolChain, poolConfigured, poolModelsFor, poolRevision, readPool, setDi
 import { extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
 import { poolModels } from "../../../../desktop/src/harness/pool-api";
 import { failover } from "./pool-direct";
+import { thinkingLimit } from "./thinking";
 import type { CatalogEntry } from "../../../../desktop/src/harness/harness-api";
 import { ollamaCloud, thisComputer, type LocalModel } from "../../../../desktop/src/harness/local-api";
 import { localConfigured, localModels, localPick, localRevision, useModel, type Used } from "../../local/local";
@@ -410,8 +411,8 @@ export const connectedProviders = (): string[] => [...new Set([...poolConfigured
 const roomy = <T extends { contextWindow: number }>(target: T): T => target.contextWindow >= 32768 ? target
   : { ...target, contextWindow: target.contextWindow + 4096 - Math.floor(target.contextWindow / 8) };
 
-/** `say` hears what a model on this computer is waiting for, like being loaded. */
-export async function selectedModel(choice?: Choice, effort?: string, say?: (text?: string) => void) {
+/** `say` hears what a model on this computer is waiting for, like being loaded. `code` puts an end to its long thinking. */
+export async function selectedModel(choice?: Choice, effort?: string, say?: (text?: string) => void, code = false) {
   const config = readProviders();
   const connect = "Connect a provider in Settings › Models and choose a model.";
   // whether the pool can serve is known only once the runtime has fed it
@@ -450,15 +451,18 @@ export async function selectedModel(choice?: Choice, effort?: string, say?: (tex
   else if (fromLocal(provider) || isRyoniLocal(model)) {
     const own = isRyoniLocal(model) ? localPick(await localModels()) : undefined;
     const stream = modelRuntime.streamSimple.bind(modelRuntime);
-    const { createAssistantMessageEventStream } = await loadModels();
+    const { createAssistantMessageEventStream, getSupportedThinkingLevels } = await loadModels(), least = getSupportedThinkingLevels(model)[0], settled = thinkingLimit();
     modelRuntime.streamSimple = (target, context, options) => {
       if (!fromLocal(target.provider) && !isRyoniLocal(target)) return stream(target, context, options);
+      const level = options?.reasoning, limited = code && (level === "low" || level === "medium") && level !== least;
       const out = createAssistantMessageEventStream();
       void (async () => {
         let used: Used | undefined;
         try {
           used = await useModel(isRyoniLocal(target) ? own!.id : target.id, options?.signal, say);
-          for await (const event of stream({ ...roomy(target), id: used.model, baseUrl: used.url }, context, { ...options, apiKey: used.key }))
+          const { model: id, url: baseUrl, key: apiKey } = used, ask = (said: typeof context, how = options) => stream({ ...roomy(target), id, baseUrl }, said, { ...how, apiKey });
+          // High and above think as long as they like
+          for await (const event of limited ? settled(ask, context, options, least === "off" ? undefined : least) : ask(context))
             // the chat keeps Ryoni Local, and the line under the reply names the model that answered, as for the rest of the pool
             out.push(own && event.type === "done" ? { ...event, message: { ...event.message, model: target.id, responseModel: `pool:${thisComputer}/${own.name}` } } : event);
         } catch (error) {

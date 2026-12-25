@@ -73,11 +73,14 @@ const proseOnly = (replies: AssistantMessage[]) => {
     && /```|^\s*[├└]──/m.test(textOf(last));
 };
 
+/** Seconds. Small models write loops that never end, and a command without a limit holds the chat for good. */
+const commandLimit = 120;
+
 async function start(options: HarnessStart, events: HarnessEvents): Promise<HarnessRun> {
   const { cwd, tools: { owner } } = options;
   if (harnessOff("ryoni")) throw new OmpError("Ryoni is turned off in Settings › Other agents.");
   const revision = providerRevision(options.model);
-  const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort, text => events.status(text));
+  const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort, text => events.status(text), !options.persona && (options.kind ?? "code") === "code");
   const sdk = await loadSdk();
   const full = options.builtins === "all";
   // Chat is the general assistant: no project rules, no coding skills, and the coding tools wait behind load_tool.
@@ -85,7 +88,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const general = kind === "chat" && full && !options.ephemeral;
   // A form-filling browser needs the approval path, so only a chat with the full tools gets one.
   const obscura = full ? obscuraBinary() : undefined;
-  const here = runsHere(model), small = model.contextWindow <= 32768;
+  // This computer reads the prompt itself, so every word of it is time before the first answer,
+  // and measured on code a model of this size follows a short brief better than a long one.
+  const here = runsHere(model), small = here && kind === "code" && !options.persona || model.contextWindow <= 32768;
   // Chat keeps only what it learned itself; the installed skills are for code.
   // The first folder with a name wins, so a learned skill can never stand in for the owner's or a built-in one.
   const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full
@@ -124,7 +129,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // The day is the one live thing in the head section: a chat that runs past midnight should search for the
   // year it is in now, so the prompt is rebuilt when the date changes and not before.
   const head = (day: string) => [options.persona ? options.instructions : instructions(host.some(t => t.name === "ryoni_prowl"), rtkEnabled(), small,
-    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day, { shell: !!ryoku, tool: desktop }, kind),
+    !!deferred.length || lazyWeb, host.some(t => t.name === "ryoni_ryoport"), !!obscura, lazyWeb, day, { shell: !!ryoku, tool: desktop }, kind, here),
     // The Ryoni prompt replaces pi's own preamble, so nothing else names the file and shell tools.
     full && !options.persona && (general ? chatFileRules : codingRules),
     general && host.some(t => t.name === "ryoni_recall") && recallRule,
@@ -187,9 +192,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   if (full) {
     if (small && !general || learned.length) customTools.push(skillTool(small ? skills.skills : learned));
     if (subagents) customTools.push(subagents.tool);
-    customTools.push(...repeatsOnce([sdk.createReadToolDefinition(cwd) as ToolDefinition,
-      sdk.createBashToolDefinition(cwd, { exposeSessionEnvironment: false,
-        spawnHook: ctx => ({ ...ctx, env: shellEnvironment(ctx.cwd) }) }) as ToolDefinition], earlier, cwd));
+    const bash = sdk.createBashToolDefinition(cwd, { exposeSessionEnvironment: false, spawnHook: ctx => ({ ...ctx, env: shellEnvironment(ctx.cwd) }) });
+    if (here) bash.parameters = { ...bash.parameters, properties: { ...bash.parameters.properties, timeout: Object.assign({}, bash.parameters.properties.timeout, { description: `Timeout in seconds. ${commandLimit} unless given; give more for a slow build or install` }) } };
+    customTools.push(...repeatsOnce([sdk.createReadToolDefinition(cwd) as ToolDefinition, bash as ToolDefinition], earlier, cwd));
     if (!options.persona) customTools.push(...interactiveTools(events).filter(tool => !general || tool.name !== "todo"));
   }
 
@@ -237,6 +242,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     const planning = !!options.plan?.() && !options.persona;
     if (planning && (name === "write" || name === "edit")) return { block: true, reason: planBlock };
     if (name === "bash") rewriteShell(args);
+    if (name === "bash" && here && !record(args).timeout) Object.assign(args as object, { timeout: commandLimit });
     // A call that may change something makes every earlier answer in this turn suspect.
     if (!repeatKey(name, record(args), cwd)) earlier.clear();
     pace.step(name);

@@ -177,7 +177,14 @@ createServer(async (request, response) => {
   if (state[body.model] !== "loaded") return json({ error: { message: "not loaded" } }, 400);
   if (!body.stream) return json({ choices: [{ message: { content: "Hello from here." } }], timings: { predicted_per_second: 40, prompt_per_second: 900, prompt_n: 500 } });
   response.writeHead(200, { "content-type": "text/event-stream" });
-  const say = "at home, thinking " + body.chat_template_kwargs?.enable_thinking;
+  const asked = JSON.stringify(body.messages.at(-1).content);
+  // goes round in circles for as long as it is allowed to, up to four times the limit
+  if (asked.includes("Puzzle") && body.chat_template_kwargs?.enable_thinking) {
+    let left = 56; const round = setInterval(() => { response.write("data: " + JSON.stringify({ choices: [{ delta: { role: "assistant", reasoning_content: "Wait, ".padEnd(1000, "hm ") } }] }) + "\\n\\n"); if (!--left) { clearInterval(round); response.end("data: " + JSON.stringify({ choices: [{ delta: { content: "at last" } }] }) + "\\n\\ndata: " + JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }) + "\\n\\ndata: [DONE]\\n\\n"); } }, 2);
+    return void response.on("close", () => clearInterval(round));
+  }
+  if (body.tools && asked.includes("Loop")) return void response.end("data: " + JSON.stringify({ choices: [{ delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "sleep 60" }) } }] } }] }) + "\\n\\ndata: " + JSON.stringify({ choices: [{ delta: {}, finish_reason: "tool_calls" }] }) + "\\n\\ndata: [DONE]\\n\\n");
+  const say = asked.includes("Your thoughts so far") ? "acting on " + (asked.match(/Wait, /g) ?? []).length + " thoughts" : "at home, thinking " + body.chat_template_kwargs?.enable_thinking;
   response.end("data: " + JSON.stringify({ choices: [{ delta: { role: "assistant", content: say } }] }) + "\\n\\ndata: " + JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 9, completion_tokens: 3 } }) + "\\n\\ndata: [DONE]\\n\\n");
 }).listen(Number(value("--port")), value("--host"));
 `;
@@ -405,6 +412,45 @@ test("a model that is turned off leaves memory and the menu, and nothing brings 
   rmSync(slow);
   await status({ op: "local-model", id, action: "on" });
   assert.equal((await answer(id)).text, "at home, thinking false");
+});
+
+test("a model that thinks in circles while coding is told to act, and the chat sees one reply", async () => {
+  const solve = async (reasoning: "medium" | "high", code: boolean) => {
+    const { modelRuntime, model } = await selectedModel(onThis, undefined, undefined, code), seen: string[] = [];
+    // the pretend model only has a switch; High is how a model with levels asks for all it can do
+    for await (const event of modelRuntime.streamSimple(model, { messages: [{ role: "user", content: "Puzzle.", timestamp: 0 }] }, { maxRetries: 0, reasoning })) {
+      if (!event.type.endsWith("_delta")) seen.push(`${event.type} ${"contentIndex" in event ? event.contentIndex : ""}`.trim());
+      if (event.type === "error") throw new Error(event.error.errorMessage);
+      if (event.type === "done") return { seen, parts: event.message.content.map(part => part.type === "thinking" ? part.thinking.length : part.type === "text" ? part.text : part.type) };
+    }
+    throw new Error("no answer");
+  };
+  assert.deepEqual(await solve("medium", true), { seen: ["start", "thinking_start 0", "thinking_end 0", "text_start 1", "text_end 1", "done"], parts: [14_000, "acting on 14 thoughts"] });
+  assert.deepEqual((await solve("medium", false)).parts, [56_000, "at last"], "a chat may think it through");
+  const { thinkingLimit } = await import("./src/harness/ryoni/thinking"), { modelRuntime, model } = await selectedModel(onThis, undefined, undefined, true), settled = thinkingLimit(), owner = { role: "user" as const, content: "Puzzle.", timestamp: 0 };
+  const thoughts = async (messages: typeof owner[]) => { for await (const event of settled((context, options) => modelRuntime.streamSimple(model, context, { maxRetries: 0, reasoning: "high", ...options }), { messages }, { reasoning: "medium" }, undefined)) if (event.type === "thinking_end") return event.content.length; };
+  assert.deepEqual([await thoughts([owner]), await thoughts([owner]), await thoughts([owner, owner])], [14_000, 4_000, 14_000], "the next step is shorter, until the owner says something new");
+  assert.deepEqual((await solve("high", true)).parts, [56_000, "at last"], "and so may code when High was chosen");
+});
+
+test("coding on this computer gets the short brief that acts first, and still knows the day", async () => {
+  const { instructions } = await import("./src/harness/ryoni/prompt"), brief = (kind: "code" | "chat", here: boolean) => instructions(false, false, here && kind === "code", true, false, false, false, "2026-12-25", {}, kind, here);
+  assert.match(brief("code", true), /Keep your thinking short[\s\S]*Today is 2026-12-25/);
+  assert.doesNotMatch(brief("code", true), /superpowers|wayfinder/);
+  assert.match(brief("code", false), /superpowers/);
+  assert.equal(brief("chat", true), brief("chat", false), "a chat keeps the brief it had");
+});
+
+test("a command that never ends does not hold a local chat for good", { timeout: 20_000 }, async t => {
+  const { openChatClient } = await import("./src/harness/chat-client"), { harnessAdapter } = await import("./src/harness/registry");
+  const model = (await probe()).models!.find(row => row.id === id)!, real = globalThis.setTimeout, waits: number[] = [];
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: "loop", path: join(home, "loop.jsonl"), cwd: home }, model, instructions: "Be brief.", access: "full", models: () => [model], remember() {} });
+  // two minutes pass in a moment
+  globalThis.setTimeout = ((run: () => void, ms?: number, ...rest: []) => { waits.push(ms ?? 0); return real(run, ms === 120_000 ? 50 : ms, ...rest); }) as typeof setTimeout;
+  t.after(async () => { globalThis.setTimeout = real; await client.close(); });
+  assert.match(await client.prompt("Loop."), /at home/);
+  assert.ok(waits.includes(120_000));
+  assert.match(readFileSync(join(home, "loop.jsonl"), "utf8"), /timed out after 120 seconds/, "the model reads why, and can ask for longer");
 });
 
 test("Ryoni Local is one name for the model here, in chats and at the gateway, and never leaves this computer", async t => {
