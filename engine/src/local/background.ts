@@ -22,8 +22,9 @@ export function endStale(pidFile: string, mark: string) {
 const owned = new Set<ChildProcess>();
 process.once("exit", () => { for (const child of owned) child.kill("SIGTERM"); });
 
-/** Start a server of our own and wait until `health` answers. Undefined when it ended or stayed silent for a minute. */
-export async function launch(bin: string, args: string[], { env, logFile, pidFile, health }: { env: NodeJS.ProcessEnv; logFile: string; pidFile: string; health: string }) {
+/** Start a server of our own and wait until `health` answers. Undefined when it ended, was called off, or stayed silent for a minute.
+ *  One that loads its model before it answers needs more `patience`. */
+export async function launch(bin: string, args: string[], { env, logFile, pidFile, health, patience = 60_000, signal }: { env: NodeJS.ProcessEnv; logFile: string; pidFile: string; health: string; patience?: number; signal?: AbortSignal }) {
   const log = openSync(logFile, "w", 0o600), child = spawn(bin, args, { env, stdio: ["ignore", log, log] });
   closeSync(log);
   let ended = false;
@@ -32,11 +33,11 @@ export async function launch(bin: string, args: string[], { env, logFile, pidFil
   child.once("exit", over);
   child.once("error", over);
   if (child.pid) writeFileSync(pidFile, String(child.pid), { mode: 0o600 });
-  for (const until = Date.now() + 60_000; Date.now() < until && !ended;) {
+  for (const until = Date.now() + patience; Date.now() < until && !ended && !signal?.aborted;) {
     if (await fetch(health, { signal: AbortSignal.timeout(2000) }).then(reply => reply.ok, () => false)) return child;
     await new Promise(resolve => setTimeout(resolve, 150));
   }
-  child.kill("SIGKILL");
+  await end(child, pidFile);
 }
 
 export async function end(child: ChildProcess | undefined, pidFile: string) {

@@ -1,6 +1,6 @@
 import { mkdir, rm, statfs, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { isAbsolute, join, resolve } from "node:path";
+import { dirname, isAbsolute, join, resolve } from "node:path";
 import { bytes, discrete, engineNames, memory, type Fit, type LocalEngineId, type LocalJob, type LocalMachine, type LocalModel, type LocalReply, type LocalRequest, type LocalStatus, type LocalTest } from "../../../desktop/src/harness/local-api";
 import { list, record, string } from "../harness/adapter";
 import { OmpError } from "../harness/omp/client";
@@ -8,7 +8,7 @@ import { rememberSecret } from "../secret-mask";
 import { dropParts, downloadFile } from "./download";
 import { readMachine } from "./hardware";
 import { fileUrl, filesFor, hubHeaders, picks, repoDetail, search } from "./hub";
-import { drop, dropPlan, forget, library, plan, type Local } from "./library";
+import { drop, dropPlan, forget, library, plan, withoutPictures, type Local } from "./library";
 import * as llama from "./llama";
 import * as ollama from "./ollama";
 import * as shelf from "./ollama-library";
@@ -35,7 +35,7 @@ async function here(fresh = false): Promise<LocalMachine> {
 // --- models
 
 const none: Fit = { place: "split", context: 0, kv: "f16", need: 0, onGpu: 0 };
-const fromStrata = (row: StrataModel): Local => ({ id: strata.strataId(row), name: row.name, engine: "strata", size: row.size, folder: join(modelsFolder(), "strata"), tools: true, thinking: "effort",
+const fromStrata = (row: StrataModel): Local => ({ id: strata.strataId(row), name: row.name, engine: "strata", size: row.size, folder: row.config ? dirname(row.config) : join(modelsFolder(), "strata"), external: row.config && "Strata", tools: true, thinking: "effort",
   vision: row.images, files: [], fit: { ...none, context: config().models[strata.strataId(row)]?.context ?? row.context } });
 const fromOllama = (row: OllamaModel, now: LocalMachine): Local => {
   const { name, size, context, shape, quant, tools, vision, thinking, levels, cloud } = row, id = ollama.ollamaId(name);
@@ -52,16 +52,16 @@ const problems = new Map<string, string>();
 const isOff = (id: string) => !!config().off?.includes(id);
 const off = (name: string) => new OmpError(`${name} is turned off. Turn it on in Settings › Local models, or choose another model.`);
 
-/** What the model menu offers: only what is turned on and an installed engine can start. */
+/** What the model menu offers: only what is turned on and can start here. A file another app left here brings llama.cpp with its first message. */
 export async function localModels(): Promise<LocalModel[]> {
   const { llama: engine, models, speeds, ollamaAccount } = config();
   if (!localConfigured()) return [];
   // memory other apps hold now may be free by the next message: only what could never fit stays out of the menu
   const now = await here(), inOllama = await ollama.ready(), most = now.ram.total + discrete(now).reduce((sum, gpu) => sum + (gpu.shared ? 0 : gpu.total), 0);
-  return (await everything()).filter(row => !isOff(row.id) && (row.engine === "strata" || (row.cloud ? inOllama && !!ollamaAccount : (row.engine === "ollama" ? inOllama : !!engine) && row.size * 1.1 < most))).map(row => ({ ...row, settings: models[row.id] ?? {}, state: "ready" as const, speed: speeds[row.id] }));
+  return (await everything()).filter(row => !isOff(row.id) && (row.engine === "strata" || (row.cloud ? inOllama && !!ollamaAccount : (row.engine === "ollama" ? inOllama : !!engine || !!row.external) && row.size * 1.1 < most))).map(row => ({ ...row, settings: models[row.id] ?? {}, state: "ready" as const, speed: speeds[row.id] }));
 }
 /** Whether there is anything to offer, without looking at the disk. */
-export const localConfigured = () => !!config().llama || !!config().strata?.length || !!config().ollamaModels?.length;
+export const localConfigured = () => !!config().llama || !!config().strata?.length || !!config().ollamaModels?.length || !!config().found;
 export const localKey = () => config().key;
 
 const presets = async () => (await library(await here())).filter(row => row.fit.place !== "none" && !isOff(row.id)).map(row => {
@@ -122,14 +122,21 @@ export function useModel(id: string, signal: AbortSignal = new AbortController()
       } else if (model.engine === "strata") {
         const row = config().strata!.find(item => strata.strataId(item) === id)!;
         await Promise.all([llama.stop(), ollama.unload()]);
-        url = await strata.serve(row, config().models[id] ?? {}, signal, () => say(`Loading ${model.name}${row.draft === undefined ? ". The first start also measures your graphics card, which can take a few minutes" : ""}`));
-        name = `${row.family}-${row.model}`.toLowerCase();
+        url = await strata.serve(row, config().models[id] ?? {}, signal, () => say(`Loading ${model.name}${row.draft === undefined && !row.config ? ". The first start also measures your graphics card, which can take a few minutes" : ""}`));
+        name = strata.servedName(row);
       } else {
         await Promise.all([strata.stop(), ollama.unload()]);
+        if (!await llama.binary()) await getLlama(say, signal);
         url = await llama.start(await presets());
         const state = (await llama.states()).get(id);
         if (state !== "loaded") say(state === "sleeping" ? `Waking ${model.name}` : `Loading ${model.name}`);
-        await llama.load(id, signal);
+        await llama.load(id, signal).catch(async error => {
+          if (!model.projector || !String(error?.message).includes(llama.noPictures)) throw error;
+          withoutPictures(id);
+          url = await llama.start(await presets());
+          await llama.load(id, signal);
+          changed();
+        });
       }
       signal.throwIfAborted();
       problems.delete(id);
@@ -281,6 +288,23 @@ function installEngine(engine: LocalJob["engine"], build?: string) {
   });
 }
 
+/** A model file another app left here needs only the small engine, so a first message brings it. */
+async function getLlama(say: (text?: string) => void, signal: AbortSignal) {
+  installEngine("llama");
+  const job = jobs.get("engine:llama")!, tell = () => say(`Getting the llama.cpp engine, once${job.size ? `. ${bytes(job.received)} of ${bytes(job.size)}` : ""}`);
+  tell();
+  const timer = setInterval(tell, 1000);
+  try { await Promise.race([job.over, stopped(signal)]); } finally { clearInterval(timer); }
+  if (!await llama.binary()) throw new OmpError(job.message ?? "The llama.cpp engine could not be installed. Try again in Settings › Local models.");
+}
+
+/** Look for models other programs brought here: a Strata of the person's own, and files in the folders those programs use. */
+async function meet() {
+  const moved = await strata.adopt(), found = (await library(await here())).length > 0;
+  if (found !== !!config().found) save({ found }, true); else if (!moved) return;
+  changed();
+}
+
 let resumed = false;
 /** Go on with what a restart cut short, and end a server a crash left behind. */
 export async function startLocal() {
@@ -292,6 +316,7 @@ export async function startLocal() {
   }
   ollama.endStale();
   if (config().strata?.length) await strata.endStale();
+  await meet().catch(() => undefined);
   if (config().serve && config().llama) await llama.start(await presets()).catch(() => undefined);
 }
 export async function stopLocal() {
@@ -390,7 +415,7 @@ const unload = (model: Local) => model.engine === "ollama" ? ollama.unload(model
 
 export async function localRequest(request: LocalRequest): Promise<LocalReply> {
   switch (request.op) {
-    case "local": if (request.refresh) { forget(); void askOllama().catch(() => undefined); } return { local: await status(request.refresh) };
+    case "local": if (request.refresh) { forget(); void askOllama().catch(() => undefined); void meet().catch(() => undefined); } return { local: await status(request.refresh) };
     case "local-search": {
       const query = String(request.query ?? "").trim(), now = await here();
       return { localHits: request.source !== "ollama" ? await search(query, now) : query ? await shelf.search(query, now) : await shelf.popular(now) };

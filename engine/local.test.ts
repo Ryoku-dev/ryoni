@@ -2,9 +2,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
+import { totalmem } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { zstdCompressSync } from "node:zlib";
@@ -168,8 +169,9 @@ createServer(async (request, response) => {
   if (request.headers.authorization !== "Bearer " + process.env.LLAMA_API_KEY) return json({ error: { message: "Invalid API Key" } }, 401);
   let text = ""; for await (const chunk of request) text += chunk;
   const body = text ? JSON.parse(text) : {};
-  if (path === "/models") return json({ data: ids().map(id => ({ id, status: { value: state[id] ?? "unloaded" } })) });
+  if (path === "/models") return json({ data: ids().map(id => ({ id, status: { value: state[id] ?? "unloaded", failed: state[id] === "failed" } })) });
   if (body.model && !ids().includes(body.model)) return json({ error: { message: "File Not Found" } }, 404);
+  if (path === "/models/load" && existsSync(__dirname + "/blind") && readFileSync(value("--models-preset"), "utf8").includes("mmproj")) { console.log("spawning server instance with name=x\\nE load_hparams: unknown projector type: new-eyes\\nE srv exiting due to model loading error"); state[body.model] = "failed"; return json({ success: true }); }
   if (path === "/models/load") { state[body.model] = "loading"; setTimeout(() => { if (state[body.model]) state[body.model] = "loaded"; }, existsSync(__dirname + "/slow") ? 60000 : 100); return json({ success: true }); }
   if (path === "/models/unload") { delete state[body.model]; return json({ success: true }); }
   if (state[body.model] !== "loaded") return json({ error: { message: "not loaded" } }, 400);
@@ -183,13 +185,17 @@ createServer(async (request, response) => {
 const strataProgram = `#!${process.execPath}
 const { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } = require("node:fs"), { spawn } = require("node:child_process"), { createServer } = require("node:http");
 const args = process.argv.slice(2), value = name => args[args.indexOf(name) + 1], note = ${JSON.stringify(join(home, "strata-notes"))}, pid = note + ".pid";
+// an outside Strata: what it has set up, and one model in the foreground
+if (args[0] === "models") { console.log(readFileSync(note + ".models", "utf8")); process.exit(); }
+const profile = args.includes("--profile") && JSON.parse(readFileSync(value("--profile"), "utf8"));
+if (profile) writeFileSync(note + ".served", JSON.stringify({ args, profile, key: process.env.STRATA_API_KEY }));
 const row = (model, more) => ({ family: "inkling", family_title: "Inkling", model, about: "", download_gb: 11.7, verdict: "ok", words: "", images: true, ...more });
 appendFileSync(note, args.join(" ").slice(0, 300).replace(/\\n/g, " ") + "\\n");
-if (args[0] === "-c") console.log(JSON.stringify([row("S", { recommended: true }), row("L", { verdict: "no", words: "needs 96 GB" }), row("M", { verdict: "disk", mem_verdict: "slower", words: "disk full" }), row("X", { offered: false })]));
+if (args[0] === "-c") console.log(JSON.stringify([row("S", { recommended: true }), row("L", { verdict: "no", words: "needs 96 GB" }), row("M", { verdict: "disk", mem_verdict: "slower", words: "disk full" }), row("X", { offered: false }), row("S", { custom: true, installed: true, download_gb: 1 })]));
 else if (args[0] === "serve") createServer(async (request, response) => {
   let text = ""; for await (const chunk of request) text += chunk;
   response.end(text ? "data: " + JSON.stringify({ choices: [{ delta: { role: "assistant", content: "strata " + JSON.parse(text).reasoning_effort } }] }) + "\\n\\ndata: " + JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }) + "\\n\\ndata: [DONE]\\n\\n" : "{}");
-}).listen(Number(args[1]), "127.0.0.1");
+}).listen(Number(profile ? value("--port") : args[1]), "127.0.0.1");
 else if (args[0] === "install" && value("--model") === "M") { for (const end of ["", ".chunks"]) writeFileSync(value("--data-dir") + "/Inkling-M.gguf.part" + end, "half"); console.log(JSON.stringify({ event: "progress", label: "model", done_bytes: 5, total_bytes: 10 })); setInterval(() => {}, 1000); }
 else if (args[0] === "install") {
   const dir = value("--data-dir") + "/models/inkling", configs = process.env.XDG_DATA_HOME + "/strata/install"; for (const path of [dir, configs]) mkdirSync(path, { recursive: true });
@@ -399,6 +405,47 @@ test("a model that is turned off leaves memory and the menu, and nothing brings 
   rmSync(slow);
   await status({ op: "local-model", id, action: "on" });
   assert.equal((await answer(id)).text, "at home, thinking false");
+});
+
+test("a picture file the engine does not know costs the pictures, not the model", async t => {
+  const blind = join(local, "engines", readdirSync(join(local, "engines")).find(name => name.startsWith("llama-"))!, "blind");
+  t.after(async () => { rmSync(blind, { force: true }); config().blind = undefined; await status({ op: "local", refresh: true }); });
+  await status({ op: "local-model", id, action: "off" });
+  writeFileSync(blind, "");
+  await status({ op: "local-model", id, action: "on" });
+  assert.equal((await answer(id)).text, "at home, thinking false");
+  assert.deepEqual((await status()).models.map(row => [row.vision, row.problem]), [[false, undefined]]);
+});
+
+test("the models of a Strata that was here before Ryoni are offered, and run without touching it", async t => {
+  const outside = join(home, "outside"), setup = join(home, "their-setup"), models = join(home, "strata-notes.models"), path = process.env.PATH;
+  t.after(async () => { process.env.PATH = path; delete process.env.RYONI_LOCAL_ELSEWHERE; await status({ op: "local", refresh: true }); await until(async () => !(await status()).models.some(row => row.engine === "strata"), "the end of it"); });
+  for (const dir of ["bin", "strata_cli/launch", "python/bin"]) mkdirSync(join(outside, dir), { recursive: true });
+  for (const file of ["bin/strata", "python/bin/python3"]) writeFileSync(join(outside, file), strataProgram, { mode: 0o755 });
+  mkdirSync(setup);
+  const run = (name: string, args: string[]) => { const file = join(setup, `${name}.json`); writeFileSync(file, JSON.stringify({ model_name: "inkling-custom-mine", args: ["--native", "/their/file", ...args], port: 8080 })); return file; };
+  const older = run("older", ["--max-context", "4096"]), mine = run("mine", ["--max-context", "65536", "--ram-experts-gb", "100000"]), kept = readFileSync(mine, "utf8");
+  utimesSync(older, 1, 1);
+  const shown = { component_status: "present", custom: true, base_family: "inkling", alias: "inkling-custom-mine", custom_bytes: 5e9, context_tokens: 65536 };
+  writeFileSync(models, JSON.stringify({ ok: true, models: [{ ...shown, id: "older", display_name: "My older build", source_config: older }, { ...shown, id: "mine", display_name: "My build", source_config: mine },
+    { ...shown, id: "gone", alias: "inkling-gone", component_status: "missing_or_invalid", display_name: "Its files are gone", source_config: mine }] }));
+  Object.assign(process.env, { PATH: `${join(outside, "bin")}:${path}`, RYONI_LOCAL_ELSEWHERE: "1" });
+  await status({ op: "local", refresh: true });
+  const found = await until(async () => (await status()).models.find(row => row.engine === "strata"), "their model");
+  assert.deepEqual([found.id, found.name, found.size, found.fit.context, found.external], ["strata/inkling:custom-mine", "My build", 5e9, 65536, "Strata"], "set up twice, the newest counts");
+  assert.ok((await probe()).models?.some(row => row.id === found.id), "a chat can choose it");
+  assert.equal((await localRequest({ op: "local-strata" })).strata!.filter(row => row.model === "S").length, 1, "an own build is not a second stock size to download");
+  assert.equal((await answer(found.id)).text, "strata none");
+  const served = JSON.parse(readFileSync(join(home, "strata-notes.served"), "utf8"));
+  assert.equal(served.key, config().key);
+  const memory = Number(served.profile.args[served.profile.args.indexOf("--ram-experts-gb") + 1]);
+  assert.ok(memory < totalmem() / 1e9, "it may not take more memory than there is");
+  assert.equal(readFileSync(mine, "utf8"), kept);
+  assert.ok(!readFileSync(join(home, "strata-notes"), "utf8").includes("launch --family"), "their build must not start a download of the stock size");
+  await assert.rejects(localRequest({ op: "local-model", id: found.id, action: "delete" }), /Strata installed outside Ryoni/);
+  await status({ op: "local-model", id: found.id, action: "off" });
+  assert.equal((await status()).engines[1].running, false);
+  await status({ op: "local-model", id: found.id, action: "on" });
 });
 
 test("Strata installs, lists what it can run, and shares the card with llama.cpp", async () => {

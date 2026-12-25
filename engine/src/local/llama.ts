@@ -203,14 +203,18 @@ export async function stop() {
   await end(child, pidFile);
 }
 
+export const noPictures = "This engine cannot read this model’s picture file yet.";
 /** Why the last load failed, from the engine's log, in words that say what to do. */
 export function reason(log?: string) {
   let text = log ?? "";
   if (log === undefined) try { text = readFileSync(logFile, "utf8").slice(-60_000); } catch { /* it said nothing */ }
+  // an earlier load may have failed for another reason
+  text = text.slice(Math.max(0, text.lastIndexOf("spawning server instance with name")));
   const newArch = /unknown model architecture: '([^']+)'/.exec(text)?.[1];
   if (newArch) return `This engine does not know the model type “${newArch}” yet. Update llama.cpp in Settings › Local models, or choose another model.`;
   if (/out of memory|OutOfDeviceMemory|failed to allocate|unable to allocate|cannot allocate memory/i.test(text)) return "There was not enough memory. Shorten the conversation length, choose a smaller size, or close other apps.";
-  const lines = text.split("\n").filter(line => /\berror\b|failed/i.test(line)), last = lines.at(-1)?.replace(/^.*?\b(error|failed)/i, "$1").trim().slice(0, 200);
+  if (/unknown projector type|failed to load multimodal model/i.test(text)) return noPictures;
+  const lines = text.split("\n").filter(line => /\berror\b|failed/i.test(line) && !/exiting due to/.test(line)), last = lines.at(-1)?.replace(/^.*?\s[EW]\s+\S+\s+/, "").trim().slice(0, 200);
   return last ? `The engine said: ${last}` : "The engine gave no reason.";
 }
 

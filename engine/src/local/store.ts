@@ -18,7 +18,11 @@ export interface SavedDownload { id: string; repo: string; quant: string; title:
   ollama?: string }
 export interface StrataModel { family: string; model: string; name: string; size: number; images: boolean; context: number;
   /** its trial start said drafting does not pay on this card */
-  draft?: false }
+  draft?: false;
+  /** the run config of a Strata outside Ryoni that has this model */
+  config?: string;
+  /** the name its server knows the model by, when that is not family-model */
+  serves?: string }
 /** What Ollama last said about a model it has, so a menu can list it while Ollama is not running. */
 export interface OllamaModel { name: string; digest: string; size: number; quant?: string; context: number; shape?: ModelShape; tools: boolean; vision: boolean; thinking?: "switch" | "effort"; levels?: string[]; cloud?: true }
 export interface LocalConfig {
@@ -38,6 +42,10 @@ export interface LocalConfig {
   ollama?: { tag?: string; models: string };
   ollamaModels?: OllamaModel[];
   ollamaAccount?: { name: string; plan?: string };
+  /** another app's model files were found, so there is something to offer before an engine is here */
+  found?: boolean;
+  /** models whose picture file the engine of this version could not read: they run without pictures until it is updated */
+  blind?: Record<string, string>;
   /** models turned off */
   off?: string[];
   models: Record<string, LocalModelSettings>;

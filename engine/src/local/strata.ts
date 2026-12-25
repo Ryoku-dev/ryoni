@@ -1,11 +1,12 @@
-import { spawn } from "node:child_process";
-import { access, mkdir, readFile, readdir, realpath, rename, rm, symlink } from "node:fs/promises";
-import { arch } from "node:os";
+import { spawn, type ChildProcess } from "node:child_process";
+import { access, mkdir, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { arch, freemem, homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { LocalModelSettings, StrataRow } from "../../../desktop/src/harness/local-api";
 import { list, record, string } from "../harness/adapter";
 import { OmpError } from "../harness/omp/client";
+import { end, endStale as endKilled, launch } from "./background";
 import { downloadFile } from "./download";
 import { command } from "./hardware";
 import { onPath } from "./llama";
@@ -23,6 +24,11 @@ async function installed(): Promise<Install | undefined> {
   const own = join(root, "current", "bin", "strata");
   if (await access(own, 1).then(() => true, () => false)) return { bin: own, folder: await realpath(join(root, "current")), system: false,
     env: { ...process.env, XDG_DATA_HOME: join(home, "data"), XDG_CONFIG_HOME: join(home, "config"), XDG_STATE_HOME: join(home, "state"), XDG_CACHE_HOME: join(home, "cache"), STRATA_DATA_DIR: root } };
+  return outside();
+}
+async function outside(): Promise<Install | undefined> {
+  // a test home must not meet the Strata of whoever runs the tests
+  if (process.env.RYONI_ENGINE_HOME && !process.env.RYONI_LOCAL_ELSEWHERE) return;
   const found = await onPath("strata");
   // other programs carry this name too: only one with Strata's own launcher beside it counts
   const real = found && await realpath(found).catch(() => undefined), folder = real && dirname(dirname(real));
@@ -105,7 +111,8 @@ export function readRows(text: string): StrataRow[] {
   const items = list(JSON.parse(text.trim().split("\n").at(-1) || "[]")).map(record);
   return items.flatMap((row): StrataRow[] => {
     const family = string(row.family), model = string(row.model);
-    if (!family || !model || typeof row.download_gb !== "number" || row.offered === false) return [];
+    // someone's own build is listed under the stock size it was made from, and is no download
+    if (!family || !model || typeof row.download_gb !== "number" || row.offered === false || row.custom === true) return [];
     // with a full disk the verdict on memory moves to a second field
     const said = String(row.verdict), memory = String(said === "disk" ? row.mem_verdict : said);
     const verdict = memory === "no" || memory === "tight" ? "no" as const : said === "disk" ? "disk" as const : memory === "slower" ? "slow" as const : "good" as const;
@@ -173,17 +180,39 @@ export async function dropParts(model: string, others: boolean) {
   for (const path of found) if (/\.part(\.\w+)?$/.test(path) && (!others || basename(path).toLowerCase().includes(model.toLowerCase()))) await rm(join(folder, path), { force: true });
 }
 
-/** Models a Strata outside Ryoni already has, so nobody downloads them twice. */
+const read = async (path: string) => record(await readFile(path, "utf8").then(JSON.parse, () => ({})));
+const argsOf = (data: Record<string, unknown>) => list(data.args).map(String);
+const after = (args: string[], name: string) => { const at = args.indexOf(name); return at < 0 ? undefined : args[at + 1]; };
+export const servedName = (model: StrataModel) => model.serves ?? `${model.family}-${model.model}`.toLowerCase();
+
+/** The models a Strata outside Ryoni has set up, the person's own builds too, from its own list. True when that moved.
+ *  Its catalogue will not do: it names an own build like the stock size, and starting that would download the stock files. */
 export async function adopt() {
-  const at = await installed(), known = new Set((config().strata ?? []).map(strataId));
-  if (!at) return;
-  const found = (await catalogue().catch(() => [])).filter(row => row.installed && !known.has(strataId(row)));
-  if (found.length) save({ strata: [...(config().strata ?? []), ...found.map(row => ({ family: row.family, model: row.model, name: `${row.familyTitle} ${row.model}`, size: row.download, images: row.images, context: 32_768 }))] }, true);
+  const at = await outside(), before = config().strata ?? [];
+  const said = at && await run(at, ["models", "list"]).catch(() => undefined);
+  // a Strata that did not answer this once has not lost its models
+  if (at && !said) return false;
+  const rows = list(said?.models).map(record).filter(row => row.component_status === "present" && string(row.source_config));
+  const known = rows.length ? await catalogue().catch(() => []) : [];
+  const dated = await Promise.all(rows.map(async row => ({ row, at: await stat(string(row.source_config)!).then(info => info.mtimeMs, () => 0) })));
+  const found = new Map<string, StrataModel>();
+  for (const { row } of dated.sort((a, b) => b.at - a.at)) {
+    const source = string(row.source_config)!, args = argsOf(await read(source)), serves = string(row.alias) ?? string(row.id)!;
+    const stock = known.find(item => `${item.family}-${item.model}`.toLowerCase() === serves), family = stock?.family ?? string(row.base_family) ?? "own";
+    const mine: StrataModel = { family, model: stock?.model ?? (serves.startsWith(`${family}-`) ? serves.slice(family.length + 1) : serves), name: stock ? `${stock.familyTitle} ${stock.model}` : string(row.display_name) ?? string(row.name) ?? serves,
+      size: typeof row.custom_bytes === "number" ? row.custom_bytes : stock?.download ?? 0, images: args.includes("--vision"), context: Number(row.context_tokens) || 32_768, config: source, serves };
+    // set up twice, the newest counts
+    if (!found.has(strataId(mine))) found.set(strataId(mine), mine);
+  }
+  const next = [...before.filter(row => !row.config && !found.has(strataId(row))), ...found.values()];
+  if (JSON.stringify(next) === JSON.stringify(before)) return false;
+  save({ strata: next }, true);
+  return true;
 }
 
 export async function drop(model: StrataModel) {
   const at = await needed();
-  if (at.system) throw new OmpError("This model belongs to a Strata installed outside Ryoni. Delete it there.");
+  if (model.config || at.system) throw new OmpError("This model belongs to a Strata installed outside Ryoni. Delete it there.");
   await stop();
   // a run config names every file a size uses; pictures and drafts are shared, so a file goes with its last user
   const folder = join(home, "data", "strata", "install"), keep = join(modelsFolder(), "strata");
@@ -206,15 +235,54 @@ async function parts(path: string) {
   return (await readdir(folder).catch(() => [])).filter(item => item === name || item.startsWith(`${name}.`) || stem !== name && item.startsWith(`${stem}-`) && /-\d{5}-of-\d{5}\./.test(item)).map(item => join(folder, item));
 }
 
-let serving: { id: string; url: string; settings: string } | undefined;
+let serving: { id: string; url: string; settings: string; child?: ChildProcess } | undefined;
+const pidFile = join(home, "serve.pid"), runFile = join(home, "serve.json"), logFile = join(home, "serve.log");
+
+/** `strata launch` keeps what someone tuned, like how much system memory a model may take, apart from the config its setup wrote. */
+async function tuned(source: string) {
+  const first = await read(source), folder = join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "strata", "launch");
+  const files = await Promise.all((await readdir(folder).catch(() => [])).filter(name => name.endsWith(".json") && !name.endsWith(".choices.json")).map(async name => ({ data: await read(join(folder, name)), at: (await stat(join(folder, name))).mtimeMs })));
+  return files.filter(({ data }) => data.model_name === first.model_name && argsOf(data)[1] === argsOf(first)[1]).sort((a, b) => b.at - a.at)[0]?.data ?? first;
+}
+/** Run a model of a Strata outside Ryoni from a copy of its config, so its own presets and servers stay as they are. */
+async function serveOutside(model: StrataModel, settings: LocalModelSettings, signal?: AbortSignal) {
+  const at = await outside(), run = at && await tuned(model.config!), args = run ? argsOf(run) : [];
+  if (!at || !args.length) throw new OmpError(`${model.name} is no longer set up in Strata.`);
+  const set = (name: string, value: string) => { const index = args.indexOf(name); if (index < 0) args.push(name, value); else args[index + 1] = value; };
+  if (settings.context) set("--max-context", String(settings.context));
+  // It takes this memory whatever else is running. Asking for nearly all of it gets Strata, or the desktop, ended by Linux.
+  const most = Math.max(4, Math.floor(freemem() / 1e9 * .65)), ram = Number(after(args, "--ram-experts-gb"));
+  if (ram > most) set("--ram-experts-gb", String(most));
+  if (settings.vision === false && args.includes("--vision")) args.splice(args.indexOf("--vision"), 2);
+  await mkdir(home, { recursive: true, mode: 0o700 });
+  endKilled(pidFile, runFile);
+  await writeFile(runFile, JSON.stringify({ ...run, args, port, log: join(home, "engine.log") }), { mode: 0o600 });
+  const url = `http://127.0.0.1:${port}`;
+  const child = await launch(at.bin, ["serve", "--profile", runFile, "--host", "127.0.0.1", "--port", String(port), ...(settings.parallel ? ["--parallel", String(settings.parallel)] : []), "--shutdown-timeout", "3"],
+    { env: { ...at.env, STRATA_API_KEY: config().key }, logFile, pidFile, health: `${url}/health`, patience: 15 * 60_000, signal });
+  signal?.throwIfAborted();
+  if (!child) throw new OmpError(`Strata could not start ${model.name}. ${reason(await readFile(logFile, "utf8").catch(() => ""))}`);
+  return { url, child };
+}
+/** What Strata said last, without its marks. */
+export const reason = (log: string) => {
+  const line = log.split("\n").map(row => row.replace(/^\s*(\[[^\]]*\]|strata[ \w]*:)\s*/i, "").trim()).filter(row => /error|fail|not enough|out of memory|cannot|could not/i.test(row)).at(-1);
+  return line ? `It said: ${line.slice(0, 240)}` : "It gave no reason.";
+};
 export const running = () => serving;
 
 /** Start one model and wait until it answers. The first start of a model also measures the card, which takes minutes. */
 export async function serve(model: StrataModel, settings: LocalModelSettings, signal?: AbortSignal, loading: () => void = () => undefined) {
   const id = strataId(model), wanted = JSON.stringify([settings.context, settings.vision, settings.parallel]);
   if (serving?.id === id && serving.settings === wanted && await fetch(`${serving.url}/health`, { signal: AbortSignal.timeout(3000) }).then(reply => reply.ok, () => false)) return serving.url;
-  const at = await needed();
   loading();
+  if (model.config) {
+    await stop();
+    const { url, child } = await serveOutside(model, settings, signal), mine = serving = { id, url, settings: wanted, child };
+    child.once("exit", () => { if (serving === mine) serving = undefined; });
+    return url;
+  }
+  const at = await needed();
   const said = await run(at, ["launch", "--family", model.family, "--model", model.model, "--context", String(settings.context ?? model.context), "--port", String(port), "--access", "local", "--api-key-env", "RYONI_LOCAL_KEY",
     ...(settings.vision === false ? ["--vision", "off"] : []), ...(settings.parallel ? ["--parallel", String(settings.parallel)] : []),
     // its drafting trial takes two minutes at every start: once it said no, believe it
@@ -232,6 +300,8 @@ export async function serve(model: StrataModel, settings: LocalModelSettings, si
 const port = Number(process.env.RYONI_STRATA_PORT ?? 7743);
 /** Strata serves in the background, so one can outlive Ryoni. Only the server on Ryoni's own port is ended, never one the person started. */
 export async function endStale() {
+  endKilled(pidFile, runFile);
+  if (!config().strata?.some(row => !row.config)) return;
   const at = await installed();
   if (!at) return;
   const said = answer(await command(at.bin, ["launch", "--status", "--output", "json"], { env: at.env, timeout: 30_000 }).catch(() => ""));
@@ -239,7 +309,9 @@ export async function endStale() {
     await command(at.bin, ["launch", "--stop", "--preset", string(row.name)!], { env: at.env, timeout: 60_000 }).catch(() => undefined);
 }
 export async function stop() {
+  const { child } = serving ?? {};
   if (!serving) return;
   serving = undefined;
+  if (child) return end(child, pidFile);
   await endStale();
 }

@@ -14,6 +14,7 @@ const home = homedir();
 const elsewhere = (): [string, string][] => process.env.RYONI_ENGINE_HOME && !process.env.RYONI_LOCAL_ELSEWHERE ? [] : [
   [join(process.env.HF_HUB_CACHE || join(process.env.HF_HOME || join(process.env.XDG_CACHE_HOME || join(home, ".cache"), "huggingface"), "hub")), "Hugging Face cache"],
   [join(home, ".lmstudio", "models"), "LM Studio"], [join(home, ".cache", "lm-studio", "models"), "LM Studio"],
+  [join(home, "models"), "your models folder"], [join(home, ".cache", "llama.cpp"), "llama.cpp"], [join(home, ".local", "share", "nomic.ai", "GPT4All"), "GPT4All"],
 ];
 
 async function walk(root: string, depth = 6): Promise<LocalFile[]> {
@@ -49,15 +50,20 @@ const about = (path: string, size: number) => {
 // the engine reads these names from a list with [brackets]
 const idOf = (repo: string, quant: string) => `${repo}:${quant}`.replace(/[^\w.:/+-]/g, "-");
 
+const engineNow = () => config().llama?.tag || "system";
+const isBlind = (id: string) => config().blind?.[id] === engineNow();
+/** The engine refuses a whole model over a picture file it does not know. It answers without pictures instead. */
+export function withoutPictures(id: string) { save({ blind: { ...config().blind, [id]: engineNow() } }, true); forget(); }
+
 async function scan(root: string, external: string | undefined, machine: LocalMachine): Promise<Local[]> {
   const files = await walk(root), sets = new Map<string, LocalFile[]>();
   for (const file of files) { const key = repoOf(file.path) ?? dirname(file.path); sets.set(key, [...sets.get(key) ?? [], file]); }
   const found = await Promise.all([...sets.values()].flatMap(set => {
-    const eyes = projector(set.filter(file => isProjector(file.path)));
+    const reader = projector(set.filter(file => isProjector(file.path)));
     return groupQuants(set).map(async (quant): Promise<Local | undefined> => {
       const first = join(root, quant.files[0].path), { shape, tools, thinking } = await about(first, quant.files[0].size);
       const repo = repoOf(quant.files[0].path), title = repo?.split("/")[1] ?? basename(first).replace(/(-\d{5}-of-\d{5})?\.gguf$/i, "");
-      const id = idOf(repo ?? "file", repo ? quant.name : title), saved = config().models[id] ?? {}, vision = !!eyes && saved.vision !== false;
+      const id = idOf(repo ?? "file", repo ? quant.name : title), saved = config().models[id] ?? {}, eyes = isBlind(id) ? undefined : reader, vision = !!eyes && saved.vision !== false;
       return { id, name: title.replace(/[-_.]?GGUF$/i, "").replace(/-/g, " "), engine: "llama", repo, quant: repo ? quant.name : undefined, size: quant.size, folder: dirname(first), external,
         shape, tools, thinking, vision: !!eyes, projector: eyes && join(root, eyes.path), eyes: eyes?.size, files: quant.files.map(file => join(root, file.path)),
         fit: plan(id, quant.size, shape, machine, vision ? eyes!.size : 0) };
