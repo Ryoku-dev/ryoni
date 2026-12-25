@@ -447,7 +447,10 @@ export function Conversation(props: Props) {
             defaultModel={inheritedModel.model ? modelLabel(inheritedModel.model.provider, inheritedModel.model.id) : modelLabel(props.inherited.provider, props.inherited.model)}
             open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} />}
           {learned.lines(message.id)}
-          {message.text && <ReplyActions id={message.id} discuss={props.discuss} remember={remember} text={message.text} quote={appendToDraft}>
+          {/* ponytail: asks the same words again as a new message. A question with files or pictures is left to the owner. */}
+          {message.text && <ReplyActions id={message.id} discuss={props.discuss} remember={remember} text={message.text} quote={appendToDraft}
+            retry={message.id === messages?.at(-1)?.id && !message.preview && !props.busy && asked?.text.trim() && !asked.files?.length && !asked.images?.length
+              ? () => { void props.onSend(asked.text, [], [], false); } : undefined}>
             {!message.preview && <Button size="icon-xs" variant="ghost-muted" aria-label="Bookmark reply" aria-pressed={!!message.bookmarked}
               title={message.bookmarked ? "Remove bookmark" : "Bookmark in bot library"} onClick={() => props.bookmark(message)}>
               <BookmarkSimpleIcon weight={message.bookmarked ? "fill" : "regular"} />
@@ -525,7 +528,7 @@ export function Conversation(props: Props) {
       </div>
       <FindInChat key={`find-${thread?.id}`} content={readingThread} onJump={() => { followBottom.current = false; }} />
       {shortcuts && <Overlay open close={() => setShortcuts(false)} title="Keyboard shortcuts">
-        <ShortcutList rows={[["Search chats, bots and actions", "Ctrl K"], ["Find in this chat", "Ctrl F"], ["Terminal", "Ctrl J"],
+        <ShortcutList rows={[["Search chats, messages, bots and actions", "Ctrl K"], ["Find in this chat", "Ctrl F"], ["Terminal", "Ctrl J"],
           ["Show or hide the side panel", "Ctrl Alt B"], ...composerShortcuts]} />
       </Overlay>}
       {thread && <AnswerSelection key={thread.id} helperSettings={props.helperSettings} scroll={viewport} quote={appendToDraft} remember={remember} discuss={props.discuss} />}

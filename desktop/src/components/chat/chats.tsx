@@ -1837,7 +1837,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       {dialog === "copy" && <OmpCopyPanel messages={detail?.messages ?? []} copy={copyReply} />}
       {dialog === "clear" && <div className="omp-clear"><p>{harnessName} starts again without what was said so far. The conversation stays saved.</p>
         <Button size="sm" variant="destructive-outline" onClick={() => void action("clear")}>Clear context</Button></div>}
-      {dialog === "shortcuts" && <ShortcutList rows={[["Search chats, bots and actions", "Ctrl K"], ["New chat", "Ctrl N"], ["Show or hide the sidebar", "Ctrl B"],
+      {dialog === "shortcuts" && <ShortcutList rows={[["Search chats, messages, bots and actions", "Ctrl K"], ["New chat", "Ctrl N"], ["Show or hide the sidebar", "Ctrl B"],
         ["Show or hide the side panel", "Ctrl Alt B"], ["Expand the side panel", "Ctrl Alt E"], ["Changes", "Ctrl D"], ["Files", "Ctrl P"], ["Terminal", "Ctrl J"],
         ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"], ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"],
         ["Show session commands", "/"], ...composerShortcuts,
