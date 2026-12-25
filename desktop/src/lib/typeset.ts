@@ -10,7 +10,18 @@ let drawn = 0;
 /** Draws a Mermaid diagram in the app's own colours. Throws on text that is not a diagram yet. */
 export async function diagramSvg(text: string) {
   const { default: mermaid } = await import("mermaid");
-  const style = getComputedStyle(document.documentElement), ink = (name: string) => style.getPropertyValue(name).trim();
+  // The theme's colours are relative oklch() values, which Mermaid cannot read: paint each one and read it back as rgb.
+  const probe = document.body.appendChild(document.createElement("i")), canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 1;
+  const pen = canvas.getContext("2d", { willReadFrequently: true })!;
+  const ink = (name: string) => {
+    probe.style.color = `var(${name})`;
+    pen.clearRect(0, 0, 1, 1);
+    pen.fillStyle = getComputedStyle(probe).color;
+    pen.fillRect(0, 0, 1, 1);
+    const [red, green, blue, alpha] = pen.getImageData(0, 0, 1, 1).data;
+    return `rgba(${red}, ${green}, ${blue}, ${((alpha ?? 255) / 255).toFixed(2)})`;
+  };
   mermaid.initialize({ startOnLoad: false, securityLevel: "strict", theme: "base", fontFamily: getComputedStyle(document.body).fontFamily,
     themeVariables: { darkMode: document.documentElement.classList.contains("dark"), background: ink("--paper"), primaryColor: ink("--raised"),
       primaryTextColor: ink("--ink"), primaryBorderColor: ink("--edge"), lineColor: ink("--muted"), secondaryColor: ink("--surface"),
@@ -19,5 +30,6 @@ export async function diagramSvg(text: string) {
       noteTextColor: ink("--ink"), noteBorderColor: ink("--line"), actorBkg: ink("--raised"), actorBorder: ink("--edge"), actorTextColor: ink("--ink"),
       signalColor: ink("--muted"), signalTextColor: ink("--ink"), labelBoxBkgColor: ink("--raised"), labelBoxBorderColor: ink("--edge"),
       labelTextColor: ink("--ink"), loopTextColor: ink("--ink"), activationBkgColor: ink("--surface"), activationBorderColor: ink("--edge") } });
+  probe.remove();
   return (await mermaid.render(`ryoni-diagram-${++drawn}`, text)).svg;
 }

@@ -26,6 +26,8 @@ const fixture = String.raw`
     { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
   ];
   if (view === "rich") {
+    // The real themes hold relative colours, which Mermaid cannot read as they stand.
+    document.documentElement.style.setProperty("--raised", "oklch(from #161514 .24 calc(c*1.2) h)");
     messages[1].activity.push({ id: "tests", name: "bash", kind: "tool", state: "error", exit: 1, summary: "npm test",
       output: "FAIL src/menu.test.ts\n  focus returns to the trigger\n    expected 2, got 3\n\nTests: 1 failed, 41 passed" });
     messages[1].text = "Energy is $E = mc^2$, and a coffee is $4 or $5.\n\n\\[\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n\\]\n\n~~~mermaid\nflowchart LR\n  Draft --> Review --> Ship\n~~~\n\n"
@@ -1738,6 +1740,8 @@ async function check(capture) {
     assert.ok(await read(() => getComputedStyle(document.querySelector(".katex")).fontFamily.includes("KaTeX")), "the formula has its own type");
     await until(() => !!document.querySelector(".omp-diagram svg"));
     assert.ok(await read(() => document.querySelector(".omp-diagram svg").textContent.includes("Review")));
+    // Mermaid falls back to its own cream boxes when it cannot read a theme colour.
+    assert.notEqual(await read(() => getComputedStyle(document.querySelector(".omp-diagram svg .node rect")).fill), "rgb(255, 244, 221)");
     await picture("rich-answer");
     await read(() => document.querySelectorAll(".reading-thread details").forEach(fold => { fold.open = true; }));
     await find(".omp-command-output pre");
