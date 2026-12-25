@@ -6,12 +6,14 @@ import {
   StarIcon as Star, TerminalWindowIcon as Terminal, UsersIcon as Users, WrenchIcon as Wrench,
 } from "@phosphor-icons/react";
 import { AgentContext, agentLabel, runningAgent } from "./agent-context";
-import { createContext, useContext, isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useContext, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
+import math from "remark-math";
+import { mathMarks } from "../../lib/math-marks";
 import { parseRyoniChatLink } from "../../chat-links-api";
 import { ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
-import { CopyControl, MessageCode } from "./message-code";
+import { CopyControl, Formula, MessageCode } from "./message-code";
 import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
 import { foldLiveSteps, foldRepeated, labelsForActivity, repeatPhrase, stays, type RepeatRow, type TimelineRow, madeFiles } from "../../lib/turn-fold";
@@ -486,17 +488,26 @@ export function OmpActivityGroup({ items, chatId }: { items?: readonly OmpActivi
   </>;
 }
 
+/** A table that can leave the chat: tabs between cells paste as columns into a spreadsheet and read as a table in plain text. */
+function AnswerTable({ children }: { children?: ReactNode }) {
+  const table = useRef<HTMLTableElement>(null);
+  const cells = () => [...table.current?.rows ?? []].map(row => [...row.cells].map(cell => cell.innerText.replace(/\s+/g, " ").trim()).join("\t")).join("\n");
+  return <div className="omp-table"><div className="omp-markdown-table"><table ref={table}>{children}</table></div>
+    <CopyControl value={cells} label="Copy table" className="message-copy omp-table-copy" /></div>;
+}
+
 const markdownComponents: Components = {
   ul: ({ children, className }) => <ul dir="auto" className={className}>{children}</ul>,
   ol: ({ children, start, className }) => <ol dir="auto" start={start} className={className}>{children}</ol>,
   input: ({ type, checked }) => type === "checkbox" ? <input type="checkbox" checked={checked === true} disabled aria-label="Task status" /> : null,
-  table: ({ children }) => <div className="omp-markdown-table"><table>{children}</table></div>,
+  table: AnswerTable,
   a: MessageLink,
   code: InlineCode,
   pre: ({ children }) => {
     const code = isValidElement<{ className?: string; children?: ReactNode }>(children) ? children.props : undefined;
     const text = typeof code?.children === "string" ? code.children : "";
     const language = /^language-([a-z0-9_+#.-]{1,30})$/i.exec(code?.className ?? "")?.[1];
+    if (text && code?.className?.includes("math-display")) return <Formula text={text} display />;
     return text ? <MessageCode text={text} language={language} /> : <pre>{children}</pre>;
   },
 };
@@ -582,7 +593,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
     },
   }) };
   return <div className="message-content omp-native-response">
-    <Markdown remarkPlugins={[[gfm, { singleTilde: false }], ...(made?.length ? [linkMade(made)] : [])]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
+    <Markdown remarkPlugins={[[gfm, { singleTilde: false }], [math, { singleDollarTextMath: false }], ...(made?.length ? [linkMade(made)] : [])]} skipHtml allowedElements={image ? [...elements, "img"] : elements} unwrapDisallowed components={components}
       urlTransform={(url, key) => {
         // A link to a page this turn never read or searched is plain text, even when the turn read nothing.
         // Dropped here, not by wrapping `a`: a new link type each render remounts the chips and loses their state.
@@ -590,7 +601,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
         if (key === "href") return parseRyoniChatLink(url) || ryokuSettingsLink(url) || chatBrowserUrl(url) || documentLink?.resolve(url)
           || context?.project && projectCitation(url, context.project.cwd) ? url : "";
         return media && url.startsWith("/") || ompSourceUrl(url) || documentLink?.resolve(url) ? url : "";
-      }}>{text}</Markdown>
+      }}>{mathMarks(text)}</Markdown>
     {(footer.length > 0 || unread.length > 0) && <p className="omp-sources">
       {footer.length > 0 && <><span>Sources</span>{footer.map(source => <AnswerCite key={source.url} source={source} n={sources!.indexOf(source) + 1} named />)}</>}
       {unread.length > 0 && <span className="omp-unopened">{footer.length > 0 ? " · " : ""}Not read: {unread.join(", ")}</span>}

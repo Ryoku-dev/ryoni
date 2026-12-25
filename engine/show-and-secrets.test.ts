@@ -10,7 +10,7 @@ import type { OmpClient } from "./src/harness/omp/client";
 // The engine folders are read when the modules load, so they are set first.
 const root = await mkdtemp(join(tmpdir(), "ryoni-show-"));
 process.env.RYONI_ENGINE_HOME = join(root, "engine");
-const { byteRange, serveShown, shownFromAnswer, shownText, showMedia } = await import("./src/shown-media");
+const { byteRange, serveShown, showCode, shownFromAnswer, shownText, showMedia } = await import("./src/shown-media");
 const { answerSecretRequest, clearSecretFiles, endSecretTurn, requestSecret } = await import("./src/secret-requests");
 const { answerConversationApproval, pendingConversationApprovals } = await import("./src/conversation-approvals");
 const { approveOwnTool } = await import("./src/chat/host-tools");
@@ -63,6 +63,16 @@ test("an inline page with remote resources is rejected before saving", async () 
     }, html);
   }
   assert.deepEqual(await copies(), before);
+});
+
+test("page code from an answer can be previewed, whatever it links, and text that is no page cannot", async () => {
+  // The owner asked to see it, and the frame has no network: a stylesheet from a CDN just stays unloaded.
+  const page = await showCode('<link rel="stylesheet" href="https://cdn.example/app.css"><button>Save</button>', " html\npreview ");
+  assert.deepEqual({ kind: page?.kind, title: page?.title }, { kind: "html", title: "html preview" });
+  assert.match(page!.id, /^[0-9a-f]{64}\.html$/);
+  assert.equal(await showCode("just words", "t"), undefined);
+  assert.equal(await showCode("<p>" + "x".repeat(3 * 1024 * 1024), "t"), undefined, "over the page limit");
+  assert.equal(await showCode(undefined, "t"), undefined);
 });
 
 test("an inline page keeps data images and inert links", async () => {

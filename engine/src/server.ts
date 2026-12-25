@@ -87,7 +87,7 @@ import { composerMentions, describeComposerMentions, shareChats } from "./compos
 import { ompUsageOverview } from "./harness/omp/usage/usage";
 import { ompUsageAllowances } from "./harness/omp/usage/allowances";
 import { setRtkPreference } from "./harness/ryoni/tooling";
-import { chatBrowserContext, chatContext } from "./harness/ryoni/prompt";
+import { chatBrowserContext, chatContext, displayNote } from "./harness/ryoni/prompt";
 import { handleProwl, prowlOffered, prowlTool, stopProwlJobs } from "./prowl";
 import { dismissStartNotice, setStartAtSignIn, startNotice } from "./background-runtime";
 import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomation } from "./bot-automation";
@@ -100,7 +100,7 @@ import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
 import { workspaceDiff, workspaceFile, workspaceFiles } from "./workspace-tools";
-import { serveShown, shownFromAnswer, shownText, showTool } from "./shown-media";
+import { serveShown, showCode, shownFromAnswer, shownText, showTool } from "./shown-media";
 import { answerSecretRequest, clearSecretFiles, secretContext, secretTool } from "./secret-requests";
 import { closeTerminal, closeTerminals, holdTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./terminal";
 
@@ -635,7 +635,7 @@ exposeOmpConversationTools(async (cwd, harness, kind) => harness === "ryoni" && 
   ? `${chatContext}\n${memoryContext(cwd, true)}\n${secretContext}\n${connectorContext}\n${chatBrowserContext}`
   : harness === "ryoni"
   ? `${ryoniContext}\n${memoryContext(cwd)}\n${secretContext}\n${ryoniHarnessContext}`
-  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${await ryokuGuides()}${secretContext}${rtkContext()}`, async (getChat, { prowl, visualBrowser, connectors, ryoku }, ownerPrompt, turn, signal) => [
+  : `${ryoniContext}\n${memoryContext(cwd)}\n${botAutomationContext}\n${conversationToolContext}\n${visualContext}\n${connectorContext}\n${await ryokuGuides()}${secretContext}${rtkContext()}\n${displayNote}`, async (getChat, { prowl, visualBrowser, connectors, ryoku }, ownerPrompt, turn, signal) => [
   showTool(() => ({ ...getChat(), kind: "project" })),
   secretTool(() => ({ ...getChat(), kind: "project" })),
   memoryTool(getChat),
@@ -913,6 +913,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "secret-answer": await answerSecretRequest(request.approvalId, request.values); return result();
     case "shown-text": return result({ shownText: await shownText(request.id) });
+    case "shown-code": return result({ shown: await showCode(request.html, request.title) });
     case "ryoku-result-file": {
       const { workspace } = store.read();
       const thread = request.threadId && workspace.threads.find(item => item.id === request.threadId);

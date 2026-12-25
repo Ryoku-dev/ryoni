@@ -16,6 +16,17 @@ test("single tildes in an answer do not strike text through", () => {
   assert.match(html("Lasts ~30 h~ on a charge."), /~30 h~/u);
 });
 
+test("formulas are set as math, and prices stay prices", () => {
+  // Without a window the typesetter never loads, so each formula shows as the source it would set.
+  const formulas = (text: string) => [...html(text).matchAll(/<code class="omp-formula-source">([^<]*)<\/code>/gu)].map(match => match[1].trim());
+  assert.deepEqual(formulas("Energy is $E = mc^2$ and \\(a^2 + b^2\\) too."), ["E = mc^2", "a^2 + b^2"]);
+  assert.deepEqual(formulas("Solve for $x$, then $x+y$."), ["x", "x+y"]);
+  assert.deepEqual(formulas("\\[\n\\frac{1}{2}\n\\]"), ["\\frac{1}{2}"]);
+  assert.deepEqual(formulas("The area:\n\n$$ \\pi r^2 $$\n\nand so on."), ["\\pi r^2"]);
+  for (const text of ["It costs $5 and $10.", "From $399, down from $499.", "Between $5-$10 a month.", "Set $HOME and $PATH first.",
+    "`$x$` in code", "~~~sh\necho $x$ \\(y\\)\n~~~"]) assert.deepEqual(formulas(text), [], text);
+});
+
 test("double tildes still strike text through", () => {
   assert.match(html("This is ~~gone~~ now."), /<del>gone<\/del>/u);
 });

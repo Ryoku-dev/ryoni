@@ -25,6 +25,10 @@ const fixture = String.raw`
       { id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide", sources: [{ url: "https://example.org/keyboard?private=value", title: "Keyboard guide" }] }] },
     { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
   ];
+  if (view === "rich") {
+    messages[1].text = "Energy is $E = mc^2$, and a coffee is $4 or $5.\n\n\\[\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n\\]\n\n~~~mermaid\nflowchart LR\n  Draft --> Review --> Ship\n~~~\n\n"
+      + "~~~html\n<button style=\"padding:8px 14px\">Save</button>\n~~~\n\n| Plan | Price |\n| --- | --- |\n| Solo | $5 |\n| Team | $20 |";
+  }
   if (view === "paste") {
     window.sampleLog = Array.from({ length: 40 }, (_, i) => "trace line " + (i + 1)).join("\n");
     messages[0].text = Array.from({ length: 30 }, (_, i) => "Typed line " + (i + 1) + " of a long request.").join("\n");
@@ -257,6 +261,7 @@ const fixture = String.raw`
     if (request.op === "omp-cancel") { dialogs.splice(0); if (window.goal) window.goal = { ...window.goal, status: "paused" }; }
     if (request.op === "task-delete") window.state = { ...window.state, tasks: window.state.tasks.filter(row => row.id !== request.taskId) };
     window.actions.push(request);
+    if (request.op === "shown-code") return { workspace: window.state, active: [], revision: window.actions.length, shown: { id: "0".repeat(64) + ".html", kind: "html", title: request.title, size: request.html.length } };
     if (request.op === "paste-file") return new Promise(resolve => {
       window.resolvePaste = () => resolve({ workspace: window.state, active: [], revision: window.actions.length, pastedFile: "/tmp/draft.txt" });
     });
@@ -1721,6 +1726,27 @@ async function check(capture) {
     await until(() => !document.querySelector(".ProseMirror .composer-inline-image"));
   }
 
+  // An answer sets its formulas, draws its diagrams and can show what its page code draws.
+  async function richAnswer() {
+    win.setContentSize(1380, 930);
+    await load("rich");
+    await until(() => document.querySelectorAll(".omp-formula .katex").length === 2);
+    assert.ok(await read(() => !!document.querySelector(".omp-formula[data-display] .katex-display")), "a formula on its own lines is set apart");
+    assert.ok(await read(() => document.querySelector(".message-content").innerText.includes("$4 or $5")), "prices stay prices");
+    assert.ok(await read(() => getComputedStyle(document.querySelector(".katex")).fontFamily.includes("KaTeX")), "the formula has its own type");
+    await until(() => !!document.querySelector(".omp-diagram svg"));
+    assert.ok(await read(() => document.querySelector(".omp-diagram svg").textContent.includes("Review")));
+    await picture("rich-answer");
+    await click(".omp-table-copy");
+    await until(() => window.copied === "Plan\tPrice\nSolo\t$5\nTeam\t$20");
+    await click(".omp-code-block[data-preview] .omp-code-preview");
+    await until(() => document.querySelector(".message-content").innerText.includes("flowchart LR"));
+    assert.equal(await read(() => document.querySelectorAll(".omp-code-preview").length), 2, "a diagram and a page can be previewed, other code cannot");
+    await read(() => document.querySelectorAll(".omp-code-preview")[1].click());
+    await find(".omp-code-page iframe.shown-page");
+    await until(() => window.actions.some(action => action.op === "shown-code" && action.html.includes("<button")));
+  }
+
   // A long paste is one chip in the draft and in the sent message, and the model still gets all of it.
   async function pasteChip() {
     win.setContentSize(1380, 930);
@@ -2861,6 +2887,7 @@ async function check(capture) {
 
   if (want("table")) await tableHeaders();
   if (want("paste")) await pasteChip();
+  if (want("rich")) await richAnswer();
   if (want("attach")) await attachmentRemove();
   if (want("resend")) await resendAndRetry();
   if (want("end")) await opensAtTheEnd();

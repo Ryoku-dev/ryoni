@@ -3,7 +3,7 @@ import { useContext, type ReactNode } from "react";
 import { parseRyoniChatLink } from "../../chat-links-api";
 import { chatBrowserUrl, projectCitation } from "../../chat/transcript-api";
 import { ShownContext } from "../shown-media";
-import { CopyControl } from "./message-code";
+import { CopyControl, Formula } from "./message-code";
 import { ryokuChipReason, ryokuPages, ryokuSettingsLabel, ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
 import { useRyokuHost, useRyokuLive } from "../../integrations/ryoku/use-ryoku-native";
 import { foundPath } from "../../lib/found-path";
@@ -59,6 +59,7 @@ export function InlineCode({ className, children }: { className?: string; childr
   const named = !className && typeof children === "string" && /\.[A-Za-z][A-Za-z0-9]{1,11}$/.test(children) ? foundPath(children) : undefined;
   const file = named && project ? projectCitation(named, project.cwd) : undefined;
   return file ? <button type="button" className="omp-inline-source" title={`Open ${file.path}`} onClick={() => project!.open(file.path)}><code>{children}</code></button>
+    : className?.includes("math-inline") && typeof children === "string" ? <Formula text={children} />
     : <code className={className}>{children}</code>;
 }
 

@@ -313,3 +313,12 @@ button.omp-agent-line .omp-agent-state { margin-inline-start: auto; }
   transition: none;
 }
 .omp-stopped-turn { display: flex; align-items: center; gap: 10px; margin-block: 4px; color: var(--muted); font-size: 12px; }
+.omp-code-page { padding: 10px 12px; }
+.omp-code-page > p { margin: 0; color: var(--muted); font-size: 13px; }
+.omp-formula[data-display] { display: block; margin-block: 12px; overflow-x: auto; overflow-y: hidden; padding-block: 2px; }
+.omp-formula .katex { font-size: 1.08em; }
+.omp-diagram { display: flex; justify-content: center; overflow-x: auto; }
+.omp-diagram svg { max-width: 100%; height: auto; }
+.omp-table { position: relative; min-width: 0; max-width: 100%; }
+.omp-table-copy { position: absolute; inset-block-start: 5px; inset-inline-end: 6px; background: var(--raised); opacity: 0; transition: opacity 120ms; }
+.omp-table:is(:hover, :focus-within) .omp-table-copy { opacity: 1; }

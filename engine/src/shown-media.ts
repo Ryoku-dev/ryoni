@@ -206,6 +206,13 @@ export async function showMedia(input: Record<string, unknown>, folder: string, 
     height: kind === "html" ? height as number | undefined : undefined };
 }
 
+/** A page from a code block, previewed on request. Whatever it links from the network stays unloaded: the frame has none. */
+export async function showCode(html: unknown, title: unknown): Promise<ShownMedia | undefined> {
+  if (typeof html !== "string" || Buffer.byteLength(html) > shownTypes.html.limit) return;
+  const saved = await keepCopy("html", copy => copy.writeFile(html)).catch(error => { if (error instanceof OmpError) return undefined; throw error; });
+  return saved && { id: saved.id, kind: "html", title: cleanTitle(title) || "Preview", size: saved.size };
+}
+
 export async function shownFromAnswer(path: unknown, folder: string): Promise<ShownMedia | undefined> {
   if (typeof path !== "string" || !isAbsolute(path)) return;
   const saved = await copyShownFile(path, folder).catch(error => { if (error instanceof OmpError) return; throw error; });
