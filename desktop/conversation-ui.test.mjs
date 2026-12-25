@@ -278,6 +278,8 @@ const fixture = String.raw`
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (window.failed) result.ompChat.error = window.failed;
     if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) return { ...result, ompChat: { ...result.ompChat, messages: tall(request.chatId) } };
+    if (request.op === "omp-chat-search") return { ...result, ompMessageHits: [{ chatId: chat.id, title: chat.title, cwd: chat.cwd,
+      text: "…rotate the falcon key before Friday", prompt: "a".repeat(32) }], ompSearchPartial: true };
     if (request.op === "omp-prompt-history") return { ...result, ompPromptHistory: messages.map(row => ({ ...row, promptId: request.prompt })) };
     if (request.op === "omp-chat-activity" && view === "project-ask") return { ...result, ompChatActivity: { [settled.id]: { attention: true } } };
     if (request.op === "omp-chat-activity" && view === "delete") return { ...result, ompChatActivity: window.chatActivity ?? {} };
@@ -1761,6 +1763,44 @@ async function check(capture) {
   }
 
   // A long paste is one chip in the draft and in the sent message, and the model still gets all of it.
+  async function pickAndSearch() {
+    win.setContentSize(1380, 930);
+    await load("delete,ryoku-dark");
+    await find(".omp-project-chat");
+    const open = () => read(() => document.querySelector(".omp-project-chat[aria-current]")?.dataset.chatId);
+    const before = await open();
+    const pick = (at, how) => read((at, how) => { document.querySelectorAll(".omp-project-chat")[at].dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ...how })); }, at, how);
+    assert.ok(await read(() => document.querySelectorAll(".omp-project-chat").length) >= 2);
+    await pick(0, { ctrlKey: true });
+    await pick(1, { ctrlKey: true });
+    await find(".omp-picked-bar");
+    assert.match(await read(() => document.querySelector(".omp-picked-bar").innerText), /2 selected/);
+    assert.equal(await read(() => document.querySelectorAll(".omp-thread-row[data-picked]").length), 2);
+    assert.equal(await open(), before, "picking a chat does not open it");
+    await read(() => document.querySelector(".omp-project-chat").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await until(() => !document.querySelector(".omp-picked-bar"));
+    await pick(0, { ctrlKey: true });
+    await pick(1, { shiftKey: true });
+    await until(() => document.querySelectorAll(".omp-thread-row[data-picked]").length === 2);
+    await picture("picked-chats");
+    await read(() => [...document.querySelectorAll(".omp-picked-bar button")].find(button => button.textContent.endsWith("…")).click());
+    await find('.overlay-footer [data-variant="destructive"]');
+    assert.ok(await read(() => !document.querySelector(".omp-picked-bar")), "the bar goes once the picked chats are handed on");
+    await press("Escape");
+    await until(() => !document.querySelector('.overlay-footer [data-variant="destructive"]'));
+    assert.ok(await read(() => !window.actions.some(a => a.op === "omp-chat-delete")), "closing the question deletes nothing");
+
+    await key("k", true);
+    await fill(".command-palette input", "falcon");
+    await until(() => [...document.querySelectorAll(".command-palette h3")].some(h => h.textContent === "Messages"));
+    assert.match(await read(() => document.querySelector("#command-results").innerText), /rotate the falcon key before Friday/);
+    assert.match(await read(() => document.querySelector(".command-note").textContent), /Older chats were not searched/);
+    await picture("message-search");
+    assert.equal(await read(() => window.actions.find(a => a.op === "omp-chat-search")?.query), "falcon");
+    await read(() => [...document.querySelectorAll("#command-results [role=option]")].find(row => row.textContent.includes("falcon key")).click());
+    await until(() => window.actions.some(a => a.op === "omp-prompt-history" && a.prompt === "a".repeat(32)));
+  }
+
   async function pasteChip() {
     win.setContentSize(1380, 930);
     await load("paste");
@@ -2899,6 +2939,7 @@ async function check(capture) {
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
   if (want("table")) await tableHeaders();
+  if (want("pick")) await pickAndSearch();
   if (want("paste")) await pasteChip();
   if (want("rich")) await richAnswer();
   if (want("attach")) await attachmentRemove();
