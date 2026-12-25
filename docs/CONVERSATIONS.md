@@ -16,7 +16,14 @@ Choose **Start chat** to draft your first message without sending it. Look for *
 - If typing or a quote takes the draft over 24,000 characters, Ryoni keeps the full text in the composer and shows how much to shorten it.
 - Answers set LaTeX as formulas and draw a `mermaid` code block as a diagram. **Preview** on an `html` or `svg` code block shows the page in place, in a frame with no network access. **Copy table** on a table copies it for a spreadsheet.
 - A command step shows what the command printed: the last 4,000 characters, with secrets masked. It follows the newest line while the command runs.
-- A dot in the chat list marks a chat whose answer arrived while you had another one open. **Ctrl+/** lists the keyboard shortcuts.
+- A dot in the chat list marks a chat whose answer arrived while you had another one open. **Ctrl+/** lists the keyboard shortcuts, in bot conversations too.
+- **Ctrl+K** also searches what was said. Type three letters or more to list the chats where the words appear, with the line around them, and open the chat at that message. The search reads the newest chats first for a few seconds, and says so when older ones were left out.
+- The ring in a project chat's header shows how full the model's context is. It turns amber at 75% and red at 90%.
+- **Shift+Enter** on a list line starts the next item, and on an empty item ends the list. Typing a backtick or an asterisk over selected text wraps it. A backtick over several lines makes a code block.
+- **Pin chat** in a chat's menu keeps it at the top of the list. A pinned chat is never settled by itself. **Ctrl+click** or **Shift+click** picks several chats to settle or delete together.
+- After a turn that changed files, **Undo changes** under the answer puts the project folder back as it was before your last message, and **Redo changes** brings the changes again. It lists the files first. It needs a Git repository, and leaves out ignored files and new files over 5 MB.
+- In **Changes**, **Commit** takes a message and the files you leave ticked, and **Push** sends the branch. Push never forces. **Revert** on a change of an edited file takes that change out, the arrow in the file's header reverts the whole file, and **Undo** in the note puts it back.
+- **Try again** on a bot's newest reply sends the same request again.
 - The volume button reads a reply aloud locally with eSpeak NG when installed. In a bot conversation, the headphones turn on spoken replies for that chat. Set the voice in **Settings → Voice** or override it in **Bot settings → Voice**.
 - The microphone turns speech into draft text. Check **Settings → Voice → Transcribe with** before recording. **On this device** uses local transcription. A remote destination sends audio to that host or provider.
 
