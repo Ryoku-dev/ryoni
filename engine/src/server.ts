@@ -1023,18 +1023,23 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result({ ompWorkspaceStatus: await ompWorkspaceStatus(request.cwd, request.refresh, pid, request.chatId && harnessOf(request.chatId) === "opencode" ? opencodePort(pid) : undefined) });
     }
     case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
-    case "workspace-commit": return result({ workspaceCommitted: await workspaceCommit(request.cwd, request.message, request.paths) });
-    case "workspace-push": return result({ workspacePushed: await workspacePush(request.cwd) });
-    case "workspace-revert":
-      await workspaceRevert(request.cwd, request.path, request.hunk, request.shown, request.undo);
-      return result({ workspaceReverted: true });
-    case "workspace-turn-changes": return result({ turnChanges: await turnChanges(request.chatId, (await findOmpChat(request.chatId)).cwd) });
-    case "workspace-turn-undo": {
+    // The app's own error line is wiped by the next poll. These answer with the reason, so the panel keeps Git's words up.
+    case "workspace-commit": case "workspace-push": case "workspace-revert": case "workspace-turn-undo": try {
+      if (request.op === "workspace-commit") return result({ workspaceCommitted: await workspaceCommit(request.cwd, request.message, request.paths) });
+      if (request.op === "workspace-push") return result({ workspacePushed: await workspacePush(request.cwd) });
+      if (request.op === "workspace-revert") {
+        await workspaceRevert(request.cwd, request.path, request.hunk, request.shown, request.undo);
+        return result({ workspaceReverted: true });
+      }
       const chat = await findOmpChat(request.chatId);
       if ((await ompChatActivity())[chat.id]?.working) throw new OmpError("Stop the agent before changing its files back.");
       await undoTurn(chat.id, chat.cwd, request.redo === true);
       return result({ turnChanges: await turnChanges(chat.id, chat.cwd) });
+    } catch (error) {
+      if (error instanceof OmpError) return result({ workspaceRefused: error.message });
+      throw error;
     }
+    case "workspace-turn-changes": return result({ turnChanges: await turnChanges(request.chatId, (await findOmpChat(request.chatId)).cwd) });
     case "workspace-files": return result({ workspaceFiles: await workspaceFiles(request.cwd) });
     case "workspace-file": return result({ workspaceFile: await workspaceFile(request.cwd, request.path) });
     case "terminal-open": return result({ terminal: await openTerminal(request.cwd, request.cols, request.rows) });

@@ -1461,6 +1461,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     const chat = selected;
     const reply = await call({ op: "workspace-turn-undo", chatId: chat, redo });
     if (reply?.turnChanges) setTurnUndo({ chat, changes: reply.turnChanges });
+    else if (reply?.workspaceRefused) {
+      // The reason shows in the chat, under the dialog, so the dialog steps aside.
+      setTurnUndo(current => current && { ...current, ask: false });
+      setError(reply.workspaceRefused);
+    }
   }
   const turnChanges = changes && workspaceStatus ? cardChanges(changes, messages, workspaceStatus.cwd) : undefined;
   const chatChanges = changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "all") : undefined;

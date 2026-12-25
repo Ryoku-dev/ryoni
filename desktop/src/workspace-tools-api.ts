@@ -63,6 +63,8 @@ export interface WorkspaceToolsReply {
   /** The new commit as "abc1234 Subject", or where a push went. */
   workspaceCommitted?: string;
   workspaceReverted?: true;
+  /** Why a commit, push, revert or undo did not happen, in Git's words where it has any. */
+  workspaceRefused?: string;
   workspacePushed?: string;
   turnChanges?: TurnChanges;
   workspaceFiles?: WorkspaceFileList;

@@ -77,6 +77,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
   const [done, setDone] = useState("");
   // The last reverted change can be put back until something else is done here.
   const [undo, setUndo] = useState(false);
+  const [refused, setRefused] = useState("");
   const last = useRef("");
   const load = useCallback(async () => {
     const reply = await call({ op: "workspace-diff", cwd, scope });
@@ -96,7 +97,9 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
     return () => { window.clearInterval(timer); window.removeEventListener("focus", read); };
   }, [active, busy, load]);
   const revert = useCallback<Revert>(async (path, hunk, shown) => {
-    if (!await call({ op: "workspace-revert", cwd, path, hunk, shown, undo: path === undefined || undefined })) return;
+    const reply = await call({ op: "workspace-revert", cwd, path, hunk, shown, undo: path === undefined || undefined });
+    setRefused(reply?.workspaceRefused ?? "");
+    if (!reply?.workspaceReverted) return;
     setDone(path === undefined ? "Put the change back" : `Reverted ${hunk === undefined ? "the changes" : "a change"} in ${path}`);
     setUndo(path !== undefined);
     await load();
@@ -113,10 +116,11 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
   const chosen = files.filter(({ file }) => !commit?.skip[file.path]).map(item => item.file);
   async function run(request: Parameters<EngineCall>[0]) {
     setSending(true);
+    setRefused("");
     try {
       const reply = await call(request);
-      // A refusal (a hook, a rejected push) is shown by the app in Git's own words, and the form stays for another try.
-      if (!reply) return;
+      // A refusal (a hook, a rejected push) stays up in Git's own words, and the form stays for another try.
+      if (!reply || reply.workspaceRefused) { setRefused(reply?.workspaceRefused ?? ""); return; }
       setDone(reply.workspaceCommitted ? `Committed ${reply.workspaceCommitted}` : `Pushed to ${reply.workspacePushed}`);
       setCommit(undefined);
       setUndo(false);
@@ -132,7 +136,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
       {!!shown?.files.length && <><span className="panel-count">{shown.files.length} {shown.files.length === 1 ? "file" : "files"}</span><DiffNumbers {...shown} /></>}
       <span className="panel-space" />
       {scope === "working" && !!files.length && <Button size="xs" variant={commit ? "secondary" : "outline"} aria-expanded={!!commit} disabled={busy || sending}
-        title={busy ? "Wait for the agent to finish" : "Commit these changes"} onClick={() => { setDone(""); setCommit(commit ? undefined : { message: "", skip: {} }); }}>Commit</Button>}
+        title={busy ? "Wait for the agent to finish" : "Commit these changes"} onClick={() => { setDone(""); setRefused(""); setCommit(commit ? undefined : { message: "", skip: {} }); }}>Commit</Button>}
       {scope === "working" && !!shown?.unpushed && <Button size="xs" variant="outline" disabled={sending} title="Push this branch. Never forces."
         onClick={() => void run({ op: "workspace-push", cwd })}>Push {shown.unpushed}</Button>}
       {!!files.length && <>
@@ -155,6 +159,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
       <Button type="submit" size="xs" disabled={!commit.message.trim() || !chosen.length || sending || busy}>
         {sending ? "Committing…" : `Commit ${chosen.length} ${chosen.length === 1 ? "file" : "files"}`}</Button>
     </form>}
+    {refused && <p className="diff-note diff-done diff-refused" role="alert">{refused}</p>}
     {done && <p className="diff-note diff-done" role="status">{done}{undo && <button type="button" className="diff-revert" onClick={() => revert()}>Undo</button>}</p>}
     <div className="panel-scroll" data-wrap={wrap || undefined}>
       {!files.length && <div className="panel-empty"><GitDiffIcon size={22} />
