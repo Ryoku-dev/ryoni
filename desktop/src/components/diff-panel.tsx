@@ -65,6 +65,10 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
   const [folded, setFolded] = useState<Record<string, boolean>>({});
   const [split, setSplit] = useState(() => remembered("ryoni.diff.split"));
   const [wrap, setWrap] = useState(() => remembered("ryoni.diff.wrap"));
+  // The commit form: its message and the files left out of it. Undefined while closed.
+  const [commit, setCommit] = useState<{ message: string; skip: Record<string, boolean> }>();
+  const [sending, setSending] = useState(false);
+  const [done, setDone] = useState("");
   const last = useRef("");
   const load = useCallback(async () => {
     const reply = await call({ op: "workspace-diff", cwd, scope });
@@ -90,6 +94,18 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
     return { file, closed: folded[file.path] ?? budget < 0 };
   });
   const allClosed = !!files.length && files.every(item => item.closed);
+  const chosen = files.filter(({ file }) => !commit?.skip[file.path]).map(item => item.file);
+  async function run(request: Parameters<EngineCall>[0]) {
+    setSending(true);
+    try {
+      const reply = await call(request);
+      // A refusal (a hook, a rejected push) is shown by the app in Git's own words, and the form stays for another try.
+      if (!reply) return;
+      setDone(reply.workspaceCommitted ? `Committed ${reply.workspaceCommitted}` : `Pushed to ${reply.workspacePushed}`);
+      setCommit(undefined);
+      await load();
+    } finally { setSending(false); }
+  }
   return <section className="diff-panel" aria-label="Changes">
     <div className="panel-toolbar">
       <ChoiceSelect compact aria-label="Changes to show" value={scope} onValueChange={value => setScope(value as WorkspaceDiffScope)}>
@@ -98,6 +114,10 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
       </ChoiceSelect>
       {!!shown?.files.length && <><span className="panel-count">{shown.files.length} {shown.files.length === 1 ? "file" : "files"}</span><DiffNumbers {...shown} /></>}
       <span className="panel-space" />
+      {scope === "working" && !!files.length && <Button size="xs" variant={commit ? "secondary" : "outline"} aria-expanded={!!commit} disabled={busy || sending}
+        title={busy ? "Wait for the agent to finish" : "Commit these changes"} onClick={() => { setDone(""); setCommit(commit ? undefined : { message: "", skip: {} }); }}>Commit</Button>}
+      {scope === "working" && !!shown?.unpushed && <Button size="xs" variant="outline" disabled={sending} title="Push this branch. Never forces."
+        onClick={() => void run({ op: "workspace-push", cwd })}>Push {shown.unpushed}</Button>}
       {!!files.length && <>
         <Button size="icon-xs" variant="ghost-muted" aria-label="Ask for a review of these changes" title="Ask for a review" onClick={review}><ChatCenteredTextIcon /></Button>
         <Button size="icon-xs" variant="ghost-muted" aria-label={allClosed ? "Expand all files" : "Collapse all files"} title={allClosed ? "Expand all" : "Collapse all"}
@@ -109,6 +129,16 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
       </>}
       <Button size="icon-xs" variant="ghost-muted" aria-label="Refresh changes" title="Refresh" onClick={() => void load()}><ArrowClockwiseIcon /></Button>
     </div>
+    {commit && <form className="diff-commit" onSubmit={event => {
+      event.preventDefault();
+      void run({ op: "workspace-commit", cwd, message: commit.message, paths: chosen.flatMap(file => file.previousPath ? [file.path, file.previousPath] : [file.path]) });
+    }}>
+      <input autoFocus aria-label="Commit message" placeholder="Commit message" maxLength={4000} value={commit.message}
+        onChange={event => setCommit({ ...commit, message: event.target.value })} onKeyDown={event => { if (event.key === "Escape") setCommit(undefined); }} />
+      <Button type="submit" size="xs" disabled={!commit.message.trim() || !chosen.length || sending || busy}>
+        {sending ? "Committing…" : `Commit ${chosen.length} ${chosen.length === 1 ? "file" : "files"}`}</Button>
+    </form>}
+    {done && <p className="diff-note diff-done" role="status">{done}</p>}
     <div className="panel-scroll" data-wrap={wrap || undefined}>
       {!files.length && <div className="panel-empty"><GitDiffIcon size={22} />
         {error ? "Could not read the changes." : !shown ? "Reading changes…" : !shown.repository ? "This folder is not a Git repository."
@@ -117,6 +147,8 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
         const cut = file.path.lastIndexOf("/") + 1;
         return <article className="diff-file" key={file.path}>
           <header>
+            {commit && <input type="checkbox" aria-label={`Include ${file.path} in the commit`} checked={!commit.skip[file.path]}
+              onChange={event => setCommit({ ...commit, skip: { ...commit.skip, [file.path]: !event.target.checked } })} />}
             <button type="button" aria-expanded={!closed} onClick={() => setFolded({ ...folded, [file.path]: !closed })} title={file.previousPath ? `${file.previousPath} → ${file.path}` : file.path}>
               <CaretRightIcon size={12} /><b data-status={file.status} title={names[file.status]}>{marks[file.status]}</b>
               <span className="diff-path"><small>{file.path.slice(0, cut)}</small>{file.path.slice(cut)}</span>

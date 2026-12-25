@@ -60,6 +60,11 @@ kbd { font: 500 11px/1 var(--font-sans, inherit); color: var(--muted); }
 .diff-file b[data-status=modified] { color: var(--warning); }
 .diff-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .diff-path small { color: var(--muted); font-size: inherit; font-weight: 400; }
+.diff-commit { display: flex; gap: 6px; flex: none; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); }
+.diff-commit input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--control-radius, 6px); background: var(--paper); color: var(--ink); font-size: 12px; }
+.diff-commit input:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
+.diff-file header > input[type=checkbox] { flex: none; margin: 0 2px 0 8px; accent-color: var(--focus); }
+.diff-done { flex: none; padding-block: 6px; border-bottom: 1px solid var(--line); color: var(--ink); }
 .diff-note { padding: 10px 14px 12px; color: var(--muted); font-size: 12px; }
 .diff-code, .file-code { font: 12px/20px var(--font-mono); padding-bottom: 8px; width: max-content; min-width: 100%; tab-size: 2; }
 .diff-code { content-visibility: auto; contain-intrinsic-size: auto 400px; }
