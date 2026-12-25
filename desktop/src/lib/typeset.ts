@@ -9,7 +9,10 @@ export function formulaHtml(text: string, display: boolean) {
 let drawn = 0;
 /** Draws a Mermaid diagram in the app's own colours. Throws on text that is not a diagram yet. */
 export async function diagramSvg(text: string) {
-  const { default: mermaid } = await import("mermaid");
+  // The single-file build, not the 260 lazy pieces: older Hub updaters handle every file of the package by itself.
+  // @ts-expect-error That build has no types of its own.
+  await import("mermaid/dist/mermaid.min.js");
+  const { mermaid } = globalThis as unknown as { mermaid: typeof import("mermaid").default };
   // The theme's colours are relative oklch() values, which Mermaid cannot read: paint each one and read it back as rgb.
   const probe = document.body.appendChild(document.createElement("i")), canvas = document.createElement("canvas");
   canvas.width = canvas.height = 1;

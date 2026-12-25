@@ -45,4 +45,9 @@ for (const file of ["runtime/rtk", "oni-helper/bin/oni-helper", "oni-helper/pack
   "engine/dist/ssh-runtime.gz", "engine/node_modules/@earendil-works/pi-coding-agent/dist/index.js", "desktop/licenses/pi-MIT.txt"]) {
   assert(lstatSync(join(root, file)).size > 0, file);
 }
+// Older Hub updaters handle every file by itself (release/smoke-arch.sh). The Hub package is this bundle
+// without engine/node_modules, plus one checksum: count here, before the Arch container.
+const files = readdirSync(root, { recursive: true, withFileTypes: true })
+  .filter(entry => !entry.isDirectory() && !join(entry.parentPath, entry.name).startsWith(join(root, "engine/node_modules") + "/")).length + 1;
+assert(files < 600, `The Hub package would hold ${files} files, and older Ryoku Hub updaters take under 600.`);
 console.log("Release data audit passed.");
