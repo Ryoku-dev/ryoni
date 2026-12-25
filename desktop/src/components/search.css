@@ -16,6 +16,7 @@
 .command-palette [role=option] kbd { margin-inline-start: auto; }
 .command-palette .bot-portrait { --portrait-size: 22px; flex: none; }
 .command-palette p { padding: 28px 12px; text-align: center; color: var(--muted); }
+.command-note { flex: none; padding: 6px 16px; color: var(--subtle); font-size: 12px; }
 .command-palette footer { display: flex; gap: 16px; flex: none; padding: 8px 16px; border-top: 1px solid var(--line); color: var(--subtle); font-size: 12px; }
 .command-palette footer kbd { display: inline-block; margin-inline-end: 3px; padding: 3px 5px; border-radius: 4px; background: var(--hover); }
 .command-palette footer kbd + kbd { margin-inline-end: 6px; }

@@ -8,7 +8,7 @@ import type { EngineCall } from "../engine-api";
 import { draftForPreview } from "../chat-recovery";
 import { plain } from "../lib/task-view";
 import { controllerBotId, type Workspace } from "../model";
-import { displayOmpTitle, type OmpChat } from "../chat/chat-api";
+import { displayOmpTitle, type OmpChat, type OmpMessageHit } from "../chat/chat-api";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { ProjectIcon, projectName } from "./projects/project-menu";
 import type { Activity } from "./sidebar";
@@ -20,6 +20,12 @@ function describeDraft(detail: string, draft: string) {
 }
 
 const emptyLimit: Record<string, number> = { "Recent chats": 6, Bots: 5, "Bot conversations": 4 };
+const openThread = (detail: object) => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail }));
+/** The words with a little of what stands around them, on one line. */
+export function excerpt(text: string, at: number, length: number) {
+  const from = Math.max(0, at - 48);
+  return (from ? "…" : "") + text.slice(from, at + length + 110).replace(/\s+/g, " ").trim();
+}
 
 export function SearchWorkspace({ workspace, call, close, selectBot, selectThread, selectChat, newChat, newCodeChat, newBotChat, newBot, newGoal, newTask, go, settings }: {
   workspace: Workspace; call: EngineCall; close: () => void; selectBot: (id: string) => void; selectThread: (id: string) => void;
@@ -36,8 +42,19 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
   const [query, setQuery] = useState("");
   const [cursor, setCursor] = useState(0);
   const [chats, setChats] = useState<OmpChat[]>([]);
+  const [said, setSaid] = useState<{ query: string; hits: OmpMessageHit[]; partial?: boolean }>();
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => { void call({ op: "omp-chats" }).then(reply => setChats(reply?.ompChats ?? [])); }, [call]);
+  const asked = query.trim().toLowerCase();
+  // What was said in saved chats is read by the engine, a moment after the typing stops.
+  useEffect(() => {
+    if (asked.length < 3) return;
+    let live = true;
+    const wait = window.setTimeout(() => void call({ op: "omp-chat-search", query: asked })
+      .then(reply => { if (live) setSaid({ query: asked, hits: reply?.ompMessageHits ?? [], partial: reply?.ompSearchPartial }); }), 260);
+    return () => { live = false; window.clearTimeout(wait); };
+  }, [asked, call]);
+  const mentions = said?.query === asked ? said : undefined;
   const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const rows = useMemo(() => {
     const choices: Choice[] = [
@@ -60,6 +77,16 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
         return [{ id: thread.id, group: "Bot conversations", label: thread.title, ...describeDraft(bot?.name || "Bot", draft),
           icon: <ChatTeardropTextIcon />, run: () => selectThread(thread.id) }];
       }),
+      ...(mentions?.hits ?? []).map(hit => ({ id: "said-" + hit.chatId, group: "Messages", label: displayOmpTitle(hit.title), detail: hit.text, words: asked,
+        icon: <ProjectIcon path={hit.local ? null : hit.cwd} />, run: () => openThread({ kind: "omp", id: hit.chatId, prompt: hit.prompt }) })),
+      ...(asked.length < 3 ? [] : workspace.threads.flatMap(thread => {
+        const at = thread.messages.findIndex(message => message.role !== "event" && message.text.toLowerCase().includes(asked));
+        const message = thread.messages[at];
+        if (!message) return [];
+        const prompt = thread.messages.slice(0, at + 1).reverse().find(item => item.role === "user")?.id;
+        return [{ id: "said-" + thread.id, group: "Messages", label: thread.title, detail: excerpt(message.text, message.text.toLowerCase().indexOf(asked), asked.length),
+          words: asked, icon: <ChatTeardropTextIcon />, run: () => openThread({ kind: "bot", botId: thread.botId, id: thread.id, prompt }) }];
+      })),
       { id: "go-chat", group: "Go to", label: "Chat", icon: <ChatTeardropTextIcon />, run: () => go("chat") },
       { id: "go-code", group: "Go to", label: "Code", words: "projects coding", icon: <ChatTeardropTextIcon />, run: () => go("code") },
       { id: "inbox", group: "Go to", label: "Inbox", words: "review approvals questions waiting", icon: <TrayIcon />, run: () => go("inbox") },
@@ -87,7 +114,7 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
       return shown[row.group] <= (needle.length ? 20 : emptyLimit[row.group] ?? 20);
     });
     // The actions only close over the app's own setters, so the list follows the data and the query.
-  }, [chats, query, workspace]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [chats, query, workspace, mentions]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = Math.min(cursor, rows.length - 1);
   useEffect(() => { list.current?.querySelector("[data-cursor]")?.scrollIntoView({ block: "nearest" }); }, [index, query]);
   const pick = (row?: Choice) => { if (row) { close(); row.run(); } };
@@ -97,7 +124,7 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
       <Dialog.Content data-app-modal="" className="command-palette" aria-describedby={undefined} onCloseAutoFocus={event => event.preventDefault()}>
         <Dialog.Title className="sr-only">Search Ryoni</Dialog.Title>
         <label><MagnifyingGlassIcon size={16} /><input autoFocus value={query} role="combobox" aria-expanded aria-controls="command-results" aria-activedescendant={rows[index] && `command-${index}`}
-          aria-label="Search chats, bots and actions" placeholder="Search chats, bots and actions" onChange={event => { setQuery(event.target.value); setCursor(0); }}
+          aria-label="Search chats, messages, bots and actions" placeholder="Search chats, messages, bots and actions" onChange={event => { setQuery(event.target.value); setCursor(0); }}
           onKeyDown={event => {
             if (event.nativeEvent.isComposing) return;
             const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
@@ -115,6 +142,8 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
           </div>)}
           {!rows.length && <p>Nothing matches “{words.join(" ")}”.</p>}
         </div>
+        {asked.length >= 3 && (!mentions || mentions.partial) && <div className="command-note" role="status">
+          {mentions ? "Older chats were not searched. More words find them sooner." : "Searching what was said in chats…"}</div>}
         <footer><span><kbd>↑</kbd><kbd>↓</kbd> Move</span><span><kbd>Enter</kbd> Open</span><span><kbd>Esc</kbd> Close</span></footer>
       </Dialog.Content>
     </Dialog.Portal>

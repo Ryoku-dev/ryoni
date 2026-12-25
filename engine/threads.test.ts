@@ -12,7 +12,7 @@ import { shortTitle } from "./src/chat/saved-chats";
 import { titleFromPrompt } from "../desktop/src/model";
 import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { recoveryAction } from "./src/harness/omp/recovery";
-import { childSessions, readOmpMessages } from "./src/chat/saved-chats";
+import { childSessions, readOmpMessages, searchOmpMessages } from "./src/chat/saved-chats";
 import { applyTranscriptEvent, nativeTranscript, transcriptEntry } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
 import { initializeProject } from "./src/projects/projects";
@@ -333,4 +333,35 @@ test("a Prowl lookup the model fixed on the next try stops reading red, and its 
     result("a", "error: no such file missing.py", true), result("b", "18: def start():", false),
   ], "fixture");
   assert.deepEqual(other.activity?.map(row => row.state), ["error", "complete"], "a peek of another file does not clear this one's failure");
+});
+
+test("searching saved chats finds what was said, not what a tool printed, and stops at its time limit", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ryoni-said-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const save = async (name: string, rows: object[]) => {
+    const path = join(dir, name + ".jsonl");
+    await writeFile(path, [{ type: "session", id: name }, ...rows.map((row, at) => ({ type: "message", id: `${name}-${at}`, parentId: at ? `${name}-${at - 1}` : null, message: row }))]
+      .map(row => JSON.stringify(row)).join("\n"));
+    return { id: name, title: "Chat " + name, cwd: "/work", updated: name.length, path };
+  };
+  const asked = await save("asked", [{ role: "user", content: "How do I rotate the Falcon key?", timestamp: 1 }, { role: "assistant", content: [{ type: "text", text: "Ask the vault." }] }]);
+  const answered = await save("answered-later", [{ role: "user", content: "What is the plan?", timestamp: 2 },
+    { role: "assistant", content: [{ type: "text", text: "First the bridge.\nThen she said \"falcon two\" and left." }] }]);
+  const printed = await save("printed", [{ role: "user", content: "List the files", timestamp: 3 },
+    { role: "toolResult", toolCallId: "call-1", toolName: "bash", content: [{ type: "text", text: "falcon.txt" }] }]);
+  const all = [asked, answered, printed];
+
+  const found = await searchOmpMessages("Falcon", 8000, all);
+  assert.deepEqual(found.hits.map(hit => hit.chatId), ["answered-later", "asked"], "newest first, and a tool's output is not a message");
+  assert.equal(found.partial, undefined);
+  assert.equal(found.hits[1].text, "How do I rotate the Falcon key?");
+  const prompt = (await readOmpMessages(answered.path)).find(message => message.role === "user")?.promptId;
+  assert.ok(prompt);
+  assert.equal(found.hits[0].prompt, prompt, "an answer opens at the message that asked for it");
+
+  const quoted = await searchOmpMessages('said "falcon two"', 8000, all);
+  assert.deepEqual(quoted.hits.map(hit => hit.chatId), ["answered-later"]);
+  assert.match(quoted.hits[0].text, /Then she said "falcon two" and left\./);
+  assert.deepEqual((await searchOmpMessages("fa", 8000, all)).hits, [], "two letters are not searched");
+  assert.deepEqual(await searchOmpMessages("falcon", 0, all), { hits: [], partial: true });
 });

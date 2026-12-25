@@ -7,7 +7,7 @@ import { basename, isAbsolute, join, normalize } from "node:path";
 import { createInterface } from "node:readline";
 import { promisify } from "node:util";
 import { titleFromPrompt } from "../../../desktop/src/model";
-import type { OmpChat, OmpSubagent } from "../../../desktop/src/chat/chat-api";
+import type { OmpChat, OmpMessageHit, OmpSubagent } from "../../../desktop/src/chat/chat-api";
 import type { OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { ChatImageRef } from "../../../desktop/src/chat-images-api";
 import { OmpError } from "../harness/omp/client";
@@ -305,6 +305,59 @@ export async function readOmpMessages(path: string, promptId?: string, before?: 
   if (transcripts.size >= 6) transcripts.delete(transcripts.keys().next().value!);
   transcripts.set(path, { stamp, messages });
   return messages;
+}
+
+/** The first message of a chat that holds the words, with the prompt it belongs to so the window can open there. */
+async function firstMention(entry: Entry, asked: string, needle: RegExp, deadline: number): Promise<OmpMessageHit | undefined> {
+  const handle = await open(entry.path, constants.O_RDONLY | constants.O_NOFOLLOW).catch(() => undefined);
+  if (!handle) return;
+  const file = handle.createReadStream();
+  let prompt: string | undefined, index = 0;
+  try {
+    for await (const line of createInterface({ input: file, crlfDelay: Infinity })) {
+      if (Date.now() > deadline) return;
+      // Most of a saved chat is tool output. Only what was said is searched, so only those lines are parsed.
+      const asking = line.includes('"role":"user"');
+      if (!asking && !(line.includes('"role":"assistant"') && needle.test(line))) continue;
+      const row = transcriptEntry(parse(line), "history", index++, 18000);
+      if (row?.type !== "message") continue;
+      if (row.value.role === "user") prompt = row.value.promptId;
+      const at = row.value.text.toLowerCase().indexOf(asked);
+      if (at < 0) continue;
+      const from = Math.max(0, at - 48);
+      return { chatId: entry.id, title: entry.title, cwd: entry.cwd, ...(entry.local ? { local: true } : {}), ...(prompt ? { prompt } : {}),
+        text: (from ? "…" : "") + row.value.text.slice(from, at + asked.length + 110).replace(/\s+/g, " ").trim() };
+    }
+  } finally { file.destroy(); }
+}
+
+/** Chats where the words were said, newest first. grep picks the files, so gigabytes of tool output are never parsed. */
+export async function searchOmpMessages(query: string, budget = 8000, among?: Entry[]): Promise<{ hits: OmpMessageHit[]; partial?: true }> {
+  const asked = query.trim().toLowerCase();
+  if (asked.length < 3 || asked.length > 200) return { hits: [] };
+  // The files hold JSON, so a quote or a line break in the words is written the way JSON writes it.
+  const written = JSON.stringify(asked).slice(1, -1), needle = new RegExp(written.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  const deadline = Date.now() + budget, trashed = among ? new Set<string>() : await trashedChatIds();
+  const entries = (among ?? await list()).filter(entry => !trashed.has(entry.id)).sort((left, right) => right.updated - left.updated);
+  const hits: OmpMessageHit[] = [];
+  for (let offset = 0; offset < entries.length && hits.length < 12; offset += 40) {
+    const left = deadline - Date.now();
+    if (left < 200) return { hits, partial: true };
+    const batch = entries.slice(offset, offset + 40);
+    // ponytail: a scan with a time limit, and only ASCII letters match in either case. An index is the upgrade.
+    let late = false;
+    const found = await exec("grep", ["-l", "-i", "-F", "-e", written, "--", ...batch.map(entry => entry.path)],
+      { timeout: left, maxBuffer: 1 << 20, env: { ...process.env, LC_ALL: "C" } })
+      .then(out => out.stdout, (error: { killed?: boolean; stdout?: string }) => { late = !!error.killed; return String(error.stdout ?? ""); });
+    const paths = new Set(found.split("\n"));
+    for (const entry of batch) {
+      if (hits.length >= 12 || !paths.has(entry.path)) continue;
+      const hit = await firstMention(entry, asked, needle, deadline);
+      if (hit) hits.push(hit);
+    }
+    if (late) return { hits, partial: true };
+  }
+  return { hits };
 }
 
 export async function readNativeChatImage(chatId: string, ref: ChatImageRef, agentId?: string) {

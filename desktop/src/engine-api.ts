@@ -5,7 +5,7 @@ import type { BotConnectorReply, BotConnectorRequest } from "./bot-connectors-ap
 import type { OmpProjectReply, OmpProjectRequest } from "./projects/project-api";
 import type { OmpAuthReply, OmpAuthRequest } from "./harness/omp/auth-api";
 import type { Attachment, ModelSelection, Workspace } from "./model";
-import type { OmpChatModel, OmpChatReply, OmpChatRequest } from "./chat/chat-api";
+import type { OmpChatModel, OmpChatReply, OmpChatRequest, OmpMessageHit } from "./chat/chat-api";
 import type { OmpLibraryReply, OmpLibraryRequest } from "./harness/omp/library-api";
 import type { OmpSettingsCatalog, OmpSettingsRequest } from "./harness/omp/settings-api";
 import type { ForgeRequest, ForgeReply } from "./source-control-api";
@@ -74,6 +74,7 @@ export type EngineRequest =
   | { op: "web-image-full"; image: ChatImageRef }
   | { op: "paste-file"; text: string }
   | { op: "omp-prompt-history"; chatId: string; prompt: string }
+  | { op: "omp-chat-search"; query: string }
   | { op: "omp-chat-access"; chatId: string; permission: "default" | "ask" | "full" }
   | { op: "bot-chat-access"; botId: string; threadId: string; permission: "default" | "read-only" | "ask" | "full" }
   | { op: "bot-home"; botId: string }
@@ -97,6 +98,9 @@ export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, Local
   /** The checked file, for Electron to open when no Ryoku app did. It never reaches the renderer. */
   resultFilePath?: string;
   ompPromptHistory?: OmpTranscriptMessage[];
+  ompMessageHits?: OmpMessageHit[];
+  /** The search ran out of time, so older chats were not read. */
+  ompSearchPartial?: boolean;
   chatImage?: string;
   image?: ChatImageRef;
   pastedFile?: string;

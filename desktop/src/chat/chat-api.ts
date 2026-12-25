@@ -159,6 +159,9 @@ export interface OmpChatDetail extends OmpLiveState {
   learned?: LearnedItem[];
 }
 
+/** One chat where searched words were said. `prompt` is the message the window opens at. */
+export interface OmpMessageHit { chatId: string; title: string; cwd: string; local?: boolean; text: string; prompt?: string }
+
 export interface OmpSubagent { id: string; name: string; status: string; assignment?: string; model?: OmpChatModel;
   startedAt?: number; endedAt?: number; parentId?: string; activity?: string; toolCount?: number; tokens?: number;
 }

@@ -48,7 +48,7 @@ import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
 import { activeChatPid, recoverOmpChats, dropChatSession, endOwnGoal, exposeOmpConversationTools, hasOwnGoal, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, trackOmpCompacted, trackOmpFinished, watchOmpChat } from "./chat/session";
-import { findOmpChat, readNativeChatImage, readOmpMessages } from "./chat/saved-chats";
+import { findOmpChat, readNativeChatImage, readOmpMessages, searchOmpMessages } from "./chat/saved-chats";
 import { chatTrashBusy, deletedChats, purgeStoredChat, refuseDeletingChat, showTrashFiles, trackChatTrash, waitForChatTrash } from "./chat/chat-trash";
 import { deleteChatBatch, recoverChatTrash, restoreChatBatch, trashError } from "./chat/trash-requests";
 import { updateStagedOmpChat } from "./chat/staged-chats";
@@ -781,6 +781,10 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result(await (await desktop())?.handle(request, ryokuSwitches) ?? withoutDesktop(request.op));
     case "visual-browser-inspect": case "visual-browser-state": case "visual-browser-action":
       return result(await visualBrowserRequest(request, browserPreferences()));
+    case "omp-chat-search": {
+      const found = await searchOmpMessages(typeof request.query === "string" ? request.query : "");
+      return result({ ompMessageHits: found.hits, ompSearchPartial: !!found.partial });
+    }
     case "omp-prompt-history": {
       if (typeof request.prompt !== "string" || !/^[a-f0-9]{32}$/.test(request.prompt)) return result({ ompPromptHistory: [] });
       const chat = await findOmpChat(request.chatId);
