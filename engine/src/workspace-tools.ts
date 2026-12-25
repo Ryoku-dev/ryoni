@@ -124,6 +124,9 @@ async function slowGit(cwd: string, args: string[]) {
   } catch (error) {
     const said = error as { stderr?: string; stdout?: string; killed?: boolean };
     if (said.killed) throw new OmpError("Git did not finish within a minute. Run it in the terminal to see what it waits for.");
+    // Git answers a first commit on a new computer with a page of text. Say the two commands instead.
+    if (/Please tell me who you are|unable to auto-detect email|auto-detection is disabled/.test(said.stderr ?? "")) throw new OmpError(
+      "Git does not know your name and email yet. Run these in a terminal, then commit again:\ngit config --global user.name \"Your Name\"\ngit config --global user.email \"you@example.com\"");
     // The last lines are where a hook or the remote says why.
     throw new OmpError((said.stderr || said.stdout || "").trim().split("\n").slice(-6).join("\n").slice(-900) || "Git could not do that.");
   }

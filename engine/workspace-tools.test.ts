@@ -76,6 +76,13 @@ test("a commit takes only the named files, and a push publishes the branch witho
   await writeFile(join(cwd, "src/fresh.ts"), "new\n");
   assert.equal((await workspaceDiff(cwd, "working")).unpushed, 1, "nothing is on the remote yet");
 
+  // A computer where Git was never told a name says so in two commands, not a page of Git's text.
+  // The settings of whoever runs the test are hidden for it, so it fails the same way everywhere.
+  git("config", "user.useConfigOnly", "true"); git("config", "--unset", "user.email");
+  process.env.GIT_CONFIG_GLOBAL = "/dev/null"; process.env.GIT_CONFIG_NOSYSTEM = "1";
+  await assert.rejects(workspaceCommit(cwd, "Tidy", ["src/keep.ts"]), /Git does not know your name and email yet/);
+  delete process.env.GIT_CONFIG_GLOBAL; delete process.env.GIT_CONFIG_NOSYSTEM;
+  git("config", "user.email", "test@example.invalid"); git("reset", "--quiet", "--", "src/keep.ts");
   const made = await workspaceCommit(cwd, "  Tidy the list  ", ["src/keep.ts", "src/new name.ts", "src/old name.ts", "gone.ts", "src/fresh.ts"]);
   assert.match(made, /^[0-9a-f]{7,} Tidy the list$/);
   assert.equal(git("show", "--stat", "--format=", "HEAD").split("\n").filter(line => line.includes("|") || line.includes("=>")).length, 4);
