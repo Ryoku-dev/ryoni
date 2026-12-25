@@ -1,12 +1,12 @@
-import { spawn, type ChildProcess } from "node:child_process";
-import { closeSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import type { ChildProcess } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { access, mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
-import { createServer } from "node:net";
 import { arch } from "node:os";
 import { delimiter, join } from "node:path";
 import type { KvType, LlamaBuild, LocalMachine, LocalModelSettings } from "../../../desktop/src/harness/local-api";
 import { list, record, string } from "../harness/adapter";
 import { OmpError } from "../harness/omp/client";
+import { end, endStale, freePort, launch } from "./background";
 import { downloadFile } from "./download";
 import { command, readDevices } from "./hardware";
 import { config, enginesFolder, extraLines, save } from "./store";
@@ -58,7 +58,8 @@ export async function newest(machine: LocalMachine, force = false): Promise<Rele
       }) };
     })();
     latest = { at: Date.now(), found };
-    found.catch(() => { latest = undefined; });
+    // the page asks every second: a failure is worth another try in a minute, not at once
+    found.catch(() => { if (latest?.found === found) latest.at -= 6 * 3600_000 - 60_000; });
   }
   const { tag, assets } = await latest.found;
   return { tag, builds: buildsFrom(tag, assets, machine) };
@@ -157,21 +158,6 @@ const preset = join(enginesFolder, "models.ini"), pidFile = join(enginesFolder, 
 let server: { child: ChildProcess; url: string; preset: string } | undefined, starting: Promise<string> | undefined;
 export const running = () => server?.url;
 
-const freePort = (wanted: number) => new Promise<number>((resolve, reject) => {
-  const probe = createServer();
-  probe.once("error", () => { const any = createServer(); any.once("error", reject); any.listen(0, "127.0.0.1", () => { const { port } = any.address() as { port: number }; any.close(() => resolve(port)); }); });
-  probe.listen(wanted, "127.0.0.1", () => probe.close(() => resolve(wanted)));
-});
-
-/** An engine that was killed leaves its server holding graphics memory: end the one we started, and only that one. */
-function endStale() {
-  try {
-    const pid = Number(readFileSync(pidFile, "utf8"));
-    if (pid > 1 && readFileSync(`/proc/${pid}/cmdline`, "utf8").split("\0").includes(preset)) process.kill(pid, "SIGTERM");
-  } catch { /* nothing is left over */ }
-  rmSync(pidFile, { force: true });
-}
-
 async function call(path: string, body?: unknown, timeout = 30_000): Promise<Record<string, unknown>> {
   if (!server) throw new OmpError("The local engine is not running.");
   const reply = await fetch(server.url + path, { method: body ? "POST" : "GET", headers: { authorization: `Bearer ${config().key}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(timeout) });
@@ -195,26 +181,17 @@ export async function start(models: Preset[]): Promise<string> {
     const path = await binary();
     if (!path) throw new OmpError("The llama.cpp engine is not installed. Install it in Settings › Local models.");
     mkdirSync(enginesFolder, { recursive: true, mode: 0o700 });
-    endStale();
+    endStale(pidFile, preset);
     writeFileSync(preset, text, { mode: 0o600 });
-    const port = await freePort(Number(process.env.RYONI_LOCAL_PORT ?? 7742)), log = openSync(logFile, "w", 0o600);
+    const port = await freePort(Number(process.env.RYONI_LOCAL_PORT ?? 7742)), url = `http://127.0.0.1:${port}`;
     // options meant for someone's own llama-server must not reach this one
     const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("LLAMA_")));
-    const child = spawn(path, ["--host", "127.0.0.1", "--port", String(port), "--models-preset", preset, "--models-max", String(loaded), "--no-ui", ...(idle ? ["--sleep-idle-seconds", String(idle * 60)] : [])],
-      { env: { ...env, LLAMA_API_KEY: key, LLAMA_CACHE: join(enginesFolder, "cache") }, stdio: ["ignore", log, log] });
-    closeSync(log);
-    const url = `http://127.0.0.1:${port}`, mine = { child, url, preset: text };
-    let ended = false;
-    const over = () => { ended = true; if (server === mine) server = undefined; };
-    child.once("exit", over);
-    child.once("error", over);
-    if (child.pid) writeFileSync(pidFile, String(child.pid), { mode: 0o600 });
-    for (const until = Date.now() + 60_000; Date.now() < until && !ended;) {
-      if (await fetch(`${url}/health`, { signal: AbortSignal.timeout(2000) }).then(reply => reply.ok, () => false)) { server = mine; return url; }
-      await new Promise(resolve => setTimeout(resolve, 150));
-    }
-    child.kill("SIGKILL");
-    throw new OmpError(`The llama.cpp engine did not start. ${reason()}`);
+    const child = await launch(path, ["--host", "127.0.0.1", "--port", String(port), "--models-preset", preset, "--models-max", String(loaded), "--no-ui", ...(idle ? ["--sleep-idle-seconds", String(idle * 60)] : [])],
+      { env: { ...env, LLAMA_API_KEY: key, LLAMA_CACHE: join(enginesFolder, "cache") }, logFile, pidFile, health: `${url}/health` });
+    if (!child) throw new OmpError(`The llama.cpp engine did not start. ${reason()}`);
+    const mine = server = { child, url, preset: text };
+    child.once("exit", () => { if (server === mine) server = undefined; });
+    return url;
   })();
   try { return await starting; } finally { starting = undefined; }
 }
@@ -223,16 +200,8 @@ export async function stop() {
   await starting?.catch(() => undefined);
   const { child } = server ?? {};
   server = undefined;
-  if (!child || child.exitCode !== null) return;
-  await new Promise<void>(resolve => {
-    const force = setTimeout(() => child.kill("SIGKILL"), 5000);
-    child.once("exit", () => { clearTimeout(force); resolve(); });
-    child.kill("SIGTERM");
-  });
-  rmSync(pidFile, { force: true });
+  await end(child, pidFile);
 }
-// a server must never outlive the program that owns it
-process.once("exit", () => { server?.child.kill("SIGKILL"); });
 
 /** Why the last load failed, from the engine's log, in words that say what to do. */
 export function reason(log?: string) {

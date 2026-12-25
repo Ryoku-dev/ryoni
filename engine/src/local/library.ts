@@ -7,7 +7,7 @@ import { fileHeader, shapeOf, templateOf } from "./gguf";
 import { projector } from "./hub";
 import { config, modelsFolder, save } from "./store";
 
-export interface Local extends Omit<LocalModel, "state" | "speed" | "settings" | "problem"> { files: string[]; projector?: string }
+export interface Local extends Omit<LocalModel, "state" | "speed" | "settings" | "problem" | "off"> { files: string[]; projector?: string }
 
 const home = homedir();
 /** Where other apps keep the same files. Ryoni reads them and never deletes one. */
@@ -71,8 +71,9 @@ async function scan(root: string, external: string | undefined, machine: LocalMa
 const rank = { gpu: 2, split: 1, ram: 1, none: 0 };
 const plans = new Map<string, { key: string; context: number; kv: LocalModel["fit"]["kv"] }>();
 export const dropPlan = (id: string) => plans.delete(id);
-export function plan(id: string, size: number, shape: ModelShape | undefined, machine: LocalMachine, eyes: number) {
-  const { context, kv, parallel = 1 } = config().models[id] ?? {}, key = JSON.stringify([size, context, kv, parallel, eyes, machine.reserve]);
+/** `only` is the one conversation format an engine offers, when there is no choice. */
+export function plan(id: string, size: number, shape: ModelShape | undefined, machine: LocalMachine, eyes: number, only?: LocalModel["fit"]["kv"]) {
+  const { context, kv = only, parallel = 1 } = config().models[id] ?? {}, key = JSON.stringify([size, context, kv, parallel, eyes, machine.reserve]);
   const saved = plans.get(id) ?? config().plans?.[id];
   const now = saved?.key === key ? fit(size, shape, machine, { context: saved.context, kv: saved.kv, eyes, parallel }) : undefined;
   const made = fit(size, shape, machine, { context, kv, eyes, parallel });

@@ -3,8 +3,11 @@
 
 /** The provider id chats use for a model Ryoni runs itself. "local" is a server the person runs. */
 export const thisComputer = "this-computer";
+/** Models Ollama runs on its own servers for the signed-in account. Kept apart, because nothing about them is local. */
+export const ollamaCloud = "ollama-account";
 
-export type LocalEngineId = "llama" | "strata";
+export type LocalEngineId = "llama" | "strata" | "ollama";
+export const engineNames: Record<LocalEngineId, string> = { llama: "llama.cpp", ollama: "Ollama", strata: "Strata" };
 export type KvType = "f16" | "q8_0" | "q4_0";
 export const kvTypes: Record<KvType, string> = { f16: "Full", q8_0: "Half size", q4_0: "Quarter size" };
 /** gpu: all of it in graphics memory. split: shared with system memory. ram: no graphics card. none: too big. */
@@ -190,7 +193,13 @@ export interface LocalModel {
   shape?: ModelShape;
   tools: boolean;
   thinking?: "switch" | "effort";
+  /** the thinking levels an Ollama model names itself; "none" means it can be turned off */
+  levels?: string[];
   vision: boolean;
+  /** Ollama answers on its own servers: nothing is loaded here */
+  cloud?: boolean;
+  /** turned off by the person: out of every menu, and nothing starts it */
+  off?: boolean;
   /** the size of the file that reads pictures */
   eyes?: number;
   settings: LocalModelSettings;
@@ -230,6 +239,8 @@ export interface LocalEngine {
   /** found on this computer rather than installed by Ryoni */
   system?: boolean;
   running: boolean;
+  /** what installing it downloads */
+  size?: number;
   /** why it cannot run here */
   problem?: string;
 }
@@ -242,6 +253,8 @@ export interface LocalStatus {
   models: LocalModel[];
   jobs: LocalJob[];
   settings: { folder: string; folders: string[]; reserve: number; idle: number; loaded: number; serve: boolean; hasToken: boolean };
+  /** the Ollama account; `url` is the page to approve this computer on, while that is awaited */
+  account?: { name?: string; plan?: string; url?: string };
   /** the OpenAI-compatible address for other apps, while the engine runs */
   endpoint?: { url: string; key: string };
 }
@@ -261,13 +274,17 @@ export interface LocalHit {
   moe: boolean;
   /** estimated from the parameter count, before the real sizes are read */
   place?: Place;
+  /** from Ollama's library: what it says about itself, and the sizes it comes in */
+  about?: string;
+  sizes?: string[];
+  cloud?: boolean;
 }
 export interface LocalPick extends LocalHit { quant: string; size: number; fit: Fit; why: string }
 export interface LocalRepo extends LocalHit {
   arch?: string;
   license?: string;
   shape?: ModelShape;
-  quants: (FittedQuant & { recommended?: boolean; here?: boolean })[];
+  quants: (FittedQuant & { recommended?: boolean; here?: boolean; cloud?: boolean })[];
   projector?: LocalFile;
 }
 
@@ -280,16 +297,17 @@ export interface StrataRow {
 
 export type LocalRequest =
   | { op: "local"; refresh?: boolean }
-  | { op: "local-search"; query: string }
+  | { op: "local-search"; query: string; source?: "ollama" }
   | { op: "local-picks" }
-  | { op: "local-repo"; repo: string }
-  | { op: "local-download"; repo: string; quant: string }
+  | { op: "local-repo"; repo: string; source?: "ollama" }
+  | { op: "local-download"; repo: string; quant: string; source?: "ollama" }
   | { op: "local-job"; id: string; action: "pause" | "resume" | "discard" }
   | { op: "local-engine"; engine: LocalEngineId; action: "install" | "remove"; build?: string }
-  | { op: "local-model"; id: string; action: "load" | "unload" | "delete" }
+  | { op: "local-model"; id: string; action: "on" | "off" | "delete" }
   | { op: "local-model-set"; id: string; settings: LocalModelSettings }
   | { op: "local-test"; id: string }
   | { op: "local-set"; patch: Partial<{ folder: string; folders: string[]; reserve: number; idle: number; loaded: number; serve: boolean; token: string }> }
+  | { op: "local-ollama"; action: "sign-in" | "cancel" | "sign-out" }
   | { op: "local-strata" }
   | { op: "local-strata-get"; family: string; model: string };
 

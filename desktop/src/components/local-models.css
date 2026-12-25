@@ -32,7 +32,9 @@
 .local-copy small[data-problem] { color: var(--danger); }
 .local-copy .transfer-progress { margin-block: 4px 2px; }
 .local-actions { display: flex; align-items: center; justify-content: flex-end; flex: none; gap: 4px; }
-.local-list[aria-label="Your models"] .local-actions { min-inline-size: 198px; }
+.local-list[aria-label="Your models"] .local-actions { min-inline-size: 172px; }
+.local-actions [data-slot=switch] { margin-inline-start: 8px; }
+.local-list > li[data-off] :is(strong, .local-fit) { opacity: .55; }
 .local-actions > i { inline-size: 28px; }
 .local-state { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); font-weight: 560; }
 .local-state::before { content: ""; inline-size: 7px; block-size: 7px; border-radius: 999px; background: var(--success); }

@@ -1,12 +1,13 @@
-// Local models against a fake Hugging Face, GitHub, llama-server and strata: nothing here leaves this computer or needs a graphics card.
+// Local models against a fake Hugging Face, GitHub, ollama.com, llama-server, Strata and Ollama: nothing here leaves this computer or needs a graphics card.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type RequestListener } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { zstdCompressSync } from "node:zlib";
 import { fit, groupQuants, recommend, type LocalMachine, type LocalRequest, type ModelShape } from "../desktop/src/harness/local-api";
 
 const GB = 1024 ** 3, home = process.env.RYONI_ENGINE_HOME!, local = join(home, "local");
@@ -155,7 +156,7 @@ const hub = await serve((request, response) => {
 
 // a llama-server that keeps the router's promises: a list from the preset, loading on request, a key on every call
 const llamaServer = `#!${process.execPath}
-const { createServer } = require("node:http"), { readFileSync } = require("node:fs"), args = process.argv.slice(2), value = name => args[args.indexOf(name) + 1];
+const { createServer } = require("node:http"), { existsSync, readFileSync } = require("node:fs"), args = process.argv.slice(2), value = name => args[args.indexOf(name) + 1];
 if (args[0] === "--version") { console.log("version: 9"); process.exit(); }
 if (args[0] === "--list-devices") { console.log("Available devices:\\n  Fake0: Pretend card (8188 MiB, 8000 MiB free)"); process.exit(); }
 const state = {}, ids = () => [...readFileSync(value("--models-preset"), "utf8").matchAll(/^\\[(.+)\\]$/gm)]
@@ -169,7 +170,7 @@ createServer(async (request, response) => {
   const body = text ? JSON.parse(text) : {};
   if (path === "/models") return json({ data: ids().map(id => ({ id, status: { value: state[id] ?? "unloaded" } })) });
   if (body.model && !ids().includes(body.model)) return json({ error: { message: "File Not Found" } }, 404);
-  if (path === "/models/load") { state[body.model] = "loading"; setTimeout(() => state[body.model] = "loaded", 100); return json({ success: true }); }
+  if (path === "/models/load") { state[body.model] = "loading"; setTimeout(() => { if (state[body.model]) state[body.model] = "loaded"; }, existsSync(__dirname + "/slow") ? 60000 : 100); return json({ success: true }); }
   if (path === "/models/unload") { delete state[body.model]; return json({ success: true }); }
   if (state[body.model] !== "loaded") return json({ error: { message: "not loaded" } }, 400);
   if (!body.stream) return json({ choices: [{ message: { content: "Hello from here." } }], timings: { predicted_per_second: 40, prompt_per_second: 900, prompt_n: 500 } });
@@ -203,31 +204,94 @@ else if (args[0] === "launch") {
 }
 else console.log('{"ok":true}');
 `;
+// Ollama as Ryoni uses it: a library to pull from, second names for the same files, one address for chats, and an account
+const ollamaNotes = join(home, "ollama-notes"), ollamaState = join(home, "ollama-state.json");
+const ollamaProgram = `#!${process.execPath}
+const { createServer } = require("node:http"), { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs"), file = ${JSON.stringify(ollamaState)}, notes = ${JSON.stringify(ollamaNotes)};
+if (process.argv[2] === "--version") { console.log("ollama version is 0.99.0"); process.exit(); }
+const kept = { models: {}, ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}) }, loaded = new Set(), keep = () => writeFileSync(file, JSON.stringify(kept));
+const flag = name => existsSync(${JSON.stringify(home)} + "/" + name);
+appendFileSync(notes, JSON.stringify({ start: true, home: process.env.HOME, models: process.env.OLLAMA_MODELS, idle: process.env.OLLAMA_KEEP_ALIVE }) + "\\n");
+createServer(async (request, response) => {
+  const json = (data, code = 200) => response.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(data)), path = request.url;
+  let text = ""; for await (const chunk of request) text += chunk;
+  const body = text ? JSON.parse(text) : {}, name = body.model, cloud = name && name.endsWith("cloud");
+  if (path !== "/api/version" && path !== "/api/ps") appendFileSync(notes, JSON.stringify({ path, body, auth: request.headers.authorization }) + "\\n");
+  if (path === "/api/version") return json({ version: "0.99.0" });
+  if (path === "/api/tags") return json({ models: Object.keys(kept.models).map(name => ({ name, size: name.endsWith("cloud") ? 300 : 6.6e9, digest: "ab" + name, ...(name.endsWith("cloud") ? { remote_host: "https://ollama.com:443" } : {}) })) });
+  if (path === "/api/ps") return json({ models: [...loaded].map(name => ({ name })) });
+  if (path === "/api/me") return flag("signed-in") ? json({ name: "someone", plan: "pro" }) : json({ error: "unauthorized", signin_url: process.env.FAKE_SITE + "/connect?name=pc&key=abc" }, 401);
+  if (path === "/api/signout") return flag("signed-in") ? json({}) : json({ error: "unauthorized" }, 401);
+  if (path === "/api/pull") {
+    response.writeHead(200, { "content-type": "application/x-ndjson" });
+    const say = row => response.write(JSON.stringify(row) + "\\n");
+    if (name.startsWith("nope")) return say({ error: "pull model manifest: file does not exist" }), response.end();
+    say({ status: "pulling manifest" }); say({ status: "pulling aa", digest: "sha256:aa", total: 1000, completed: 400 });
+    if (flag("hold")) { mkdirSync(process.env.OLLAMA_MODELS + "/blobs", { recursive: true }); writeFileSync(process.env.OLLAMA_MODELS + "/blobs/sha256-aa-partial-0", "half"); return; }
+    say({ status: "pulling aa", digest: "sha256:aa", total: 1000, completed: 1000 }); say({ status: "verifying sha256 digest" });
+    kept.models[name] = {}; keep(); say({ status: "success" }); return response.end();
+  }
+  if (path === "/api/create") { if (!kept.models[body.from]) return json({ error: "no such model" }, 404); kept.models[name] = body.parameters; keep(); return json({ status: "success" }); }
+  if (!kept.models[name]) return json({ error: "model '" + name + "' not found" }, 404);
+  if (path === "/api/show") return json({ capabilities: ["completion", "tools", "thinking"], details: { quantization_level: "Q4_K_M" }, thinking: { values: cloud ? ["low", "high"] : [false, true] },
+    model_info: { "general.architecture": "qwen35", "qwen35.block_count": 32, "qwen35.context_length": 262144, "qwen35.embedding_length": 4096, "qwen35.attention.head_count": 32, "qwen35.attention.head_count_kv": 8 } });
+  if (path === "/api/delete") { delete kept.models[name]; loaded.delete(name); keep(); return json({}); }
+  if (path === "/api/generate") {
+    if (body.keep_alive === 0) { loaded.delete(name); return json({ done: true }); }
+    if (flag("slow")) return;
+    loaded.add(name); return json({ done: true });
+  }
+  if (!cloud && !loaded.has(name)) return json({ error: { message: "not loaded" } }, 500);
+  if (!body.stream) return json({ choices: [{ message: { content: "", reasoning: "Hello." } }], usage: { completion_tokens: 4 } });
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  response.end("data: " + JSON.stringify({ choices: [{ delta: { role: "assistant", content: name + " " + body.reasoning_effort } }] }) + "\\n\\ndata: " + JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] }) + "\\n\\ndata: [DONE]\\n\\n");
+}).listen(Number(process.env.OLLAMA_HOST.split(":")[1]), "127.0.0.1");
+`;
+const site: string = await serve((request, response) => {
+  const { pathname, searchParams } = new URL(request.url!, "http://site"), tags = (rows: [string, string, string][]) => rows.map(([tag, digest, about]) =>
+    `<a href="/library/tiny:${tag}" class="md:hidden flex"><span>tiny:${tag}</span> <span>${digest}</span> • ${about}</a><div class="hidden md:flex"><a href="/library/tiny:${tag}">tiny:${tag}</a></div>`).join("\n");
+  const item = (path: string, traits: string[]) => `<li x-test-model class="flex"><a href="${path}" class="group"><p class="max-w-lg">Good &amp; small.</p>${traits.map(trait => `<span x-test-size\n class="y"> ${trait} </span>`).join("")}<span title="9,532,633 downloads"><span>9.5M</span></span></a></li>`;
+  if (pathname === "/search") return void response.end(searchParams.get("q") === "zzz" ? "<ul></ul>" : `<ul>${searchParams.has("q") ? "" : item("/library/huge", ["tools", "cloud"])}${item("/library/tiny", ["tools", "thinking", "cloud", "4b", "9b", "400b"])}${item("/library/embedder", ["embedding", "1b"])}${item("/../evil", ["tools"])}</ul>`);
+  if (pathname === "/library/tiny/tags") return void response.end(tags([["latest", "aaaaaaaaaaaa", "6.6GB • 256K context window • Text, Image input • 2 months ago"], ["9b", "aaaaaaaaaaaa", "6.6GB • 256K context window • Text, Image input • 2 months ago"],
+    ["9b-q8_0", "bbbbbbbbbbbb", "10GB • 256K context window • Text input"], ["9b-mlx", "cccccccccccc", "7GB • 256K context window • Text input"], ["400b", "dddddddddddd", "230GB • 256K context window • Text input"], ["400b-cloud", "eeeeeeeeeeee", "Medium Usage • 256K context window • Text input"]]));
+  if (pathname === "/v2/library/tiny/manifests/9b") return void response.end(JSON.stringify({ layers: [{ mediaType: "application/vnd.ollama.image.model", digest: `sha256:${"a".repeat(64)}`, size: 6.6e9 }] }));
+  if (pathname === "/v2/library/hidden/manifests/7b") return void response.end(JSON.stringify({ layers: [{ mediaType: "application/vnd.ollama.image.model", digest: `sha256:${"a".repeat(64)}`, size: 4e9 }] }));
+  if (pathname === "/library/hidden/tags") return void response.end("<html>a page nobody expected</html>");
+  if (pathname === `/v2/library/tiny/blobs/sha256:${"a".repeat(64)}`) return void response.writeHead(206).end(gguf(header, 65_536));
+  response.writeHead(404).end();
+});
+function packOllama() {
+  const root = join(home, "pack", "ollama");
+  for (const [path, text] of [["bin/ollama", ollamaProgram], ["lib/ollama/vulkan/lib.so", "x"], ["lib/ollama/cuda_v13/lib.so", "2.6 GB"]]) { mkdirSync(join(root, path, ".."), { recursive: true }); writeFileSync(join(root, path), text, { mode: 0o755 }); }
+  return zstdCompressSync(execFileSync("tar", ["-cf", "-", "-C", root, "bin", "lib"]));
+}
 function pack(name: string, entries: Record<string, string>) {
   const root = join(home, "pack", name);
   for (const [path, text] of Object.entries(entries)) { mkdirSync(join(root, "top", path, ".."), { recursive: true }); writeFileSync(join(root, "top", path), text, { mode: 0o755 }); }
   execFileSync("tar", ["-czf", join(root, "out.tgz"), "-C", root, "top"]);
   return readFileSync(join(root, "out.tgz"));
 }
-const llamaPack = pack("llama", { "llama-server": llamaServer }), strataPack = pack("strata", { "bin/strata": strataProgram, "python/bin/python3": strataProgram });
+const llamaPack = pack("llama", { "llama-server": llamaServer }), strataPack = pack("strata", { "bin/strata": strataProgram, "python/bin/python3": strataProgram }), ollamaPack = packOllama();
 const cpu = process.arch === "arm64" ? "arm64" : "x64", assetNames = [`llama-b1234-bin-ubuntu-${cpu}.tar.gz`, `llama-b1234-bin-ubuntu-vulkan-${cpu}.tar.gz`];
 const github: string = await serve((request, response) => {
   if (request.url === "/latest/download/nightly-tag.txt") return void response.end("b1234\n");
   if (request.url === "/tags/b1234") return void response.end(JSON.stringify({ assets: assetNames.map(name => ({ name, size: llamaPack.length, digest: `sha256:${sha(llamaPack)}`, browser_download_url: `${github}/file/${name}` })) }));
   if (request.url === "/install-manifest.txt") return void response.end(`${["x86_64", "aarch64"].map(name => `linux-${name} 0.1.99 strata.tar.gz ${sha(strataPack)} ${strataPack.length}`).join("\n")}\n`);
-  const data = request.url!.startsWith("/file/") ? llamaPack : request.url === "/strata.tar.gz" ? strataPack : undefined;
+  if (request.url === "/ollama") return void response.end(JSON.stringify({ tag_name: "v0.99.0", assets: ["amd64", "arm64"].map(name => ({ name: `ollama-linux-${name}.tar.zst`, size: ollamaPack.length, digest: `sha256:${sha(ollamaPack)}`, browser_download_url: `${github}/ollama.tar.zst` })) }));
+  const data = request.url!.startsWith("/file/") ? llamaPack : request.url === "/ollama.tar.zst" ? ollamaPack : request.url === "/strata.tar.gz" ? strataPack : undefined;
   if (!data) return void response.writeHead(404).end();
   response.writeHead(request.method === "HEAD" ? 200 : 206, { "content-length": data.length }).end(request.method === "HEAD" ? undefined : data);
 });
-Object.assign(process.env, { HOME: home, RYONI_HUB_URL: hub, RYONI_LLAMA_URL: github, RYONI_LLAMA_API: `${github}/tags`, RYONI_STRATA_URL: github });
-for (const name of ["RYONI_LOCAL_PORT", "RYONI_STRATA_PORT"]) { const probe = createServer(); await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve)); process.env[name] = String((probe.address() as AddressInfo).port); await new Promise(resolve => probe.close(resolve)); }
+Object.assign(process.env, { HOME: home, RYONI_HUB_URL: hub, RYONI_LLAMA_URL: github, RYONI_LLAMA_API: `${github}/tags`, RYONI_STRATA_URL: github,
+  RYONI_OLLAMA_API: `${github}/ollama`, RYONI_OLLAMA_SITE: site, RYONI_OLLAMA_REGISTRY: site, RYONI_OLLAMA_WAIT: "50", FAKE_SITE: site });
+for (const name of ["RYONI_LOCAL_PORT", "RYONI_STRATA_PORT", "RYONI_OLLAMA_PORT"]) { const probe = createServer(); await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve)); process.env[name] = String((probe.address() as AddressInfo).port); await new Promise(resolve => probe.close(resolve)); }
 
 const { localRequest, stopLocal, useModel } = await import("./src/local/local"), { config } = await import("./src/local/store");
 const { selectedModel, providerRevision, probe } = await import("./src/harness/ryoni/providers");
 after(async () => { await stopLocal(); rmSync(join(home, "pack"), { recursive: true, force: true }); });
 const status = async (request: LocalRequest = { op: "local" }) => (await localRequest(request)).local!;
-const answer = async (id: string, reasoning?: "medium") => {
-  const heard: string[] = [], { modelRuntime, model } = await selectedModel({ provider: "this-computer", id }, undefined, text => { if (text) heard.push(text); });
+const answer = async (id: string, reasoning?: "medium" | "high", provider = "this-computer") => {
+  const heard: string[] = [], { modelRuntime, model } = await selectedModel({ provider, id }, undefined, text => { if (text) heard.push(text); });
   let text = "";
   for await (const event of modelRuntime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] }, { maxRetries: 0, reasoning })) {
     if (event.type === "error") throw new Error(event.error.errorMessage);
@@ -302,6 +366,41 @@ test("chats load the model themselves and hear its settings change", async () =>
   used.done();
 });
 
+test("a model that is turned off leaves memory and the menu, and nothing brings it back", async () => {
+  const listed = async () => (await probe()).models?.some(row => row.id === id), row = async () => (await status()).models.find(item => item.id === id)!, presets = () => readFileSync(join(local, "engines/models.ini"), "utf8");
+  await answer(id);
+  assert.deepEqual([(await row()).state, await listed(), presets().includes("[maker/")], ["loaded", true, true]);
+
+  const used = await useModel(id);
+  await assert.rejects(localRequest({ op: "local-model", id, action: "off" }), /answering now/);
+  assert.equal((await row()).off, undefined, "a refused switch changes nothing");
+  used.done();
+  const mine = providerRevision("this-computer"), off = (await status({ op: "local-model", id, action: "off" })).models[0];
+  assert.deepEqual([off.off, off.state, await listed(), presets().includes("[maker/")], [true, "ready", false, false], "other apps cannot load it either");
+  assert.ok(providerRevision("this-computer") > mine);
+  assert.deepEqual(JSON.parse(readFileSync(join(home, "harness/ryoni/local.json"), "utf8")).off, [id], "a restart keeps it off");
+  await assert.rejects(answer(id), /turned off/);
+  await assert.rejects(useModel(id), /Tiny 9B is turned off/);
+
+  await status({ op: "local-model", id, action: "on" });
+  await until(async () => (await row()).state === "loaded", "turning it on loads it");
+  assert.equal(await listed(), true);
+
+  // off while it still loads: the load ends, and the chat that asked for it says why
+  await status({ op: "local-model", id, action: "off" });
+  const slow = join(local, "engines", readdirSync(join(local, "engines")).find(name => name.startsWith("llama-b"))!, "slow");
+  writeFileSync(slow, "");
+  await status({ op: "local-model", id, action: "on" });
+  const waiting = answer(id).then(() => "answered", error => (error as Error).message);
+  await until(async () => (await row()).state === "loading", "the slow load");
+  assert.equal((await status({ op: "local-model", id, action: "off" })).models[0].state, "ready");
+  assert.match(await waiting, /Tiny 9B is turned off/);
+  assert.equal((await row()).problem, undefined, "turning it off is no failure");
+  rmSync(slow);
+  await status({ op: "local-model", id, action: "on" });
+  assert.equal((await answer(id)).text, "at home, thinking false");
+});
+
 test("Strata installs, lists what it can run, and shares the card with llama.cpp", async () => {
   await status({ op: "local-engine", engine: "strata", action: "install" });
   await until(async () => (await status()).engines[1].installed, "Strata");
@@ -332,6 +431,136 @@ test("Strata installs, lists what it can run, and shares the card with llama.cpp
   assert.ok(!notes.includes("--preset someone-elses"), "a server someone else started is left alone");
   assert.deepEqual((await answer("strata/inkling:S", "medium")).heard, ["Loading Inkling S"]);
   assert.match(readFileSync(join(home, "strata-notes"), "utf8").split("\n").filter(line => line.startsWith("launch --family")).at(-1)!, /--drafting off/, "a trial that said no is not repeated");
+});
+
+const notes = () => readFileSync(ollamaNotes, "utf8").trim().split("\n").map(line => JSON.parse(line) as { path?: string; body?: Record<string, unknown>; auth?: string; home?: string; models?: string; idle?: string });
+test("Ollama’s library shows what fits here, by its own names", async () => {
+  const hits = (await localRequest({ op: "local-search", query: "tiny", source: "ollama" })).localHits!;
+  assert.deepEqual(hits.map(row => [row.repo, row.about, row.sizes, row.downloads, row.cloud]), [["library/tiny", "Good & small.", ["4b", "9b", "400b"], 9_532_633, true]], "what only embeds, and what is no model, stay out");
+  assert.deepEqual((await localRequest({ op: "local-search", query: "", source: "ollama" })).localHits!.map(row => row.name), ["tiny", "huge"], "before anything is typed: the popular ones, and first those that can run here");
+  const detail = (await localRequest({ op: "local-repo", repo: "library/tiny", source: "ollama" })).localRepo!;
+  assert.deepEqual(detail.quants.map(row => [row.name, row.size, !!row.cloud]), [["9b", 6.6e9, false], ["9b-q8_0", 10e9, false], ["400b", 230e9, false], ["400b-cloud", 0, true]], "one file with two names is one size, and what only a Mac runs is left out");
+  assert.equal(detail.quants[2].fit.place, "none");
+  assert.deepEqual((await localRequest({ op: "local-search", query: "https://ollama.com/library/tiny:9b", source: "ollama" })).localHits!.map(row => row.repo), ["library/tiny"]);
+  assert.deepEqual((await localRequest({ op: "local-search", query: "zzz", source: "ollama" })).localHits, []);
+  await localRequest({ op: "local-search", query: "hidden:7b", source: "ollama" });
+  assert.deepEqual((await localRequest({ op: "local-repo", repo: "library/hidden", source: "ollama" })).localRepo!.quants.map(row => [row.name, row.size]), [["7b", 4e9]], "a full name works when the page cannot be read");
+  await assert.rejects(localRequest({ op: "local-download", repo: "library/tiny", quant: "../x", source: "ollama" }), /from the list/);
+});
+
+test("Ollama arrives with its first model, answers chats, and shares the card", async () => {
+  const mine = "ollama/library/tiny:9b", find = async (id = mine) => (await status()).models.find(row => row.id === id), job = async () => (await status()).jobs.find(row => row.id === mine), hold = join(home, "hold");
+  writeFileSync(hold, "");
+  await status({ op: "local-download", repo: "library/tiny", quant: "9b", source: "ollama" });
+  await until(async () => (await job())?.received === 400, "the install and the first part");
+  const engine = (await status()).engines.find(row => row.id === "ollama")!;
+  assert.deepEqual([engine.installed, engine.version, engine.system, engine.running], [true, "0.99.0", undefined, true]);
+  assert.deepEqual(readdirSync(join(local, "engines/ollama-v0.99.0/lib/ollama")), (await status()).machine.gpus.some(gpu => gpu.vendor === "nvidia") ? ["cuda_v13", "vulkan"] : ["vulkan"], "2.6 GB for NVIDIA cards only stays out");
+  const own = notes()[0];
+  assert.deepEqual([own.home, own.models], [join(local, "ollama"), join(local, "models/ollama")], "its sign-in and models stay apart from anyone else’s Ollama");
+  assert.equal((await status({ op: "local-job", id: mine, action: "pause" })).jobs[0].state, "paused");
+  await status({ op: "local-job", id: mine, action: "discard" });
+  assert.deepEqual(readdirSync(join(local, "models/ollama/blobs")), [], "a discarded download gives its disk space back");
+  rmSync(hold);
+  await status({ op: "local-download", repo: "library/tiny", quant: "9b", source: "ollama" });
+  const row = await until(() => find(), "the model");
+  assert.deepEqual([row.name, row.engine, row.tools, row.thinking, row.fit.kv, row.shape?.perToken], ["tiny:9b", "ollama", true, "switch", "f16", 131_072]);
+  await until(async () => !await job(), "the end of the download");
+  assert.deepEqual(config().downloads, []);
+  await status({ op: "local-download", repo: "library/nope", quant: "1b", source: "ollama" });
+  const failed = await until(async () => (await status()).jobs.find(item => item.state === "failed"), "a name that does not exist");
+  assert.equal(failed.message, "Ollama’s library has no such model.");
+  await status({ op: "local-job", id: failed.id, action: "discard" });
+
+  await answer("strata/inkling:S");
+  assert.deepEqual(await answer(mine), { text: "ryoni/tiny:9b none", heard: ["Loading tiny:9b"] });
+  assert.deepEqual((await status()).engines.map(item => [item.id, item.running]), [["llama", false], ["strata", false], ["ollama", true]], "one engine holds the card at a time");
+  assert.equal((await answer(mine, "medium")).text, "ryoni/tiny:9b medium");
+  assert.equal((await find())!.state, "loaded");
+  const created = () => notes().filter(note => note.path === "/api/create").map(note => (note.body!.parameters as { num_ctx: number }).num_ctx);
+  assert.deepEqual(created(), [row.fit.context], "the length the page promised is the one it gets");
+  await status({ op: "local-model-set", id: mine, settings: { context: 8192, temperature: 0.3 } });
+  assert.equal((await find())!.state, "ready");
+  await answer(mine);
+  assert.equal(created().at(-1), 8192);
+  await status({ op: "local-test", id: mine });
+  const tested = await until(async () => { const now = await find(); return typeof now?.test === "object" && now.test; }, "the test");
+  assert.deepEqual([tested.ok, tested.text], [true, "Hello."]);
+  assert.ok(notes().filter(note => note.path === "/v1/chat/completions").every(note => note.auth === "Bearer ollama"), "Ryoni’s own key stays with Ryoni’s engines");
+
+  assert.equal((await answer(id)).text, "at home, thinking false");
+  assert.equal((await find())!.state, "ready", "llama.cpp took the card");
+  assert.deepEqual((await status({ op: "local-model", id: mine, action: "off" })).models.find(item => item.id === mine)!.off, true);
+  await assert.rejects(answer(mine), /turned off/);
+  writeFileSync(join(home, "slow"), "");
+  await status({ op: "local-model", id: mine, action: "on" });
+  await until(async () => (await find())!.state === "loading", "a slow load");
+  assert.deepEqual([(await status({ op: "local-model", id: mine, action: "off" })).models.find(item => item.id === mine)!.state], ["ready"]);
+  rmSync(join(home, "slow"));
+  await status({ op: "local-model", id: mine, action: "on" });
+  await until(async () => (await find())!.state === "loaded", "turned on again");
+  const starts = notes().filter(note => note.home).length;
+  await status({ op: "local-set", patch: { idle: 30 } });
+  await answer(mine);
+  assert.deepEqual(notes().filter(note => note.home).slice(starts).map(note => note.idle), ["30m"], "it starts again with the new time");
+});
+
+test("signing in to Ollama opens its models to chats, and signing out closes them", async () => {
+  const cloud = "ollama/library/tiny:400b-cloud", offered = async () => (await probe()).models?.filter(row => row.provider === "ollama-account").map(row => row.id);
+  await status({ op: "local-download", repo: "library/tiny", quant: "400b-cloud", source: "ollama" });
+  const row = await until(async () => (await status()).models.find(item => item.id === cloud), "the cloud model");
+  assert.deepEqual([row.cloud, row.size, row.levels], [true, 0, ["low", "high"]]);
+  assert.deepEqual([await offered(), (await status()).account], [[], {}]);
+  await assert.rejects(useModel(cloud), /Sign in to Ollama/);
+
+  assert.deepEqual((await status({ op: "local-ollama", action: "sign-in" })).account, { url: `${site}/connect?name=pc&key=abc` });
+  assert.deepEqual((await status({ op: "local-ollama", action: "cancel" })).account, {});
+  await status({ op: "local-ollama", action: "sign-in" });
+  writeFileSync(join(home, "signed-in"), "");
+  await until(async () => (await status()).account?.name, "the approval");
+  assert.deepEqual((await status()).account, { name: "someone", plan: "pro" });
+  assert.deepEqual(await offered(), [cloud], "in a group of its own, because nothing about it is local");
+  assert.ok((await probe()).connections?.includes("ollama-account"));
+  assert.deepEqual(await answer(cloud, "high", "ollama-account"), { text: "tiny:400b-cloud high", heard: [] });
+  assert.equal((await status()).models.find(item => item.id === "ollama/library/tiny:9b")!.state, "loaded", "nothing here has to make room for it");
+  await status({ op: "local-model", id: cloud, action: "off" });
+  assert.deepEqual(await offered(), []);
+  await status({ op: "local-model", id: cloud, action: "on" });
+  rmSync(join(home, "signed-in"));
+  assert.deepEqual([(await status({ op: "local-ollama", action: "sign-out" })).account, await offered()], [{}, []]);
+
+  await status({ op: "local-model", id: cloud, action: "delete" });
+  const server = Number(readFileSync(join(local, "engines/ollama.pid"), "utf8"));
+  const gone = await status({ op: "local-model", id: "ollama/library/tiny:9b", action: "delete" });
+  assert.deepEqual(gone.models.filter(item => item.engine === "ollama"), []);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(ollamaState, "utf8")).models), [], "the second name goes with it");
+  await status({ op: "local-download", repo: "library/tiny", quant: "9b", source: "ollama" });
+  await until(async () => (await status()).models.some(item => item.engine === "ollama"), "a model to leave behind");
+  const without = await status({ op: "local-engine", engine: "ollama", action: "remove" });
+  assert.deepEqual([without.models.some(item => item.engine === "ollama"), (await probe()).models?.some(item => item.id.startsWith("ollama/"))], [true, false], "its models stay, and wait outside the menu for it to come back");
+  assert.deepEqual([without.engines[2].installed, without.account, existsSync(join(local, "engines/ollama-v0.99.0"))], [false, undefined, false]);
+  assert.throws(() => process.kill(server, 0), "no server is left behind");
+});
+
+test("an Ollama that already runs is used as it is, and goes on without Ryoni", async t => {
+  const { spawn } = await import("node:child_process"), program = join(home, "pack/ollama/bin/ollama"), free = createServer();
+  await new Promise<void>(resolve => free.listen(0, "127.0.0.1", resolve));
+  const { port } = free.address() as AddressInfo;
+  await new Promise(resolve => free.close(resolve));
+  writeFileSync(ollamaState, JSON.stringify({ models: { "someones:7b": {} } }));
+  const server = spawn(program, ["serve"], { env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${port}` }, stdio: "ignore" });
+  t.after(() => { server.kill(); delete process.env.RYONI_OLLAMA_OUTSIDE; });
+  process.env.RYONI_OLLAMA_OUTSIDE = `http://127.0.0.1:${port}`;
+  await until(async () => (await status({ op: "local", refresh: true })).engines[2].running, "it is found");
+  const found = await until(async () => (await status()).models.find(row => row.name === "someones:7b"), "its models");
+  assert.deepEqual([(await status()).engines[2].system, found.state], [true, "ready"]);
+  assert.equal((await answer(found.id)).text, "ryoni/someones:7b none");
+  await assert.rejects(localRequest({ op: "local-engine", engine: "ollama", action: "remove" }), /installed outside Ryoni/);
+  await stopLocal();
+  const { models } = await fetch(`http://127.0.0.1:${port}/api/ps`).then(reply => reply.json()) as { models: unknown[] };
+  assert.deepEqual(models, [], "what Ryoni loaded leaves with Ryoni, the server stays");
+  await status({ op: "local-model", id: found.id, action: "delete" });
+  assert.deepEqual(JSON.parse(readFileSync(ollamaState, "utf8")).models, {});
 });
 
 test("deleting takes the files, and removing an engine keeps the models", async () => {

@@ -21,20 +21,32 @@ const fixture = (start, first = {}) => `
       model("unsloth/Qwen3.5-9B-GGUF:Q4_K_M", "Qwen3.5 9B", "Q4_K_M", 5.7e9, { vision: true, eyes: 9e8, state: "loaded", speed: { write: 43.2, read: 866, at: 1 } }),
       model("unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS", "Qwen4 35B A3B", "UD-IQ4_XS", 17e9, { shape: moeShape }), strata,
       model("lmstudio/gemma-3-1b-it-GGUF:Q8_0", "gemma 3 1b it", "Q8_0", 1.07e9, { external: "LM Studio", tools: false }),
+      { ...model("ollama/library/gpt-oss:20b", "gpt-oss:20b", "MXFP4", 14e9, { off: true }), engine: "ollama", repo: undefined },
+      { id: "ollama/library/glm-5.3:cloud", name: "glm-5.3:cloud", engine: "ollama", size: 0, folder: "", tools: true, vision: false, cloud: true, settings: {}, state: "ready", fit: { place: "split", context: 202752, kv: "f16", need: 0, onGpu: 0 } },
     ],
+    account: first.empty ? undefined : {},
     jobs: first.empty ? [] : [{ id: "unsloth/gemma-4-E2B-it-GGUF:Q8_0", kind: "model", engine: "llama", title: "gemma 4 E2B it Q8_0", state: "running", received: 1.9e9, size: 5e9, speed: 11e6 }],
     engines: [{ id: "llama", installed: !first.empty, version: first.empty ? undefined : "b13368", build: first.empty ? undefined : "vulkan", running: !first.empty, devices: first.empty ? [] : ["NVIDIA GeForce RTX 4060 Laptop GPU"],
         builds: [{ id: "cuda-13.5", name: "CUDA 13.5", about: "Made for NVIDIA cards", size: 671e6, recommended: true }, { id: "vulkan", name: "Vulkan", about: "For any graphics card, and a small download", size: 29e6 }, { id: "cpu", name: "Processor only", about: "No graphics card needed", size: 24e6 }] },
-      { id: "strata", installed: !first.empty, version: first.empty ? undefined : "0.1.93", running: false }],
+      { id: "strata", installed: !first.empty, version: first.empty ? undefined : "0.1.93", running: false },
+      { id: "ollama", installed: !first.empty, version: first.empty ? undefined : "0.40.26", size: 1757318934, running: false }],
     settings: { folder: "/home/me/.local/share/ryoni-local/models", folders: ["/data/models"], reserve: GB / 2, idle: 10, loaded: 1, serve: false, hasToken: false } };
   const files = [["Q2_K", 3.8], ["Q3_K_M", 4.6], ["Q4_0", 5.4], ["Q4_K_M", 5.7], ["Q5_K_M", 6.6], ["Q6_K", 7.5], ["Q8_0", 9.5], ["BF16", 17.9]].map(([name, size]) => ({ path: "Qwen3.5-9B-" + name + ".gguf", size: size * 1e9 }));
   const hit = { repo: "unsloth/Qwen3.5-9B-GGUF", name: "Qwen3.5 9B", author: "unsloth", params: 8.95e9, context: 262144, downloads: 1250000, gated: false, tools: true, thinking: true, vision: true, moe: false, place: "gpu" };
   const quants = groupQuants(files).map(row => ({ ...row, fit: fit(row.size, shape, machine, { eyes: 9e8 }) })), best = recommend(quants);
   const pick = (more, name, size, why, s = shape) => ({ ...hit, ...more, quant: name, size, why, fit: fit(size, s, machine) });
   window.asked = [];
+  window.opened = [];
+  window.ryoni = { currentEnvironment: () => undefined, openDocumentLink: async url => { window.opened.push(url); return true; } };
   const call = async request => {
     if (request.op.startsWith("local") && request.op !== "local") window.asked.push(request);
     const local = window.local;
+    if (request.op === "local-search" && request.source === "ollama") return { localHits: [{ repo: "library/qwen3.5", name: "qwen3.5", author: "", about: "Qwen 3.5 is a family of open-source multimodal models.", sizes: ["0.8b", "9b", "27b"], params: 9e9, place: "gpu", downloads: 31430047, gated: false, tools: true, thinking: true, vision: true, moe: false },
+      { repo: "library/gpt-oss", name: "gpt-oss", author: "", about: "OpenAI’s open-weight models.", sizes: ["20b", "120b"], place: "split", downloads: 9e6, gated: false, tools: true, thinking: true, vision: false, moe: false, cloud: true }] };
+    if (request.op === "local-repo" && request.source === "ollama") return { localRepo: { ...hit, repo: request.repo, name: "gpt-oss", quants: [["20b", 14e9], ["20b-q8_0", 22e9], ["120b", 65e9]].map(([name, size], index) => ({ name, size, bits: 0, files: [], recommended: !index || undefined, fit: fit(size, moeShape, machine, { kv: "f16" }) }))
+      .concat({ name: "120b-cloud", size: 0, bits: 0, files: [], cloud: true, fit: { place: "split", context: 131072, kv: "f16", need: 0, onGpu: 0 } }) } };
+    if (request.op === "local-ollama") local.account = request.action === "sign-in" ? { url: "https://ollama.com/connect?name=pc&key=abc" } : {};
+    if (request.op === "local-model" && request.action !== "delete") { const row = local.models.find(item => item.id === request.id); row.off = request.action === "off" || undefined; row.state = request.action === "on" ? "loading" : "ready"; }
     if (request.op === "local-search") return { localHits: request.query === "zzz" ? [] : [hit, { ...hit, repo: "bartowski/Qwen_Qwen3.5-9B-GGUF", author: "bartowski", downloads: 64000 }, { ...hit, repo: "unsloth/Qwen3.5-397B-GGUF", name: "Qwen3.5 397B", params: 397e9, place: "none" }] };
     if (request.op === "local-repo") return { localRepo: { ...hit, license: "apache-2.0", quants: quants.map(row => ({ ...row, recommended: row === best || undefined })) } };
     if (request.op === "local-picks") return { localPicks: [pick({ repo: "unsloth/gemma-4-12b-it-GGUF", name: "gemma 4 12b it", params: 12e9 }, "Q3_K_M", 6.1e9, "The most able one your graphics card holds"),
@@ -45,7 +57,7 @@ const fixture = (start, first = {}) => `
     if (request.op === "local-model-set") { const row = local.models.find(item => item.id === request.id); row.settings = request.settings; row.fit = fit(row.size, row.shape, machine, { ...request.settings, eyes: row.eyes }); }
     if (request.op === "local-test") local.models.find(item => item.id === request.id).test = { ok: true, text: "Hello! Your words stay on your own computer.", write: 41.9, read: 866, ms: 900 };
     if (request.op === "local-model" && request.action === "delete") local.models = local.models.filter(item => item.id !== request.id);
-    if (request.op === "local-download") local.jobs = [...local.jobs, { id: request.repo + ":" + request.quant, kind: "model", engine: "llama", title: "Qwen3.5 9B " + request.quant, state: "running", received: 0, size: 5.7e9 }];
+    if (request.op === "local-download") local.jobs = [...local.jobs, { id: (request.source ? "ollama/" : "") + request.repo + ":" + request.quant, kind: "model", engine: "llama", title: "Qwen3.5 9B " + request.quant, state: "running", received: 0, size: 5.7e9 }];
     if (request.op === "local-set") Object.assign(local.settings, request.patch);
     if (request.op.startsWith("local")) { window.local = { ...local, models: [...local.models], endpoint: local.settings.serve ? { url: "http://127.0.0.1:7742/v1", key: "sk-ryoni-fixture" } : undefined }; return { local: window.local }; }
     if (request.op === "harnesses") return { defaultHarness: "ryoni", harnesses: [{ id: "ryoni", installed: true, enabled: true, connections: [], models: [] }] };
@@ -84,7 +96,13 @@ test("local models load, take settings, answer a test and are deleted from their
     await press("Test Qwen3.5 9B");
     await wait(200);
     const answer = await text(".local-answer");
-    await press("Unload Qwen3.5 9B");
+    const switches = () => read(() => [...document.querySelectorAll("[aria-label='Your models'] [role=switch]")].map(el => [el.ariaLabel, el.getAttribute("aria-checked"), el.getAttribute("aria-busy")]));
+    const first = await switches();
+    await press("Use Qwen3.5 9B");
+    await press("Use gpt-oss:20b");
+    await wait(300);
+    const turned = await switches(), after = await text(".local-list[aria-label='Your models'] > li");
+    await shot("switched-dark");
     await press("Settings for Qwen3.5 9B");
     await wait(300);
     const before = await text(".local-verdict");
@@ -104,8 +122,8 @@ test("local models load, take settings, answer a test and are deleted from their
     await wait(200);
     await press("Delete model");
     await wait(300);
-    done({ rows, machine, jobs, answer, before, refused, closed, left: await text(".local-list[aria-label='Your models'] strong"), asked: await asked(), spills: await spills() });` });
-  assert.equal(result.rows.length, 4);
+    done({ rows, machine, jobs, first, turned, after, testable: await read(() => !document.querySelector("[aria-label='Test Qwen3.5 9B']").disabled), answer, before, refused, closed, left: await text(".local-list[aria-label='Your models'] strong"), asked: await asked(), spills: await spills() });` });
+  assert.equal(result.rows.length, 6);
   assert.match(result.rows[0], /Qwen3\.5 9B Q4_K_M · 5\.7 GB In memory · Runs on your graphics card · 32K conversation · 43 tokens a second/);
   assert.match(result.rows[1], /Shares with system memory, still quick/);
   assert.match(result.rows[3], /LM Studio.*cannot use tools/);
@@ -118,9 +136,16 @@ test("local models load, take settings, answer a test and are deleted from their
   assert.equal(result.closed, true, "saving closes the dialog");
   const set = result.asked.filter(row => row.op === "local-model-set").at(-1);
   assert.deepEqual(set.settings, { temperature: 0.4, extra: "threads = 6" });
-  assert.ok(result.asked.some(row => row.op === "local-model" && row.action === "unload"));
+  assert.deepEqual(result.first.map(row => row[1]), ["true", "true", "true", "true", "false", "true"], "one switch on every model");
+  assert.match(result.rows[4], /gpt-oss:20b .*Off · /);
+  assert.match(result.rows[5], /Runs on Ollama’s servers .*Sign in to Ollama/);
+  assert.deepEqual([result.turned[0], result.turned[4]], [["Use Qwen3.5 9B Q4_K_M", "false", null], ["Use gpt-oss:20b MXFP4", "true", "true"]], "a model that loads says so on its switch");
+  assert.match(result.after[0], /5\.7 GB Off · /);
+  assert.match(result.after[4], /Loading · /);
+  assert.equal(result.testable, false, "a model that is off is not started by a test");
+  assert.deepEqual(result.asked.filter(row => row.op === "local-model").slice(0, 2).map(row => [row.id, row.action]), [["unsloth/Qwen3.5-9B-GGUF:Q4_K_M", "off"], ["ollama/library/gpt-oss:20b", "on"]]);
   assert.ok(result.asked.every(row => !(row.action === "delete" && row.id.startsWith("lmstudio"))), "a file of another app has no delete button");
-  assert.equal(result.left.length, 3);
+  assert.equal(result.left.length, 5);
   assert.equal(result.spills, 0);
 });
 
@@ -160,6 +185,48 @@ test("finding a model shows what fits, suggests one size and downloads it", asyn
   assert.equal(result.spills, 0);
 });
 
+test("Ollama’s library and account sit beside the others", async t => {
+  const result = await runFixture(t, { name: "local-ollama", fixture: fixture("local-models"), script: `${helpers}
+    await wait(900);
+    await press("Find models");
+    await press("Ollama");
+    await wait(600);
+    const popular = await text(".local-list[aria-label='Popular on Ollama'] > li");
+    await press("gpt-oss");
+    await wait(400);
+    const sizes = await text(".local-sizes li");
+    await shot("ollama-light");
+    await press("Add gpt-oss 120b-cloud");
+    await press("All 4 sizes");
+    const all = await read(() => document.querySelectorAll(".local-sizes li").length);
+    await press("Engine and settings");
+    await wait(300);
+    const engines = await text("[aria-label=Engines] li strong"), account = () => text("[aria-label='Ollama account'] .local-row"), out = await account();
+    await press("Sign in to Ollama");
+    await wait(300);
+    const pending = await account();
+    await shot("ollama-account-light");
+    await read(() => { window.local = { ...window.local, account: { name: "someone", plan: "pro" } }; });
+    await wait(1500);
+    const signedIn = await account();
+    await press("Sign out");
+    await wait(300);
+    done({ popular, sizes, all, engines, out, pending, signedIn, after: await account(), opened: await read(() => window.opened), asked: await asked(), spills: await spills() });` });
+  assert.match(result.popular[0], /^qwen3\.5 Qwen 3\.5 is a family .* 0\.8b, 9b, 27b · tools · thinks · pictures · 31(\.4)?M downloads · Fits your graphics card$/);
+  assert.match(result.popular[1], /available on Ollama’s servers/);
+  assert.deepEqual(result.sizes.map(row => row.split(" ")[0]), ["20bBest", "120b", "120b-cloud"], "plain sizes first, variants behind a button");
+  assert.match(result.sizes[2], /Runs on Ollama’s servers, with an Ollama account · 128K conversation Add$/);
+  assert.equal(result.all, 4);
+  assert.deepEqual(result.asked.find(row => row.op === "local-download"), { op: "local-download", repo: "library/gpt-oss", quant: "120b-cloud", source: "ollama" });
+  assert.deepEqual(result.engines.map(row => row.split(" ")[0]), ["llama.cpp", "Ollama", "Strata"]);
+  assert.match(result.out[0], /Not signed in/);
+  assert.match(result.pending[0], /Approve this computer on ollama\.com .* Cancel Open the page again/);
+  assert.deepEqual(result.opened, ["https://ollama.com/connect?name=pc&key=abc"]);
+  assert.match(result.signedIn[0], /^someone pro .* Sign out$/);
+  assert.match(result.after[0], /Not signed in/);
+  assert.equal(result.spills, 0);
+});
+
 test("Strata’s list, the engines and the server form live on the same page", async t => {
   const result = await runFixture(t, { name: "local-engine", width: 620, fixture: fixture("local-models#local-idle"), script: `${helpers}
     await wait(900);
@@ -183,7 +250,8 @@ test("Strata’s list, the engines and the server form live on the same page", a
     await wait(100);
     done({ engines, narrow, endpoint, form, families, buttons: await text("[aria-label='Strata models'] .local-sizes .local-actions"), asked: await asked() });` });
   assert.match(result.engines[0], /llama\.cpp b13368 · Vulkan .*Running/);
-  assert.match(result.engines[1], /Strata 0\.1\.93/);
+  assert.match(result.engines[1], /Ollama 0\.40\.26/);
+  assert.match(result.engines[2], /Strata 0\.1\.93/);
   assert.equal(result.narrow, 0, "nothing spills sideways in a narrow window");
   assert.deepEqual(result.endpoint, ["http://127.0.0.1:7742/v1", "sk-ryoni-••••••••"], "the key is hidden until asked for");
   assert.equal(result.form, true);

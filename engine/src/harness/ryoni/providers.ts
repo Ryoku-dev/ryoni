@@ -15,8 +15,8 @@ import { poolChain, poolConfigured, poolModelsFor, poolRevision, readPool, setDi
 import { extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
 import { failover } from "./pool-direct";
 import type { CatalogEntry } from "../../../../desktop/src/harness/harness-api";
-import { thisComputer } from "../../../../desktop/src/harness/local-api";
-import { localConfigured, localKey, localModels, localRevision, useModel } from "../../local/local";
+import { ollamaCloud, thisComputer, type LocalModel } from "../../../../desktop/src/harness/local-api";
+import { localConfigured, localModels, localRevision, useModel, type Used } from "../../local/local";
 
 export const loadSdk = (): Promise<typeof import("@earendil-works/pi-coding-agent")> => sdkModule("pi-coding-agent");
 const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => sdkModule("pi-ai");
@@ -33,13 +33,14 @@ type Local = { baseUrl: string; model: string; contextWindow: number };
 export type Custom = { name: string; baseUrl: string; apiKey?: string; models: string[]; contextWindow: number };
 type Providers = { [id: string]: string | Local | Custom | undefined; local?: Local };
 const keyOf = (config: Providers, id: string) => typeof config[id] === "string" ? config[id] as string : undefined;
+const fromLocal = (id: unknown) => id === thisComputer || id === ollamaCloud;
 // a provider id as pi and models.dev write them; "pool" is the model pool's own page
-const providerId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) && id !== "pool" && id !== thisComputer;
+const providerId = (id: unknown): id is string => typeof id === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/.test(id) && id !== "pool" && !fromLocal(id);
 const isCustom = (id: string) => id.startsWith("custom.");
 const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
 let revision = 0;
 /** A chat on a model from Settings › Local models also reopens when those change; the others need not hear of it. */
-export const providerRevision = (provider?: string) => revision + poolRevision() + (provider === thisComputer ? localRevision() : 0);
+export const providerRevision = (provider?: string) => revision + poolRevision() + (fromLocal(provider) ? localRevision() : 0);
 
 function validate(provider: string, value: unknown) {
   if (!providerId(provider)) throw new OmpError("Choose a Ryoni provider.");
@@ -216,6 +217,23 @@ const fresh = (models: { refresh(options: { allowNetwork: boolean }): Promise<un
 };
 
 
+/** The levels a model on this computer knows. A template with a switch only knows on and off, so one level stands for on. */
+function levelsOf({ engine, thinking, levels }: LocalModel) {
+  if (engine === "strata") return { off: "none", minimal: null };
+  const off = engine === "ollama" && (!levels || levels.includes("none")) ? { off: "none" } : engine === "ollama" ? { off: null } : {};
+  if (thinking === "switch") return { ...off, minimal: null, low: null, high: null };
+  if (levels) return { ...off, ...Object.fromEntries((["minimal", "low", "medium", "high", "xhigh", "max"] as const).map(level => [level, levels.includes(level) ? level : null])) };
+  return { off: null, minimal: null };
+}
+function offered(row: LocalModel) {
+  const context = row.fit.context, on = row.thinking, byEffort = row.engine !== "llama";
+  return { id: row.id, name: row.quant && row.engine !== "ollama" ? `${row.name} (${row.quant})` : row.name, input: row.vision && row.settings.vision !== false ? ["text" as const, "image" as const] : ["text" as const], reasoning: !!on, contextWindow: context,
+    maxTokens: Math.min(16_384, Math.floor(context / 4)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, ...(on ? { thinkingLevelMap: levelsOf(row) } : {}),
+    compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: byEffort, maxTokensField: "max_tokens" as const,
+      // Strata and Ollama turn OpenAI's own levels into whatever each model family understands
+      ...(byEffort ? { thinkingFormat: "openai" as const } : on === "switch" ? { thinkingFormat: "qwen-chat-template" as const } : on ? { thinkingFormat: "chat-template" as const, chatTemplateKwargs: { reasoning_effort: { $var: "thinking.effort" as const } } } : {}) } };
+}
+
 export async function runtime(config: Providers = readProviders()) {
   const { ModelRuntime } = await loadSdk();
   // Ryoni keeps no copy of the Ember key: signing out in Ryoku Hub turns Ember off here too
@@ -263,17 +281,10 @@ export async function runtime(config: Providers = readProviders()) {
   }
   // the address is filled in when an answer needs it: the engine starts then, not before
   const mine = await localModels();
-  if (mine.length) models.registerProvider(thisComputer, { baseUrl: "http://127.0.0.1/v1", api: "openai-completions", apiKey: localKey(),
-    models: mine.map(row => {
-      const context = row.fit.context, on = row.thinking;
-      return { id: row.id, name: row.quant ? `${row.name} (${row.quant})` : row.name, input: row.vision && row.settings.vision !== false ? ["text", "image"] : ["text"], reasoning: !!on, contextWindow: context,
-        maxTokens: Math.min(16_384, Math.floor(context / 4)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-        // a template with a switch only knows on and off, so one level stands for on
-        ...(row.engine === "strata" ? { thinkingLevelMap: { off: "none", minimal: null } } : on === "switch" ? { thinkingLevelMap: { minimal: null, low: null, high: null } } : on ? { thinkingLevelMap: { off: null, minimal: null } } : {}),
-        compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: row.engine === "strata", maxTokensField: "max_tokens",
-          // Strata turns OpenAI's own levels into whatever each model family understands
-          ...(row.engine === "strata" ? { thinkingFormat: "openai" as const } : on === "switch" ? { thinkingFormat: "qwen-chat-template" as const } : on ? { thinkingFormat: "chat-template" as const, chatTemplateKwargs: { reasoning_effort: { $var: "thinking.effort" as const } } } : {}) } };
-    }) });
+  for (const id of [thisComputer, ollamaCloud]) {
+    const rows = mine.filter(row => !!row.cloud === (id === ollamaCloud));
+    if (rows.length) models.registerProvider(id, { baseUrl: "http://127.0.0.1/v1", api: "openai-completions", apiKey: "ryoni-local", models: rows.map(offered) });
+  }
   return models;
 }
 
@@ -340,7 +351,7 @@ export async function catalog(): Promise<CatalogEntry[]> {
     ({ id, name, connected: id in config || subscribed.has(id), signedIn: subscribed.has(id) || undefined, featured: featured.has(id) || undefined, signup: signup[id], ...rest });
   return [
     entry("ember", "Ryoku Ember", { key: false, models: 1, source: "ryoni", featured: true, connected: !!config.ember }),
-    ...models.getProviders().filter(item => !needsMore.has(item.id) && !freeTwin[item.id] && item.id !== "pool" && item.id !== "ember" && item.id !== "local" && item.id !== thisComputer && !isCustom(item.id))
+    ...models.getProviders().filter(item => !needsMore.has(item.id) && !freeTwin[item.id] && item.id !== "pool" && item.id !== "ember" && item.id !== "local" && !fromLocal(item.id) && !isCustom(item.id))
       .map(item => entry(item.id, item.name, { key: !!item.auth?.apiKey, subscription: item.auth?.oauth?.isSubscription ? item.auth.oauth.name : undefined,
         models: models.getModels(item.id).length, source: "pi" })),
     ...extraProviders(piIds).map(item => entry(item.id, item.name, { key: true, models: item.models.length, source: "models.dev", signup: item.doc })),
@@ -367,7 +378,7 @@ export async function probe(): Promise<HarnessProbe> {
     const pooled = !!(await poolModelsFor()).length, usable = config.ember && emberUsable();
     // with no pool, Ember opens new chats before a key that bills per reply, unless the server refused it
     const opensEmber = usable || (!pooled && usable !== false);
-    const connections = [...pooled ? ["pool"] : [], ...own, ...catalog.getModels(thisComputer).length ? [thisComputer] : []].sort((a, b) => usable === false ? Number(a === "ember") - Number(b === "ember") : 0) as RyoniProvider[];
+    const connections = [...pooled ? ["pool"] : [], ...own, ...[thisComputer, ollamaCloud].filter(id => catalog.getModels(id).length)].sort((a, b) => usable === false ? Number(a === "ember") - Number(b === "ember") : 0) as RyoniProvider[];
     const models = connections.flatMap(provider => {
       const first = provider === "local" ? config.local?.model : preferred[provider];
       return newestFirst(catalog.getModels(provider)).map(model => ({
@@ -386,7 +397,7 @@ export async function probe(): Promise<HarnessProbe> {
 }
 
 // the providers saved in Ryoni's settings, by id
-export const connectedProviders = (): string[] => [...new Set([...poolConfigured() ? ["pool"] : [], ...providerIds(readProviders()), ...signedIn(), ...localConfigured() ? [thisComputer] : []])];
+export const connectedProviders = (): string[] => [...new Set([...poolConfigured() ? ["pool"] : [], ...providerIds(readProviders()), ...signedIn(), ...localConfigured() ? [thisComputer, ollamaCloud] : []])];
 
 // pi-ai 1.10 subtracts 4096 tokens even for a 4K request. Keep one eighth as
 // headroom on loopback. Only the transport sees the adjustment, never compaction.
@@ -402,7 +413,7 @@ export async function selectedModel(choice?: Choice, effort?: string, say?: (tex
   const modelRuntime = await runtime(config);
   const ember = modelRuntime.getModel("ember", "ember");
   const model = modelRuntime.getModel(choice.provider, choice.id) ?? (emberStandsIn(choice.provider, choice.id) ? ember : undefined);
-  if (!model) throw new OmpError(choice.provider === "pool" ? connect : "Choose an available model for Ryoni.");
+  if (!model) throw new OmpError(choice.provider === "pool" ? connect : fromLocal(choice.provider) ? "This model is turned off, or no longer on this computer. Look in Settings › Local models, or choose another one." : "Choose an available model for Ryoni.");
   const provider = model.provider as RyoniProvider;
   // a subscription signed in from Settings wins over a saved key
   const key = keyOf(config, provider);
@@ -430,17 +441,17 @@ export async function selectedModel(choice?: Choice, effort?: string, say?: (tex
       return out;
     };
   }
-  else if (provider === thisComputer) {
+  else if (fromLocal(provider)) {
     const stream = modelRuntime.streamSimple.bind(modelRuntime);
     const { createAssistantMessageEventStream } = await loadModels();
     modelRuntime.streamSimple = (target, context, options) => {
-      if (target.provider !== thisComputer) return stream(target, context, options);
+      if (!fromLocal(target.provider)) return stream(target, context, options);
       const out = createAssistantMessageEventStream();
       void (async () => {
-        let used: Awaited<ReturnType<typeof useModel>> | undefined;
+        let used: Used | undefined;
         try {
           used = await useModel(target.id, options?.signal, say);
-          for await (const event of stream({ ...roomy(target), id: used.model, baseUrl: used.url }, context, options)) out.push(event);
+          for await (const event of stream({ ...roomy(target), id: used.model, baseUrl: used.url }, context, { ...options, apiKey: used.key })) out.push(event);
         } catch (error) {
           const reason = options?.signal?.aborted ? "aborted" as const : "error" as const;
           out.push({ type: "error", reason, error: { role: "assistant", content: [], api: target.api, provider: target.provider, model: target.id, stopReason: reason, timestamp: Date.now(),

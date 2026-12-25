@@ -1053,7 +1053,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       return result(reply);
     }
     case "local": case "local-search": case "local-picks": case "local-repo": case "local-download": case "local-job": case "local-engine":
-    case "local-model": case "local-model-set": case "local-test": case "local-set": case "local-strata": case "local-strata-get":
+    case "local-model": case "local-model-set": case "local-test": case "local-set": case "local-strata": case "local-strata-get": case "local-ollama":
       // the page says why beside the button that failed, not in a toast
       return result(await localRequest(request).catch(error => { if (error instanceof OmpError) return { localProblem: error.message }; throw error; }));
     case "shared-memory": return result({ sharedMemory: sharedNotes() });

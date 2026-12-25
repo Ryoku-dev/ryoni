@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { kvTypes, type KvType, type LocalFile, type LocalModelSettings } from "../../../desktop/src/harness/local-api";
+import { kvTypes, type KvType, type LocalFile, type LocalModelSettings, type ModelShape } from "../../../desktop/src/harness/local-api";
 import { OmpError } from "../harness/omp/client";
 import { engineHome } from "../paths";
 import { rememberSecret } from "../secret-mask";
@@ -13,10 +13,14 @@ const file = join(engineHome, "harness", "ryoni", "local.json");
 
 export interface SavedDownload { id: string; repo: string; quant: string; title: string; files: LocalFile[]; paused?: boolean;
   /** one from Strata's list, which its own program downloads */
-  strata?: { family: string; model: string } }
+  strata?: { family: string; model: string };
+  /** one from Ollama's library, by the name Ollama gives it */
+  ollama?: string }
 export interface StrataModel { family: string; model: string; name: string; size: number; images: boolean; context: number;
   /** its trial start said drafting does not pay on this card */
   draft?: false }
+/** What Ollama last said about a model it has, so a menu can list it while Ollama is not running. */
+export interface OllamaModel { name: string; digest: string; size: number; quant?: string; context: number; shape?: ModelShape; tools: boolean; vision: boolean; thinking?: "switch" | "effort"; levels?: string[]; cloud?: true }
 export interface LocalConfig {
   /** what clients send to the engine Ryoni runs: made here once, for this computer only */
   key: string;
@@ -30,6 +34,12 @@ export interface LocalConfig {
   serve: boolean;
   llama?: { tag: string; build: string };
   strata?: StrataModel[];
+  /** the Ollama Ryoni installed. Its models stay where they first went, also when the models folder moves or the engine goes */
+  ollama?: { tag?: string; models: string };
+  ollamaModels?: OllamaModel[];
+  ollamaAccount?: { name: string; plan?: string };
+  /** models turned off */
+  off?: string[];
   models: Record<string, LocalModelSettings>;
   /** the conversation length Ryoni picked for each model left on automatic */
   plans?: Record<string, { key: string; context: number; kv: KvType }>;

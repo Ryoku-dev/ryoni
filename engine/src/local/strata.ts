@@ -54,7 +54,7 @@ export function newest(force = false) {
       return { version, file, sha256, size: Number(size) };
     })();
     release = { at: Date.now(), found };
-    found.catch(() => { release = undefined; });
+    found.catch(() => { if (release?.found === found) release.at -= 6 * 3600_000 - 60_000; });
   }
   return release.found;
 }

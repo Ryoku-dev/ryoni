@@ -1,16 +1,18 @@
 import { mkdir, rm, statfs, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
-import { bytes, discrete, memory, type Fit, type LocalJob, type LocalMachine, type LocalModel, type LocalReply, type LocalRequest, type LocalStatus, type LocalTest } from "../../../desktop/src/harness/local-api";
+import { bytes, discrete, engineNames, memory, type Fit, type LocalEngineId, type LocalJob, type LocalMachine, type LocalModel, type LocalReply, type LocalRequest, type LocalStatus, type LocalTest } from "../../../desktop/src/harness/local-api";
 import { list, record, string } from "../harness/adapter";
 import { OmpError } from "../harness/omp/client";
 import { rememberSecret } from "../secret-mask";
 import { dropParts, downloadFile } from "./download";
 import { readMachine } from "./hardware";
 import { fileUrl, filesFor, hubHeaders, picks, repoDetail, search } from "./hub";
-import { drop, dropPlan, forget, library, type Local } from "./library";
+import { drop, dropPlan, forget, library, plan, type Local } from "./library";
 import * as llama from "./llama";
-import { checkedSettings, config, localRevision, modelsFolder, save, type SavedDownload, type StrataModel } from "./store";
+import * as ollama from "./ollama";
+import * as shelf from "./ollama-library";
+import { checkedSettings, config, localRevision, modelsFolder, save, type OllamaModel, type SavedDownload, type StrataModel } from "./store";
 import * as strata from "./strata";
 
 export { localRevision };
@@ -25,7 +27,7 @@ let others: { ram: number; gpus: number[] } | undefined;
 /** Memory other apps use is read while no model of ours is loaded, or our own would look like theirs. */
 async function here(fresh = false): Promise<LocalMachine> {
   if (!machine || fresh || Date.now() - machine.at > 8000) machine = { at: Date.now(), found: readMachine(modelsFolder(), config().reserve) };
-  const now = await machine.found, ours = !!strata.running() || [...(await llama.states()).values()].some(state => state === "loaded" || state === "loading");
+  const now = await machine.found, ours = !!strata.running() || !!loading || [...(await llama.states()).values()].some(state => state === "loaded" || state === "loading") || [...await ollama.loaded()].some(name => name.startsWith("ryoni/"));
   if (!ours || !others) others = { ram: now.ram.free, gpus: now.gpus.map(gpu => gpu.used) };
   return { ...now, reserve: config().reserve, ram: { ...now.ram, free: Math.max(now.ram.free, others.ram) }, gpus: now.gpus.map((gpu, index) => ({ ...gpu, used: Math.min(gpu.used, others!.gpus[index] ?? gpu.used) })) };
 }
@@ -35,22 +37,34 @@ async function here(fresh = false): Promise<LocalMachine> {
 const none: Fit = { place: "split", context: 0, kv: "f16", need: 0, onGpu: 0 };
 const fromStrata = (row: StrataModel): Local => ({ id: strata.strataId(row), name: row.name, engine: "strata", size: row.size, folder: join(modelsFolder(), "strata"), tools: true, thinking: "effort",
   vision: row.images, files: [], fit: { ...none, context: config().models[strata.strataId(row)]?.context ?? row.context } });
-const everything = async () => [...(await library(await here())), ...(config().strata ?? []).map(fromStrata)];
+const fromOllama = (row: OllamaModel, now: LocalMachine): Local => {
+  const { name, size, context, shape, quant, tools, vision, thinking, levels, cloud } = row, id = ollama.ollamaId(name);
+  return { id, name, engine: "ollama", quant, size: cloud ? 0 : size, folder: config().ollama?.models ?? "", tools, vision, thinking, levels, cloud, shape, files: [],
+    fit: cloud ? { ...none, context } : plan(id, size, shape ?? { arch: "", context, perToken: size / 60_000 }, now, 0, "f16") };
+};
+async function everything(): Promise<Local[]> {
+  const now = await here();
+  return [...await library(now), ...(await ollama.models()).map(row => fromOllama(row, now)), ...(config().strata ?? []).map(fromStrata)];
+}
+const engineOf = (id: string): LocalEngineId => id.startsWith("strata/") ? "strata" : ollama.isOllama(id) ? "ollama" : "llama";
 const problems = new Map<string, string>();
 
-/** What the model menu offers: only what an installed engine can start. */
+const isOff = (id: string) => !!config().off?.includes(id);
+const off = (name: string) => new OmpError(`${name} is turned off. Turn it on in Settings › Local models, or choose another model.`);
+
+/** What the model menu offers: only what is turned on and an installed engine can start. */
 export async function localModels(): Promise<LocalModel[]> {
-  const { strata: own, llama: engine, models, speeds } = config();
-  if (!engine && !own?.length) return [];
+  const { llama: engine, models, speeds, ollamaAccount } = config();
+  if (!localConfigured()) return [];
   // memory other apps hold now may be free by the next message: only what could never fit stays out of the menu
-  const now = await here(), most = now.ram.total + discrete(now).reduce((sum, gpu) => sum + (gpu.shared ? 0 : gpu.total), 0);
-  return (await everything()).filter(row => row.engine === "strata" || !!engine && row.size * 1.1 < most).map(row => ({ ...row, settings: models[row.id] ?? {}, state: "ready" as const, speed: speeds[row.id] }));
+  const now = await here(), inOllama = await ollama.ready(), most = now.ram.total + discrete(now).reduce((sum, gpu) => sum + (gpu.shared ? 0 : gpu.total), 0);
+  return (await everything()).filter(row => !isOff(row.id) && (row.engine === "strata" || (row.cloud ? inOllama && !!ollamaAccount : (row.engine === "ollama" ? inOllama : !!engine) && row.size * 1.1 < most))).map(row => ({ ...row, settings: models[row.id] ?? {}, state: "ready" as const, speed: speeds[row.id] }));
 }
 /** Whether there is anything to offer, without looking at the disk. */
-export const localConfigured = () => !!config().llama || !!config().strata?.length;
+export const localConfigured = () => !!config().llama || !!config().strata?.length || !!config().ollamaModels?.length;
 export const localKey = () => config().key;
 
-const presets = async () => (await library(await here())).filter(row => row.fit.place !== "none").map(row => {
+const presets = async () => (await library(await here())).filter(row => row.fit.place !== "none" && !isOff(row.id)).map(row => {
   const settings = config().models[row.id] ?? {};
   return { id: row.id, path: row.files[0], projector: settings.vision === false ? undefined : row.projector, eyesInRam: row.fit.eyesInRam, context: row.fit.context, kv: row.fit.kv, settings };
 });
@@ -64,46 +78,71 @@ let line: Promise<unknown> = Promise.resolve();
 let idleTimer: NodeJS.Timeout | undefined;
 const stopped = (signal: AbortSignal) => new Promise<never>((_, reject) => { const stop = () => reject(signal.reason); if (signal.aborted) stop(); else signal.addEventListener("abort", stop, { once: true }); });
 
+/** The model going into memory now, so turning it off can end that. */
+let loading: { id: string; stop: AbortController; over: Promise<unknown> } | undefined;
+export interface Used { url: string; model: string; key: string; done(): void }
+
 /** Bring a model into memory for one answer. Call `done` when the answer ended, whatever became of it. */
-export function useModel(id: string, signal: AbortSignal = new AbortController().signal, say: (text?: string) => void = () => undefined) {
+export function useModel(id: string, signal: AbortSignal = new AbortController().signal, say: (text?: string) => void = () => undefined): Promise<Used> {
+  // nothing is loaded for a model on Ollama's own servers, so it waits for nobody
+  const remote = config().ollamaModels?.find(row => row.cloud && ollama.ollamaId(row.name) === id);
+  if (remote) return (async () => {
+    if (isOff(id)) throw off(remote.name);
+    if (!config().ollamaAccount) throw new OmpError(`${remote.name} runs on Ollama’s servers. Sign in to Ollama in Settings › Local models to use it.`);
+    return { url: `${await ollama.up()}/v1`, model: remote.name, key: ollama.key, done: () => undefined };
+  })();
   const next = line.then(async () => {
     signal.throwIfAborted();
     const model = (await everything()).find(row => row.id === id);
     if (!model) throw new OmpError("This model is no longer on this computer. Choose another one.");
     // other models may stay when the same engine has room for them
-    const room = model.engine === "llama" ? config().loaded - 1 : 0;
-    const inTheWay = () => { const now = [...busy.keys()].filter(other => other !== id); return now.length > room || now.some(other => other.startsWith("strata/") !== (model.engine === "strata")) ? now[0] : undefined; };
+    const room = model.engine === "strata" ? 0 : config().loaded - 1;
+    const inTheWay = () => { if (isOff(id)) throw off(model.name); const now = [...busy.keys()].filter(other => other !== id); return now.length > room || now.some(other => engineOf(other) !== model.engine) ? now[0] : undefined; };
     for (let other = inTheWay(); other; other = inTheWay()) {
       say(`Waiting for ${(await everything()).find(row => row.id === other)?.name ?? "another model"} to finish its answer`);
       await Promise.race([new Promise<void>(resolve => { waiting.push(resolve); }), stopped(signal)]);
     }
     clearTimeout(idleTimer);
+    const stop = new AbortController();
+    signal = AbortSignal.any([signal, stop.signal]);
+    let over: () => void = () => undefined;
+    loading = { id, stop, over: new Promise<void>(resolve => { over = resolve; }) };
     try {
       if (model.fit.place === "none") throw new OmpError(`${model.name} needs ${memory(model.fit.need)} of memory and less is free now. Close other apps, shorten the conversation length, or choose a smaller size.`);
-      let url: string, name = llama.engineName(id);
-      if (model.engine === "strata") {
+      let url: string, name = llama.engineName(id), key = localKey();
+      if (model.engine === "ollama") {
+        await Promise.all([llama.stop(), strata.stop()]);
+        name = ollama.ownName(model.name);
+        key = ollama.key;
+        const now = await ollama.loaded();
+        if (!now.has(name)) say(`Loading ${model.name}`);
+        // Ollama counts models other apps loaded too, so Ryoni makes room among its own first
+        for (const other of [...now].filter(row => row.startsWith("ryoni/") && row !== name).slice(room)) await ollama.unload(other);
+        url = await ollama.load(model.name, model.fit.context, config().models[id] ?? {}, signal);
+      } else if (model.engine === "strata") {
         const row = config().strata!.find(item => strata.strataId(item) === id)!;
-        await llama.stop();
+        await Promise.all([llama.stop(), ollama.unload()]);
         url = await strata.serve(row, config().models[id] ?? {}, signal, () => say(`Loading ${model.name}${row.draft === undefined ? ". The first start also measures your graphics card, which can take a few minutes" : ""}`));
         name = `${row.family}-${row.model}`.toLowerCase();
       } else {
-        await strata.stop();
+        await Promise.all([strata.stop(), ollama.unload()]);
         url = await llama.start(await presets());
         const state = (await llama.states()).get(id);
         if (state !== "loaded") say(state === "sleeping" ? `Waking ${model.name}` : `Loading ${model.name}`);
         await llama.load(id, signal);
       }
+      signal.throwIfAborted();
       problems.delete(id);
       say();
       busy.set(id, (busy.get(id) ?? 0) + 1);
       let ended = false;
-      return { url: `${url}/v1`, model: name, done: () => {
+      return { url: `${url}/v1`, model: name, key, done: () => {
         if (ended) return;
         ended = true;
         const left = (busy.get(id) ?? 1) - 1;
         if (left > 0) busy.set(id, left); else busy.delete(id);
         free();
-        // llama.cpp puts an idle model to sleep itself; Strata is stopped here
+        // the others put an idle model to sleep themselves; Strata is stopped here
         const { idle } = config();
         if (model.engine === "strata" && idle && !busy.size) { clearTimeout(idleTimer); idleTimer = setTimeout(() => { if (!busy.size) void strata.stop(); }, idle * 60_000); idleTimer.unref(); }
       } };
@@ -111,7 +150,7 @@ export function useModel(id: string, signal: AbortSignal = new AbortController()
       say();
       if (!signal.aborted) problems.set(id, error instanceof Error ? error.message : "The model did not load.");
       throw error;
-    }
+    } finally { loading = undefined; over(); }
   });
   line = next.catch(() => undefined);
   return next;
@@ -123,9 +162,9 @@ async function test(id: string): Promise<LocalTest> {
   let used: Awaited<ReturnType<typeof useModel>> | undefined;
   try {
     used = await useModel(id, AbortSignal.timeout(20 * 60_000));
-    const { url, model } = used;
-    const ask = (max_tokens: number) => fetch(`${url}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${localKey()}`, "content-type": "application/json" }, signal: AbortSignal.timeout(5 * 60_000),
-      body: JSON.stringify({ model, max_tokens, cache_prompt: false, chat_template_kwargs: { enable_thinking: false }, ...(id.startsWith("strata/") ? { reasoning_effort: "none" } : {}),
+    const { url, model, key } = used, levels = (await everything()).find(row => row.id === id)?.levels;
+    const ask = (max_tokens: number) => fetch(`${url}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, signal: AbortSignal.timeout(5 * 60_000),
+      body: JSON.stringify({ model, max_tokens, cache_prompt: false, chat_template_kwargs: { enable_thinking: false }, ...(engineOf(id) !== "llama" && (!levels || levels.includes("none")) ? { reasoning_effort: "none" } : {}),
         messages: [{ role: "system", content: "You are a helpful assistant on the owner's own computer. ".repeat(40) }, { role: "user", content: "In two or three sentences, say hello and tell me one nice thing about running a model at home." }] }) });
     // Vulkan builds its programs during the first request, which would be counted as slow reading
     await ask(1).then(reply => reply.arrayBuffer());
@@ -133,7 +172,7 @@ async function test(id: string): Promise<LocalTest> {
     const data = record(await reply.json().catch(() => ({})));
     if (!reply.ok) return { ok: false, text: string(record(data.error).message)?.slice(0, 300) ?? `The engine answered ${reply.status}.`, ms: Date.now() - from };
     const message = record(record(list(data.choices)[0]).message), timings = record(data.timings), usage = record(data.usage);
-    const text = (string(message.content) || string(message.reasoning_content) || "").trim(), ms = Date.now() - from;
+    const text = (string(message.content) || string(message.reasoning_content) || string(message.reasoning) || "").trim(), ms = Date.now() - from;
     const write = typeof timings.predicted_per_second === "number" ? timings.predicted_per_second : typeof usage.completion_tokens === "number" ? usage.completion_tokens / ms * 1000 : undefined;
     // an engine that remembered the text read only its last words, and their speed says nothing
     const read = typeof timings.prompt_per_second === "number" && Number(timings.prompt_n) > 100 ? timings.prompt_per_second : undefined;
@@ -200,14 +239,44 @@ function fetchStrata(saved: SavedDownload) {
     save({ downloads: config().downloads.filter(item => item.id !== saved.id) });
   });
 }
-const go = (saved: SavedDownload) => saved.strata ? fetchStrata(saved) : fetchModel(saved);
+const ollamaJobs = () => [...jobs.values()].filter(job => job.saved?.ollama && (job.state === "running" || job.state === "checking"));
+function fetchOllama(saved: SavedDownload) {
+  begin({ id: saved.id, kind: "model", engine: "ollama", title: saved.title, size: 0, saved }, async (job, signal) => {
+    // Ollama downloads its models itself, so it has to be here first
+    if (!await ollama.ready()) {
+      job.message = "Waiting for Ollama";
+      installEngine("ollama");
+      await Promise.race([jobs.get("engine:ollama")?.over, stopped(signal)]);
+      if (!await ollama.ready()) throw new OmpError("Ollama is not installed yet. Install it, then resume.");
+      job.message = undefined;
+    }
+    await ollama.pull(saved.ollama!, hooks(job, signal));
+    save({ downloads: config().downloads.filter(item => item.id !== saved.id) });
+  });
+}
+const go = (saved: SavedDownload) => saved.ollama ? fetchOllama(saved) : saved.strata ? fetchStrata(saved) : fetchModel(saved);
+/** Stop the Ollama Ryoni runs, so it starts again with what changed. Downloads go through it: they pause and go on. */
+async function restartOllama() {
+  const going = ollamaJobs();
+  for (const job of going) job.stop?.abort();
+  await Promise.all(going.map(job => job.over));
+  await ollama.stop();
+  for (const job of going) job.again?.();
+}
 
 function installEngine(engine: LocalJob["engine"], build?: string) {
   const id = `engine:${engine}`;
   if (jobs.get(id)?.state === "running") return;
-  begin({ id, kind: "engine", engine, title: engine === "llama" ? "llama.cpp engine" : "Strata engine", size: 0 }, async (job, signal) => {
+  begin({ id, kind: "engine", engine, title: `${engineNames[engine]} engine`, size: 0 }, async (job, signal) => {
     if (busy.size) throw new OmpError("A local model is answering. Install once it has finished.");
     if (engine === "strata") return strata.install(hooks(job, signal));
+    if (engine === "ollama") {
+      // a new version replaces the one that downloads
+      if (config().ollama?.tag && ollamaJobs().length) throw new OmpError("A model is downloading. Update Ollama once it is here.");
+      await ollama.install(await here(true), hooks(job, signal));
+      await ollama.checkAccount();
+      return;
+    }
     await llama.install(build === "system" ? { tag: "", builds: [] } : await llama.newest(await here(true), true), build, hooks(job, signal));
   });
 }
@@ -219,8 +288,9 @@ export async function startLocal() {
   resumed = true;
   for (const saved of config().downloads) {
     if (!saved.paused) go(saved);
-    else jobs.set(saved.id, { id: saved.id, kind: "model", engine: saved.strata ? "strata" : "llama", title: saved.title, size: saved.files.reduce((sum, file) => sum + file.size, 0), received: 0, state: "paused", saved, marks: [], again: () => go(saved) });
+    else jobs.set(saved.id, { id: saved.id, kind: "model", engine: engineOf(saved.id), title: saved.title, size: saved.files.reduce((sum, file) => sum + file.size, 0), received: 0, state: "paused", saved, marks: [], again: () => go(saved) });
   }
+  ollama.endStale();
   if (config().strata?.length) await strata.endStale();
   if (config().serve && config().llama) await llama.start(await presets()).catch(() => undefined);
 }
@@ -228,16 +298,19 @@ export async function stopLocal() {
   // the saved list keeps these, so the next start goes on with them
   for (const job of jobs.values()) job.stop?.abort();
   clearTimeout(idleTimer);
-  await Promise.all([llama.stop(), strata.stop()]);
+  ollama.cancelSignIn();
+  loading?.stop.abort();
+  // an Ollama that was here before Ryoni goes on without it, so what Ryoni loaded has to leave
+  await Promise.all([llama.stop(), strata.stop(), ollama.running() ? ollama.stop() : ollama.unload()]);
 }
 
 // --- requests from Settings
 
 async function status(fresh = false): Promise<LocalStatus> {
-  const [now, states, engine, path, system] = await Promise.all([here(fresh), llama.states(), strata.about(), llama.binary(), llama.onPath("llama-server")]);
+  const [now, states, engine, path, system, other, inOllama] = await Promise.all([here(fresh), llama.states(), strata.about(), llama.binary(), llama.onPath("llama-server"), ollama.about(), ollama.loaded()]);
   const { llama: own, models, speeds, folders, reserve, idle, loaded, serve, token, key } = config();
-  const [newest, newestStrata, devices] = await Promise.all([llama.newest(now).catch(error => error as Error), engine.installed && !engine.system ? strata.newest().catch(() => undefined) : undefined, llama.devices()]);
-  const release = newest instanceof Error ? undefined : newest, serving = strata.running();
+  const [newest, newestStrata, newestOllama, devices] = await Promise.all([llama.newest(now).catch(error => error as Error), engine.installed && !engine.system ? strata.newest().catch(() => undefined) : undefined, other.system ? undefined : ollama.newest().catch(error => error as Error), llama.devices()]);
+  const release = newest instanceof Error ? undefined : newest, serving = strata.running(), forOllama = newestOllama instanceof Error ? undefined : newestOllama, ownOllama = ollama.running();
   const builds = [...(release?.builds ?? []).map(({ files: _files, ...build }) => build), ...(system ? [{ id: "system", name: "The one on this computer", about: system, size: 0 }] : [])];
   return {
     machine: now, jobs: [...jobs.values()].map(showing),
@@ -245,13 +318,17 @@ async function status(fresh = false): Promise<LocalStatus> {
       { id: "llama", installed: !!path, version: own?.tag || undefined, build: own?.build, builds, devices: devices.map(device => device.name), system: own?.build === "system" || undefined, running: !!llama.running(),
         update: path && own?.build !== "system" && release && release.tag !== own?.tag ? release.tag : undefined, problem: newest instanceof Error && !path ? newest.message : undefined },
       { id: "strata", installed: engine.installed, version: engine.version, system: engine.system, running: !!serving, update: newestStrata && newestStrata.version !== engine.version ? newestStrata.version : undefined },
+      { id: "ollama", installed: other.installed, version: other.version, system: other.system, running: other.running, size: forOllama?.size,
+        update: other.installed && forOllama && forOllama.tag !== config().ollama?.tag ? forOllama.tag : undefined, problem: newestOllama instanceof Error && !other.installed ? newestOllama.message : undefined },
     ],
     models: (await everything()).map(({ files: _files, projector: _projector, ...row }) => {
-      const state = row.engine === "strata" ? serving?.id === row.id ? "loaded" as const : "unloaded" as const : states.get(row.id) ?? "unloaded", problem = problems.get(row.id);
-      return { ...row, settings: models[row.id] ?? {}, speed: speeds[row.id], test: tests.get(row.id), problem, state: state === "unloaded" || state === "failed" ? problem ? "failed" as const : "ready" as const : state };
+      const inMemory = row.engine === "strata" ? serving?.id === row.id : inOllama.has(ollama.ownName(row.name)), problem = problems.get(row.id);
+      const state = loading?.id === row.id ? "loading" as const : row.engine !== "llama" ? inMemory ? "loaded" as const : "unloaded" as const : states.get(row.id) ?? "unloaded";
+      return { ...row, off: isOff(row.id) || undefined, settings: models[row.id] ?? {}, speed: speeds[row.id], test: tests.get(row.id), problem, state: state === "unloaded" || state === "failed" ? problem ? "failed" as const : "ready" as const : state };
     }),
     settings: { folder: modelsFolder(), folders, reserve, idle, loaded, serve, hasToken: !!token },
-    endpoint: llama.running() ? { url: `${llama.running()}/v1`, key } : serving ? { url: `${serving.url}/v1`, key } : undefined,
+    account: other.installed ? ollama.account() : undefined,
+    endpoint: llama.running() ? { url: `${llama.running()}/v1`, key } : serving ? { url: `${serving.url}/v1`, key } : ownOllama ? { url: `${ownOllama}/v1`, key: ollama.key } : undefined,
   };
 }
 
@@ -290,23 +367,54 @@ async function set(patch: Extract<LocalRequest, { op: "local-set" }>["patch"]) {
   // these are given to the server when it starts
   const restart = next.idle !== undefined && next.idle !== config().idle || next.loaded !== undefined && next.loaded !== config().loaded;
   if (restart && busy.size) throw new OmpError("A local model is answering. Change this once it has finished.");
+  const forOllama = !!ollama.running() && (restart || next.reserve !== undefined && next.reserve !== config().reserve);
+  if (forOllama && busy.size) throw new OmpError("A local model is answering. Change this once it has finished.");
   save(next, next.reserve !== undefined || next.folder !== undefined || next.folders !== undefined);
   forget();
   machine = undefined;
   if (restart) await llama.stop();
+  if (forOllama) await restartOllama();
   if (next.serve && config().llama) await llama.start(await presets());
 }
 
+/** Someone may have added a model or signed in with Ollama's own commands: ask it again when the page opens. */
+async function askOllama() {
+  // one that is installed but not running can only say what it has once it runs
+  if ((await ollama.about()).system) await ollama.up();
+  const moved = await ollama.look(), signed = await ollama.checkAccount();
+  if (moved || signed) changed();
+}
+/** A running llama.cpp takes a changed list now, and leaves models that did not change in memory. */
+const listAgain = async () => { if (llama.running()) await llama.start(await presets()); };
+const unload = (model: Local) => model.engine === "ollama" ? ollama.unload(model.name) : model.engine === "strata" ? strata.running()?.id === model.id ? strata.stop() : undefined : llama.unload(model.id);
+
 export async function localRequest(request: LocalRequest): Promise<LocalReply> {
   switch (request.op) {
-    case "local": if (request.refresh) forget(); return { local: await status(request.refresh) };
-    case "local-search": return { localHits: await search(String(request.query ?? ""), await here()) };
+    case "local": if (request.refresh) { forget(); void askOllama().catch(() => undefined); } return { local: await status(request.refresh) };
+    case "local-search": {
+      const query = String(request.query ?? "").trim(), now = await here();
+      return { localHits: request.source !== "ollama" ? await search(query, now) : query ? await shelf.search(query, now) : await shelf.popular(now) };
+    }
     case "local-picks": return { localPicks: await picks(await here()) };
     case "local-repo": {
-      const now = await here(), mine = await library(now);
+      const now = await here(), repo = String(request.repo);
+      if (request.source === "ollama") {
+        const have = await ollama.models();
+        return { localRepo: await shelf.detail(repo, now, (tag, digest) => have.some(row => row.digest.startsWith(digest) || row.name === `${repo.replace(/^library\//, "")}:${tag}`)) };
+      }
+      const mine = await library(now);
       return { localRepo: await repoDetail(request.repo, now, quant => mine.some(row => row.repo === request.repo && row.quant === quant)) };
     }
     case "local-download": {
+      if (request.source === "ollama") {
+        const name = ollama.nameFrom(request.repo, request.quant), id = ollama.ollamaId(name);
+        if (jobs.has(id) && jobs.get(id)!.state !== "failed") return { local: await status() };
+        await roomFor((await shelf.sizeOf(request.repo, request.quant).catch(() => undefined))?.size ?? 0);
+        const saved: SavedDownload = { id, repo: "", quant: "", title: name, files: [], ollama: name };
+        save({ downloads: [...config().downloads.filter(item => item.id !== id), saved] });
+        fetchOllama(saved);
+        return { local: await status() };
+      }
       const { title, files } = await filesFor(request.repo, String(request.quant)), id = `${request.repo}:${request.quant}`;
       if (jobs.has(id) && jobs.get(id)!.state !== "failed") return { local: await status() };
       await roomFor(files.reduce((sum, file) => sum + file.size, 0));
@@ -330,6 +438,7 @@ export async function localRequest(request: LocalRequest): Promise<LocalReply> {
         if (saved) {
           save({ downloads: config().downloads.filter(item => item.id !== saved.id) });
           await job.over;
+          if (saved.ollama && !ollamaJobs().length) await ollama.dropParts();
           if (saved.strata) await strata.dropParts(saved.strata.model, [...jobs.values()].some(other => other.saved?.strata));
           await Promise.all(saved.files.map(file => dropParts(join(modelsFolder(), saved.repo, file.path))));
           // finished pieces of a split model are no use alone; the picture reader may serve another size
@@ -341,11 +450,12 @@ export async function localRequest(request: LocalRequest): Promise<LocalReply> {
       return { local: await status() };
     }
     case "local-engine": {
-      if (request.engine !== "llama" && request.engine !== "strata") throw new OmpError("Choose an engine.");
+      if (!Object.hasOwn(engineNames, request.engine)) throw new OmpError("Choose an engine.");
       if (request.action === "install") installEngine(request.engine, request.build);
       else {
         if (busy.size) throw new OmpError("A local model is answering. Remove the engine once it has finished.");
-        await (request.engine === "llama" ? llama.remove() : strata.remove());
+        if (request.engine === "ollama" && ollamaJobs().length) throw new OmpError("A model is downloading. Remove Ollama once it is here, or remove the download.");
+        await (request.engine === "llama" ? llama : request.engine === "ollama" ? ollama : strata).remove();
         changed();
       }
       return { local: await status() };
@@ -353,14 +463,29 @@ export async function localRequest(request: LocalRequest): Promise<LocalReply> {
     case "local-model": {
       const all = await everything(), model = all.find(row => row.id === request.id);
       if (!model) throw new OmpError("This model is no longer on this computer.");
-      if (request.action === "load") { problems.delete(model.id); void useModel(model.id).then(used => used.done(), () => undefined); return { local: await status() }; }
+      const others = (config().off ?? []).filter(id => id !== model.id);
+      if (request.action === "on") {
+        save({ off: others }, true);
+        problems.delete(model.id);
+        await listAgain();
+        changed();
+        // it goes into memory now, so the next message does not have to wait for it
+        void useModel(model.id).then(used => used.done(), () => undefined);
+        return { local: await status() };
+      }
       if (busy.has(model.id)) throw new OmpError(`${model.name} is answering now. Try again once it has finished.`);
-      if (request.action === "unload" || request.action === "delete") await (model.engine === "strata" ? strata.running()?.id === model.id && strata.stop() : llama.unload(model.id));
+      // saved first: a message sent in the meantime must not bring it back
+      if (request.action === "off") save({ off: [...others, model.id] }, true);
+      if (loading?.id === model.id) { const { stop, over } = loading; stop.abort(off(model.name)); await over; }
+      free();
+      await unload(model);
+      if (request.action === "off") { problems.delete(model.id); await listAgain(); changed(); }
       if (request.action === "delete") {
         if (model.engine === "strata") await strata.drop(config().strata!.find(row => strata.strataId(row) === model.id)!);
+        else if (model.engine === "ollama") await ollama.drop(model.name);
         else await drop(model, all);
         const without = <T>(rows: Record<string, T> = {}) => Object.fromEntries(Object.entries(rows).filter(([id]) => id !== model.id));
-        save({ models: without(config().models), speeds: without(config().speeds), plans: without(config().plans) }, true);
+        save({ models: without(config().models), speeds: without(config().speeds), plans: without(config().plans), off: others }, true);
         problems.delete(model.id);
         tests.delete(model.id);
         changed();
@@ -377,8 +502,9 @@ export async function localRequest(request: LocalRequest): Promise<LocalReply> {
       save({ models: { ...config().models, [request.id]: settings }, plans }, true);
       problems.delete(request.id);
       forget();
-      // a running engine takes the new list now, so a loaded model comes back with its new settings
-      if (llama.running()) await llama.start(await presets());
+      // a loaded model comes back with its new settings
+      if (engineOf(request.id) === "ollama") await ollama.unload(ollama.nameOf(request.id));
+      else await listAgain();
       changed();
       return { local: await status() };
     }
@@ -388,6 +514,12 @@ export async function localRequest(request: LocalRequest): Promise<LocalReply> {
       return { local: await status() };
     }
     case "local-set": await set(request.patch ?? {}); changed(); return { local: await status(true) };
+    case "local-ollama": {
+      if (request.action === "sign-in") await ollama.signIn(changed);
+      else if (request.action === "sign-out") { await ollama.signOut(); changed(); }
+      else ollama.cancelSignIn();
+      return { local: await status() };
+    }
     case "local-strata": await strata.adopt(); return { strata: await strata.catalogue(), local: await status() };
     case "local-strata-get": {
       const { family, model } = request, id = strata.strataId({ family: String(family), model: String(model) });

@@ -1,7 +1,7 @@
 import { CheckIcon, CopyIcon, GearSixIcon, GraphicsCardIcon, HardDriveIcon, MemoryIcon, PauseIcon, PlayIcon, TrashIcon, XIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { EngineCall } from "../engine-api";
-import { bytes, contextSteps, discrete, fit, fitWords, kvTypes, memory, tokens, type KvType, type LocalEngine, type LocalJob, type LocalMachine, type LocalModel, type LocalModelSettings, type LocalRequest, type LocalStatus } from "../harness/local-api";
+import { bytes, contextSteps, discrete, engineNames, fit, fitWords, kvTypes, memory, tokens, type KvType, type LocalEngine, type LocalEngineId, type LocalJob, type LocalMachine, type LocalModel, type LocalModelSettings, type LocalRequest, type LocalStatus } from "../harness/local-api";
 import { RyoniConnections } from "../harness/ryoni-connections";
 import { useHarnesses } from "../harness/use-harnesses";
 import { Button } from "../ui/button";
@@ -11,7 +11,7 @@ import { SettingsGroup } from "../ui/settings-group";
 import { SettingsSkeleton } from "../ui/skeleton";
 import { Switch } from "../ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../ui/tabs";
-import { FitMark, LocalFind, part, type LocalAsk } from "./local-find";
+import { FitMark, LocalFind, OllamaAccount, part, type LocalAsk } from "./local-find";
 import "../ui/transfer-progress.css";
 import "./local-models.css";
 
@@ -65,22 +65,26 @@ function Jobs({ jobs, ask }: { jobs: LocalJob[]; ask: LocalAsk }) {
   })}</ul>;
 }
 
-const stateWords: Partial<Record<LocalModel["state"], string>> = { loaded: "In memory", loading: "Loading", sleeping: "Asleep, wakes with the next message" };
-function ModelRow({ row, machine, ask, edit, remove }: { row: LocalModel; machine: LocalMachine; ask: LocalAsk; edit: () => void; remove: () => void }) {
-  const live = row.state === "loaded" || row.state === "sleeping", testing = row.test === "running", test = row.test === "running" ? undefined : row.test;
-  const run = (action: "load" | "unload") => void ask({ op: "local-model", id: row.id, action });
-  const about = [row.engine === "strata" ? "Strata" : fitWords(row.fit, machine, row.shape?.moe), row.fit.context > 0 && `${tokens(row.fit.context)} conversation`, row.speed && `${row.speed.write.toFixed(row.speed.write < 10 ? 1 : 0)} tokens a second`, row.external];
-  return <li data-state={row.state}><div className="local-row">
-    <span className="local-copy"><strong>{row.name} <span>{[row.quant, bytes(row.size)].filter(Boolean).join(" · ")}</span></strong>
-      <small>{stateWords[row.state] && <><span className="local-state" data-state={row.state}>{stateWords[row.state]}</span> · </>}{about.filter(Boolean).join(" · ")}</small>
-      {!row.tools && row.engine === "llama" && <small>It can chat, but it cannot use tools or change files.</small>}
+const stateWords: Partial<Record<LocalModel["state"], string>> = { ready: "Loads when used", loaded: "In memory", loading: "Loading", sleeping: "Asleep, wakes with the next message" };
+function ModelRow({ row, machine, ask, edit, remove, signedIn }: { row: LocalModel; machine: LocalMachine; ask: LocalAsk; edit: () => void; remove: () => void; signedIn: boolean }) {
+  // the switch moves under the finger; what the engine says takes over once it answered
+  const [wanted, setWanted] = useState<boolean>();
+  const on = wanted ?? !row.off, testing = row.test === "running", test = row.test === "running" ? undefined : row.test;
+  const turn = (next: boolean) => { setWanted(next); void ask({ op: "local-model", id: row.id, action: next ? "on" : "off" }).then(() => setWanted(undefined)); };
+  const state = !on ? "Off" : row.cloud ? "" : stateWords[row.state], live = on && !row.cloud && row.state !== "ready" && row.state !== "failed";
+  const about = [row.cloud ? "Runs on Ollama’s servers" : row.engine === "strata" ? "Strata" : fitWords(row.fit, machine, row.shape?.moe), row.fit.context > 0 && `${tokens(row.fit.context)} conversation`, row.speed && `${row.speed.write.toFixed(row.speed.write < 10 ? 1 : 0)} tokens a second`, row.external ?? (row.engine === "ollama" && !row.cloud && "Ollama")];
+  return <li data-state={row.state} data-off={!on || undefined}><div className="local-row">
+    <span className="local-copy"><strong>{row.name} <span>{[row.quant, row.size > 0 && bytes(row.size)].filter(Boolean).join(" · ")}</span></strong>
+      <small>{live ? <><span className="local-state" data-state={row.state}>{state}</span> · </> : state && `${state} · `}{about.filter(Boolean).join(" · ")}</small>
+      {row.cloud && !signedIn && <small>Sign in to Ollama under Engine and settings to use it.</small>}
+      {!row.tools && row.engine !== "strata" && <small>It can chat, but it cannot use tools or change files.</small>}
       {row.problem && <small data-problem role="alert">{row.problem}</small>}</span>
-    {row.engine === "llama" && <FitMark row={row.fit} machine={machine} />}
+    {row.engine !== "strata" && !row.cloud && <FitMark row={row.fit} machine={machine} />}
     <span className="local-actions">
-      <Button size="sm" variant="ghost-muted" disabled={testing || row.fit.place === "none"} aria-label={`Test ${row.name}`} onClick={() => void ask({ op: "local-test", id: row.id })}>{testing ? "Testing…" : "Test"}</Button>
-      <Button size="sm" variant="outline" disabled={row.state === "loading" || row.fit.place === "none"} aria-label={`${live ? "Unload" : "Load"} ${row.name}`} onClick={() => run(live ? "unload" : "load")}>{live ? "Unload" : row.state === "loading" ? "Loading…" : "Load"}</Button>
-      <Button size="icon-sm" variant="ghost-muted" title="Settings" aria-label={`Settings for ${row.name}`} onClick={edit}><GearSixIcon /></Button>
+      <Button size="sm" variant="ghost-muted" disabled={!on || testing || row.fit.place === "none" || row.cloud && !signedIn} aria-label={`Test ${row.name}`} onClick={() => void ask({ op: "local-test", id: row.id })}>{testing ? "Testing…" : "Test"}</Button>
+      {row.cloud ? <i /> : <Button size="icon-sm" variant="ghost-muted" title="Settings" aria-label={`Settings for ${row.name}`} onClick={edit}><GearSixIcon /></Button>}
       {row.external ? <i /> : <Button size="icon-sm" variant="ghost-destructive" title="Delete" aria-label={`Delete ${row.name}`} onClick={remove}><TrashIcon /></Button>}
+      <Switch aria-label={`Use ${row.name}${row.quant ? ` ${row.quant}` : ""}`} title={on ? "Turn off" : "Turn on"} checked={on} pending={on && row.state === "loading" ? "turning-on" : undefined} onCheckedChange={turn} />
     </span>
   </div>
     {test && <div className="local-answer" data-problem={!test.ok || undefined} role="status"><p>{test.text}</p>
@@ -97,10 +101,11 @@ function ModelSettings({ row, machine, ask, close }: { row: LocalModel; machine:
   const [saving, setSaving] = useState(false);
   const set = (patch: Draft) => setDraft(value => ({ ...value, ...patch }));
   const number = (key: typeof numbers[number]) => draft[key]?.trim() ? Number(draft[key]) : undefined;
-  const llama = row.engine === "llama", vision = draft.vision !== "false", longest = row.shape?.context ?? 262_144;
+  const llama = row.engine === "llama", measured = row.engine !== "strata", vision = draft.vision !== "false", longest = row.shape?.context ?? 262_144;
   // measured with the same rules the engine uses, so the words change while you choose
-  const now = llama ? fit(row.size, row.shape, machine, { context: number("context"), kv: draft.kv as KvType || undefined, eyes: vision ? row.eyes : 0, parallel: number("parallel") }) : undefined;
-  const automatic = llama ? fit(row.size, row.shape, machine, { eyes: vision ? row.eyes : 0, parallel: number("parallel") }) : row.fit;
+  const only = llama ? undefined : "f16" as const;
+  const now = measured ? fit(row.size, row.shape, machine, { context: number("context"), kv: draft.kv as KvType || only, eyes: vision ? row.eyes : 0, parallel: number("parallel") }) : undefined;
+  const automatic = measured ? fit(row.size, row.shape, machine, { kv: only, eyes: vision ? row.eyes : 0, parallel: number("parallel") }) : row.fit;
   const steps = [...new Set([...contextSteps.filter(step => step < longest), Math.min(longest, 262_144), ...(row.settings.context ? [row.settings.context] : [])])].sort((a, b) => b - a);
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -121,17 +126,17 @@ function ModelSettings({ row, machine, ask, close }: { row: LocalModel; machine:
       {llama && <div className="local-field"><span>Conversation memory<small>Half size is hard to tell from full. Quarter size can lose details in long chats.</small></span>
         <ChoiceSelect aria-label="Conversation memory" value={draft.kv ?? ""} onValueChange={kv => set({ kv })}>
           <option value="">Automatic ({kvTypes[automatic.kv].toLowerCase()})</option>{Object.entries(kvTypes).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</ChoiceSelect></div>}
-      {row.vision && <label><span>Read pictures<small>{row.eyes ? `Turn it off to save ${bytes(row.eyes)} of memory.` : "Turn it off to save memory."}</small></span>
+      {row.vision && row.engine !== "ollama" && <label><span>Read pictures<small>{row.eyes ? `Turn it off to save ${bytes(row.eyes)} of memory.` : "Turn it off to save memory."}</small></span>
         <Switch aria-label="Read pictures" checked={vision} onCheckedChange={on => set({ vision: on ? "" : "false" })} /></label>}
-      <div className="local-field"><span>Answers at once<small>For bots and subagents that work side by side. Each one takes the memory of a whole conversation.</small></span>
-        <ChoiceSelect aria-label="Answers at once" value={draft.parallel || "1"} onValueChange={value => set({ parallel: value === "1" ? "" : value })}>{[1, 2, 3, 4].map(count => <option key={count} value={count}>{count}</option>)}</ChoiceSelect></div>
-      {llama && <details open={!!(draft.temperature || draft.topP || draft.topK || draft.minP || draft.gpuLayers || draft.extra) || undefined}><summary>More settings</summary><div>
+      {row.engine !== "ollama" && <div className="local-field"><span>Answers at once<small>For bots and subagents that work side by side. Each one takes the memory of a whole conversation.</small></span>
+        <ChoiceSelect aria-label="Answers at once" value={draft.parallel || "1"} onValueChange={value => set({ parallel: value === "1" ? "" : value })}>{[1, 2, 3, 4].map(count => <option key={count} value={count}>{count}</option>)}</ChoiceSelect></div>}
+      {measured && <details open={!!(draft.temperature || draft.topP || draft.topK || draft.minP || draft.gpuLayers || draft.extra) || undefined}><summary>More settings</summary><div>
         {styles.map(([key, label, about]) => <label key={key}><span>{label}<small>{about}</small></span>
           <input type="number" min={0} step={key === "topK" ? 1 : "any"} placeholder="The model’s own" value={draft[key] ?? ""} onChange={event => set({ [key]: event.target.value })} /></label>)}
         <label><span>Layers on the graphics card<small>Automatic measures the free memory at every start.</small></span>
           <input type="number" min={0} max={999} step={1} placeholder="Automatic" value={draft.gpuLayers ?? ""} onChange={event => set({ gpuLayers: event.target.value })} /></label>
-        <label className="local-wide"><span>Engine options<small>One llama-server option a line, like “threads = 6”.</small></span>
-          <textarea value={draft.extra ?? ""} spellCheck={false} maxLength={4000} onChange={event => set({ extra: event.target.value })} /></label>
+        {llama && <label className="local-wide"><span>Engine options<small>One llama-server option a line, like “threads = 6”.</small></span>
+          <textarea value={draft.extra ?? ""} spellCheck={false} maxLength={4000} onChange={event => set({ extra: event.target.value })} /></label>}
       </div></details>}
       {problem && <p className="local-problem" role="alert">{problem}</p>}
     </form>
@@ -140,19 +145,19 @@ function ModelSettings({ row, machine, ask, close }: { row: LocalModel; machine:
 
 function EngineRow({ engine, jobs, ask, children, about }: { engine: LocalEngine; jobs: LocalJob[]; ask: LocalAsk; about: string; children?: ReactNode }) {
   const [build, setBuild] = useState<string>();
-  const name = engine.id === "llama" ? "llama.cpp" : "Strata", job = jobs.find(row => row.id === `engine:${engine.id}` && row.state !== "failed");
+  const name = engineNames[engine.id], job = jobs.find(row => row.id === `engine:${engine.id}` && row.state !== "failed");
   const best = engine.builds?.find(row => row.recommended) ?? engine.builds?.[0], chosen = build ?? engine.build ?? best?.id;
   const install = () => void ask({ op: "local-engine", engine: engine.id, action: "install", build: engine.id === "llama" ? chosen : undefined }).then(() => setBuild(undefined));
   const other = engine.installed && engine.id === "llama" && chosen !== engine.build;
   return <li data-setting={`local-${engine.id}`}><div className="local-row">
-    <span className="local-copy"><strong>{name} <span>{[engine.version, engine.installed && engine.builds?.find(row => row.id === engine.build)?.name, engine.system && engine.id === "strata" && "installed outside Ryoni"].filter(Boolean).join(" · ")}</span></strong>
-      <small>{engine.running && <><span className="local-state">Running</span> · </>}{engine.devices?.length ? `Uses ${engine.devices.join(" and ")}` : about}</small>
+    <span className="local-copy"><strong>{name} <span>{[engine.version, engine.installed && engine.builds?.find(row => row.id === engine.build)?.name, engine.system && engine.id !== "llama" && "installed outside Ryoni"].filter(Boolean).join(" · ")}</span></strong>
+      <small>{engine.running && <><span className="local-state">Running</span> · </>}{engine.devices?.length ? `Uses ${engine.devices.join(" and ")}` : about}{!engine.installed && !!engine.size && ` ${bytes(engine.size)} to download.`}</small>
       {engine.problem && <small data-problem>{engine.problem}</small>}{children}</span>
     <span className="local-actions">
       {!!engine.builds?.length && <ChoiceSelect aria-label="llama.cpp build" value={chosen} onValueChange={setBuild}>
         {engine.builds.map(row => <option key={row.id} value={row.id} data-detail={[row.about, row.size > 0 && bytes(row.size)].filter(Boolean).join(" · ")}>{row.name}{row.recommended ? " (best here)" : ""}</option>)}</ChoiceSelect>}
       {(!engine.installed || engine.update || other) && <Button size="sm" variant={engine.installed ? "outline" : "default"} disabled={!!job || !!engine.builds && !engine.builds.length} onClick={install}>{job ? "Installing…" : other ? "Switch" : engine.installed ? "Update" : "Install"}</Button>}
-      {engine.installed && !(engine.system && engine.id === "strata") && <Button size="icon-sm" variant="ghost-destructive" title={`Remove ${name}`} aria-label={`Remove ${name}`} onClick={() => void ask({ op: "local-engine", engine: engine.id, action: "remove" })}><TrashIcon /></Button>}
+      {engine.installed && !(engine.system && engine.id !== "llama") && <Button size="icon-sm" variant="ghost-destructive" title={`Remove ${name}`} aria-label={`Remove ${name}`} onClick={() => void ask({ op: "local-engine", engine: engine.id, action: "remove" })}><TrashIcon /></Button>}
     </span>
   </div></li>;
 }
@@ -167,12 +172,16 @@ function EngineSettings({ local, ask, server }: { local: LocalStatus; ask: Local
   const [shown, setShown] = useState(false);
   const copy = (what: string, text: string) => void navigator.clipboard.writeText(text).then(() => { setCopied(what); setTimeout(() => setCopied(""), 1500); });
   const choices = (now: number, usual: number[]) => [...new Set([...usual, now])].sort((a, b) => a - b);
+  const about: Record<LocalEngineId, string> = { llama: "Runs any GGUF model on a graphics card, the processor or both. Start with this one.",
+    ollama: "Runs models from Ollama’s own library, and larger ones on Ollama’s servers when you sign in.",
+    strata: "Runs models far larger than your graphics memory from a list of its own, by spreading them over the card, system memory and disk." };
   return <>
-    <section aria-label="Engines"><div className="settings-section-heading"><h2>Engines</h2><p>The program that runs a model. Ryoni starts it when a chat needs it and stops it afterwards.</p></div>
-      <ul className="local-list">
-        <EngineRow engine={engines.find(row => row.id === "llama")!} jobs={jobs} ask={ask} about="Runs any GGUF model on a graphics card, the processor or both. Start with this one." />
-        <EngineRow engine={engines.find(row => row.id === "strata")!} jobs={jobs} ask={ask} about="Runs models far larger than your graphics memory from a list of its own, by spreading them over the card, system memory and disk." />
-      </ul></section>
+    <section aria-label="Engines"><div className="settings-section-heading"><h2>Engines</h2><p>The program that runs a model. Ryoni starts it when a chat needs it and stops it afterwards. One engine holds models in memory at a time.</p></div>
+      <ul className="local-list">{(["llama", "ollama", "strata"] as const).map(id => {
+        const engine = engines.find(row => row.id === id);
+        return engine && <EngineRow key={id} engine={engine} jobs={jobs} ask={ask} about={about[id]} />;
+      })}</ul></section>
+    <section aria-label="Ollama account" data-setting="local-ollama-account"><div className="settings-section-heading"><h2>Ollama account</h2></div><OllamaAccount local={local} ask={ask} /></section>
     <section aria-label="Memory"><div className="settings-section-heading"><h2>Memory</h2></div>
       <SettingsGroup>
         <div className="field settings-row" data-setting="local-idle"><span>Unload when idle<small>Frees the memory after the last answer. The next message loads the model again.</small></span>
@@ -181,7 +190,7 @@ function EngineSettings({ local, ask, server }: { local: LocalStatus; ask: Local
         <div className="field settings-row" data-setting="local-reserve"><span>Graphics memory to leave free<small>For your desktop, videos and games while a model is loaded.</small></span>
           <ChoiceSelect aria-label="Graphics memory to leave free" value={settings.reserve} onValueChange={value => void set({ reserve: Number(value) })}>
             {choices(settings.reserve, [0, .5, 1, 2, 4].map(value => value * GiB)).map(value => <option key={value} value={value}>{value ? memory(value) : "None"}</option>)}</ChoiceSelect></div>
-        <div className="field settings-row" data-setting="local-loaded"><span>Models in memory at once<small>With one, the next model takes the place of the last. llama.cpp only.</small></span>
+        <div className="field settings-row" data-setting="local-loaded"><span>Models in memory at once<small>With one, the next model takes the place of the last. Strata always holds one.</small></span>
           <ChoiceSelect aria-label="Models in memory at once" value={settings.loaded} onValueChange={value => void set({ loaded: Number(value) })}>
             {choices(settings.loaded, [1, 2, 3, 4]).map(value => <option key={value} value={value}>{value}</option>)}</ChoiceSelect></div>
       </SettingsGroup></section>
@@ -237,14 +246,14 @@ export function LocalModels({ call, view, onView }: { call: EngineCall; view?: L
     return reply;
   }, [call]);
 
-  const quick = !!local && (local.jobs.some(job => job.state === "running" || job.state === "checking") || local.models.some(row => row.state === "loading" || row.test === "running"));
+  const quick = !!local && (local.jobs.some(job => job.state === "running" || job.state === "checking") || local.models.some(row => row.state === "loading" || row.test === "running") || !!local.account?.url);
   useEffect(() => { void ask({ op: "local", refresh: true }); }, [ask]);
   useEffect(() => {
     const timer = setInterval(() => { if (!document.hidden) void ask({ op: "local" }); }, quick ? 1000 : 2500);
     return () => clearInterval(timer);
   }, [ask, quick]);
   // a model that came or went belongs in every open model menu
-  const names = local && `${local.engines.map(engine => engine.installed)}${local.models.map(row => `${row.id}${row.fit.context}`)}`;
+  const names = local && `${local.engines.map(engine => engine.installed)}${local.account?.name}${local.models.map(row => `${row.id}${row.fit.context}${!!row.off}`)}`;
   useEffect(() => {
     if (names === undefined) return;
     if (offered.current !== undefined && offered.current !== names) void request({ op: "harnesses" });
@@ -256,7 +265,7 @@ export function LocalModels({ call, view, onView }: { call: EngineCall; view?: L
   opening.current ??= local.models.length || local.jobs.length ? "models" : "find";
   const shown = view ?? opening.current, edited = local.models.find(row => row.id === editing);
   const connect: Parameters<typeof RyoniConnections>[0]["change"] = async action => { setConnecting(true); const ok = await request(action).catch(() => false); setConnecting(false); return ok; };
-  const server = ryoni && <section aria-label="A server you run" data-setting="local-server"><div className="settings-section-heading"><h2>A server you already run</h2><p>Ollama, LM Studio, vLLM or any other OpenAI-compatible server on this computer.</p></div>
+  const server = ryoni && <section aria-label="A server you run" data-setting="local-server"><div className="settings-section-heading"><h2>A server you already run</h2><p>LM Studio, vLLM or any other OpenAI-compatible server on this computer. Ryoni finds a running Ollama by itself.</p></div>
     <SettingsGroup className="local-server"><RyoniConnections entry={{ id: "local", name: "Local server", key: false, models: 0, source: "ryoni", connected: !!ryoni.connections?.includes("local") }} row={ryoni} busy={connecting} call={call} change={connect} refresh={() => void request({ op: "harnesses" })} /></SettingsGroup></section>;
 
   return <div className="local">
@@ -271,16 +280,17 @@ export function LocalModels({ call, view, onView }: { call: EngineCall; view?: L
       </TabsList>
       <TabsContent value="models" className="settings-fields" data-setting="local-models">
         {local.models.length ? <>
-          <p className="local-note">Choose one in any chat’s model menu, under This computer. It loads with your first message.</p>
-          {local.models.some(row => row.engine === "llama") && !local.engines[0].installed && <p className="local-note">These need the llama.cpp engine. <button type="button" className="local-link" onClick={() => onView("engine")}>Install it</button></p>}
-          <ul className="local-list" aria-label="Your models">{local.models.map(row => <ModelRow key={row.id} row={row} machine={local.machine} ask={ask} edit={() => setEditing(row.id)} remove={() => setDeleting(row)} />)}</ul>
+          <p className="local-note">Models that are on show in every chat’s model menu and load when a chat uses them. Turn one off to free its memory and keep it out of chats.</p>
+          {local.engines.filter(engine => !engine.installed && local.models.some(row => row.engine === engine.id)).map(({ id }) => <p className="local-note" key={id}>Some of these need the {engineNames[id]} engine. <button type="button" className="local-link" onClick={() => onView("engine")}>Install it</button></p>)}
+          <ul className="local-list" aria-label="Your models">{local.models.map(row => <ModelRow key={row.id} row={row} machine={local.machine} ask={ask} signedIn={!!local.account?.name} edit={() => setEditing(row.id)} remove={() => setDeleting(row)} />)}</ul>
         </> : <p className="local-note">No models here yet. <button type="button" className="local-link" onClick={() => onView("find")}>Find one that fits this computer</button></p>}
       </TabsContent>
       <TabsContent value="find" className="settings-fields"><LocalFind local={local} ask={ask} openEngine={() => onView("engine")} /></TabsContent>
       <TabsContent value="engine" className="settings-fields"><EngineSettings local={local} ask={ask} server={server} /></TabsContent>
     </Tabs>
     {edited && <ModelSettings key={edited.id} row={edited} machine={local.machine} ask={ask} close={() => setEditing(undefined)} />}
-    {deleting && <SettingsDialog open title={`Delete ${deleting.name}${deleting.quant ? ` ${deleting.quant}` : ""}?`} description={`This frees ${bytes(deleting.size)}. You can download it again later.`} close={() => setDeleting(undefined)} footer={<>
+    {deleting && <SettingsDialog open title={`Delete ${deleting.name}${deleting.quant ? ` ${deleting.quant}` : ""}?`} description={deleting.cloud ? "It leaves your list. You can add it again later."
+      : `This frees ${bytes(deleting.size)}. You can download it again later.${deleting.engine === "ollama" && local.engines.some(row => row.id === "ollama" && row.system) ? " It goes from every app that uses this Ollama." : ""}`} close={() => setDeleting(undefined)} footer={<>
       <Button size="sm" variant="ghost-muted" onClick={() => setDeleting(undefined)}>Cancel</Button>
       <Button size="sm" variant="destructive" onClick={() => { void ask({ op: "local-model", id: deleting.id, action: "delete" }); setDeleting(undefined); }}>Delete model</Button></>}>{null}</SettingsDialog>}
   </div>;
