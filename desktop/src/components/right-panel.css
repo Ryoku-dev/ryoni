@@ -71,6 +71,9 @@ kbd { font: 500 11px/1 var(--font-sans, inherit); color: var(--muted); }
 .diff-code[data-split], [data-wrap] :is(.diff-code, .file-code) { width: 100%; }
 .diff-gap { display: flex; justify-content: space-between; gap: 16px; min-height: 22px; padding-inline: 12px; background: var(--surface); color: var(--subtle); font-size: 11px; }
 .diff-gap span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-gap span:first-child { flex: 1; }
+.diff-revert { flex: none; margin-inline-start: 8px; padding: 0 6px; border-radius: 4px; color: var(--muted); font-size: 11px; }
+.diff-revert:hover, .diff-revert:focus-visible { background: var(--hover); color: var(--ink); }
 .diff-line { display: flex; min-width: 0; padding-inline-end: 12px; }
 .diff-line > code { flex: 1; min-width: 0; padding-inline-start: 10px; white-space: pre; }
 [data-wrap] .diff-line > code, .diff-code[data-split] .diff-line > code { white-space: pre-wrap; overflow-wrap: anywhere; }

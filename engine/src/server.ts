@@ -99,7 +99,7 @@ import { attachmentContext, localAttachmentPath, savePastedText } from "./attach
 import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
-import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush } from "./workspace-tools";
+import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush, workspaceRevert } from "./workspace-tools";
 import { turnChanges, undoTurn } from "./turn-undo";
 import { serveShown, showCode, shownFromAnswer, shownText, showTool } from "./shown-media";
 import { answerSecretRequest, clearSecretFiles, secretContext, secretTool } from "./secret-requests";
@@ -1025,6 +1025,9 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
     case "workspace-commit": return result({ workspaceCommitted: await workspaceCommit(request.cwd, request.message, request.paths) });
     case "workspace-push": return result({ workspacePushed: await workspacePush(request.cwd) });
+    case "workspace-revert":
+      await workspaceRevert(request.cwd, request.path, request.hunk, request.shown, request.undo);
+      return result({ workspaceReverted: true });
     case "workspace-turn-changes": return result({ turnChanges: await turnChanges(request.chatId, (await findOmpChat(request.chatId)).cwd) });
     case "workspace-turn-undo": {
       const chat = await findOmpChat(request.chatId);

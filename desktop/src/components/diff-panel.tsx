@@ -1,6 +1,6 @@
 // The toolbar and file sections follow T3 Code's diff panel, MIT. See licenses/t3code-MIT.txt.
 import {
-  ArrowClockwiseIcon, ArrowElbowDownLeftIcon, CaretRightIcon, ChatCenteredTextIcon, ColumnsIcon, FileTextIcon, GitDiffIcon, ListDashesIcon, RowsIcon,
+  ArrowClockwiseIcon, ArrowCounterClockwiseIcon, ArrowElbowDownLeftIcon, CaretRightIcon, ChatCenteredTextIcon, ColumnsIcon, FileTextIcon, GitDiffIcon, ListDashesIcon, RowsIcon,
 } from "@phosphor-icons/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EngineCall } from "../engine-api";
@@ -18,7 +18,10 @@ const names: Record<WorkspaceDiffFile["status"], string> = { modified: "Modified
 function remembered(key: string) { try { return localStorage.getItem(key) === "true"; } catch { return false; } }
 function remember(key: string, value: boolean) { try { localStorage.setItem(key, String(value)); } catch { /* Session only. */ } }
 
-const FileDiff = memo(function FileDiff({ file, split, mention }: { file: WorkspaceDiffFile; split: boolean; mention: (text: string) => void }) {
+const signs = { context: " ", add: "+", remove: "-" };
+type Revert = (path?: string, hunk?: number, shown?: string) => void;
+
+const FileDiff = memo(function FileDiff({ file, split, mention, revert }: { file: WorkspaceDiffFile; split: boolean; mention: (text: string) => void; revert?: Revert }) {
   const highlighter = useHighlighter();
   const hunks = useMemo(() => parsePatch(file.patch ?? ""), [file.patch]);
   const html = useMemo(() => {
@@ -45,7 +48,10 @@ const FileDiff = memo(function FileDiff({ file, split, mention }: { file: Worksp
       onClick={() => mention(`${file.path}:${line[side]}`)}>{line[side]}</button>;
   return <div className="diff-code" data-split={split || undefined}>
     {hunks.map((hunk, index) => <div key={index}>
-      {(hunk.skipped > 0 || hunk.header) && <div className="diff-gap"><span>{hunk.skipped > 0 && `${hunk.skipped} unchanged ${hunk.skipped === 1 ? "line" : "lines"}`}</span><span>{hunk.header}</span></div>}
+      {(hunk.skipped > 0 || hunk.header || revert) && <div className="diff-gap"><span>{hunk.skipped > 0 && `${hunk.skipped} unchanged ${hunk.skipped === 1 ? "line" : "lines"}`}</span><span>{hunk.header}</span>
+        {/* The change goes as it is drawn here, so the engine can refuse one the file has moved past. */}
+        {revert && <button type="button" className="diff-revert" title="Take this change out of the file"
+          onClick={() => revert(file.path, index, hunk.lines.map(line => signs[line.kind] + line.text).join("\n"))}>Revert</button>}</div>}
       {split ? splitLines(hunk.lines).map(({ left, right }, row) => <div className="diff-pair" key={row}>
         <div className="diff-line" data-kind={left?.kind ?? "empty"}>{number(left, "old")}{code(left)}</div>
         <div className="diff-line" data-kind={right?.kind ?? "empty"}>{number(right, "new")}{code(right)}</div>
@@ -69,6 +75,8 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
   const [commit, setCommit] = useState<{ message: string; skip: Record<string, boolean> }>();
   const [sending, setSending] = useState(false);
   const [done, setDone] = useState("");
+  // The last reverted change can be put back until something else is done here.
+  const [undo, setUndo] = useState(false);
   const last = useRef("");
   const load = useCallback(async () => {
     const reply = await call({ op: "workspace-diff", cwd, scope });
@@ -87,6 +95,12 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
     window.addEventListener("focus", read);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", read); };
   }, [active, busy, load]);
+  const revert = useCallback<Revert>(async (path, hunk, shown) => {
+    if (!await call({ op: "workspace-revert", cwd, path, hunk, shown, undo: path === undefined || undefined })) return;
+    setDone(path === undefined ? "Put the change back" : `Reverted ${hunk === undefined ? "the changes" : "a change"} in ${path}`);
+    setUndo(path !== undefined);
+    await load();
+  }, [call, cwd, load]);
   const shown = diff?.scope === scope ? diff : undefined;
   let budget = expandedLines;
   const files = (shown?.files ?? []).map(file => {
@@ -94,6 +108,8 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
     return { file, closed: folded[file.path] ?? budget < 0 };
   });
   const allClosed = !!files.length && files.every(item => item.closed);
+  // ponytail: only an edited file. A new or deleted one is whole, and Undo changes under the chat covers those.
+  const canRevert = (file: WorkspaceDiffFile) => scope === "working" && !busy && file.status === "modified" && !!file.patch;
   const chosen = files.filter(({ file }) => !commit?.skip[file.path]).map(item => item.file);
   async function run(request: Parameters<EngineCall>[0]) {
     setSending(true);
@@ -103,6 +119,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
       if (!reply) return;
       setDone(reply.workspaceCommitted ? `Committed ${reply.workspaceCommitted}` : `Pushed to ${reply.workspacePushed}`);
       setCommit(undefined);
+      setUndo(false);
       await load();
     } finally { setSending(false); }
   }
@@ -138,7 +155,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
       <Button type="submit" size="xs" disabled={!commit.message.trim() || !chosen.length || sending || busy}>
         {sending ? "Committing…" : `Commit ${chosen.length} ${chosen.length === 1 ? "file" : "files"}`}</Button>
     </form>}
-    {done && <p className="diff-note diff-done" role="status">{done}</p>}
+    {done && <p className="diff-note diff-done" role="status">{done}{undo && <button type="button" className="diff-revert" onClick={() => revert()}>Undo</button>}</p>}
     <div className="panel-scroll" data-wrap={wrap || undefined}>
       {!files.length && <div className="panel-empty"><GitDiffIcon size={22} />
         {error ? "Could not read the changes." : !shown ? "Reading changes…" : !shown.repository ? "This folder is not a Git repository."
@@ -154,9 +171,11 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
               <span className="diff-path"><small>{file.path.slice(0, cut)}</small>{file.path.slice(cut)}</span>
             </button>
             {file.binary ? <small>Binary</small> : <DiffNumbers {...file} />}
+            {canRevert(file) && <Button size="icon-micro" variant="ghost-muted" aria-label={`Revert all changes in ${file.path}`} title="Revert this file"
+              onClick={() => revert(file.path)}><ArrowCounterClockwiseIcon /></Button>}
             {file.status !== "deleted" && <Button size="icon-micro" variant="ghost-muted" aria-label={`Open ${file.path}`} title="Open file" onClick={() => open(file.path)}><FileTextIcon /></Button>}
           </header>
-          {!closed && (file.patch ? <FileDiff file={file} split={split} mention={mention} />
+          {!closed && (file.patch ? <FileDiff file={file} split={split} mention={mention} revert={canRevert(file) ? revert : undefined} />
             : <p className="diff-note">{file.truncated ? "This diff is too large to show here." : file.binary ? "Binary file." : file.previousPath ? `Renamed from ${file.previousPath}.` : "No text changes."}</p>)}
         </article>;
       })}

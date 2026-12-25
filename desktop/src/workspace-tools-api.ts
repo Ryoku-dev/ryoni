@@ -48,6 +48,7 @@ export type WorkspaceToolsRequest =
   | { op: "workspace-diff"; cwd: string; scope: WorkspaceDiffScope }
   | { op: "workspace-commit"; cwd: string; message: string; paths: string[] }
   | { op: "workspace-push"; cwd: string }
+  | { op: "workspace-revert"; cwd: string; path?: string; hunk?: number; shown?: string; undo?: boolean }
   | { op: "workspace-turn-changes"; chatId: string }
   | { op: "workspace-turn-undo"; chatId: string; redo?: boolean }
   | { op: "workspace-files"; cwd: string }
@@ -61,6 +62,7 @@ export interface WorkspaceToolsReply {
   workspaceDiff?: WorkspaceDiff;
   /** The new commit as "abc1234 Subject", or where a push went. */
   workspaceCommitted?: string;
+  workspaceReverted?: true;
   workspacePushed?: string;
   turnChanges?: TurnChanges;
   workspaceFiles?: WorkspaceFileList;

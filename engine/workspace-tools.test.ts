@@ -10,7 +10,8 @@ import { projectCitation } from "../desktop/src/chat/transcript-api";
 import type { TerminalFrame } from "../desktop/src/workspace-tools-api";
 import { closeTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./src/terminal";
 import { rememberTurn, turnChanges, undoTurn } from "./src/turn-undo";
-import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush } from "./src/workspace-tools";
+import { parsePatch } from "../desktop/src/lib/patch";
+import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush, workspaceRevert } from "./src/workspace-tools";
 
 async function project(t: { after: (run: () => Promise<void>) => void }) {
   const root = await mkdtemp(join(tmpdir(), "ryoni-tools-"));
@@ -161,6 +162,37 @@ test("undo puts a turn's file changes back, leaves staging alone, and redo bring
   await rememberTurn(chat, plain);
   assert.deepEqual(await turnChanges(chat, plain), { files: [] }, "a folder without Git has no undo");
   await assert.rejects(turnChanges("../x", cwd), /Choose a conversation/);
+});
+
+test("one change of a file is taken out and put back, and a file that moved on is refused", async t => {
+  const { cwd: dir, git } = await project(t);
+  const lines = Array.from({ length: 40 }, (_, at) => "line " + at);
+  await writeFile(join(dir, "long.txt"), lines.join("\n") + "\n");
+  git("add", "long.txt"); git("commit", "--quiet", "-m", "Long");
+  const edited = [...lines];
+  edited[2] = "top changed"; edited[35] = "bottom changed";
+  await writeFile(join(dir, "long.txt"), edited.join("\n") + "\n");
+  // The window sends a change the way it drew it, from the same parser the panel uses.
+  const shown = async () => parsePatch((await workspaceDiff(dir, "working")).files.find(file => file.path === "long.txt")?.patch ?? "")
+    .map(hunk => hunk.lines.map(line => ({ context: " ", add: "+", remove: "-" })[line.kind] + line.text).join("\n"));
+  const hunks = await shown();
+  assert.equal(hunks.length, 2);
+
+  await workspaceRevert(dir, "long.txt", 1, hunks[1], false);
+  const kept = [...lines]; kept[2] = "top changed";
+  assert.equal(readFileSync(join(dir, "long.txt"), "utf8"), kept.join("\n") + "\n", "only the second change went");
+  await workspaceRevert(dir, undefined, undefined, undefined, true);
+  assert.equal(readFileSync(join(dir, "long.txt"), "utf8"), edited.join("\n") + "\n", "undo puts it back");
+  await assert.rejects(workspaceRevert(dir, undefined, undefined, undefined, true), /nothing to put back/);
+
+  edited[35] = "bottom changed again";
+  await writeFile(join(dir, "long.txt"), edited.join("\n") + "\n");
+  await assert.rejects(workspaceRevert(dir, "long.txt", 1, hunks[1], false), /changed since it was shown/);
+  assert.equal(readFileSync(join(dir, "long.txt"), "utf8"), edited.join("\n") + "\n", "a refused revert touches nothing");
+  await assert.rejects(workspaceRevert(dir, "../long.txt", 0, hunks[0], false), /in this project/);
+
+  await workspaceRevert(dir, "long.txt", undefined, undefined, false);
+  assert.equal(readFileSync(join(dir, "long.txt"), "utf8"), lines.join("\n") + "\n", "without a change named, the whole file goes back");
 });
 
 test("folders without Git and repositories without commits still open", async t => {

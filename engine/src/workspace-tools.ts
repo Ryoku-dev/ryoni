@@ -159,6 +159,44 @@ export async function workspacePush(path: string) {
   return `${remote}/${branch}`;
 }
 
+// The last change taken out of each project, kept so one click puts it back. Gone when the engine restarts.
+const reverted = new Map<string, { top: string; patch: string }>();
+
+async function applyPatch(top: string, patch: string, reverse: boolean) {
+  const run = exec("git", ["apply", "--whitespace=nowarn", ...(reverse ? ["-R"] : []), "-"], { cwd: top, timeout: 9000 });
+  run.child.stdin?.end(patch);
+  await run.catch(() => { throw new OmpError("This file changed since it was shown. Refresh and try again."); });
+}
+
+/**
+ * Takes one change of a file, or all of them, back out of the working folder. `shown` is the change as the
+ * window drew it, so a file the agent edited meanwhile is refused. `undo` puts the last one back.
+ */
+export async function workspaceRevert(path: string, file: unknown, hunk: unknown, shown: unknown, undo: unknown) {
+  const cwd = await projectDirectory(path);
+  if (undo) {
+    const last = reverted.get(cwd);
+    if (!last) throw new OmpError("There is nothing to put back.");
+    await applyPatch(last.top, last.patch, false);
+    reverted.delete(cwd);
+    return;
+  }
+  if (!insideProject(file)) throw new OmpError("Choose a changed file in this project.");
+  const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]);
+  // Fixed prefixes, so the owner's diff settings cannot change what the patch names.
+  const diff = top ? await git(cwd, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", file]).catch(() => "") : "";
+  const at = diff.search(/^@@ /m);
+  if (at < 0) throw new OmpError("This file has no text changes to revert.");
+  let patch = diff;
+  if (hunk !== undefined) {
+    const part = diff.slice(at).split(/^(?=@@ )/m)[Number(hunk)];
+    if (part?.split("\n").slice(1).filter(row => row && row[0] !== "\\").join("\n") !== shown) throw new OmpError("This file changed since it was shown. Refresh and try again.");
+    patch = diff.slice(0, at) + part;
+  }
+  await applyPatch(top, patch, true);
+  reverted.set(cwd, { top, patch });
+}
+
 async function walk(root: string) {
   const files: string[] = [];
   const queue = [""];
