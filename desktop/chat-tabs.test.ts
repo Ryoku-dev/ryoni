@@ -11,7 +11,7 @@ import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-
 import { ChatWelcome, rememberChoice, savedChoice } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
-import { organizedState, threadSection, topicsToPutAway, unreadChats } from "./src/chat/thread-state";
+import { organizedState, pickedChats, threadSection, topicsToPutAway, unreadChats } from "./src/chat/thread-state";
 import { settledTodos } from "./src/lib/conversation-details";
 import { lostReports } from "./src/task-flow-api";
 import { useChatTasks } from "./src/components/chat-tasks";
@@ -209,4 +209,15 @@ test("a pin survives a snooze and a wake, keeps a chat from settling, and settli
   const old = 1, now = 40 * 86_400_000;
   assert.equal(threadSection(old, {}, undefined, 1, now), "settled");
   assert.equal(threadSection(old, pinned, undefined, 1, now), "active");
+});
+
+test("Ctrl+click picks one chat at a time and Shift+click takes the run between", () => {
+  const order = ["a", "b", "c", "d", "e"];
+  assert.deepEqual(pickedChats([], order, "b", false), ["b"]);
+  assert.deepEqual(pickedChats(["b"], order, "d", false), ["b", "d"]);
+  assert.deepEqual(pickedChats(["b", "d"], order, "b", false), ["d"], "a second Ctrl+click drops it");
+  assert.deepEqual(pickedChats(["b"], order, "d", true), ["b", "c", "d"]);
+  assert.deepEqual(pickedChats(["d"], order, "a", true), ["d", "b", "c", "a"], "upwards too, and the clicked chat is where the next run starts");
+  assert.deepEqual(pickedChats([], order, "c", true, "a"), ["a", "b", "c"], "with nothing picked the run starts at the open chat");
+  assert.deepEqual(pickedChats([], order, "c", true, "gone"), ["c"], "an open chat that is not listed gives no run");
 });

@@ -77,6 +77,18 @@ export function normalizeOmpThreadStates(value: unknown): Record<string, OmpThre
 export const topicsToPutAway = (ids: (string | undefined)[], activity: Record<string, { working?: boolean; attention?: boolean } | undefined>) =>
   [...new Set(ids)].filter((id): id is string => !!id && !activity[id]?.working && !activity[id]?.attention);
 
+/**
+ * The chats picked in the list after a click. Ctrl+click adds or drops one. Shift+click takes every chat
+ * from the last picked one, or the open one, to this one, in the order shown.
+ */
+export function pickedChats(picked: string[], order: string[], id: string, range: boolean, open?: string) {
+  if (!range) return picked.includes(id) ? picked.filter(item => item !== id) : [...picked, id];
+  const from = order.indexOf(picked.at(-1) ?? open ?? id), to = order.indexOf(id);
+  const between = from < 0 || to < 0 ? [] : order.slice(Math.min(from, to), Math.max(from, to) + 1);
+  // The clicked chat goes last, so the next Shift+click starts from it.
+  return [...new Set([...picked, ...between])].filter(item => item !== id).concat(id);
+}
+
 /** Chats whose turn ended while another chat was open: the list marks them until they are opened. */
 export function unreadChats(unread: string[], before: Record<string, OmpThreadActivity>, after: Record<string, OmpThreadActivity>, open?: string) {
   const ended = Object.keys(before).filter(id => before[id]?.working && !after[id]?.working);

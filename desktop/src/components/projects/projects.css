@@ -26,6 +26,9 @@
 }
 .omp-thread-row:is(:hover, :focus-within, [data-menu-open]) { background: var(--nav-hover); }
 .omp-thread-row[data-current] { background: var(--selection); }
+.omp-thread-row[data-picked] { background: var(--selection); box-shadow: inset 2px 0 0 var(--focus); }
+.omp-picked-bar { display: flex; align-items: center; gap: 2px; flex: none; padding: 2px 8px 4px 12px; color: var(--muted); font-size: 12px; }
+.omp-picked-bar span { flex: 1; }
 .omp-project-chat {
   position: relative; display: grid; width: 100%; min-width: 0; gap: 2px;
   padding: 7px 10px; border-radius: 8px; color: var(--ink); text-align: start;
