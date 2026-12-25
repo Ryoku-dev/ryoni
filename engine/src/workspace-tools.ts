@@ -10,6 +10,7 @@ import { projectDirectory } from "./projects/projects";
 const exec = promisify(execFile);
 const fileLimit = 400;
 const patchLimit = 240 * 1024;
+const newFileLimit = 5 * 1024 * 1024;
 const totalPatchLimit = 5 * 1024 * 1024;
 const listLimit = 20_000;
 const textLimit = 1024 * 1024;
@@ -190,9 +191,21 @@ export async function workspaceRevert(path: string, file: unknown, hunk: unknown
   if (!insideProject(file)) throw new OmpError("Choose a changed file in this project.");
   const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]);
   // Fixed prefixes, so the owner's diff settings cannot change what the patch names.
-  const diff = top ? await git(cwd, ["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", file]).catch(() => "") : "";
+  const shape = ["--no-color", "--no-ext-diff", "--no-textconv", "--binary", "--src-prefix=a/", "--dst-prefix=b/"];
+  let diff = top ? await git(cwd, ["--literal-pathspecs", "diff", ...shape, "HEAD", "--", file]).catch(() => "") : "";
+  // A file Git does not know yet has no change against the last commit. Reverting it removes it, and the
+  // patch that would make it is what puts it back.
+  if (top && !diff && hunk === undefined && !await tryGit(cwd, ["--literal-pathspecs", "ls-files", "--", file])) {
+    const size = (await lstat(join(cwd, file)).catch(() => undefined))?.size;
+    if (size === undefined) throw new OmpError("This file is no longer there. Refresh and try again.");
+    if (size > newFileLimit) throw new OmpError("This new file is over 5 MB, too large to put back afterwards. Delete it in your file manager.");
+    const inside = await tryGit(cwd, ["rev-parse", "--show-prefix"]);
+    // Without an index to compare with, Git exits 1 when the two differ and still prints the patch.
+    diff = await exec("git", ["--no-pager", "diff", "--no-index", ...shape, "--", "/dev/null", inside + file], { cwd: top, timeout: 9000, maxBuffer: 48 * 1024 * 1024 })
+      .then(() => "", error => typeof error.stdout === "string" ? error.stdout : "");
+  }
   const at = diff.search(/^@@ /m);
-  if (at < 0) throw new OmpError("This file has no text changes to revert.");
+  if (hunk === undefined ? !diff.trim() : at < 0) throw new OmpError("This file has no changes to revert.");
   let patch = diff;
   if (hunk !== undefined) {
     const part = diff.slice(at).split(/^(?=@@ )/m)[Number(hunk)];

@@ -1,6 +1,6 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -205,6 +205,32 @@ test("one change of a file is taken out and put back, and a file that moved on i
 
   await workspaceRevert(dir, "long.txt", undefined, undefined, false);
   assert.equal(readFileSync(join(dir, "long.txt"), "utf8"), lines.join("\n") + "\n", "without a change named, the whole file goes back");
+});
+
+test("a new file is removed and a deleted one is restored, and each can be put back", async t => {
+  const { cwd: dir } = await project(t);
+  const has = (path: string) => existsSync(join(dir, path));
+  // Asked from a folder inside the repository, where the file's name is not its path from the top.
+  const src = join(dir, "src"), words = "#!/bin/sh\necho made by the agent";
+  await writeFile(join(src, "new tool.sh"), words, { mode: 0o755 });
+  await workspaceRevert(src, "new tool.sh", undefined, undefined, false);
+  assert.equal(has("src/new tool.sh"), false, "reverting a file Git does not know removes it");
+  assert.equal(readFileSync(join(src, "keep.ts"), "utf8"), "one\ntwo\nthree\n", "and nothing beside it");
+  await workspaceRevert(src, undefined, undefined, undefined, true);
+  assert.equal(readFileSync(join(src, "new tool.sh"), "utf8"), words, "undo writes it again, with no line end added");
+  assert.equal(statSync(join(src, "new tool.sh")).mode & 0o111, 0o111, "and still runnable");
+
+  await rm(join(dir, "gone.ts"));
+  await workspaceRevert(dir, "gone.ts", undefined, undefined, false);
+  assert.equal(readFileSync(join(dir, "gone.ts"), "utf8"), "bye\n", "reverting a deleted file brings it back");
+  await workspaceRevert(dir, undefined, undefined, undefined, true);
+  assert.equal(has("gone.ts"), false, "and undo deletes it again");
+
+  await writeFile(join(dir, "big.bin"), Buffer.alloc(5 * 1024 * 1024 + 1, 7));
+  await assert.rejects(workspaceRevert(dir, "big.bin", undefined, undefined, false), /over 5 MB/);
+  assert.equal(has("big.bin"), true, "a new file too large to put back is left alone");
+  await assert.rejects(workspaceRevert(dir, "src/keep.ts", undefined, undefined, false), /no changes to revert/);
+  await assert.rejects(workspaceRevert(dir, "never.txt", undefined, undefined, false), /no longer there/);
 });
 
 test("folders without Git and repositories without commits still open", async t => {

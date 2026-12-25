@@ -96,11 +96,12 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
     window.addEventListener("focus", read);
     return () => { window.clearInterval(timer); window.removeEventListener("focus", read); };
   }, [active, busy, load]);
-  const revert = useCallback<Revert>(async (path, hunk, shown) => {
+  const revert = useCallback(async (path?: string, hunk?: number, shown?: string, status?: WorkspaceDiffFile["status"]) => {
     const reply = await call({ op: "workspace-revert", cwd, path, hunk, shown, undo: path === undefined || undefined });
     setRefused(reply?.workspaceRefused ?? "");
     if (!reply?.workspaceReverted) return;
-    setDone(path === undefined ? "Put the change back" : `Reverted ${hunk === undefined ? "the changes" : "a change"} in ${path}`);
+    setDone(path === undefined ? "Put the change back" : status === "deleted" ? `Restored ${path}` : status === "untracked" || status === "added" ? `Removed ${path}`
+      : `Reverted ${hunk === undefined ? "the changes" : "a change"} in ${path}`);
     setUndo(path !== undefined);
     await load();
   }, [call, cwd, load]);
@@ -111,8 +112,10 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
     return { file, closed: folded[file.path] ?? budget < 0 };
   });
   const allClosed = !!files.length && files.every(item => item.closed);
-  // ponytail: only an edited file. A new or deleted one is whole, and Undo changes under the chat covers those.
-  const canRevert = (file: WorkspaceDiffFile) => scope === "working" && !busy && file.status === "modified" && !!file.patch;
+  // Change by change for an edited file. A new file is removed and a deleted one restored, whole.
+  const whole = (file: WorkspaceDiffFile) => file.status === "untracked" || file.status === "added" ? "Remove this new file"
+    : file.status === "deleted" ? "Restore this file" : undefined;
+  const canRevert = (file: WorkspaceDiffFile) => scope === "working" && !busy && (file.status === "modified" ? !!file.patch : !!whole(file));
   const chosen = files.filter(({ file }) => !commit?.skip[file.path]).map(item => item.file);
   async function run(request: Parameters<EngineCall>[0]) {
     setSending(true);
@@ -176,11 +179,11 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
               <span className="diff-path"><small>{file.path.slice(0, cut)}</small>{file.path.slice(cut)}</span>
             </button>
             {file.binary ? <small>Binary</small> : <DiffNumbers {...file} />}
-            {canRevert(file) && <Button size="icon-micro" variant="ghost-muted" aria-label={`Revert all changes in ${file.path}`} title="Revert this file"
-              onClick={() => revert(file.path)}><ArrowCounterClockwiseIcon /></Button>}
+            {canRevert(file) && <Button size="icon-micro" variant="ghost-muted" aria-label={whole(file) ? `${whole(file)}: ${file.path}` : `Revert all changes in ${file.path}`}
+              title={whole(file) ?? "Revert this file"} onClick={() => revert(file.path, undefined, undefined, file.status)}><ArrowCounterClockwiseIcon /></Button>}
             {file.status !== "deleted" && <Button size="icon-micro" variant="ghost-muted" aria-label={`Open ${file.path}`} title="Open file" onClick={() => open(file.path)}><FileTextIcon /></Button>}
           </header>
-          {!closed && (file.patch ? <FileDiff file={file} split={split} mention={mention} revert={canRevert(file) ? revert : undefined} />
+          {!closed && (file.patch ? <FileDiff file={file} split={split} mention={mention} revert={file.status === "modified" && canRevert(file) ? revert : undefined} />
             : <p className="diff-note">{file.truncated ? "This diff is too large to show here." : file.binary ? "Binary file." : file.previousPath ? `Renamed from ${file.previousPath}.` : "No text changes."}</p>)}
         </article>;
       })}
