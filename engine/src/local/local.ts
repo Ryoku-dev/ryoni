@@ -65,8 +65,9 @@ export function localPick(rows: LocalModel[]): LocalModel | undefined {
   // one on Ollama's own servers would break the promise that nothing leaves this computer
   const here = rows.filter(row => !row.cloud && row.fit.place !== "none"), chosen = here.find(row => row.id === config().pick);
   if (chosen) return chosen;
-  // spread over slower memory, a first answer can take minutes: such a model counts only when no other does
-  const quick = (row: LocalModel) => row.speed ? row.speed.write >= 12 : row.fit.place === "gpu", score = (row: LocalModel) => Number(row.tools) * 2 + Number(quick(row));
+  // One coding step can be thousands of tokens, so below 20 a second the largest model is minutes behind a
+  // smaller one. Such a model counts only when no other does, like one spread over slower memory.
+  const quick = (row: LocalModel) => row.speed ? row.speed.write >= 20 : row.fit.place === "gpu", score = (row: LocalModel) => Number(row.tools) * 2 + Number(quick(row));
   return here.sort((a, b) => score(b) - score(a) || b.size - a.size)[0];
 }
 /** Ryoni Local for a program that asks the gateway. */

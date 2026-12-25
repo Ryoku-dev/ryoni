@@ -501,6 +501,7 @@ test("Ryoni Local prefers a model that answers at a good pace, and the one chose
   const rows = () => [row("small", 5), row("large", 18), row("huge", 60, { fit: { place: "split" } }), row("mute", 20, { tools: false }), row("far", 400, { cloud: true }), row("never", 90, { fit: { place: "none" } })];
   assert.equal(localPick(rows())?.id, "large");
   assert.equal(localPick([row("measured", 60, { fit: { place: "split" }, speed: { write: 30 } }), ...rows()])?.id, "measured", "a speed that was measured beats a guess");
+  assert.equal(localPick([row("crawls", 130, { fit: { place: "split" }, speed: { write: 17 } }), ...rows()])?.id, "large", "at 17 a second a greeting took 45 seconds here");
   assert.equal(localPick([rows()[2]])?.id, "huge", "a slow one is better than none");
   save({ pick: "small" });
   assert.equal(localPick(rows())?.id, "small");
