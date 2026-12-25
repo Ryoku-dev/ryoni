@@ -1,7 +1,8 @@
 // A long paste is one chip in the draft and in the sent message, and still the whole text for the model.
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { composerContent, composerPosition, composerSchema, composerText, pasteRanges } from "./src/components/composer-document";
+import { EditorState, TextSelection } from "prosemirror-state";
+import { composerContent, composerPosition, composerSchema, composerText, newLine, pasteRanges, wrapSelection } from "./src/components/composer-document";
 import { titleFromPrompt } from "./src/model";
 import { foldsPaste, pasteParts, pasteSummary, typedText, wrapPaste } from "./src/pasted-text";
 
@@ -41,4 +42,37 @@ test("the draft holds a chip and reads back as the same text", () => {
 test("a chat is named after the typed words, not the paste", () => {
   assert.equal(titleFromPrompt(`${wrapPaste(log)}\nWhy does this fail?`), "Why does this fail");
   assert.equal(titleFromPrompt(wrapPaste(log)), "Pasted text");
+});
+
+// The caret stands at the end of the text unless a range is given as text offsets.
+function typing(text: string, start = text.length, end = start) {
+  const doc = draft(text);
+  return EditorState.create({ doc, selection: TextSelection.create(doc, composerPosition(doc, start), composerPosition(doc, end)) });
+}
+const after = (state: EditorState, typed?: string) => {
+  const next = state.apply(typed ? wrapSelection(state, typed)! : newLine(state));
+  return [composerText(next.doc), composerText(next.doc, next.selection.from).length, composerText(next.doc, next.selection.to).length] as const;
+};
+
+test("a new line carries a list on, an empty item ends it, and code stays as typed", () => {
+  assert.equal(after(typing("- milk"))[0], "- milk\n- ");
+  assert.equal(after(typing("notes\n  * eggs"))[0], "notes\n  * eggs\n  * ");
+  assert.equal(after(typing("9. nine"))[0], "9. nine\n10. ");
+  assert.equal(after(typing("1) one"))[0], "1) one\n2) ");
+  assert.equal(after(typing("- milk\n- "))[0], "- milk\n", "an empty item ends the list");
+  assert.equal(after(typing("plain"))[0], "plain\n");
+  assert.equal(after(typing("```sh\n- not a list"))[0], "```sh\n- not a list\n", "inside a code block");
+  assert.equal(after(typing("```\nx\n```\n- back"))[0], "```\nx\n```\n- back\n- ", "after the block closed");
+  assert.equal(after(typing("- milk and eggs", 6))[0], "- milk\n-  and eggs", "in the middle of an item");
+});
+
+test("a backtick or a star typed over a selection wraps it", () => {
+  assert.deepEqual(after(typing("run npm test now", 4, 12), "`"), ["run `npm test` now", 5, 13]);
+  const bold = typing("run npm test now", 4, 12);
+  const once = bold.apply(wrapSelection(bold, "*")!);
+  assert.equal(composerText(once.apply(wrapSelection(once, "*")!).doc), "run **npm test** now", "the second star makes it bold");
+  assert.equal(after(typing("a\nb\nc", 0, 5), "`")[0], "```\na\nb\nc\n```", "several lines become a code block");
+  assert.equal(wrapSelection(typing("a\nb", 0, 3), "*"), undefined, "a star over several lines types a star");
+  assert.equal(wrapSelection(typing("abc"), "`"), undefined, "nothing selected");
+  assert.equal(wrapSelection(typing("abc", 0, 3), "x"), undefined);
 });

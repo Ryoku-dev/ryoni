@@ -10,7 +10,7 @@ import { videoUri } from "../chat-images-api";
 import { VideoPath } from "./chat-images";
 import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
-import { composerContent, composerImages, composerPosition, composerSchema, composerText, pasteRanges, type ComposerSelection, type DraftImage } from "./composer-document";
+import { composerContent, composerImages, composerPosition, composerSchema, composerText, newLine, pasteRanges, wrapSelection, type ComposerSelection, type DraftImage } from "./composer-document";
 import { foldsPaste, pasteSummary } from "../pasted-text";
 import "prosemirror-view/style/prosemirror.css";
 import "./chat-composer-input.css";
@@ -27,7 +27,7 @@ export interface ComposerInputHandle {
 type Anchor = { from: number; to: number };
 type Draft = { state: EditorState; anchors: Set<Anchor>; recoveryKey?: string };
 const plugins = [history({ depth: 24 }), keymap({ "Mod-z": undo, "Shift-Mod-z": redo, "Mod-y": redo,
-  "Shift-Enter": (state, dispatch) => { dispatch?.(state.tr.replaceSelectionWith(composerSchema.nodes.hard_break.create()).scrollIntoView()); return true; },
+  "Shift-Enter": (state, dispatch) => { dispatch?.(newLine(state).scrollIntoView()); return true; },
 }), keymap(baseKeymap)];
 
 function fileSize(size: number) {
@@ -195,6 +195,11 @@ export function ChatComposerInput({ ref, ...props }: {
         plain.current = (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "v";
         latest.current.onKeyDown(event);
         return event.defaultPrevented;
+      },
+      handleTextInput(view, _from, _to, text) {
+        const wrapped = wrapSelection(view.state, text);
+        if (wrapped) view.dispatch(wrapped);
+        return !!wrapped;
       },
       handlePaste(view, event) {
         const { doc, selection } = view.state;
