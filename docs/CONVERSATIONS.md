@@ -11,7 +11,12 @@ Choose **Start chat** to draft your first message without sending it. Look for *
 - Expand the work summary to see the steps behind an answer. For a proposed edit, review the file and changes before choosing whether to allow it. Open **Changes** after the edit to examine the diff. Select a line number to bring that location into the draft.
 - Use the controls on a code block to wrap, expand or copy it. **Settings → Chat** has a live preview of text size, spacing, code wrapping and completed work.
 - **Reuse prompt** brings a previous request back to the composer. Select part of an answer to quote just that passage. **Discuss with a bot** opens a draft with the excerpt. Check the recipient and text before sending.
-- If a paste or quote takes the draft over 24,000 characters, Ryoni keeps the full text in the composer and shows how much to shorten it. Move long source material into a file and attach it.
+- A long paste, over 1,500 characters or 15 lines, folds into a chip that shows its first line and size. The model still reads all of it. Select the chip to read it, remove it or turn it back into text. **Ctrl+Shift+V** pastes in place instead. A paste that would take the draft over 24,000 characters is attached as a file.
+- A sent request shows its pastes as chips too, and a long typed request folds to its first lines with **Show more**.
+- If typing or a quote takes the draft over 24,000 characters, Ryoni keeps the full text in the composer and shows how much to shorten it.
+- Answers set LaTeX as formulas and draw a `mermaid` code block as a diagram. **Preview** on an `html` or `svg` code block shows the page in place, in a frame with no network access. **Copy table** on a table copies it for a spreadsheet.
+- A command step shows what the command printed: the last 4,000 characters, with secrets masked. It follows the newest line while the command runs.
+- A dot in the chat list marks a chat whose answer arrived while you had another one open. **Ctrl+/** lists the keyboard shortcuts.
 - The volume button reads a reply aloud locally with eSpeak NG when installed. In a bot conversation, the headphones turn on spoken replies for that chat. Set the voice in **Settings → Voice** or override it in **Bot settings → Voice**.
 - The microphone turns speech into draft text. Check **Settings → Voice → Transcribe with** before recording. **On this device** uses local transcription. A remote destination sends audio to that host or provider.
 

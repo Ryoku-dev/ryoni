@@ -7,7 +7,6 @@ import type { DraftImage } from "./composer-document";
 import "./chat-images.css";
 
 const noImages: DraftImage[] = [];
-export const chatMediaAccept = "image/png,image/jpeg,image/webp,image/gif,video/*,.mkv,.mov,.mp4,.webm,.m4v,.avi";
 const isVideo = (file: File | string) => typeof file === "string" || file.type.startsWith("video/") || videoExtension.test(file.name);
 export const isChatMedia = (file: File) => isChatImageMimeType(file.type) || isVideo(file);
 

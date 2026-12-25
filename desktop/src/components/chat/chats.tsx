@@ -1,5 +1,5 @@
 import { MessageTimeline } from "../message-timeline";
-import { chatMediaAccept, isChatMedia, SentChatImages, useChatImages } from "../chat-images";
+import { isChatMedia, SentChatImages, useChatImages } from "../chat-images";
 import { PromptActions, PromptText, ReplyActions } from "../prompt-actions";
 import { useLearnedLines } from "./learned-lines";
 import { ryoniChatLink, type RyoniLaunchTarget } from "../../chat-links-api";
@@ -9,13 +9,13 @@ import { useChatTasks } from "../chat-tasks";
 import { GoalRow } from "./goal";
 import { ChatComposerInput, type ComposerInputHandle } from "../chat-composer-input";
 import { ChatAccessMenu, type ChatAccessChoice } from "../chat-access-menu";
-import { maxChatImages, type OmpImage } from "../../chat-images-api";
+import type { OmpImage } from "../../chat-images-api";
 import type { ComposerMentionRef } from "../../composer-mentions-api";
 import {
   ArrowRightIcon, BrowserIcon, BookOpenIcon, ArrowDownIcon as ArrowDown, ArrowLeftIcon as ArrowLeft, ArrowUpIcon as ArrowUp,
   CaretDownIcon as ChevronDown, WarningCircleIcon as CircleAlert, FolderIcon as Folder, FolderOpenIcon as FolderOpen,
   FolderPlusIcon as FolderPlus,
-  GitForkIcon as GitFork, ImageSquareIcon as ImagePlus, GitDiffIcon, ListChecksIcon, TerminalWindowIcon,
+  GitForkIcon as GitFork, PaperclipIcon as Paperclip, GitDiffIcon, ListChecksIcon, TerminalWindowIcon,
   NotePencilIcon as SquarePen, SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight, SquareIcon as Square,
   CrosshairIcon as Target, XIcon as X,
 } from "@phosphor-icons/react";
@@ -77,7 +77,7 @@ import type { OmpWorkspaceStatus } from "../../projects/workspace-api";
 import { SourceControlNavigation, SourceControlView } from "../source-control-view";
 import type { ForgeKind } from "../../source-control-api";
 import { SentReferences, SentSkill, useComposerMentions } from "../composer-mentions";
-import { fileDrop } from "../../lib/context-drag";
+import { addContext, fileDrop } from "../../lib/context-drag";
 import { ChatUsageBadge } from "../chat-usage";
 import { draftForPreview, readRecovery, writeRecovery, readSideDraft, saveSideDraft, useRecoverableDraft, type GoalDraft } from "../../chat-recovery";
 import { OmpQueueList, OmpQueueSend, type OmpQueueMode } from "./composer-queue";
@@ -694,10 +694,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   useEffect(() => {
     function newConversation(event: globalThis.KeyboardEvent) {
       const key = event.key.toLowerCase();
-      if ((!event.ctrlKey && !event.metaKey) || event.shiftKey || event.altKey || key !== "n" && key !== "b"
+      if ((!event.ctrlKey && !event.metaKey) || event.shiftKey || event.altKey || key !== "n" && key !== "b" && key !== "/"
         || document.querySelector('[data-app-modal], [role="dialog"][aria-modal="true"]') || (event.target as HTMLElement | null)?.closest?.(".terminal-panel")) return;
       event.preventDefault();
       if (key === "n") void openDraft();
+      else if (key === "/") setDialog("shortcuts");
       else toggleSidebar(open => setNavOpen(!!open));
     }
     window.addEventListener("keydown", newConversation);
@@ -1716,10 +1717,18 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                   return (!intent && imageDraft.paste(event)) || mentions.paste(event, selection) || comfort.paste(event);
                 }} />
               <InputGroupAddon align="block-end" className="composer-tools">
-                <input type="file" hidden ref={files} multiple accept={chatMediaAccept} onChange={event => {
-                  void imageDraft.add(Array.from(event.target.files ?? [])); event.target.value = "";
+                <input type="file" hidden ref={files} multiple onChange={event => {
+                  // As a drop does: media goes in as a picture, any other file on this machine as a file to read.
+                  const chosen = Array.from(event.target.files ?? []), local = !window.ryoni?.currentEnvironment();
+                  const media = chosen.filter(file => !local || isChatMedia(file));
+                  for (const file of chosen) if (!media.includes(file)) {
+                    const path = window.ryoni?.filePath(file);
+                    if (path) addContext({ kind: "file", id: path, label: file.name, detail: path });
+                  }
+                  if (media.length) void imageDraft.add(media);
+                  event.target.value = "";
                 }} />
-                <Button size="icon-sm" type="button" variant="ghost-muted" aria-label="Attach image or video" title="Attach image or video" disabled={starting || !!intent || attachments.length >= maxChatImages} onClick={() => files.current?.click()}><ImagePlus /></Button>
+                <Button size="icon-sm" type="button" variant="ghost-muted" aria-label="Attach files" title="Attach files, images or video" disabled={starting || !!intent} onClick={() => files.current?.click()}><Paperclip /></Button>
                 <Button size="icon-sm" type="button" variant="ghost-muted" disabled={starting || !!intent} aria-label="Browse commands" title="Browse commands" aria-expanded={commandsOpen}
                   onClick={() => { setCommandsOpen(!commandsOpen); setModelOpen(false); setCursor(0); input.current?.focus(); }}><span aria-hidden="true" className="omp-command-symbol">/</span></Button>
                 {!intent && <Button size="icon-sm" type="button" variant="ghost-muted" disabled={starting}
@@ -1812,7 +1821,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       {dialog === "shortcuts" && <dl className="omp-shortcuts">{([["Search chats, bots and actions", "Ctrl K"], ["New chat", "Ctrl N"], ["Show or hide the sidebar", "Ctrl B"],
           ["Show or hide the side panel", "Ctrl Alt B"], ["Expand the side panel", "Ctrl Alt E"], ["Changes", "Ctrl D"], ["Files", "Ctrl P"], ["Terminal", "Ctrl J"],
           ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"],
-          ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"], ["Stash or restore the draft", "Ctrl S"]] as const).map(([label, keys]) => <Fragment key={keys}><dt>{label}</dt><dd>{keys.split(" ").map(value => <kbd key={value}>{value}</kbd>)}</dd></Fragment>)}
+          ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"], ["Stash or restore the draft", "Ctrl S"], ["This list", "Ctrl /"]] as const).map(([label, keys]) => <Fragment key={keys}><dt>{label}</dt><dd>{keys.split(" ").map(value => <kbd key={value}>{value}</kbd>)}</dd></Fragment>)}
         <dt>Show session commands</dt><dd><kbd>/</kbd></dd><dt>Send message</dt><dd><kbd>Enter</kbd></dd><dt>Add a line</dt><dd><kbd>Shift</kbd> <kbd>Enter</kbd></dd>
         <dt>Settle the focused chat in the list</dt><dd><kbd>E</kbd></dd><dt>Delete or remove the focused chat in the list</dt><dd><kbd>Delete</kbd> <kbd>Backspace</kbd></dd>
         <dt>Earlier messages, in an empty composer</dt><dd><kbd>↑</kbd> <kbd>↓</kbd></dd><dt>Paste long text in place</dt><dd><kbd>Ctrl</kbd> <kbd>Shift</kbd> <kbd>V</kbd></dd></dl>}
