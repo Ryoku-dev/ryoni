@@ -322,3 +322,9 @@ button.omp-agent-line .omp-agent-state { margin-inline-start: auto; }
 .omp-table { position: relative; min-width: 0; max-width: 100%; }
 .omp-table-copy { position: absolute; inset-block-start: 5px; inset-inline-end: 6px; background: var(--raised); opacity: 0; transition: opacity 120ms; }
 .omp-table:is(:hover, :focus-within) .omp-table-copy { opacity: 1; }
+.omp-command-output { position: relative; margin-block: 4px 2px; }
+.omp-command-output pre { max-height: 260px; margin: 0; overflow: auto; padding: 8px 34px 8px 10px; border: 1px solid var(--line); border-radius: var(--control-radius);
+  background: var(--raised); color: var(--muted); font: 12px/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.omp-command-output pre:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.omp-command-output .message-copy { position: absolute; inset-block-start: 4px; inset-inline-end: 6px; opacity: 0; transition: opacity 120ms; }
+.omp-command-output:is(:hover, :focus-within) .message-copy { opacity: 1; }

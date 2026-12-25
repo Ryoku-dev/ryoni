@@ -26,6 +26,8 @@ const fixture = String.raw`
     { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
   ];
   if (view === "rich") {
+    messages[1].activity.push({ id: "tests", name: "bash", kind: "tool", state: "error", exit: 1, summary: "npm test",
+      output: "FAIL src/menu.test.ts\n  focus returns to the trigger\n    expected 2, got 3\n\nTests: 1 failed, 41 passed" });
     messages[1].text = "Energy is $E = mc^2$, and a coffee is $4 or $5.\n\n\\[\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n\\]\n\n~~~mermaid\nflowchart LR\n  Draft --> Review --> Ship\n~~~\n\n"
       + "~~~html\n<button style=\"padding:8px 14px\">Save</button>\n~~~\n\n| Plan | Price |\n| --- | --- |\n| Solo | $5 |\n| Team | $20 |";
   }
@@ -1737,6 +1739,13 @@ async function check(capture) {
     await until(() => !!document.querySelector(".omp-diagram svg"));
     assert.ok(await read(() => document.querySelector(".omp-diagram svg").textContent.includes("Review")));
     await picture("rich-answer");
+    await read(() => document.querySelectorAll(".reading-thread details").forEach(fold => { fold.open = true; }));
+    await find(".omp-command-output pre");
+    assert.match(await read(() => document.querySelector(".omp-command-output pre").textContent), /expected 2, got 3\n\nTests: 1 failed, 41 passed$/);
+    await read(() => { document.querySelector(".message-content").hidden = true; });
+    await wait(600);
+    await picture("command-output");
+    await read(() => { document.querySelector(".message-content").hidden = false; });
     await click(".omp-table-copy");
     await until(() => window.copied === "Plan\tPrice\nSolo\t$5\nTeam\t$20");
     await click(".omp-code-block[data-preview] .omp-code-preview");

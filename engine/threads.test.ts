@@ -96,6 +96,17 @@ test("a command stopped mid-run reads Interrupted, not Failed", () => {
   assert.deepEqual([row.state, row.error, row.denied], ["cancelled", undefined, undefined]);
 });
 
+test("a command step carries the end of what it printed, and a declined one carries nothing", () => {
+  const saved = (text: string, extra: object = { details: { exitCode: 1 } }) => transcriptEntry({ type: "message", message: { role: "toolResult", toolCallId: "o1", toolName: "bash",
+    content: [{ type: "text", text }], ...extra } }, "t", 0)?.value as OmpActivity;
+  assert.equal(saved("FAIL src/menu.test.ts\n  expected 2, got 3\n").output, "FAIL src/menu.test.ts\n  expected 2, got 3");
+  const long = saved(Array.from({ length: 900 }, (_, index) => `line ${index + 1}`).join("\n")).output!;
+  assert.ok(long.length <= 4001 && long.startsWith("…line ") && long.endsWith("line 900"), "a long run keeps its last whole lines");
+  assert.equal(saved(DECLINED_ACTION, { isError: true }).output, undefined);
+  assert.equal(saved("Command aborted", { isError: true }).output, undefined);
+  assert.equal(saved("", { details: { exitCode: 0 } }).output, undefined);
+});
+
 test("the declined text tells the model to stop and ask", () => {
   for (const text of [DECLINED_ACTION, DECLINED_CONVERSATION]) assert.match(text, /stop and ask the user/i);
 });

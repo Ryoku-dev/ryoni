@@ -8,6 +8,7 @@ import { restoreVideoPaths, stripDesktopBlocks } from "../attachment-context";
 import { sentReferences } from "../composer-mentions";
 import { isAbort, isDenial } from "../denial";
 import { isShownMedia } from "../shown-media";
+import { maskSecrets } from "../secret-mask";
 
 const activityLimit = 20;
 const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
@@ -194,6 +195,18 @@ function textOutput(result: Record<string, unknown>) {
   return typeof block?.text === "string" ? block.text : undefined;
 }
 
+const outputLimit = 4000;
+/** The end of what a command printed: the last lines are where a build or a test says what went wrong. */
+function commandOutput(result: Record<string, unknown>) {
+  const text = textOutput(result)?.trimEnd();
+  if (!text) return;
+  const tail = text.length > outputLimit ? text.slice(-outputLimit) : text;
+  return maskSecrets(tail === text ? text : "…" + tail.slice(tail.indexOf("\n") + 1));
+}
+
+// A step the owner declined or stopped holds words meant for the model, not anything the command printed.
+const ranAtAll = (row: OmpActivity) => !row.denied && row.state !== "cancelled";
+
 function prowlOutput(result: Record<string, unknown>) {
   return textOutput(result)?.slice(0, 8400);
 }
@@ -341,7 +354,7 @@ function mergeActivity(rows: OmpActivity[], value: OmpActivity): OmpActivity[] {
   next[position] = {
     ...value, state: value.state === "running" && current.state !== "cancelled" ? current.state : value.state,
     summary: value.summary ?? current.summary, sources: value.sources ?? current.sources, error: value.error ?? current.error, denied: value.denied ?? current.denied,
-    exit: value.exit ?? current.exit,
+    exit: value.exit ?? current.exit, output: value.output ?? current.output,
     picks: value.picks ?? current.picks, page: value.page ?? current.page, resultFile: value.resultFile ?? current.resultFile, touched: value.touched ?? current.touched, gallery: value.gallery ?? current.gallery,
     provider: value.provider ?? current.provider, startedAt: current.startedAt ?? value.startedAt, endedAt: value.endedAt ?? current.endedAt,
     visual: value.visual ?? current.visual, images: value.images ?? current.images, shown: value.shown ?? current.shown,
@@ -380,6 +393,7 @@ function toolFrame(frame: Record<string, unknown>, prior: OmpActivity[] = []) {
   const activity = projection(id, name, status, result.details, frame.args, name === "ryoni_prowl" && complete ? prowlOutput(result) : undefined,
     status === "error" ? failureReason(result) : undefined);
   if (exit !== undefined && status !== "error") activity.exit = exit;
+  if (name === "bash" && ranAtAll(activity)) activity.output = commandOutput(result);
   if (frame.type === "tool_execution_start") activity.startedAt = Date.now();
   activity.visual ??= prior.find(row => row.id === id)?.visual;
   activity.images = toolImages(result.content, activity.visual, true);
@@ -461,6 +475,7 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
       const value = projection(id, name, state, row.details, undefined, name === "ryoni_prowl" ? prowlOutput(row) : undefined,
         state === "error" ? failureReason(row) : undefined);
       if (exit !== undefined && state !== "error") value.exit = exit;
+      if (name === "bash" && ranAtAll(value)) value.output = commandOutput(row);
       value.images = toolImages(row.content, value.visual);
       return { type: "result", value };
     }

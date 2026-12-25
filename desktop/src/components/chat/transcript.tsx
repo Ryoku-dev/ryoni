@@ -283,6 +283,17 @@ export function SourceList({ sources, cards, label }: { sources: readonly OmpSou
   </>;
 }
 
+/** What a command printed. While it runs the view follows the newest line, unless the reader scrolled up to read. */
+function CommandOutput({ text, live }: { text: string; live: boolean }) {
+  const box = useRef<HTMLPreElement>(null), follow = useRef(true);
+  useEffect(() => { if (box.current && follow.current) box.current.scrollTop = box.current.scrollHeight; }, [text]);
+  return <div className="omp-command-output">
+    <pre ref={box} tabIndex={0} aria-label="Command output" aria-live={live ? "off" : undefined}
+      onScroll={event => { const el = event.currentTarget; follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24; }}>{text}</pre>
+    <CopyControl value={text} label="Copy output" className="message-copy" />
+  </div>;
+}
+
 function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const context = useContext(ShownContext);
   const surface = row.name === "ryoni_browser" ? "browser" : row.visual === "computer" ? "computer" : undefined;
@@ -296,7 +307,7 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const metadata = [row.provider && row.name !== "web_search" ? providerName(row.provider) : "",
     count ? `${count} ${count === 1 ? "source" : "sources"}` : ""].filter(Boolean).join(" · ");
   const exit = commandExit(row.name, row.state, row.exit);
-  const expanded = !!(count || failureDetail(row.error) || row.children?.length || (row.summary && row.summary.length > 72));
+  const expanded = !!(count || failureDetail(row.error) || row.children?.length || row.output || (row.summary && row.summary.length > 72));
   const needsStatusText = row.state === "error" || row.state === "cancelled";
   const reason = failureReason(row.name, row.error) ?? failureDetail(row.error);
   const line = <>
@@ -319,7 +330,8 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
       <summary className="omp-activity-line">{line}</summary>
       <div className="omp-activity-detail">
         {row.summary && row.summary.length > 72 && <p className="omp-activity-expanded-summary">{row.summary}</p>}
-        {failureDetail(row.error) && <p className="omp-activity-expanded-summary">{row.error}</p>}
+        {failureDetail(row.error) && !row.output && <p className="omp-activity-expanded-summary">{row.error}</p>}
+        {row.output && <CommandOutput text={row.output} live={row.state === "running"} />}
         {!!row.sources?.length && <SourceList sources={row.sources} cards={cards} label={label} />}
         <OmpTranscriptActivity items={row.children} chatId={chatId} nested />
       </div>

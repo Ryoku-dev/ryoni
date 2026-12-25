@@ -109,6 +109,8 @@ export interface OmpActivity {
   denied?: true;
   /** Exit code a command reported. Set means it ran, so a non-zero one is not a failed tool. */
   exit?: number;
+  /** The end of what a command printed, so its step can be opened and read. */
+  output?: string;
   provider?: string;
   startedAt?: number;
   endedAt?: number;
