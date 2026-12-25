@@ -37,7 +37,7 @@ const paidWords: Partial<Record<PoolMemberStatus["state"], string>> = { "no-key"
 
 /** What a pool row says until it has a provider to use. Some free providers need no key. */
 export const poolMissing = { free: "Turn on a free provider below. Some need no key.", paid: "Turn on a paid provider below",
-  auto: "Turn on a provider below. Some free ones need no key." } as const;
+  auto: "Turn on a provider below. Some free ones need no key.", local: "Add or turn on a model in Settings › Local models." } as const;
 
 /** The line at the top of the page: Ryoni works with nothing added, or the real reason it does not. */
 export function poolReadiness(members: PoolMemberStatus[]): { ready: boolean; text: string; keyless?: boolean } {
@@ -143,9 +143,9 @@ export function ModelPool({ call, openLocal }: { call: EngineCall; openLocal?: (
       </div>
       <SettingsGroup className="pool-flow-panel"><PoolFlow key={pulse?.id} members={live} latest={pool.log[0]} fresh={!!pulse && pulse.id === pool.log[0]?.id} /></SettingsGroup>
       <SettingsGroup>
-        {(["auto", "free", "paid"] as const).map(id => {
+        {(["auto", "free", "paid", "local"] as const).map(id => {
           const item = poolModels[id];
-          const ready = item.tiers.some(tier => live.some(member => member.tier === tier));
+          const ready = id === "local" ? !!ryoni?.models.some(row => row.provider === "pool" && row.id === id) : item.tiers.some(tier => live.some(member => member.tier === tier));
           const result = tests[`pool:${id}`];
           return <div key={id} className="field settings-row" data-setting={id === "auto" ? "ryoni-auto" : undefined}>
             <span>{item.name}<small>{ready ? item.blurb : poolMissing[id]}</small></span>
@@ -429,7 +429,7 @@ function Elsewhere({ pool }: { pool: PoolStatus }) {
       <div><dt>API key</dt><dd><code>{shown ? pool.token : "ryoni-pool-••••••••"}</code>
         <Button size="sm" variant="ghost-muted" onClick={() => setShown(!shown)}>{shown ? "Hide" : "Show"}</Button>
         <Button size="icon-xs" variant="ghost-muted" aria-label="Copy API key" onClick={() => copy("key", pool.token!)}>{copied === "key" ? <CheckIcon /> : <CopyIcon />}</Button></dd></div>
-      <div><dt>Models</dt><dd><code>free</code> <code>auto</code> <code>paid</code></dd></div>
+      <div><dt>Models</dt><dd><code>free</code> <code>auto</code> <code>paid</code> <code>local</code></dd></div>
       <div><dt>Claude Code</dt><dd><Button size="sm" variant="ghost-muted" onClick={() => copy("claude", claude)}>{copied === "claude" ? <><CheckIcon /> Copied</> : <><CopyIcon /> Copy the command to start it on free models</>}</Button></dd></div>
       <div><dt>Pi</dt><dd><Button size="sm" variant="ghost-muted" onClick={() => copy("pi", pi)}>{copied === "pi" ? <><CheckIcon /> Copied</> : <><CopyIcon /> Copy for ~/.pi/agent/models.json</>}</Button></dd></div>
     </dl>

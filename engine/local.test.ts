@@ -305,7 +305,7 @@ const answer = async (id: string, reasoning?: "medium" | "high", provider = "thi
   }
   return { text, heard };
 };
-const id = `${repo}:UD-Q4_K_XL`;
+const id = `${repo}:UD-Q4_K_XL`, onThis = { provider: "this-computer", id };
 
 test("a model is found, paused halfway, resumed, checked and brings its engine", async () => {
   const hits = (await localRequest({ op: "local-search", query: "tiny" })).localHits!;
@@ -356,11 +356,11 @@ test("chats load the model themselves and hear its settings change", async () =>
   assert.deepEqual(await answer(id, "medium"), { text: "at home, thinking true", heard: [] });
   assert.equal((await status()).models[0].state, "loaded");
 
-  const mine = providerRevision("this-computer"), others = providerRevision("ember");
+  const mine = providerRevision(onThis), others = providerRevision({ provider: "ember", id: "ember" });
   const set = await status({ op: "local-model-set", id, settings: { context: 8192 } });
   assert.equal(set.models[0].fit.context, 8192);
-  assert.ok(providerRevision("this-computer") > mine, "an open chat on this model starts again with them");
-  assert.equal(providerRevision("ember"), others, "no other chat is disturbed");
+  assert.ok(providerRevision(onThis) > mine, "an open chat on this model starts again with them");
+  assert.equal(providerRevision({ provider: "ember", id: "ember" }), others, "no other chat is disturbed");
   await assert.rejects(localRequest({ op: "local-model-set", id, settings: { extra: "port = 1" } }), /Ryoni sets “port” itself/);
 
   await status({ op: "local-test", id });
@@ -381,9 +381,9 @@ test("a model that is turned off leaves memory and the menu, and nothing brings 
   await assert.rejects(localRequest({ op: "local-model", id, action: "off" }), /answering now/);
   assert.equal((await row()).off, undefined, "a refused switch changes nothing");
   used.done();
-  const mine = providerRevision("this-computer"), off = (await status({ op: "local-model", id, action: "off" })).models[0];
+  const mine = providerRevision(onThis), off = (await status({ op: "local-model", id, action: "off" })).models[0];
   assert.deepEqual([off.off, off.state, await listed(), presets().includes("[maker/")], [true, "ready", false, false], "other apps cannot load it either");
-  assert.ok(providerRevision("this-computer") > mine);
+  assert.ok(providerRevision(onThis) > mine);
   assert.deepEqual(JSON.parse(readFileSync(join(home, "harness/ryoni/local.json"), "utf8")).off, [id], "a restart keeps it off");
   await assert.rejects(answer(id), /turned off/);
   await assert.rejects(useModel(id), /Tiny 9B is turned off/);
@@ -405,6 +405,61 @@ test("a model that is turned off leaves memory and the menu, and nothing brings 
   rmSync(slow);
   await status({ op: "local-model", id, action: "on" });
   assert.equal((await answer(id)).text, "at home, thinking false");
+});
+
+test("Ryoni Local is one name for the model here, in chats and at the gateway, and never leaves this computer", async t => {
+  const { readPool, startPool, stopPool } = await import("./src/harness/ryoni/pool"), { emberStandsIn } = await import("../desktop/src/harness/harness-api"), { routeLabel } = await import("../desktop/src/harness/pool-api");
+  const url = await startPool(), ask = (body: object) => fetch(`${url}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${readPool().token}` }, body: JSON.stringify({ model: "local", messages: [{ role: "user", content: "Hello." }], ...body }) });
+  t.after(async () => { stopPool(); await status({ op: "local-set", patch: { pick: "" } }); });
+
+  const seen = await probe(), row = seen.models!.find(item => item.provider === "pool")!;
+  assert.deepEqual([row.id, row.name, row.default, seen.connections![0]], ["local", "Ryoni Local", true, "pool"], "with nothing else connected it opens new chats");
+  assert.ok(row.efforts!.length > 1, "it thinks as the model behind it does");
+  assert.equal((await status()).pick, id);
+
+  const { modelRuntime, model } = await selectedModel({ provider: "pool", id: "local" });
+  let said = "", last: { model?: string; responseModel?: string } = {};
+  for await (const event of modelRuntime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] }, { maxRetries: 0 })) {
+    if (event.type === "text_delta") said += event.delta;
+    if (event.type === "done") last = event.message;
+  }
+  assert.deepEqual([said, last.model, routeLabel(last.responseModel!)], ["at home, thinking false", "local", "This computer · Tiny 9B · free"]);
+
+  const whole = await ask({}), stream = await ask({ stream: true });
+  assert.equal((await whole.json()).choices[0].message.content, "Hello from here.");
+  assert.equal(stream.headers.get("x-ryoni-provider"), "this-computer");
+  assert.match(await stream.text(), /pool:this-computer\/Tiny 9B[\s\S]+at home/);
+  // the answers are over, so nothing holds the model
+  await status({ op: "local-model", id, action: "off" });
+
+  // off, it says so: a chat meant to stay here is not handed to a provider or a plan
+  const refused = await ask({});
+  assert.deepEqual([refused.status, /No model on this computer is turned on/.test((await refused.json()).error.message)], [503, true]);
+  await assert.rejects(selectedModel({ provider: "pool", id: "local" }), /No model on this computer is turned on/);
+  assert.deepEqual([emberStandsIn("pool", "local"), emberStandsIn("pool", "auto")], [false, true]);
+  assert.ok(!(await probe()).models?.some(item => item.id === "local"));
+
+  const before = providerRevision({ provider: "pool", id: "local" }), auto = providerRevision({ provider: "pool", id: "auto" });
+  await status({ op: "local-model", id, action: "on" });
+  await until(async () => (await status()).models.find(item => item.id === id)!.state === "loaded", "the load");
+  assert.equal((await status({ op: "local-set", patch: { pick: id } })).settings.pick, id);
+  assert.ok(providerRevision({ provider: "pool", id: "local" }) > before, "an open chat takes up the new choice");
+  assert.equal(providerRevision({ provider: "pool", id: "auto" }), auto);
+  await assert.rejects(localRequest({ op: "local-set", patch: { pick: "nobody/nothing:Q4" } }), /Choose a model on this computer/);
+});
+
+test("Ryoni Local prefers a model that answers at a good pace, and the one chosen over any other", async t => {
+  const { localPick } = await import("./src/local/local"), { save } = await import("./src/local/store");
+  t.after(() => save({ pick: undefined }));
+  const row = (id: string, size: number, more: object = {}) => ({ id, size: size * 1e9, tools: true, fit: { place: "gpu" }, ...more }) as never;
+  const rows = () => [row("small", 5), row("large", 18), row("huge", 60, { fit: { place: "split" } }), row("mute", 20, { tools: false }), row("far", 400, { cloud: true }), row("never", 90, { fit: { place: "none" } })];
+  assert.equal(localPick(rows())?.id, "large");
+  assert.equal(localPick([row("measured", 60, { fit: { place: "split" }, speed: { write: 30 } }), ...rows()])?.id, "measured", "a speed that was measured beats a guess");
+  assert.equal(localPick([rows()[2]])?.id, "huge", "a slow one is better than none");
+  save({ pick: "small" });
+  assert.equal(localPick(rows())?.id, "small");
+  save({ pick: "far" });
+  assert.equal(localPick(rows())?.id, "large", "a model on Ollama’s servers cannot be Ryoni Local");
 });
 
 test("a picture file the engine does not know costs the pictures, not the model", async t => {

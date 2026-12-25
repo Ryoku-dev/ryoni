@@ -1,9 +1,10 @@
 import { isRyoniDefault, ryoniProviders } from "./harness-api";
+import { thisComputer } from "./local-api";
 // The model pool: one model in every picker, served by Ryoni's local gateway, which tries the
 // providers below in the owner's order and moves on, unseen, when one fails or runs out.
 
 export type PoolTier = "free" | "paid";
-export type PoolModelId = "free" | "auto" | "paid";
+export type PoolModelId = "free" | "auto" | "paid" | "local";
 
 export interface PoolCatalogModel { id: string; name: string; context: number }
 export interface PoolCatalogProvider {
@@ -84,7 +85,7 @@ export function routeParts(id: string): RouteParts | undefined {
   const name = provider?.name ?? learnedNames.get(providerId) ?? ryoniProviders[providerId as keyof typeof ryoniProviders] ?? providerId;
   // pool.ts takes its free members from this catalog and nothing else: any other member is one of
   // the owner's own accounts, and only those pay per reply. Ember left the pool; old chats name it.
-  const cost = provider ? "free" : providerId === "ember" ? "your plan" : "paid key";
+  const cost = provider || providerId === thisComputer ? "free" : providerId === "ember" ? "your plan" : "paid key";
   // A one-model route, or one whose model is the provider itself (Ember), says it all with the name.
   const named = provider?.models.length === 1 ? undefined
     : provider?.models.find(item => item.id === model)?.name ?? (model === providerId ? undefined : model);
@@ -110,6 +111,8 @@ export const poolModels: Record<PoolModelId, { name: string; tiers: PoolTier[]; 
   free: { name: "Ryoni Free", tiers: ["free"], blurb: "Free providers only. Never charges you." },
   auto: { name: "Ryoni Auto", tiers: ["free", "paid"], blurb: "Free providers first. A paid one you turned on answers only when no free one can." },
   paid: { name: "Ryoni Paid", tiers: ["paid"], blurb: "Your paid keys, in your order." },
+  // no tier: it never goes to a provider, and nothing stands in for it
+  local: { name: "Ryoni Local", tiers: [], blurb: "A model on this computer. Free, private, and works offline." },
 };
 
 export interface PoolMemberStatus {

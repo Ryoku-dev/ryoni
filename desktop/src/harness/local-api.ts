@@ -252,7 +252,9 @@ export interface LocalStatus {
   engines: LocalEngine[];
   models: LocalModel[];
   jobs: LocalJob[];
-  settings: { folder: string; folders: string[]; reserve: number; idle: number; loaded: number; serve: boolean; hasToken: boolean };
+  settings: { folder: string; folders: string[]; reserve: number; idle: number; loaded: number; serve: boolean; hasToken: boolean; pick?: string };
+  /** the model Ryoni Local uses now */
+  pick?: string;
   /** the Ollama account; `url` is the page to approve this computer on, while that is awaited */
   account?: { name?: string; plan?: string; url?: string };
   /** the OpenAI-compatible address for other apps, while the engine runs */
@@ -306,7 +308,7 @@ export type LocalRequest =
   | { op: "local-model"; id: string; action: "on" | "off" | "delete" }
   | { op: "local-model-set"; id: string; settings: LocalModelSettings }
   | { op: "local-test"; id: string }
-  | { op: "local-set"; patch: Partial<{ folder: string; folders: string[]; reserve: number; idle: number; loaded: number; serve: boolean; token: string }> }
+  | { op: "local-set"; patch: Partial<{ folder: string; folders: string[]; reserve: number; idle: number; loaded: number; serve: boolean; token: string; pick: string }> }
   | { op: "local-ollama"; action: "sign-in" | "cancel" | "sign-out" }
   | { op: "local-strata" }
   | { op: "local-strata-get"; family: string; model: string };

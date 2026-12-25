@@ -13,10 +13,11 @@ import { record, string, list, type Choice, type HarnessProbe } from "../adapter
 import { OmpError } from "../omp/client";
 import { poolChain, poolConfigured, poolModelsFor, poolRevision, readPool, setDirectTester, setPaid, setupPool, startPool } from "./pool";
 import { extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
+import { poolModels } from "../../../../desktop/src/harness/pool-api";
 import { failover } from "./pool-direct";
 import type { CatalogEntry } from "../../../../desktop/src/harness/harness-api";
 import { ollamaCloud, thisComputer, type LocalModel } from "../../../../desktop/src/harness/local-api";
-import { localConfigured, localModels, localRevision, useModel, type Used } from "../../local/local";
+import { localConfigured, localModels, localPick, localRevision, useModel, type Used } from "../../local/local";
 
 export const loadSdk = (): Promise<typeof import("@earendil-works/pi-coding-agent")> => sdkModule("pi-coding-agent");
 const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => sdkModule("pi-ai");
@@ -39,8 +40,11 @@ const providerId = (id: unknown): id is string => typeof id === "string" && /^[a
 const isCustom = (id: string) => id.startsWith("custom.");
 const providerIds = (config: Providers) => Object.keys(config) as RyoniProvider[];
 let revision = 0;
+/** Ryoni Local sits in the pool's list, but a chat calls the model on this computer itself. */
+const isRyoniLocal = (choice?: Choice) => choice?.provider === "pool" && choice.id === "local";
+export const runsHere = (choice?: Choice) => choice?.provider === thisComputer || isRyoniLocal(choice);
 /** A chat on a model from Settings › Local models also reopens when those change; the others need not hear of it. */
-export const providerRevision = (provider?: string) => revision + poolRevision() + (fromLocal(provider) ? localRevision() : 0);
+export const providerRevision = (choice?: Choice) => revision + poolRevision() + (fromLocal(choice?.provider) || isRyoniLocal(choice) ? localRevision() : 0);
 
 function validate(provider: string, value: unknown) {
   if (!providerId(provider)) throw new OmpError("Choose a Ryoni provider.");
@@ -266,12 +270,14 @@ export async function runtime(config: Providers = readProviders()) {
         maxTokens: Math.min(16_384, Math.floor(custom.contextWindow / 2)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })) });
   }
   feedPool(models, config);
-  const pool = await poolModelsFor();
+  const pool = await poolModelsFor(), mine = await localModels(), own = localPick(mine);
   // one model in the picker; the gateway on loopback picks the provider behind it
-  if (pool.length) models.registerProvider("pool", { baseUrl: await startPool(), api: "openai-completions", apiKey: readPool().token,
-    models: pool.map(({ id, name, context }) => ({ id, name, input: ["text"], reasoning: false, contextWindow: context, maxTokens: 16_384,
+  if (pool.length || own) models.registerProvider("pool", { baseUrl: await startPool(), api: "openai-completions", apiKey: readPool().token,
+    models: [...pool.map(({ id, name, context }) => ({ id, name, input: ["text" as const], reasoning: false, contextWindow: context, maxTokens: 16_384,
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-      compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: "max_tokens", sendSessionAffinityHeaders: true } })) });
+      compat: { supportsStore: false, supportsDeveloperRole: false, supportsReasoningEffort: false, maxTokensField: "max_tokens" as const, sendSessionAffinityHeaders: true } })),
+    // Ryoni Local reads pictures and thinks as the model behind it does
+    ...own ? [{ ...offered(own), id: "local", name: poolModels.local.name }] : []] });
   if (config.local) {
     const { baseUrl, model, contextWindow } = config.local;
     // OpenAI-compatible clients require a nonempty key even on unauthenticated loopback servers.
@@ -280,7 +286,6 @@ export async function runtime(config: Providers = readProviders()) {
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }] });
   }
   // the address is filled in when an answer needs it: the engine starts then, not before
-  const mine = await localModels();
   for (const id of [thisComputer, ollamaCloud]) {
     const rows = mine.filter(row => !!row.cloud === (id === ollamaCloud));
     if (rows.length) models.registerProvider(id, { baseUrl: "http://127.0.0.1/v1", api: "openai-completions", apiKey: "ryoni-local", models: rows.map(offered) });
@@ -375,15 +380,16 @@ export async function probe(): Promise<HarnessProbe> {
     if (!own.length && !localConfigured() && !(await poolModelsFor()).length) return { installed: true, connections: [], models: [] };
     const [catalog, { getSupportedThinkingLevels, clampThinkingLevel }] = await Promise.all([runtime(config), loadModels()]);
     if (config.ember) await checkEmber();
-    const pooled = !!(await poolModelsFor()).length, usable = config.ember && emberUsable();
+    const pooled = !!(await poolModelsFor()).length, local = !!catalog.getModel("pool", "local"), usable = config.ember && emberUsable();
     // with no pool, Ember opens new chats before a key that bills per reply, unless the server refused it
     const opensEmber = usable || (!pooled && usable !== false);
-    const connections = [...pooled ? ["pool"] : [], ...own, ...[thisComputer, ollamaCloud].filter(id => catalog.getModels(id).length)].sort((a, b) => usable === false ? Number(a === "ember") - Number(b === "ember") : 0) as RyoniProvider[];
+    // alone, Ryoni Local opens new chats; beside a key or a plan someone chose, it waits to be picked
+    const connections = [...pooled || local && !own.length ? ["pool"] : [], ...own, ...!pooled && local && own.length ? ["pool"] : [], ...[thisComputer, ollamaCloud].filter(id => catalog.getModels(id).length)].sort((a, b) => usable === false ? Number(a === "ember") - Number(b === "ember") : 0) as RyoniProvider[];
     const models = connections.flatMap(provider => {
       const first = provider === "local" ? config.local?.model : preferred[provider];
       return newestFirst(catalog.getModels(provider)).map(model => ({
         provider, id: model.id, name: model.name, context: model.contextWindow, cost: { input: model.cost.input, output: model.cost.output },
-        default: (opensEmber && catalog.getModel("ember", "ember") ? provider === "ember" : provider === "pool" && model.id === "auto") || undefined,
+        default: (opensEmber && catalog.getModel("ember", "ember") ? provider === "ember" : provider === "pool" && model.id === (pooled || own.length ? "auto" : "local")) || undefined,
         efforts: model.reasoning ? getSupportedThinkingLevels(model) : [],
         effort: model.reasoning ? clampThinkingLevel(model, "medium") : undefined,
       })).sort((a, b) => Number(b.id === first) - Number(a.id === first));
@@ -413,12 +419,12 @@ export async function selectedModel(choice?: Choice, effort?: string, say?: (tex
   const modelRuntime = await runtime(config);
   const ember = modelRuntime.getModel("ember", "ember");
   const model = modelRuntime.getModel(choice.provider, choice.id) ?? (emberStandsIn(choice.provider, choice.id) ? ember : undefined);
-  if (!model) throw new OmpError(choice.provider === "pool" ? connect : fromLocal(choice.provider) ? "This model is turned off, or no longer on this computer. Look in Settings › Local models, or choose another one." : "Choose an available model for Ryoni.");
+  if (!model) throw new OmpError(isRyoniLocal(choice) ? "No model on this computer is turned on. Add one in Settings › Local models." : choice.provider === "pool" ? connect : fromLocal(choice.provider) ? "This model is turned off, or no longer on this computer. Look in Settings › Local models, or choose another one." : "Choose an available model for Ryoni.");
   const provider = model.provider as RyoniProvider;
   // a subscription signed in from Settings wins over a saved key
   const key = keyOf(config, provider);
   if (provider !== "local" && provider !== "ember" && provider !== "pool" && key && !signedIn().includes(provider)) await modelRuntime.setRuntimeApiKey(provider, key);
-  else if (provider === "pool") {
+  else if (provider === "pool" && !isRyoniLocal(model)) {
     // members marked direct (every subscription) are called by their own client, never the gateway
     const stream = modelRuntime.streamSimple.bind(modelRuntime);
     for (const [id, key] of Object.entries(config)) if (typeof key === "string" && key !== "account" && id !== "local" && !signedIn().includes(id) && modelRuntime.getProvider(id))
@@ -441,17 +447,20 @@ export async function selectedModel(choice?: Choice, effort?: string, say?: (tex
       return out;
     };
   }
-  else if (fromLocal(provider)) {
+  else if (fromLocal(provider) || isRyoniLocal(model)) {
+    const own = isRyoniLocal(model) ? localPick(await localModels()) : undefined;
     const stream = modelRuntime.streamSimple.bind(modelRuntime);
     const { createAssistantMessageEventStream } = await loadModels();
     modelRuntime.streamSimple = (target, context, options) => {
-      if (!fromLocal(target.provider)) return stream(target, context, options);
+      if (!fromLocal(target.provider) && !isRyoniLocal(target)) return stream(target, context, options);
       const out = createAssistantMessageEventStream();
       void (async () => {
         let used: Used | undefined;
         try {
-          used = await useModel(target.id, options?.signal, say);
-          for await (const event of stream({ ...roomy(target), id: used.model, baseUrl: used.url }, context, { ...options, apiKey: used.key })) out.push(event);
+          used = await useModel(isRyoniLocal(target) ? own!.id : target.id, options?.signal, say);
+          for await (const event of stream({ ...roomy(target), id: used.model, baseUrl: used.url }, context, { ...options, apiKey: used.key }))
+            // the chat keeps Ryoni Local, and the line under the reply names the model that answered, as for the rest of the pool
+            out.push(own && event.type === "done" ? { ...event, message: { ...event.message, model: target.id, responseModel: `pool:${thisComputer}/${own.name}` } } : event);
         } catch (error) {
           const reason = options?.signal?.aborted ? "aborted" as const : "error" as const;
           out.push({ type: "error", reason, error: { role: "assistant", content: [], api: target.api, provider: target.provider, model: target.id, stopReason: reason, timestamp: Date.now(),

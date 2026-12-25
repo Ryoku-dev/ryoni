@@ -30,7 +30,7 @@ const fixture = (start, first = {}) => `
         builds: [{ id: "cuda-13.5", name: "CUDA 13.5", about: "Made for NVIDIA cards", size: 671e6, recommended: true }, { id: "vulkan", name: "Vulkan", about: "For any graphics card, and a small download", size: 29e6 }, { id: "cpu", name: "Processor only", about: "No graphics card needed", size: 24e6 }] },
       { id: "strata", installed: !first.empty, version: first.empty ? undefined : "0.1.93", running: false },
       { id: "ollama", installed: !first.empty, version: first.empty ? undefined : "0.40.26", size: 1757318934, running: false }],
-    settings: { folder: "/home/me/.local/share/ryoni-local/models", folders: ["/data/models"], reserve: GB / 2, idle: 10, loaded: 1, serve: false, hasToken: false } };
+    settings: { folder: "/home/me/.local/share/ryoni-local/models", folders: ["/data/models"], reserve: GB / 2, idle: 10, loaded: 1, serve: false, hasToken: false }, pick: first.empty ? undefined : "unsloth/Qwen3.5-9B-GGUF:Q4_K_M" };
   const files = [["Q2_K", 3.8], ["Q3_K_M", 4.6], ["Q4_0", 5.4], ["Q4_K_M", 5.7], ["Q5_K_M", 6.6], ["Q6_K", 7.5], ["Q8_0", 9.5], ["BF16", 17.9]].map(([name, size]) => ({ path: "Qwen3.5-9B-" + name + ".gguf", size: size * 1e9 }));
   const hit = { repo: "unsloth/Qwen3.5-9B-GGUF", name: "Qwen3.5 9B", author: "unsloth", params: 8.95e9, context: 262144, downloads: 1250000, gated: false, tools: true, thinking: true, vision: true, moe: false, place: "gpu" };
   const quants = groupQuants(files).map(row => ({ ...row, fit: fit(row.size, shape, machine, { eyes: 9e8 }) })), best = recommend(quants);
@@ -58,7 +58,7 @@ const fixture = (start, first = {}) => `
     if (request.op === "local-test") local.models.find(item => item.id === request.id).test = { ok: true, text: "Hello! Your words stay on your own computer.", write: 41.9, read: 866, ms: 900 };
     if (request.op === "local-model" && request.action === "delete") local.models = local.models.filter(item => item.id !== request.id);
     if (request.op === "local-download") local.jobs = [...local.jobs, { id: (request.source ? "ollama/" : "") + request.repo + ":" + request.quant, kind: "model", engine: "llama", title: "Qwen3.5 9B " + request.quant, state: "running", received: 0, size: 5.7e9 }];
-    if (request.op === "local-set") Object.assign(local.settings, request.patch);
+    if (request.op === "local-set") Object.assign(local.settings, request.patch, request.patch.pick === "" && { pick: undefined });
     if (request.op.startsWith("local")) { window.local = { ...local, models: [...local.models], endpoint: local.settings.serve ? { url: "http://127.0.0.1:7742/v1", key: "sk-ryoni-fixture" } : undefined }; return { local: window.local }; }
     if (request.op === "harnesses") return { defaultHarness: "ryoni", harnesses: [{ id: "ryoni", installed: true, enabled: true, connections: [], models: [] }] };
     return new Promise(() => {});
@@ -93,6 +93,14 @@ test("local models load, take settings, answer a test and are deleted from their
     await shot("models-light");
     await read(() => document.documentElement.classList.add("dark"));
     await shot("models-dark");
+    const named = await text("[data-setting=local-pick]");
+    await press("Model for Ryoni Local");
+    await wait(200);
+    await shot("pick-dark");
+    const offered = await text("[role=option]");
+    await web.executeJavaScript("[...document.querySelectorAll('[role=option]')].find(el => el.innerText.includes('A3B')).click()");
+    await wait(200);
+    const chosen = await text("[data-setting=local-pick]");
     await press("Test Qwen3.5 9B");
     await wait(200);
     const answer = await text(".local-answer");
@@ -122,8 +130,12 @@ test("local models load, take settings, answer a test and are deleted from their
     await wait(200);
     await press("Delete model");
     await wait(300);
-    done({ rows, machine, jobs, first, turned, after, testable: await read(() => !document.querySelector("[aria-label='Test Qwen3.5 9B']").disabled), answer, before, refused, closed, left: await text(".local-list[aria-label='Your models'] strong"), asked: await asked(), spills: await spills() });` });
+    done({ named, offered, chosen, rows, machine, jobs, first, turned, after, testable: await read(() => !document.querySelector("[aria-label='Test Qwen3.5 9B']").disabled), answer, before, refused, closed, left: await text(".local-list[aria-label='Your models'] strong"), asked: await asked(), spills: await spills() });` });
   assert.equal(result.rows.length, 6);
+  assert.match(result.named[0], /Ryoni Local uses .*Automatic: Qwen3\.5 9B/);
+  assert.deepEqual(result.offered.map(row => row.replace(/^✓ ?/, "")), ["Automatic: Qwen3.5 9B", "Qwen3.5 9B Q4_K_M", "Qwen4 35B A3B UD-IQ4_XS", "Inkling-2-Mini SQ-10", "gemma 3 1b it Q8_0"], "nothing that is off or runs on someone else’s servers");
+  assert.match(result.chosen[0], /Qwen4 35B A3B UD-IQ4_XS/);
+  assert.deepEqual(result.asked.find(row => row.op === "local-set"), { op: "local-set", patch: { pick: "unsloth/Qwen4-35B-A3B-GGUF:UD-IQ4_XS" } });
   assert.match(result.rows[0], /Qwen3\.5 9B Q4_K_M · 5\.7 GB In memory · Runs on your graphics card · 32K conversation · 43 tokens a second/);
   assert.match(result.rows[1], /Shares with system memory, still quick/);
   assert.match(result.rows[3], /LM Studio.*cannot use tools/);

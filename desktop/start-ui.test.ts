@@ -131,6 +131,7 @@ test("picking Auto, Free or Paid closes the menu, and only a model with efforts 
   assert.equal(staysForEffort(row("anthropic", "sonnet", ["low", "high"])), true);
   assert.equal(staysForEffort(row("anthropic", "haiku", ["off"])), false, "no effort to set, so nothing to wait for");
   assert.equal(staysForEffort(row("anthropic", "plain")), false);
+  assert.equal(staysForEffort(row("pool", "local", ["low", "high"])), true, "Ryoni Local is one model, so its effort can be set");
   assert.equal(isRouter(row("pool", "auto")) && !isRouter(row("anthropic", "auto")), true);
   const picker = readFileSync("src/components/chat/model-picker.tsx", "utf8");
   assert.match(picker, /!effortAvailable && !isRouter\(model\)/u, "a router never says its effort is fixed");

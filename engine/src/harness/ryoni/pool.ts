@@ -7,6 +7,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import { poolCatalog, poolModels, type PoolAttempt, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus,
   type PoolCatalogModel, type PoolModelId, type PoolReply, type PoolRequest, type PoolStatus, type PoolTier } from "../../../../desktop/src/harness/pool-api";
+import { thisComputer } from "../../../../desktop/src/harness/local-api";
+import { useLocal } from "../../local/local";
 import { rememberSecret } from "../../secret-mask";
 import { fromOpenAI, streamToAnthropic, toOpenAI, type AnthropicRequest } from "./pool-anthropic";
 import { OmpError } from "../omp/client";
@@ -16,7 +18,7 @@ type Member = { key?: string; on: boolean; models: string[]; found?: PoolCatalog
 type Config = { token: string; order: string[]; members: Record<string, Member> };
 type Usage = { day: string; requests: number; input: number; output: number; failures: number; served: number };
 type Rest = { until: number; strikes: number; reason: string; rejected?: boolean; guess?: boolean };
-export type Route = { provider: PoolCatalogProvider; model: string; key: string };
+export type Route = { provider: PoolCatalogProvider; model: string; key: string; local?: boolean };
 
 let dir = "";
 let keyOf: (id: string) => Promise<string | undefined> = async () => undefined;
@@ -327,13 +329,15 @@ export const opencodeHeaders = (session?: string) => ({ "user-agent": "Ryoni",
   "x-opencode-session": session ? createHash("sha256").update(session).digest("hex").slice(0, 32) : randomUUID() });
 
 const firstTimeout = 60_000;
+// a model on this computer may first have to be read from disk, then read a long chat on a processor
+const localTimeout = 15 * 60_000;
 type Outcome = { ok: true; response: Response; spent?: NonNullable<PoolMemberStatus["left"]>[number]; text?: string; held?: Uint8Array[]; reader?: ReadableStreamDefaultReader<Uint8Array> } | { ok: false; status: PoolAttempt["status"]; error: string; headers?: Headers };
 
 async function attempt(route: Route, body: Record<string, unknown>, signal: AbortSignal, strict: boolean, session?: string): Promise<Outcome> {
   signal.throwIfAborted();
   const abort = new AbortController(), stop = () => abort.abort();
   signal.addEventListener("abort", stop, { once: true });
-  const timer = setTimeout(stop, firstTimeout);
+  const timer = setTimeout(stop, route.local ? localTimeout : firstTimeout);
   let kept = false;
   try {
     const response = await fetch(`${route.provider.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
@@ -372,14 +376,15 @@ async function attempt(route: Route, body: Record<string, unknown>, signal: Abor
       pending = pending.slice(end);
       const verdict = opened(text);
       if (typeof verdict === "object") return { ok: false, status: 502, error: verdict.error };
-      if (verdict === "content") { kept = true; return { ok: true, response, held, reader, spent }; }
+      // with no other provider to move on to, there is no reason to hold the thinking back
+      if (verdict === "content" || verdict && route.local) { kept = true; return { ok: true, response, held, reader, spent }; }
       if (done) return { ok: false, status: 502, error: "The provider closed the reply before it began." };
       if (verdict === "thinking") timer.refresh();
       if (bytes > 4 * 1024 * 1024) return { ok: false, status: 502, error: "The provider sent too much data without an answer." };
     }
   } catch (error) {
     if (signal.aborted) throw error;
-    return { ok: false, status: abort.signal.aborted ? "timeout" : "network", error: abort.signal.aborted ? "No reply within a minute." : String((error as Error)?.cause ?? (error as Error)?.message ?? error) };
+    return { ok: false, status: abort.signal.aborted ? "timeout" : "network", error: abort.signal.aborted ? `No reply within ${route.local ? "15 minutes" : "a minute"}.` : String((error as Error)?.cause ?? (error as Error)?.message ?? error) };
   } finally {
     clearTimeout(timer);
     // a reply that is being passed on stops with the chat; a failed one needs no listener
@@ -504,7 +509,25 @@ const remember = (session: string | undefined, route: Route) => {
   if (sticky.size > 500) sticky.delete(sticky.keys().next().value!);
 };
 
+/** Ryoni Local: one model on this computer. Nothing stands in for it, so a chat meant to stay here never leaves. */
+async function serveLocal(body: Record<string, unknown>, signal: AbortSignal): Promise<Served> {
+  const started = Date.now(), used = await useLocal(signal).catch((error: Error) => { signal.throwIfAborted(); return error.message || "The model did not load."; });
+  // it travels in a header, which holds plain letters only
+  const name = typeof used === "string" ? "" : used.name.replace(/[^ -~]/g, "");
+  const said = (status: PoolAttempt["status"], error?: string) => [{ provider: thisComputer, model: name, status, ms: Date.now() - started, error }];
+  if (typeof used === "string") return { ok: false, attempts: said(503, used), status: 503, error: used };
+  const route: Route = { provider: { id: thisComputer, name: "This computer", tier: "free", baseUrl: used.url, models: [] }, model: used.model, key: used.key, local: true };
+  const outcome = await attempt(route, body, signal, false).catch(error => { used.done(); throw error; });
+  const { reader } = outcome.ok ? outcome : {};
+  // the model stays in memory until its last word is out
+  if (!reader) used.done();
+  else void reader.closed.then(used.done, used.done);
+  return outcome.ok ? { ok: true, route: { ...route, model: name }, outcome, attempts: said(200), started }
+    : { ok: false, attempts: said(outcome.status, outcome.error), status: typeof outcome.status === "number" ? outcome.status : 502, error: outcome.error };
+}
+
 export async function serve(model: PoolModelId, body: Record<string, unknown>, signal: AbortSignal, only?: string[], session?: string): Promise<Served> {
+  if (model === "local") return serveLocal(body, signal);
   const tokens = estimateTokens(body);
   const listed = (await routesFor(poolModels[model].tiers)).filter(route => !only?.length || only.includes(route.provider.id));
   const tooled = Array.isArray(body.tools) && body.tools.length > 0, now = Date.now();

@@ -21,10 +21,10 @@ const effortLabels: Record<string, string> = {
   xhigh: "Extra high", max: "Max",
 };
 
-const poolOrder = ["auto", "free", "paid"];
+const poolOrder = ["auto", "free", "paid", "local"];
 
 /** Auto, Free and Paid choose their own model and effort, so the menu has nothing more to ask. */
-export const isRouter = (row: { provider: string; id: string }) => row.provider === "pool" && Object.hasOwn(poolModels, row.id);
+export const isRouter = (row: { provider: string; id: string }) => row.provider === "pool" && row.id !== "local" && Object.hasOwn(poolModels, row.id);
 
 /** After a pick the menu stays only to set an effort the model really offers. */
 export const staysForEffort = (row: OmpModelRow) => !isRouter(row) && !!row.thinking?.some(level => level !== "off");

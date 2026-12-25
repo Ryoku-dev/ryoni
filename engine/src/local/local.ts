@@ -60,6 +60,21 @@ export async function localModels(): Promise<LocalModel[]> {
   const now = await here(), inOllama = await ollama.ready(), most = now.ram.total + discrete(now).reduce((sum, gpu) => sum + (gpu.shared ? 0 : gpu.total), 0);
   return (await everything()).filter(row => !isOff(row.id) && (row.engine === "strata" || (row.cloud ? inOllama && !!ollamaAccount : (row.engine === "ollama" ? inOllama : !!engine || !!row.external) && row.size * 1.1 < most))).map(row => ({ ...row, settings: models[row.id] ?? {}, state: "ready" as const, speed: speeds[row.id] }));
 }
+/** The model behind Ryoni Local: the one chosen in Settings, else the largest that answers at a good pace. */
+export function localPick(rows: LocalModel[]): LocalModel | undefined {
+  // one on Ollama's own servers would break the promise that nothing leaves this computer
+  const here = rows.filter(row => !row.cloud && row.fit.place !== "none"), chosen = here.find(row => row.id === config().pick);
+  if (chosen) return chosen;
+  // spread over slower memory, a first answer can take minutes: such a model counts only when no other does
+  const quick = (row: LocalModel) => row.speed ? row.speed.write >= 12 : row.fit.place === "gpu", score = (row: LocalModel) => Number(row.tools) * 2 + Number(quick(row));
+  return here.sort((a, b) => score(b) - score(a) || b.size - a.size)[0];
+}
+/** Ryoni Local for a program that asks the gateway. */
+export async function useLocal(signal: AbortSignal) {
+  const model = localPick(await localModels());
+  if (!model) throw new OmpError("No model on this computer is turned on. Add one in Settings › Local models.");
+  return { ...await useModel(model.id, signal), name: model.name };
+}
 /** Whether there is anything to offer, without looking at the disk. */
 export const localConfigured = () => !!config().llama || !!config().strata?.length || !!config().ollamaModels?.length || !!config().found;
 export const localKey = () => config().key;
@@ -351,7 +366,8 @@ async function status(fresh = false): Promise<LocalStatus> {
       const state = loading?.id === row.id ? "loading" as const : row.engine !== "llama" ? inMemory ? "loaded" as const : "unloaded" as const : states.get(row.id) ?? "unloaded";
       return { ...row, off: isOff(row.id) || undefined, settings: models[row.id] ?? {}, speed: speeds[row.id], test: tests.get(row.id), problem, state: state === "unloaded" || state === "failed" ? problem ? "failed" as const : "ready" as const : state };
     }),
-    settings: { folder: modelsFolder(), folders, reserve, idle, loaded, serve, hasToken: !!token },
+    settings: { folder: modelsFolder(), folders, reserve, idle, loaded, serve, hasToken: !!token, pick: config().pick },
+    pick: localPick(await localModels())?.id,
     account: other.installed ? ollama.account() : undefined,
     endpoint: llama.running() ? { url: `${llama.running()}/v1`, key } : serving ? { url: `${serving.url}/v1`, key } : ownOllama ? { url: `${ownOllama}/v1`, key: ollama.key } : undefined,
   };
@@ -389,12 +405,16 @@ async function set(patch: Extract<LocalRequest, { op: "local-set" }>["patch"]) {
     if (token) rememberSecret(token);
     next.token = token || undefined;
   }
+  if (patch.pick !== undefined) {
+    if (patch.pick && !(await everything()).some(row => row.id === patch.pick && !row.cloud)) throw new OmpError("Choose a model on this computer.");
+    next.pick = patch.pick || undefined;
+  }
   // these are given to the server when it starts
   const restart = next.idle !== undefined && next.idle !== config().idle || next.loaded !== undefined && next.loaded !== config().loaded;
   if (restart && busy.size) throw new OmpError("A local model is answering. Change this once it has finished.");
   const forOllama = !!ollama.running() && (restart || next.reserve !== undefined && next.reserve !== config().reserve);
   if (forOllama && busy.size) throw new OmpError("A local model is answering. Change this once it has finished.");
-  save(next, next.reserve !== undefined || next.folder !== undefined || next.folders !== undefined);
+  save(next, patch.pick !== undefined || next.reserve !== undefined || next.folder !== undefined || next.folders !== undefined);
   forget();
   machine = undefined;
   if (restart) await llama.stop();

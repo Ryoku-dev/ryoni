@@ -253,7 +253,7 @@ export function LocalModels({ call, view, onView }: { call: EngineCall; view?: L
     return () => clearInterval(timer);
   }, [ask, quick]);
   // a model that came or went belongs in every open model menu
-  const names = local && `${local.engines.map(engine => engine.installed)}${local.account?.name}${local.models.map(row => `${row.id}${row.fit.context}${!!row.off}`)}`;
+  const names = local && `${local.engines.map(engine => engine.installed)}${local.account?.name}${local.models.map(row => `${row.id}${row.fit.context}${!!row.off}`)}${local.pick}`;
   useEffect(() => {
     if (names === undefined) return;
     if (offered.current !== undefined && offered.current !== names) void request({ op: "harnesses" });
@@ -263,7 +263,7 @@ export function LocalModels({ call, view, onView }: { call: EngineCall; view?: L
   if (!local) return problem ? <p className="local-problem" role="alert">{problem}</p> : <SettingsSkeleton />;
   // decided once: the first download must not turn the page away from the list it was started in
   opening.current ??= local.models.length || local.jobs.length ? "models" : "find";
-  const shown = view ?? opening.current, edited = local.models.find(row => row.id === editing);
+  const shown = view ?? opening.current, edited = local.models.find(row => row.id === editing), picked = local.models.find(row => row.id === local.pick);
   const connect: Parameters<typeof RyoniConnections>[0]["change"] = async action => { setConnecting(true); const ok = await request(action).catch(() => false); setConnecting(false); return ok; };
   const server = ryoni && <section aria-label="A server you run" data-setting="local-server"><div className="settings-section-heading"><h2>A server you already run</h2><p>LM Studio, vLLM or any other OpenAI-compatible server on this computer. Ryoni finds a running Ollama by itself.</p></div>
     <SettingsGroup className="local-server"><RyoniConnections entry={{ id: "local", name: "Local server", key: false, models: 0, source: "ryoni", connected: !!ryoni.connections?.includes("local") }} row={ryoni} busy={connecting} call={call} change={connect} refresh={() => void request({ op: "harnesses" })} /></SettingsGroup></section>;
@@ -282,6 +282,10 @@ export function LocalModels({ call, view, onView }: { call: EngineCall; view?: L
         {local.models.length ? <>
           <p className="local-note">Models that are on show in every chat’s model menu and load when a chat uses them. Turn one off to free its memory and keep it out of chats.</p>
           {local.engines.filter(engine => !engine.installed && local.models.some(row => row.engine === engine.id)).map(({ id }) => <p className="local-note" key={id}>Some of these need the {engineNames[id]} engine. <button type="button" className="local-link" onClick={() => onView("engine")}>Install it</button></p>)}
+          <SettingsGroup><div className="field settings-row" data-setting="local-pick"><span>Ryoni Local uses<small>Ryoni Local is one name in the model menu for the model you choose here. It always runs on this computer.</small></span>
+            <ChoiceSelect aria-label="Model for Ryoni Local" value={local.settings.pick ?? ""} onValueChange={pick => void ask({ op: "local-set", patch: { pick } })}>
+              <option value="">{picked && !local.settings.pick ? `Automatic: ${picked.name}` : "Automatic"}</option>
+              {local.models.filter(row => !row.cloud && (!row.off || row.id === local.settings.pick)).map(row => <option key={row.id} value={row.id}>{[row.name, row.engine !== "ollama" && row.quant].filter(Boolean).join(" ")}</option>)}</ChoiceSelect></div></SettingsGroup>
           <ul className="local-list" aria-label="Your models">{local.models.map(row => <ModelRow key={row.id} row={row} machine={local.machine} ask={ask} signedIn={!!local.account?.name} edit={() => setEditing(row.id)} remove={() => setDeleting(row)} />)}</ul>
         </> : <p className="local-note">No models here yet. <button type="button" className="local-link" onClick={() => onView("find")}>Find one that fits this computer</button></p>}
       </TabsContent>

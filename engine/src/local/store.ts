@@ -48,6 +48,8 @@ export interface LocalConfig {
   blind?: Record<string, string>;
   /** models turned off */
   off?: string[];
+  /** the model chosen for Ryoni Local; without one Ryoni picks */
+  pick?: string;
   models: Record<string, LocalModelSettings>;
   /** the conversation length Ryoni picked for each model left on automatic */
   plans?: Record<string, { key: string; context: number; kv: KvType }>;

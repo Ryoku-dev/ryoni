@@ -14,7 +14,7 @@ import { sessionEvents } from "../pi/events";
 import { approvalBlock } from "../../denial";
 import { rewriteShell, rtkEnabled } from "./tooling";
 import { asksToKeepGoing, createPace, repeatKey, repeatsOnce } from "./pace";
-import { agentDir, loadSdk, probe, providerRevision, selectedModel } from "./providers";
+import { agentDir, loadSdk, probe, providerRevision, runsHere, selectedModel } from "./providers";
 import { limitToolText, projectFiles, projectNotes, sessionSettings, setupContext, shorten } from "./context";
 import { builtInSkills, isLearnedFolder, learnedList, skillUsed } from "../../learning/skills";
 import { asksToBuild, buildNudge, chatFileRules, codingRules, imageResearch, instructions, loadTool, planBlock, planNote, recallRule, skillTool, today } from "./prompt";
@@ -76,7 +76,7 @@ const proseOnly = (replies: AssistantMessage[]) => {
 async function start(options: HarnessStart, events: HarnessEvents): Promise<HarnessRun> {
   const { cwd, tools: { owner } } = options;
   if (harnessOff("ryoni")) throw new OmpError("Ryoni is turned off in Settings › Other agents.");
-  const revision = providerRevision(options.model?.provider);
+  const revision = providerRevision(options.model);
   const { modelRuntime, model, thinkingLevel } = await selectedModel(options.model, options.effort, text => events.status(text));
   const sdk = await loadSdk();
   const full = options.builtins === "all";
@@ -85,7 +85,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   const general = kind === "chat" && full && !options.ephemeral;
   // A form-filling browser needs the approval path, so only a chat with the full tools gets one.
   const obscura = full ? obscuraBinary() : undefined;
-  const small = model.contextWindow <= 32768;
+  const here = runsHere(model), small = model.contextWindow <= 32768;
   // Chat keeps only what it learned itself; the installed skills are for code.
   // The first folder with a name wins, so a learned skill can never stand in for the owner's or a built-in one.
   const skills = sdk.loadSkills({ cwd, agentDir, includeDefaults: false, skillPaths: full
@@ -102,7 +102,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   // A pool route reports a wide window, but the free tiers behind it cut a request off on size, so
   // they defer the optional workspace tools like a small model does. Bot answers and desktop actions
   // stay pinned: the owner asks those in chat, and companion work runs on ryoni_ryoku.
-  const pooled = model.provider === "pool";
+  const pooled = model.provider === "pool" && !here;
   const pinned = general ? ["ryoni_goal", "ryoni_secret", "ryoni_ask_owner", "ryoni_memory", "ryoni_recall", "ryoni_ryoku"]
     : tiny ? ["ryoni_goal", "ryoni_prowl", "ryoni_secret", "ryoni_ask_owner"]
     : ["ryoni_goal", "ryoni_prowl", "ryoni_secret", "ryoni_workspace", "ryoni_tasks", ...(pooled ? ["ryoni_bots", "ryoni_ryoku"] : [])];
@@ -328,7 +328,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     events.toolEnd(id, { content: result.content.map(part => part.type === "text" ? { ...part, text: maskSecrets(part.text) } : part) as ToolContent[],
       details: record(parseMasked(JSON.stringify(details))), isError: false });
   }
-  const stale = () => revision !== providerRevision(options.model?.provider) || harnessOff("ryoni");
+  const stale = () => revision !== providerRevision(options.model) || harnessOff("ryoni");
   async function turn(message: string, images: ChatImageBlock[], ownerText: string) {
     if (stale()) throw new OmpError("Ryoni’s providers changed. Check the selected model and try again.");
     if (images.length && !model.input.includes("image")) throw new OmpError("Choose a model with image support for this attachment.");
@@ -369,7 +369,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     if (!full || options.persona || options.ephemeral || !asksToBuild(ownerText)) return;
     const replies = session.messages.slice(before).filter(row => row.role === "assistant") as AssistantMessage[];
     if (!proseOnly(replies)) return;
-    if (model.provider === "pool") poolAvoid(session.sessionId, replies.at(-1)?.responseModel ?? "", true);
+    if (pooled) poolAvoid(session.sessionId, replies.at(-1)?.responseModel ?? "", true);
     try {
       await session.sendCustomMessage({ customType: "ryoni-build", content: buildNudge, display: false }, { triggerTurn: true });
     } catch (error) {
