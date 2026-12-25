@@ -1192,7 +1192,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       composerForm.current?.requestSubmit();
     })) return;
     if (!hasMessage) return;
-    if (queueAction && canQueue) { await queue(queueAction); return; }
+    if (queueAction && canQueue) { dropHeldSend(); await queue(queueAction); return; }
     if (intent && draft.trim()) {
       follow.current = true;
       const success = await setGoal("create", draft.trim());
@@ -1327,6 +1327,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   async function stopCurrentTurn(clearGoal = false) {
     if (stopLock.current || queueLock.current) return;
     stopLock.current = true;
+    dropHeldSend();
     setStopping(true);
     setError("");
     try {
@@ -1391,6 +1392,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     }
     setError("Could not switch to that model. Check that you are signed in.");
     return false;
+  }
+
+  // Stop, or the same words sent another way, takes the held message back. A held model stays.
+  function dropHeldSend() {
+    setAfterReply(held => held?.model ? { chat: held.chat, model: held.model } : undefined);
   }
 
   // The reply ended: what waited for it goes now, the model first so the message is answered by it.

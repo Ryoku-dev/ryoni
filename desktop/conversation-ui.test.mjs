@@ -1786,6 +1786,28 @@ async function check(capture) {
     await read(() => { window.busyTurn = false; });
     await until(() => window.actions.some(a => a.op === "omp-chat-model"));
     await until(() => !document.querySelector(".omp-after-reply"));
+
+    // A message with a picture cannot go mid-reply. It is held, and Stop takes it back instead of sending it.
+    await read(() => { window.busyTurn = true; });
+    await find(".omp-queue-send");
+    await read(() => {
+      const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), c => c.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([png], "shot.png", { type: "image/png" }));
+      const editor = document.querySelector(".ProseMirror");
+      editor.focus();
+      editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await find(".ProseMirror .composer-inline-image");
+    await until(() => /After reply/.test(document.querySelector(".omp-queue-send button").textContent) && !document.querySelector(".omp-queue-send button").disabled);
+    await click(".omp-queue-send button");
+    await until(() => /^Sends this message when this reply ends\./.test(document.querySelector(".omp-after-reply")?.textContent ?? ""));
+    await click('[aria-label^="Stop "]');
+    await until(() => !document.querySelector(".omp-after-reply"));
+    await read(() => { window.busyTurn = false; });
+    await wait(900);
+    assert.ok(await read(() => !window.actions.some(a => a.op === "omp-send")), "a stopped reply does not send the held message");
+    assert.ok(await read(() => !!document.querySelector(".ProseMirror .composer-inline-image")), "the held message stays in the composer");
   }
 
   async function pickAndSearch() {
