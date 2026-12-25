@@ -23,7 +23,7 @@ const emptyLimit: Record<string, number> = { "Recent chats": 6, Bots: 5, "Bot co
 const openThread = (detail: object) => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail }));
 /** The words with a little of what stands around them, on one line. */
 export function excerpt(text: string, at: number, length: number) {
-  const from = Math.max(0, at - 48);
+  const from = Math.max(0, at - 18);
   return (from ? "…" : "") + text.slice(from, at + length + 110).replace(/\s+/g, " ").trim();
 }
 

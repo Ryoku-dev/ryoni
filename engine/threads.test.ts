@@ -354,7 +354,7 @@ test("searching saved chats finds what was said, not what a tool printed, and st
   const found = await searchOmpMessages("Falcon", 8000, all);
   assert.deepEqual(found.hits.map(hit => hit.chatId), ["answered-later", "asked"], "newest first, and a tool's output is not a message");
   assert.equal(found.partial, undefined);
-  assert.equal(found.hits[1].text, "How do I rotate the Falcon key?");
+  assert.equal(found.hits[1].text, "…w do I rotate the Falcon key?", "the line starts just before the words, so a narrow row still shows them");
   const prompt = (await readOmpMessages(answered.path)).find(message => message.role === "user")?.promptId;
   assert.ok(prompt);
   assert.equal(found.hits[0].prompt, prompt, "an answer opens at the message that asked for it");

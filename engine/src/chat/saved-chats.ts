@@ -324,7 +324,7 @@ async function firstMention(entry: Entry, asked: string, needle: RegExp, deadlin
       if (row.value.role === "user") prompt = row.value.promptId;
       const at = row.value.text.toLowerCase().indexOf(asked);
       if (at < 0) continue;
-      const from = Math.max(0, at - 48);
+      const from = Math.max(0, at - 18);
       return { chatId: entry.id, title: entry.title, cwd: entry.cwd, ...(entry.local ? { local: true } : {}), ...(prompt ? { prompt } : {}),
         text: (from ? "…" : "") + row.value.text.slice(from, at + asked.length + 110).replace(/\s+/g, " ").trim() };
     }
