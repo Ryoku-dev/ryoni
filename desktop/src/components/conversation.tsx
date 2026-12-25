@@ -62,6 +62,7 @@ import { BotItemStatusIcon } from "../ui/bot-item-icon";
 import { Button } from "../ui/button";
 import { InputGroup, InputGroupAddon } from "../ui/input-group";
 import "./bot-conversation.css";
+import "./chat/composer-queue.css";
 
 const TerminalPanel = lazy(() => import("./terminal-panel"));
 const transcriptDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -286,6 +287,16 @@ export function Conversation(props: Props) {
   const goalCommand = /^\/goal(?:\s+([\s\S]+))?$/i.exec(draft.value.trim());
   const canQueue = !goalCommand && !tooLong && !!thread && busy && !!draft.value.trim() && !imageDraft.images.length && !thread.files.length && !mentions.selected.length;
   const queue = (action: "add" | "remove" | "send", fields: { id?: string; text?: string } = {}) => thread && call({ op: "bot-queue", botId: bot.id, threadId: thread.id, action, ...fields });
+  // A message with files, pictures or mentions cannot be queued. It waits in the composer and goes when the
+  // reply ends. ponytail: kept by this window, so closing it drops the wait and keeps the draft.
+  const [held, setHeld] = useState<string>();
+  const holdable = busy && !canQueue && !goalCommand && !tooLong && !!thread && hasDraft && !imageDraft.busy && !props.sending;
+  const releaseHeld = useEffectEvent(() => {
+    const from = held;
+    setHeld(undefined);
+    if (from === threadId) composerForm.current?.requestSubmit();
+  });
+  useEffect(() => { if (held && (held !== threadId || !busy)) releaseHeld(); }, [held, threadId, busy]);
 
   async function changeAccess(permission: ChatAccessChoice) {
     if (!thread || changingAccess) return;
@@ -352,6 +363,7 @@ export function Conversation(props: Props) {
       if (await queue("add", { text })) draft.clear(text);
       return;
     }
+    if (holdable) { setHeld(thread.id); return; }
     if (!sendReady || voice.current?.finalize(() => composerForm.current?.requestSubmit()) || !hasDraft) return;
     followBottom.current = true;
     const outgoing = imageDraft.images;
@@ -563,6 +575,8 @@ export function Conversation(props: Props) {
               {!busy && !index && <Button type="button" size="xs" variant="ghost-muted" disabled={needsModel} onClick={() => void queue("send")}>Send now</Button>}
               <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Remove queued message" title="Remove" onClick={() => void queue("remove", { id: item.id })}><X /></Button>
             </li>)}</ul>}
+            {held === threadId && <p className="omp-after-reply" role="status"><span>Sends this message when this reply ends.</span>
+              <Button size="xs" type="button" variant="ghost-muted" onClick={() => setHeld(undefined)}>Cancel</Button></p>}
             {mentions.popup}
             {comfort.stashed}
             <DraftWarning text={draft.value} />
@@ -602,7 +616,7 @@ export function Conversation(props: Props) {
                   props.onModel({ harness: model.harness, provider: model.provider, id: model.id, thinkingLevel });
                   return true;
                 } }} ryoniProviders={props.providers} open={modelOpen} setOpen={setModelOpen}
-                modelLocked={busy || props.sending} useDefault={bot.provider === "auto" ? undefined : () => props.onModel()} />
+                modelLocked={props.sending} afterReply={busy} useDefault={bot.provider === "auto" ? undefined : () => props.onModel()} />
               <ChatAccessMenu value={thread?.permission} inherited={botAccess(bot)} manager={bot.id === controllerBotId}
                 disabled={!thread || busy || props.sending || changingAccess} configure={() => props.configureWorker(bot)}
                 privacy={props.privacy}
@@ -613,15 +627,15 @@ export function Conversation(props: Props) {
                   onClick={() => setSpoken(true)}><HeadphonesIcon /></Button>}
               <VoiceComposerControl key={threadId ?? bot.id} ref={voice} composer={composer} disabled={!thread || props.sending}
                 onActiveChange={setDictating} openSettings={props.voiceSettings} />
-              {canQueue && <Button type="submit" size="icon-sm" variant="secondary" aria-label="Queue message" title="Send after this reply"><QueueIcon /></Button>}
+              {(canQueue || holdable) && <Button type="submit" size="icon-sm" variant="secondary" aria-label="Queue message" title="Send after this reply"><QueueIcon /></Button>}
               {busy && thread ? <Button type="button" size="icon-sm" aria-label="Stop response" title="Stop response"
-                onClick={() => void props.call({ op: "bot-cancel", threadId: thread.id })}><SquareIcon weight="fill" /></Button>
+                onClick={() => { setHeld(undefined); void props.call({ op: "bot-cancel", threadId: thread.id }); }}><SquareIcon weight="fill" /></Button>
                 : <Button type="submit" size="icon-sm" aria-label={goalCommand ? "Start goal" : "Send"} title={goalCommand ? "Start goal" : props.sending ? "Sending…" : "Send"} disabled={!sendReady || (!hasDraft && !dictating)}>
                   {props.sending ? <CircleNotchIcon className="animate-spin motion-reduce:animate-none" /> : <ArrowUp />}</Button>}
             </InputGroupAddon>
           </InputGroup>
           <div className="composer-context">
-            <span>{goalCommand ? "Start a monitored goal in this chat" : busy && hasDraft && !tooLong && !canQueue ? "Attachments can be sent when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
+            <span>{goalCommand ? "Start a monitored goal in this chat" : holdable && held !== threadId ? "Enter sends this with its attachments when the reply finishes." : mentions.selected.some(ref => ref.kind === "file") ? "Referenced text is included with this message" : ""}</span>
           </div>
         </form>
       </div>

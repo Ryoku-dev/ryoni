@@ -273,7 +273,7 @@ const fixture = String.raw`
     if (request.op === "omp-chat-draft") window.state = { ...window.state, ompDrafts: { [request.chatId]: request.text } };
     if (request.op === "draft") window.state = { ...window.state, threads: window.state.threads.map(thread =>
       thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
-    const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
+    const result = { revision: window.actions.length, workspace: window.state, active: window.botBusy ? window.state.threads.map(thread => thread.id) : [], conversationApprovals: requests,
       ompChats: shown(), ompChat: { ...chat, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length || !!window.busyTurn, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (window.failed) result.ompChat.error = window.failed;
@@ -1810,6 +1810,55 @@ async function check(capture) {
     assert.ok(await read(() => !!document.querySelector(".ProseMirror .composer-inline-image")), "the held message stays in the composer");
   }
 
+  // A bot cannot be steered: what is sent while it answers waits for the next turn. A message with a picture
+  // cannot be queued, so it is held in the composer and sent when the reply ends, and Stop takes it back.
+  async function botWhileBusy() {
+    win.setContentSize(1380, 930);
+    await load("speech");
+    await find(".composer .ProseMirror");
+    // The window learns which bots are answering from the next engine reply, and a typed letter asks for one.
+    const turn = async busy => {
+      await read(busy => {
+        window.botBusy = busy;
+        document.querySelector(".composer .ProseMirror").focus();
+        document.execCommand("insertText", false, "a");
+      }, busy);
+      await find(busy ? '[aria-label="Stop response"]' : '.composer [aria-label="Send"]');
+    };
+    await turn(true);
+    // The model for the next reply can be picked while this one runs.
+    await click('.composer .omp-model-trigger');
+    await find(".omp-popup-option");
+    assert.match(await read(() => document.querySelector(".omp-popup").textContent), /takes over when this reply ends/);
+    assert.ok(await read(() => ![...document.querySelectorAll(".omp-popup-option")].some(option => option.disabled)), "the bot's model is not locked while it answers");
+    await key("Escape");
+    await read(() => {
+      const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), c => c.charCodeAt(0));
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File([png], "shot.png", { type: "image/png" }));
+      const editor = document.querySelector(".composer .ProseMirror");
+      editor.focus();
+      editor.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    });
+    await find(".composer .composer-inline-image");
+    await click('.composer [aria-label="Queue message"]');
+    await until(() => /^Sends this message when this reply ends\./.test(document.querySelector(".composer .omp-after-reply")?.textContent ?? ""));
+    await picture("bot-held");
+    await click('[aria-label="Stop response"]');
+    await until(() => !document.querySelector(".composer .omp-after-reply"));
+    await turn(false);
+    await wait(900);
+    assert.ok(await read(() => !window.actions.some(a => a.op === "send")), "a stopped reply does not send the held message");
+    assert.ok(await read(() => !!document.querySelector(".composer .composer-inline-image")), "the held message stays in the composer");
+
+    await turn(true);
+    await click('.composer [aria-label="Queue message"]');
+    await find(".composer .omp-after-reply");
+    await read(() => { window.botBusy = false; document.querySelector(".composer .ProseMirror").focus(); document.execCommand("insertText", false, "a"); });
+    await until(() => window.actions.some(a => a.op === "send" && a.images?.length === 1));
+    await until(() => !document.querySelector(".composer .omp-after-reply"));
+  }
+
   async function pickAndSearch() {
     win.setContentSize(1380, 930);
     await load("delete,ryoku-dark");
@@ -2987,6 +3036,7 @@ async function check(capture) {
 
   if (want("table")) await tableHeaders();
   if (want("steer")) await sendWhileBusy();
+  if (want("botbusy")) await botWhileBusy();
   if (want("pick")) await pickAndSearch();
   if (want("paste")) await pasteChip();
   if (want("rich")) await richAnswer();
