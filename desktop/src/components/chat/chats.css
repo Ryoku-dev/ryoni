@@ -104,6 +104,12 @@
   .omp-popup { animation: none; }
   .omp-popup-option { transition: none; }
 }
+.turn-undo { align-self: flex-start; color: var(--muted); }
+.turn-undo-form ul { justify-self: stretch; display: grid; gap: 3px; max-height: 40vh; overflow: auto; margin: 0; padding: 0; list-style: none; }
+.turn-undo-form li { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.turn-undo-form li small { flex: none; width: 74px; color: var(--muted); }
+.turn-undo-form li code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.turn-undo-actions { display: flex; gap: 8px; }
 .omp-clear { display: grid; justify-items: end; gap: 12px; font-size: 13px; }
 .omp-clear p { justify-self: start; color: var(--muted); }
 .omp-transcript-viewport { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }

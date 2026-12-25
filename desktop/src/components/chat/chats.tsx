@@ -17,7 +17,7 @@ import {
   FolderPlusIcon as FolderPlus,
   GitForkIcon as GitFork, PaperclipIcon as Paperclip, GitDiffIcon, ListChecksIcon, TerminalWindowIcon,
   NotePencilIcon as SquarePen, SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight, SquareIcon as Square,
-  CrosshairIcon as Target, XIcon as X,
+  CrosshairIcon as Target, XIcon as X, ArrowCounterClockwiseIcon,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -44,6 +44,7 @@ import { Tooltip } from "../../ui/tooltip";
 import { ompTimeline, OmpActivityGroup, OmpLiveResponse, OmpAnswerBody, OmpSavedResponse, WorkedFor, OutsideFold, StoppedTurn } from "./transcript";
 import { folderReplies, foldTurns, retryTurn } from "../../lib/turn-fold";
 import { cardChanges, changesBy } from "../../lib/turn-changes";
+import type { TurnChanges } from "../../workspace-tools-api";
 import { AnswerSelection, FindInChat, withQuote } from "../chat-reading";
 import { DraftWarning, useComposerComfort } from "../composer-comfort";
 import { useRecentChat } from "../recent-chats";
@@ -298,6 +299,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const comfort = useComposerComfort({ identity: `omp-${identity}`, value: draft, change: updateDraft, messages: detail?.messages, input, call, enabled: !intent && !starting && !forgeView });
   useRecentChat("omp", current?.id, current && displayOmpTitle(current.title), current && (current.local ? "No project" : current.cwd.split("/").at(-1)));
   const [sideSeed, setSideSeed] = useState<{ chat: string; text: string }>();
+  // What changed in the project folder since the last message went out, for Undo changes. `ask` opens the confirmation.
+  const [turnUndo, setTurnUndo] = useState<{ chat: string; changes: TurnChanges; ask?: boolean }>();
   const auxiliaryComposer = !!intent;
   const questions = detail?.questions ?? [];
   const inlineCommand = /^\s*\/(?:btw|goal)(?:\s|$)/i.test(draft);
@@ -1447,6 +1450,18 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const changes = tracked?.count ? tracked : undefined;
   // The card after a turn that wrote files and the header both count every file this chat wrote.
   // The rest of the project's diff is the owner's and stays out of both.
+  // Read again when the chat changes and when a turn ends: that is when the folder may differ from the saved state.
+  useEffect(() => { if (selected && !busy) void readTurnUndo(); }, [selected, busy]);
+  async function readTurnUndo(ask = false) {
+    const chat = selected;
+    const reply = chat ? await call({ op: "workspace-turn-changes", chatId: chat }) : undefined;
+    if (reply?.turnChanges) setTurnUndo({ chat, changes: reply.turnChanges, ask: ask && (!!reply.turnChanges.redo || !!reply.turnChanges.files.length) });
+  }
+  async function applyTurnUndo(redo: boolean) {
+    const chat = selected;
+    const reply = await call({ op: "workspace-turn-undo", chatId: chat, redo });
+    if (reply?.turnChanges) setTurnUndo({ chat, changes: reply.turnChanges });
+  }
   const turnChanges = changes && workspaceStatus ? cardChanges(changes, messages, workspaceStatus.cwd) : undefined;
   const chatChanges = changes && workspaceStatus ? changesBy(changes, messages, workspaceStatus.cwd, "all") : undefined;
   // An opened but empty chat offers a way in instead of a blank page.
@@ -1630,6 +1645,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 <LiveTurnStatus key="opening" output={{ busy: true, status: "Sending message" }} /></div>}
               {!historyRows && !busy && !!turnChanges && <button type="button" className="changes-card" onClick={() => panel.show("diff")}>
                 <GitDiffIcon size={15} /><strong>{turnChanges.count} {turnChanges.count === 1 ? "file" : "files"} changed</strong><DiffNumbers {...turnChanges} /><span>View diff</span></button>}
+              {!historyRows && !busy && turnUndo?.chat === selected && (turnUndo.changes.redo || !!turnUndo.changes.files.length) &&
+                <Button size="sm" variant="ghost-muted" className="turn-undo" onClick={() => void readTurnUndo(true)}>
+                  <ArrowCounterClockwiseIcon />{turnUndo.changes.redo ? "Redo changes" : "Undo changes"}</Button>}
               {!welcome && !opening && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && <div className="empty-chat">
                 {detail?.error ? <h2>Connection unavailable</h2> : <>
                   <h2>What should this chat do?</h2>
@@ -1824,6 +1842,19 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
         ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"], ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"],
         ["Show session commands", "/"], ...composerShortcuts,
         ["Settle the focused chat in the list", "E"], ["Delete or remove the focused chat in the list", "Delete Backspace"]]} />}
+    </Overlay>}
+    {turnUndo?.ask && turnUndo.chat === selected && <Overlay open close={() => setTurnUndo({ ...turnUndo, ask: false })}
+      title={turnUndo.changes.redo ? "Bring the changes back" : "Undo this turn’s file changes"}>
+      <div className="omp-clear turn-undo-form">
+        <p>{turnUndo.changes.redo ? "The files go back to how they were before you chose Undo changes."
+          : "The files go back to how they were when you sent your last message. That includes anything else that changed in them since. Redo changes brings it all back."}</p>
+        <ul>{turnUndo.changes.files.slice(0, 60).map(file => <li key={file.path}>
+          <small>{file.status === "added" ? "Remove" : file.status === "deleted" ? "Bring back" : "Put back"}</small><code>{file.path}</code></li>)}</ul>
+        {turnUndo.changes.files.length + (turnUndo.changes.more ?? 0) > 60 && <p>And {(turnUndo.changes.files.length + (turnUndo.changes.more ?? 0) - 60).toLocaleString()} more files.</p>}
+        <div className="turn-undo-actions"><Button size="sm" variant="ghost-muted" onClick={() => setTurnUndo({ ...turnUndo, ask: false })}>Cancel</Button>
+          <Button size="sm" variant={turnUndo.changes.redo ? "default" : "destructive-outline"} onClick={() => void applyTurnUndo(!!turnUndo.changes.redo)}>
+            {turnUndo.changes.redo ? "Redo changes" : "Undo changes"}</Button></div>
+      </div>
     </Overlay>}
     {!!deleting?.length && <DeleteChats chats={deleting} busy={removing} close={() => { if (!removing) setDeleting(undefined); }}
       returnFocus={() => removalFocus.current?.removed ? removalFocus.current.next?.() ?? chatFocus() : undefined} confirm={() => void confirmRemove()} />}

@@ -24,6 +24,14 @@ export interface WorkspaceDiff {
   unpushed?: number;
 }
 
+/** What changed in the project folder since the chat's last message went out. `added` files were made since then. */
+export interface TurnChanges {
+  files: { path: string; status: "added" | "deleted" | "modified" }[];
+  more?: number;
+  /** An undo was done and can be taken back: the files are what redo would change. */
+  redo?: boolean;
+}
+
 export interface WorkspaceFileList { files: string[]; more?: boolean }
 
 export interface WorkspaceFile {
@@ -40,6 +48,8 @@ export type WorkspaceToolsRequest =
   | { op: "workspace-diff"; cwd: string; scope: WorkspaceDiffScope }
   | { op: "workspace-commit"; cwd: string; message: string; paths: string[] }
   | { op: "workspace-push"; cwd: string }
+  | { op: "workspace-turn-changes"; chatId: string }
+  | { op: "workspace-turn-undo"; chatId: string; redo?: boolean }
   | { op: "workspace-files"; cwd: string }
   | { op: "workspace-file"; cwd: string; path: string }
   | { op: "terminal-open"; cwd: string; cols: number; rows: number }
@@ -52,6 +62,7 @@ export interface WorkspaceToolsReply {
   /** The new commit as "abc1234 Subject", or where a push went. */
   workspaceCommitted?: string;
   workspacePushed?: string;
+  turnChanges?: TurnChanges;
   workspaceFiles?: WorkspaceFileList;
   workspaceFile?: WorkspaceFile;
   terminal?: TerminalInfo;

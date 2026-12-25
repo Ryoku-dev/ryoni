@@ -17,6 +17,7 @@ import { harnessModels, readyModels, usableHarness } from "../harness/registry";
 import { applyOmpEvent, clearOmpLiveOutput, copy, dialogResponse, nativeCommands, nativeMessages, nativeModel, nativeQuestions, queuedMessages } from "./events";
 import { modelKey, openOmp, openOmpCatalog, OmpDisconnected, OmpError, OmpModelUnavailable, type OmpClient } from "../harness/omp/client";
 import { projectDirectory } from "../projects/projects";
+import { rememberTurn } from "../turn-undo";
 import { engineHome } from "../paths";
 import { learnedIn } from "../learning/learning";
 import { learnedSkills } from "../learning/skills";
@@ -768,6 +769,8 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
   saveChatError(chatId);
   void (async () => {
     try {
+      // The folder as it is now, so the owner can undo what this message leads to.
+      await rememberTurn(chatId, session.entry.cwd);
       const synced = await syncHostTools(session).then(() => true, () => false);
       // The message goes out without the desktop line when that fails; it is not worth the owner's words.
       const seen = synced && !command ? await desktop().then(host => host?.turn(`omp:${chatId}`, !!session.hostDesktop)).catch(() => undefined) : undefined;

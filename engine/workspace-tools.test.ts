@@ -9,6 +9,7 @@ import { chatFolder } from "../desktop/src/chat/chat-kind";
 import { projectCitation } from "../desktop/src/chat/transcript-api";
 import type { TerminalFrame } from "../desktop/src/workspace-tools-api";
 import { closeTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./src/terminal";
+import { rememberTurn, turnChanges, undoTurn } from "./src/turn-undo";
 import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush } from "./src/workspace-tools";
 
 async function project(t: { after: (run: () => Promise<void>) => void }) {
@@ -103,6 +104,63 @@ test("a commit takes only the named files, and a push publishes the branch witho
   await assert.rejects(workspacePush(cwd), /rejected|fetch first|non-fast-forward/);
   git("checkout", "--quiet", "--detach");
   await assert.rejects(workspacePush(cwd), /not on a branch/);
+});
+
+test("undo puts a turn's file changes back, leaves staging alone, and redo brings them again", async t => {
+  const { root, cwd, git } = await project(t);
+  const chat = "chat-undo-1", read = (file: string) => readFileSync(join(cwd, file), "utf8");
+  await writeFile(join(cwd, "mine.ts"), "owner\n"); git("add", "mine.ts");
+  await writeFile(join(cwd, "notes.txt"), "written before the turn, not in Git\n");
+  assert.deepEqual(await turnChanges(chat, cwd), { files: [] }, "nothing is saved before the first message");
+  await rememberTurn(chat, cwd);
+  assert.deepEqual((await turnChanges(chat, cwd)).files, []);
+
+  // The turn edits, deletes, creates, overwrites an untracked file and writes an ignored one.
+  await writeFile(join(cwd, "src/keep.ts"), "agent\n");
+  await rm(join(cwd, "gone.ts"));
+  await mkdir(join(cwd, "src/deep"), { recursive: true });
+  await writeFile(join(cwd, "src/deep/made.ts"), "made\n");
+  await writeFile(join(cwd, "notes.txt"), "overwritten\n");
+  await writeFile(join(cwd, "ignored.log"), "log\n");
+  const staged = git("status", "--porcelain");
+  const seen = await turnChanges(chat, cwd);
+  assert.deepEqual(seen.files.map(file => `${file.status} ${file.path}`).sort(),
+    ["added src/deep/made.ts", "deleted gone.ts", "modified notes.txt", "modified src/keep.ts"]);
+
+  assert.equal(await undoTurn(chat, cwd, false), 4);
+  assert.equal(read("src/keep.ts"), "one\ntwo\nthree\n");
+  assert.equal(read("gone.ts"), "bye\n");
+  assert.equal(read("notes.txt"), "written before the turn, not in Git\n");
+  assert.equal(existsSync(join(cwd, "src/deep/made.ts")), false);
+  assert.equal(read("ignored.log"), "log\n", "an ignored file is not part of undo");
+  assert.equal(read("mine.ts"), "owner\n");
+  assert.match(git("status", "--porcelain"), /^A  mine\.ts$/m, "the owner's staged file is still staged");
+  assert.doesNotMatch(git("status", "--porcelain"), /^[AMD]  (?!mine)/m, "undo stages nothing");
+  void staged;
+
+  const again = await turnChanges(chat, cwd);
+  assert.equal(again.redo, true);
+  assert.equal(again.files.length, 4);
+  assert.equal(await undoTurn(chat, cwd, true), 4);
+  assert.equal(read("src/keep.ts"), "agent\n");
+  assert.equal(existsSync(join(cwd, "gone.ts")), false);
+  assert.equal(read("src/deep/made.ts"), "made\n");
+  assert.equal(read("notes.txt"), "overwritten\n");
+  assert.equal((await turnChanges(chat, cwd)).redo, undefined, "a redo is used once");
+  await assert.rejects(undoTurn(chat, cwd, true), /nothing to redo/);
+
+  // The next message starts over: its undo goes back to this point, and the old redo is gone.
+  await undoTurn(chat, cwd, false);
+  await rememberTurn(chat, cwd);
+  assert.deepEqual(await turnChanges(chat, cwd), { files: [], more: undefined, redo: undefined });
+  assert.equal(git("for-each-ref", "refs/ryoni").trim().split("\n").length, 1);
+  assert.equal(git("log", "--oneline").trim().split("\n").length, 1, "no commit lands on the branch");
+
+  const plain = join(root, "plain");
+  await mkdir(plain);
+  await rememberTurn(chat, plain);
+  assert.deepEqual(await turnChanges(chat, plain), { files: [] }, "a folder without Git has no undo");
+  await assert.rejects(turnChanges("../x", cwd), /Choose a conversation/);
 });
 
 test("folders without Git and repositories without commits still open", async t => {
