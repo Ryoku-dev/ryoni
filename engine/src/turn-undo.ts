@@ -43,14 +43,19 @@ async function capture(cwd: string) {
 
 const inRepository = (cwd: string) => git(cwd, ["rev-parse", "--is-inside-work-tree"]).then(text => text === "true", () => false);
 
+// Folders where the snapshot failed or ran out of time, such as a home folder kept in Git. They get no undo
+// until the engine restarts, so a message there waits for Git once, not every time.
+const skipped = new Set<string>();
+
 /** Called before a message goes out. A folder without Git, or one too slow to read, gets no undo: the message still goes. */
 export async function rememberTurn(chatId: string, path: string) {
+  const cwd = await projectDirectory(path).catch(() => "");
+  if (!cwd || skipped.has(cwd)) return;
   try {
-    const cwd = await projectDirectory(path);
     if (!await inRepository(cwd)) return;
     await git(cwd, ["update-ref", ref("turn", chatId), await capture(cwd)]);
     await git(cwd, ["update-ref", "-d", ref("redo", chatId)]).catch(() => undefined);
-  } catch { /* No undo for this turn. */ }
+  } catch { skipped.add(cwd); }
 }
 
 async function changed(cwd: string, from: string, to: string): Promise<TurnChanges["files"]> {
@@ -68,14 +73,17 @@ async function saved(cwd: string, name: string) {
   return git(cwd, ["rev-parse", "--verify", "--quiet", `${name}^{commit}`]).catch(() => "");
 }
 
-/** What undo would put back for this chat's last message, or what redo would bring again. */
+/** What undo would put back for this chat's last message, or what redo would bring again. Nothing when Git cannot say. */
 export async function turnChanges(chatId: string, path: string): Promise<TurnChanges> {
-  const cwd = await projectDirectory(path);
-  if (!await inRepository(cwd)) return { files: [] };
-  const redo = await saved(cwd, ref("redo", chatId)), before = redo || await saved(cwd, ref("turn", chatId));
-  if (!before) return { files: [] };
-  const files = await changed(cwd, before, await capture(cwd));
-  return { files: files.slice(0, fileLimit), more: Math.max(0, files.length - fileLimit) || undefined, redo: !!redo || undefined };
+  const turn = ref("turn", chatId), again = ref("redo", chatId);
+  try {
+    const cwd = await projectDirectory(path);
+    if (skipped.has(cwd) || !await inRepository(cwd)) return { files: [] };
+    const redo = await saved(cwd, again), before = redo || await saved(cwd, turn);
+    if (!before) return { files: [] };
+    const files = await changed(cwd, before, await capture(cwd));
+    return { files: files.slice(0, fileLimit), more: Math.max(0, files.length - fileLimit) || undefined, redo: !!redo || undefined };
+  } catch { return { files: [] }; }
 }
 
 /** Puts the folder back to how it was before the chat's last message, or forward again after an undo. */

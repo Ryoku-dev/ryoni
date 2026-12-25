@@ -120,7 +120,8 @@ export async function workspaceDiff(path: string, scope: WorkspaceDiffScope): Pr
 async function slowGit(cwd: string, args: string[]) {
   try {
     return (await exec("git", ["--no-pager", "-c", "core.quotePath=false", ...args], { cwd, timeout: 60_000, maxBuffer: 4 * 1024 * 1024,
-      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", SSH_ASKPASS_REQUIRE: "never" } })).stdout;
+      // Literal paths: a file named like Git's path magic, such as ":/", must never widen a commit.
+      env: { ...process.env, GIT_TERMINAL_PROMPT: "0", GIT_EDITOR: "true", SSH_ASKPASS_REQUIRE: "never", GIT_LITERAL_PATHSPECS: "1" } })).stdout;
   } catch (error) {
     const said = error as { stderr?: string; stdout?: string; killed?: boolean };
     if (said.killed) throw new OmpError("Git did not finish within a minute. Run it in the terminal to see what it waits for.");
@@ -141,9 +142,11 @@ export async function workspaceCommit(path: string, message: unknown, paths: unk
   if (typeof message !== "string" || !message.trim() || message.length > 4000) throw new OmpError("Write a commit message of up to 4,000 characters.");
   if (!Array.isArray(paths) || !paths.length || paths.length > fileLimit * 2 || !paths.every(insideProject)) throw new OmpError("Choose the changed files to commit.");
   // The old name of a staged rename is already out of the index and off the disk: add would refuse it, commit takes it.
-  const indexed = new Set((await git(cwd, ["ls-files", "-z", "--", ...paths])).split("\0"));
+  const indexed = new Set((await git(cwd, ["--literal-pathspecs", "ls-files", "-z", "--", ...paths])).split("\0"));
   const here = await Promise.all(paths.map(file => indexed.has(file) || lstat(join(cwd, file)).then(() => true, () => false)));
-  await slowGit(cwd, ["add", "-A", "--", ...paths.filter((_, index) => here[index])]);
+  // Never an add without a path: that would stage the whole folder.
+  const present = paths.filter((_, index) => here[index]);
+  if (present.length) await slowGit(cwd, ["add", "-A", "--", ...present]);
   await slowGit(cwd, ["commit", "-m", message.trim(), "--", ...paths]);
   return await tryGit(cwd, ["log", "-1", "--format=%h %s"]);
 }
@@ -187,7 +190,7 @@ export async function workspaceRevert(path: string, file: unknown, hunk: unknown
   if (!insideProject(file)) throw new OmpError("Choose a changed file in this project.");
   const top = await tryGit(cwd, ["rev-parse", "--show-toplevel"]);
   // Fixed prefixes, so the owner's diff settings cannot change what the patch names.
-  const diff = top ? await git(cwd, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", file]).catch(() => "") : "";
+  const diff = top ? await git(cwd, ["--literal-pathspecs", "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--src-prefix=a/", "--dst-prefix=b/", "HEAD", "--", file]).catch(() => "") : "";
   const at = diff.search(/^@@ /m);
   if (at < 0) throw new OmpError("This file has no text changes to revert.");
   let patch = diff;
