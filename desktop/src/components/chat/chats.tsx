@@ -97,6 +97,7 @@ const TerminalPanel = lazy(() => import("../terminal-panel"));
 type GoalAction = "get" | "create" | "pause" | "resume" | "drop" | "work";
 const projectScopeKey = "ryoni.omp.project-scope";
 const lastProjectKey = "ryoni.code.last-project";
+const queueModeKey = "ryoni.send-while-busy";
 // Each tab keeps its own search while the other is open.
 const searches: Record<ChatKind, string> = { chat: "", code: "" };
 function lastCodeProject() {
@@ -163,7 +164,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const [pool, setPool] = useState<ReturnType<typeof poolReadiness>>();
   const failedFirstSend = useRef<string>(undefined);
   const creatingChat = useRef(false);
-  const [queueMode, setQueueMode] = useState<OmpQueueMode>("follow_up");
+  // A message sent while a reply runs steers it, as in T3 Code: the model reads it after its next step.
+  const [queueMode, setQueueMode] = useState<OmpQueueMode>(() => { try { return localStorage.getItem(queueModeKey) === "follow_up" ? "follow_up" : "steer"; } catch { return "steer"; } });
+  // What cannot go mid-reply waits here and goes by itself when the reply ends: a message with pictures or
+  // mentions, and a model or harness picked meanwhile. ponytail: kept by this window, so closing it drops them.
+  const [afterReply, setAfterReply] = useState<{ chat: string; send?: boolean; model?: OmpModelRow }>();
   const [queuePending, setQueuePending] = useState(false);
   const [stopping, setStopping] = useState(false);
   const stopLock = useRef(false);
@@ -316,6 +321,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   // A lone "/" only opens the command menu, so the send button stays off until there is more.
   const canSend = hasMessage && (draft.trim() !== "/" || !!attachments.length);
   const canQueue = queueReady && !!draft.trim();
+  // Pictures and mentions cannot go mid-reply. Such a message is held and goes when the reply ends.
+  const holdable = busy && !queueReady && hasMessage && !tooLong && !intent && !imageDraft.busy && !draft.trimStart().startsWith("/");
   const commands = commandsOpen ? matchCommands(detail?.commands ?? [], draft.startsWith("/") ? draft : "/", composing, harness === "ryoni") : [];
 
   const refresh = useCallback(async (force = false, quiet = false) => {
@@ -1194,7 +1201,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     }
     if ((!busy || /^\s*\/(?:btw|goal|queue|hub|subagents)(?:\s|$)/i.test(draft)) && await localCommand(draft)) return;
     if (composing) return startChat();
-    if (busy || sendLock.current) return;
+    if (busy) {
+      if (holdable) setAfterReply(held => ({ ...(held?.chat === selected ? held : undefined), chat: selected, send: true }));
+      return;
+    }
+    if (sendLock.current) return;
     sendLock.current = true;
     setSending(true);
     setError("");
@@ -1368,6 +1379,10 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
 
   async function pickModel(row: OmpModelRow) {
     if (composing) { nextChat.pick(row); setError(""); return true; }
+    if (busy && detail?.connected) {
+      setAfterReply(held => ({ ...(held?.chat === selected ? held : undefined), chat: selected, model: row }));
+      return true;
+    }
     const response = await call({ op: "omp-chat-model", chatId: selected, model: row, role: row.role, thinkingLevel: row.thinkingLevel });
     if (response?.ompChat) {
       nextChat.keep({ harness: row.harness ?? harness, model: row, effort: row.thinkingLevel }, current?.cwd);
@@ -1377,6 +1392,19 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     setError("Could not switch to that model. Check that you are signed in.");
     return false;
   }
+
+  // The reply ended: what waited for it goes now, the model first so the message is answered by it.
+  const releaseHeld = useEffectEvent(async () => {
+    const held = afterReply;
+    if (!held) return;
+    setAfterReply(undefined);
+    if (held.chat !== selected) return;
+    if (held.model) await pickModel(held.model);
+    if (held.send) void send();
+  });
+  useEffect(() => {
+    if (afterReply && (afterReply.chat !== selected || (!busy && detail?.connected))) void releaseHeld();
+  }, [afterReply, busy, selected, detail?.connected]);
 
   async function reconnect() {
     setError("");
@@ -1714,6 +1742,10 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               {!!detail?.queuedMessages?.length && <OmpQueueList messages={detail.queuedMessages} pending={queuePending || stopping}
                 force={busy && detail.connected ? () => void queue("force_queue") : undefined}
                 remove={(text, type) => void queue("remove", text, type)} />}
+              {afterReply?.chat === selected && <p className="omp-after-reply" role="status">
+                <span>{[afterReply.model && `Switches to ${afterReply.model.name || afterReply.model.id}`, afterReply.send && (afterReply.model ? "sends this message" : "Sends this message")]
+                  .filter(Boolean).join(" and ")} when this reply ends.</span>
+                <Button size="xs" type="button" variant="ghost-muted" onClick={() => setAfterReply(undefined)}>Cancel</Button></p>}
               {mentions.popup}
               {comfort.stashed}
               <DraftWarning text={draft} />
@@ -1761,7 +1793,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 {composing && !chatTab && <HarnessMenu open={harnessOpen} setOpen={open => { if (open) setCommandsOpen(false); setHarnessOpen(open); }} harness={harness} harnesses={nextChat.harnesses} disabled={creating}
                   choose={id => { nextChat.choose(id); setError(""); }} manage={() => onSettings("harnesses")} />}
                 <ModelPicker call={call} chatId={selected || undefined} started={!!detail?.messages.length} model={model} manage={() => onSettings("harnesses")} onPick={pickModel}
-                  forHarness={composing ? harness : undefined} modelLocked={starting || busy && !!detail?.connected}
+                  forHarness={composing ? harness : undefined} modelLocked={starting} afterReply={busy && !!detail?.connected}
                   defaultLabel="Default model" defaultAction="Use default model" useDefault={composing && nextChat.custom ? () => nextChat.choose(harness) : undefined}
                   credentials={() => onSettings("credentials")} open={modelOpen} focusEffort={focusEffort}
                   setOpen={value => { if (value) setCommandsOpen(false); else setFocusEffort(false); setModelOpen(value); }}
@@ -1787,8 +1819,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                     {creating ? "Starting…" : canSend || dictating ? <>Send <ArrowUp /></> : <>Start chat <ArrowRightIcon /></>}
                   </Button> : intent || inlineCommand ? <Button type="submit" size="icon-sm" aria-label={intent ? "Set goal" : "Send"} title={intent ? undefined : `Send to ${harnessName}`}
                     disabled={tooLong || !detail?.connected || (!draft.trim() && !dictating) || commandPending}><ArrowUp /></Button>
-                    : busy || stopping ? <>{detail?.connected && <OmpQueueSend mode={queueMode} change={setQueueMode} pending={queuePending || stopping}
-                      canSend={!!(canQueue || queueReady && dictating)} send={() => void send(undefined, queueMode)} force={() => void send(undefined, "force_steer")} />}
+                    : busy || stopping ? <>{detail?.connected && <OmpQueueSend mode={queueMode} change={mode => { setQueueMode(mode); try { localStorage.setItem(queueModeKey, mode); } catch { /* This session only. */ } }}
+                      pending={queuePending || stopping} later={holdable}
+                      canSend={!!(canQueue || queueReady && dictating || holdable)} send={() => void send(undefined, queueMode)} force={() => void send(undefined, "force_steer")} />}
                     <Button size="icon-sm" type="button" variant="outline" aria-label={`Stop ${harnessName}`} title="Stop and restore queued messages"
                       disabled={stopping || queuePending || !detail?.connected}
                       onClick={() => void stopCurrentTurn()}><Square /></Button></>

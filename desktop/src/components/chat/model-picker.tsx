@@ -49,7 +49,7 @@ type Effort = { value?: string; change: (level: string) => Promise<boolean> };
 
 /** The harnesses on the left, the models of the chosen one on the right. `model.harness` says which one is in use. */
 export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniProviders, manage, open, setOpen, useDefault, effort, modelEffort,
-  defaultLabel = "Default for bots", defaultAction = "Use default for bots", triggerText, inline = false, placement = "top", focusEffort, started, modelLocked, useProviderDefault, forHarness, settingsMenu }: {
+  defaultLabel = "Default for bots", defaultAction = "Use default for bots", triggerText, inline = false, placement = "top", focusEffort, started, modelLocked, afterReply, useProviderDefault, forHarness, settingsMenu }: {
   call: EngineCall; chatId?: string; model?: OmpChatModel; onPick: (model: OmpModelRow) => Promise<boolean>;
   credentials?: () => void; ryoniProviders?: () => void; manage?: () => void; useDefault?: () => void; open: boolean; setOpen: (open: boolean) => void;
   useProviderDefault?: (provider: string, harness: HarnessId) => void;
@@ -60,6 +60,8 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   /** The chat has messages, which the next harness takes over. */
   started?: boolean;
   modelLocked?: boolean;
+  /** A reply is running: a model picked now is used once it ends. */
+  afterReply?: boolean;
   /** A separate harness menu already selected the catalog for a new conversation. */
   forHarness?: HarnessId;
   /** Start on the clicked row and save a model immediately, without an effort step. */
@@ -314,6 +316,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
         {changingModel && <span role="status">Switching model…</span>}
         {!changingModel && !modelLocked && started && harness !== inUse && <span>{harnessNames[harness]} reads this chat and goes on from here.</span>}
         {!changingModel && modelLocked && <span>Model switching is available after this reply.</span>}
+        {!changingModel && !modelLocked && afterReply && <span>A model picked now takes over when this reply ends.</span>}
         {!changingModel && !modelLocked && (chatId || options) && model && harness === inUse && !effortAvailable && !isRouter(model) && <span>This model has fixed reasoning effort.</span>}
         {useProviderDefault && provider && <Button size="sm" type="button" variant="ghost-muted" disabled={modelLocked || changingModel || changingEffort}
           onClick={() => { useProviderDefault(provider, harness); close(); }}>Use {providerName(provider)} default</Button>}

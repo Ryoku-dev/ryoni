@@ -274,7 +274,7 @@ const fixture = String.raw`
     if (request.op === "draft") window.state = { ...window.state, threads: window.state.threads.map(thread =>
       thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
     const result = { revision: window.actions.length, workspace: window.state, active: [], conversationApprovals: requests,
-      ompChats: shown(), ompChat: { ...chat, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
+      ompChats: shown(), ompChat: { ...chat, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length || !!window.busyTurn, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (window.failed) result.ompChat.error = window.failed;
     if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) return { ...result, ompChat: { ...result.ompChat, messages: tall(request.chatId) } };
@@ -1763,6 +1763,31 @@ async function check(capture) {
   }
 
   // A long paste is one chip in the draft and in the sent message, and the model still gets all of it.
+  async function sendWhileBusy() {
+    win.setContentSize(1380, 930);
+    await load("paste");
+    await read(() => { window.busyTurn = true; });
+    await find(".omp-queue-send");
+    await read(() => { document.querySelector(".ProseMirror").focus(); document.execCommand("insertText", false, "use the other file"); });
+    await wait(250);
+    assert.match(await read(() => document.querySelector(".omp-queue-send button").textContent), /Steer/, "a message sent mid-reply steers it unless the owner chose otherwise");
+    await click(".omp-queue-send button");
+    await until(() => window.actions.some(a => a.op === "omp-chat-queue" && a.action === "steer" && a.text === "use the other file"));
+
+    // A model picked mid-reply is not refused: it waits, says so, and is applied when the reply ends.
+    await click(".omp-model-trigger");
+    await find(".omp-popup-option");
+    assert.match(await read(() => document.querySelector(".omp-popup").textContent), /takes over when this reply ends/);
+    await click(".omp-popup-option");
+    await find(".omp-after-reply");
+    assert.match(await read(() => document.querySelector(".omp-after-reply").textContent), /^Switches to .+ when this reply ends\./);
+    assert.ok(await read(() => !window.actions.some(a => a.op === "omp-chat-model")), "nothing is switched while the reply runs");
+    await picture("after-reply");
+    await read(() => { window.busyTurn = false; });
+    await until(() => window.actions.some(a => a.op === "omp-chat-model"));
+    await until(() => !document.querySelector(".omp-after-reply"));
+  }
+
   async function pickAndSearch() {
     win.setContentSize(1380, 930);
     await load("delete,ryoku-dark");
@@ -2939,6 +2964,7 @@ async function check(capture) {
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
   if (want("table")) await tableHeaders();
+  if (want("steer")) await sendWhileBusy();
   if (want("pick")) await pickAndSearch();
   if (want("paste")) await pasteChip();
   if (want("rich")) await richAnswer();

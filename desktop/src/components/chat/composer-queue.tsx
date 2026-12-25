@@ -14,10 +14,12 @@ const modes = {
   steer: { label: "Steer", detail: "Guide the current turn after its next tool call", Icon: ArrowBendUpRightIcon },
 };
 
-export function OmpQueueSend({ mode, change, send, force, canSend, pending }: {
+export function OmpQueueSend({ mode, change, send, force, canSend, pending, later }: {
   mode: OmpQueueMode; change: (mode: OmpQueueMode) => void; send: () => void; force: () => void; canSend: boolean; pending: boolean;
+  /** The draft holds pictures or mentions, which cannot go mid-reply: it is sent when the reply ends. */
+  later?: boolean;
 }) {
-  const { label, Icon } = modes[mode];
+  const { label, Icon } = later ? { label: "After reply", Icon: QueueIcon } : modes[mode];
   return <div className="omp-queue-send" role="group" aria-label="Send while a reply is running">
     <Button type="button" size="sm" variant="secondary" disabled={pending || !canSend} onClick={send}><Icon />{label}</Button>
     <Menu.Root modal={false}>
@@ -32,7 +34,7 @@ export function OmpQueueSend({ mode, change, send, force, canSend, pending }: {
           </Menu.RadioItem>)}
         </Menu.RadioGroup>
         <Menu.Separator />
-        <Menu.Item className="omp-force-steer-menu" disabled={!canSend} onSelect={force}>
+        <Menu.Item className="omp-force-steer-menu" disabled={!canSend || later} onSelect={force}>
           <LightningIcon /><span><strong>Force steer</strong><small>Interrupt the reply and send this message now</small></span>
         </Menu.Item>
       </Menu.Content></Menu.Portal>
