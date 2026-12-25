@@ -309,7 +309,8 @@ function ActivityRow({ row, chatId }: { row: OmpActivity; chatId?: string }) {
   const exit = commandExit(row.name, row.state, row.exit);
   const expanded = !!(count || failureDetail(row.error) || row.children?.length || row.output || (row.summary && row.summary.length > 72));
   const needsStatusText = row.state === "error" || row.state === "cancelled";
-  const reason = failureReason(row.name, row.error) ?? failureDetail(row.error);
+  // A failed command says what went wrong at the end of what it printed, not at the start.
+  const reason = failureReason(row.name, row.error) ?? (row.error && row.output ? row.output.split("\n").at(-1) : failureDetail(row.error));
   const line = <>
     <Icon size={13} className="omp-activity-icon" />
     <strong title={label}>{label}{row.mode === "help" ? " help" : ""}</strong>
