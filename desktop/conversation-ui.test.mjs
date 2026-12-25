@@ -25,6 +25,11 @@ const fixture = String.raw`
       { id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide", sources: [{ url: "https://example.org/keyboard?private=value", title: "Keyboard guide" }] }] },
     { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
   ];
+  if (view === "paste") {
+    window.sampleLog = Array.from({ length: 40 }, (_, i) => "trace line " + (i + 1)).join("\n");
+    messages[0].text = Array.from({ length: 30 }, (_, i) => "Typed line " + (i + 1) + " of a long request.").join("\n");
+    messages[2].text = "Why does this fail?\n<pasted-text>\n" + window.sampleLog + "\n</pasted-text>";
+  }
   if (view === "long") {
     const code = Array.from({ length: 45 }, (_, i) => "const row" + i + " = register(" + "longIdentifier".repeat(14) + ");").join("\n");
     window.sampleCode = code;
@@ -1716,6 +1721,55 @@ async function check(capture) {
     await until(() => !document.querySelector(".ProseMirror .composer-inline-image"));
   }
 
+  // A long paste is one chip in the draft and in the sent message, and the model still gets all of it.
+  async function pasteChip() {
+    win.setContentSize(1380, 930);
+    await load("paste");
+    const log = await read(() => window.sampleLog);
+    const paste = text => read(text => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", text);
+      document.querySelector(".ProseMirror").dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, text);
+    assert.equal(await read(() => document.querySelectorAll(".user-bubble .sent-paste").length), 1);
+    assert.ok(await read(() => !document.querySelector(".reading-thread").innerText.includes("trace line 30")), "a sent paste stays folded");
+    assert.ok(await read(() => { const fold = document.querySelector(".prompt-fold"); return fold.scrollHeight > fold.clientHeight + 40; }), "a long request shows only its start");
+    await picture("paste-sent");
+    await click(".prompt-fold-toggle");
+    assert.ok(await read(() => { const fold = document.querySelector(".prompt-fold"); return fold.scrollHeight <= fold.clientHeight + 1; }), "Show more opens the whole request");
+    await click(".user-bubble .sent-paste");
+    await find(".pasted-text-full");
+    assert.equal(await read(() => document.querySelector(".pasted-text-full").textContent), log);
+    await click('.overlay-heading [aria-label="Close"]');
+    await until(() => !document.querySelector(".pasted-text-full"));
+    await wait(200);
+
+    await read(() => { document.querySelector(".ProseMirror").focus(); document.execCommand("insertText", false, "Look at this: "); });
+    await wait(200);
+    await paste(log + "\n");
+    await find(".ProseMirror .composer-inline-paste");
+    assert.ok(await read(() => !document.querySelector(".ProseMirror").innerText.includes("trace line 30")), "a long paste is one chip in the draft");
+    await until(() => window.actions.some(action => action.op === "omp-chat-draft" && action.text.startsWith("Look at this: <pasted-text>\ntrace line 1\n") && action.text.endsWith("trace line 40\n</pasted-text>")));
+    await paste("a short paste");
+    await until(() => document.querySelector(".ProseMirror").textContent.includes("a short paste"));
+    assert.equal(await read(() => document.querySelectorAll(".ProseMirror .composer-inline-paste").length), 1, "a short paste stays text");
+    await picture("paste-draft");
+    await click(".ProseMirror .composer-inline-paste .composer-inline-image-open");
+    await find(".pasted-text-full");
+    await picture("paste-open");
+    await read(() => [...document.querySelectorAll(".overlay-footer button")].find(button => button.textContent === "Edit as text").click());
+    await until(() => !document.querySelector(".ProseMirror .composer-inline-paste") && document.querySelector(".ProseMirror").innerText.includes("trace line 30"));
+    await read(() => { document.querySelector(".ProseMirror").focus(); document.execCommand("selectAll"); document.execCommand("delete"); });
+    await paste(log);
+    await find(".ProseMirror .composer-inline-paste");
+    await click('.ProseMirror .composer-inline-paste [aria-label="Remove this paste"]');
+    await until(() => !document.querySelector(".ProseMirror .composer-inline-paste"));
+    await paste(log);
+    await find(".ProseMirror .composer-inline-paste");
+    await click('.composer-tools [aria-label="Send"]');
+    await until(log => window.actions.some(action => action.op === "omp-send" && action.text === "<pasted-text>\n" + log + "\n</pasted-text>"), log);
+  }
+
   async function resendAndRetry() {
     win.setContentSize(1380, 930);
     await load("omp,ryoku-dark");
@@ -2806,6 +2860,7 @@ async function check(capture) {
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
   if (want("table")) await tableHeaders();
+  if (want("paste")) await pasteChip();
   if (want("attach")) await attachmentRemove();
   if (want("resend")) await resendAndRetry();
   if (want("end")) await opensAtTheEnd();

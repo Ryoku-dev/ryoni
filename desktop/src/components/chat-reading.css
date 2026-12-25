@@ -20,3 +20,14 @@
 /* An answer's desktop action says what happened: opening, or why it did not. */
 .answer-action-note { color: var(--muted); font-size: 12px; }
 .answer-action-note[role="alert"] { color: var(--danger); }
+.sent-paste { max-width: min(100%, 340px); padding-inline-end: 6px; background: var(--surface); cursor: pointer; }
+.sent-paste > small { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+.user-bubble > .sent-paste:not(:first-child) { margin-top: 6px; }
+.user-bubble > .sent-paste:not(:last-child) { margin-bottom: 6px; }
+/* A long message of the owner's own shows its start. The rest is one press away. */
+.prompt-fold { position: relative; max-height: 15lh; overflow: hidden; }
+.prompt-fold:not([data-whole]) { mask-image: linear-gradient(#000 calc(100% - 3lh), transparent); }
+.prompt-fold[data-whole] { max-height: none; }
+.prompt-fold > p, .prompt-fold > .prompt-lines > p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.prompt-fold-toggle { margin-top: 4px; color: var(--muted); font-size: 12px; cursor: pointer; }
+.prompt-fold-toggle:is(:hover, :focus-visible) { color: var(--ink); text-decoration: underline; }

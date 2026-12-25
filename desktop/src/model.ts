@@ -9,6 +9,7 @@ import type { HarnessId } from "./harness/harness-api";
 import type { TaskFlow } from "./task-flow-api";
 import type { RyokuPreferences } from "./integrations/ryoku/ryoku-native-api";
 import { defaultRyokuPreferences } from "./integrations/ryoku/ryoku-native-api";
+import { typedText } from "./pasted-text";
 
 export const chatMessageLimit = 24_000;
 
@@ -277,7 +278,7 @@ const joins = /^(?:and|or|but|then)$/i;
 /** A chat's list title from its first prompt: the first sentence, at most 40 characters, cut where a phrase can end. */
 export function titleFromPrompt(text: string) {
   // A link is one long word. Its host says where it goes and leaves room for the rest.
-  const line = text.split("\n")[0].trim().replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\bhttps?:\/\/(?:www\.)?([^\s/?#]+)[^\s]*?([.,!?)]*)(?=\s|$)/gi, "$1$2");
+  const line = (typedText(text) || (text.trim() && "Pasted text")).split("\n")[0].trim().replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/\bhttps?:\/\/(?:www\.)?([^\s/?#]+)[^\s]*?([.,!?)]*)(?=\s|$)/gi, "$1$2");
   const sentence = line.match(/^.*?[.!?](?=\s|$)/)?.[0].replace(/[.!?]+$/, "") || line;
   if (sentence.length <= 40) return sentence;
   const cut = sentence.slice(0, 40);

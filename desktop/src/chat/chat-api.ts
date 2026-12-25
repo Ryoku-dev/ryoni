@@ -6,6 +6,7 @@ import type { ChatUsage } from "../usage-api";
 import type { HarnessId } from "../harness/harness-api";
 import type { LearnedItem } from "../learning-api";
 import { plain } from "../lib/task-view";
+import { typedText } from "../pasted-text";
 
 export interface OmpChat {
   id: string;
@@ -25,7 +26,7 @@ export interface OmpChat {
 export function displayOmpTitle(title: string, draft?: string) {
   // Terminal icon fonts put decorative glyphs in the Unicode private-use areas.
   const shown = title.replace(/^[\s\p{Co}]+/u, "");
-  if (shown === "New conversation" && draft?.trim()) return plain(draft.trim().slice(0, 160)).replace(/^[\s\p{Co}]+/u, "") || "Code snippet";
+  if (shown === "New conversation" && draft?.trim()) return plain((typedText(draft) || "Pasted text").slice(0, 160)).replace(/^[\s\p{Co}]+/u, "") || "Code snippet";
   return shown || "Conversation";
 }
 

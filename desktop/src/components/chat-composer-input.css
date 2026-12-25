@@ -15,3 +15,11 @@
   color: var(--muted); border-radius: var(--radius-sm); font-size: 14px; line-height: 1; cursor: pointer; }
 .composer-inline-image-remove:is(:hover, :focus-visible) { color: var(--ink); background: var(--hover); }
 .composer-inline-image.ProseMirror-selectednode { outline-color: var(--focus); outline-width: 1px; }
+.composer-inline-paste { padding: 1px 2px 1px 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--raised); font-size: 13px; }
+.composer-inline-paste .composer-inline-image-open { max-width: min(100%, 300px); color: var(--ink); }
+.composer-inline-paste .composer-inline-image-open svg { flex: none; color: var(--muted); }
+.composer-inline-paste .composer-inline-image-name { font-weight: 500; }
+.composer-inline-paste .composer-inline-image-open small { flex: none; color: var(--muted); }
+.overlay-content:has(.pasted-text-full) { width: min(860px, calc(100vw - 32px)); }
+.pasted-text-full { max-height: 68vh; margin: 0; overflow: auto; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--raised);
+  font: 12.5px/1.55 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }

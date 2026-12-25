@@ -10,7 +10,8 @@ import { videoUri } from "../chat-images-api";
 import { VideoPath } from "./chat-images";
 import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
-import { composerContent, composerImages, composerPosition, composerSchema, composerText, type ComposerSelection, type DraftImage } from "./composer-document";
+import { composerContent, composerImages, composerPosition, composerSchema, composerText, pasteRanges, type ComposerSelection, type DraftImage } from "./composer-document";
+import { foldsPaste, pasteSummary } from "../pasted-text";
 import "prosemirror-view/style/prosemirror.css";
 import "./chat-composer-input.css";
 
@@ -66,6 +67,20 @@ export function ChatComposerInput({ ref, ...props }: {
   const latest = useRef(props);
   latest.current = props;
   const [preview, setPreview] = useState<{ image: DraftImage; draft: Draft }>();
+  const [pasted, setPasted] = useState<{ text: string; at: () => number | undefined; draft: Draft }>();
+  // Ctrl+Shift+V pastes as plain text, however long it is.
+  const plain = useRef(false);
+
+  /** Takes a chip out of the draft, or turns it back into the text it holds. */
+  function unfold({ at, draft, text }: NonNullable<typeof pasted>, keep: boolean) {
+    const position = at();
+    const node = position === undefined ? null : draft.state.doc.nodeAt(position);
+    if (active.current === draft && node?.type.name === "paste" && node.attrs.text === text) {
+      apply(draft, draft.state.tr.replaceWith(position!, position! + node.nodeSize, keep ? composerContent(text) : Fragment.empty));
+    }
+    setPasted(undefined);
+    editor.current?.focus();
+  }
 
   function apply(draft: Draft, transaction: Transaction, updateText = true) {
     const previous = draft.state.doc;
@@ -177,14 +192,18 @@ export function ChatComposerInput({ ref, ...props }: {
       state: EditorState.create({ schema: composerSchema, plugins }),
       dispatchTransaction(transaction) { if (active.current) apply(active.current, transaction); },
       handleKeyDown(_view, event) {
+        plain.current = (event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === "v";
         latest.current.onKeyDown(event);
         return event.defaultPrevented;
       },
       handlePaste(view, event) {
         const { doc, selection } = view.state;
         if (latest.current.onPaste(event, { start: composerText(doc, selection.from).length, end: composerText(doc, selection.to).length })) return true;
-        const text = event.clipboardData?.getData("text/plain");
-        if (text) view.dispatch(view.state.tr.replaceWith(selection.from, selection.to, composerContent(text.replace(/\r\n?/g, "\n"))).scrollIntoView());
+        const text = event.clipboardData?.getData("text/plain").replace(/\r\n?/g, "\n");
+        const fold = !plain.current && !!text && foldsPaste(text);
+        plain.current = false;
+        if (text) view.dispatch(view.state.tr.replaceWith(selection.from, selection.to, fold
+          ? Fragment.from(composerSchema.nodes.paste.create({ text: text.replace(/^\n+|\n+$/g, "") })) : composerContent(text)).scrollIntoView());
         return true;
       },
       handleDrop(_view, event, _slice, moved) {
@@ -195,8 +214,38 @@ export function ChatComposerInput({ ref, ...props }: {
         focus(view) { latest.current.onFocus(composerText(view.state.doc, view.state.selection.head).length); return false; },
         blur() { latest.current.onBlur(); return false; },
       },
-      clipboardTextSerializer(slice) { return slice.content.textBetween(0, slice.content.size, "\n", node => node.attrs.image?.name ?? "\n"); },
+      clipboardTextSerializer(slice) { return slice.content.textBetween(0, slice.content.size, "\n", node => node.attrs.image?.name ?? node.attrs.text ?? "\n"); },
       nodeViews: {
+        paste(node, _view, getPos) {
+          const text = node.attrs.text as string, { first, size } = pasteSummary(text);
+          const dom = document.createElement("span");
+          dom.className = "composer-inline-image composer-inline-paste";
+          dom.contentEditable = "false";
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "composer-inline-image-open";
+          button.title = "Read or edit this paste";
+          button.setAttribute("aria-label", `Pasted text, ${size}: ${first}`);
+          button.innerHTML = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 1.75h5l3 3v9.5H4z"/><path d="M9 1.75v3h3M6.25 8.25h3.5M6.25 10.75h3.5"/></svg>';
+          const name = document.createElement("span");
+          name.className = "composer-inline-image-name";
+          name.textContent = first || "Pasted text";
+          const amount = document.createElement("small");
+          amount.textContent = size;
+          button.append(name, amount);
+          button.addEventListener("mousedown", event => event.preventDefault());
+          button.addEventListener("click", () => { if (active.current) setPasted({ text, at: getPos, draft: active.current }); });
+          const drop = document.createElement("button");
+          drop.type = "button";
+          drop.className = "composer-inline-image-remove";
+          drop.setAttribute("aria-label", "Remove this paste");
+          drop.title = "Remove";
+          drop.textContent = "×";
+          drop.addEventListener("mousedown", event => event.preventDefault());
+          drop.addEventListener("click", () => { if (active.current && !latest.current.readOnly) unfold({ text, at: getPos, draft: active.current }, false); });
+          dom.append(button, drop);
+          return { dom, stopEvent: event => event.target === drop || event.target === button || button.contains(event.target as Node & HTMLElement) };
+        },
         attachment(node) {
           const image = node.attrs.image as DraftImage;
           const dom = document.createElement("span");
@@ -255,7 +304,12 @@ export function ChatComposerInput({ ref, ...props }: {
     const { doc, tr } = draft.state;
     const current = composerText(doc);
     if (current !== props.value) {
-      const { start, end, text } = changedText(current, props.value);
+      let { start, end, text } = changedText(current, props.value);
+      // A change that lands inside a folded paste replaces the whole chip, so its text is read again.
+      for (const [from, to] of pasteRanges(doc)) {
+        if (Math.max(start, from) < Math.min(end, to) || (start === end && start > from && start < to)) { start = Math.min(start, from); end = Math.max(end, to); }
+      }
+      text = props.value.slice(start, props.value.length - (current.length - end));
       apply(draft, tr.replaceWith(composerPosition(doc, start), composerPosition(doc, end), composerContent(text)).setMeta("addToHistory", false), false);
     } else if (switched) view.updateState(draft.state);
     if (switched) props.onImages?.(composerImages(draft.state.doc));
@@ -276,5 +330,10 @@ export function ChatComposerInput({ ref, ...props }: {
       {!props.readOnly && <Button variant="outline" size="sm" onClick={() => { remove(preview.draft, [preview.image.id], true); setPreview(undefined); editor.current?.focus(); }}>{preview.image.mediaLabel ? "Remove video" : "Remove image"}</Button>}
     </>}><img className="chat-image-expanded" src={imageSource(preview.image)} alt={preview.image.name} />
       {preview.image.videoPath && <VideoPath path={preview.image.videoPath} />}</Overlay>}
+    {pasted && <Overlay open title="Pasted text" close={() => setPasted(undefined)} footer={<>
+      <small>{pasteSummary(pasted.text).size} · {pasted.text.length.toLocaleString()} characters</small>
+      {!props.readOnly && <Button variant="ghost" size="sm" onClick={() => unfold(pasted, false)}>Remove</Button>}
+      {!props.readOnly && <Button variant="outline" size="sm" onClick={() => unfold(pasted, true)}>Edit as text</Button>}
+    </>}><pre className="pasted-text-full" tabIndex={0}>{pasted.text}</pre></Overlay>}
   </div>;
 }

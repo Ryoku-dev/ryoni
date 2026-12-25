@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import "./message-timeline.css";
+import { typedText } from "../pasted-text";
 
 export interface TimelineMessage { id: string; text: string; files?: readonly { name: string }[]; images?: readonly { name: string }[] }
 
-const label = (message: TimelineMessage) => message.text.replace(/\s+/g, " ").trim().slice(0, 170)
+const label = (message: TimelineMessage) => (typedText(message.text) || (message.text.trim() && "Pasted text")).replace(/\s+/g, " ").trim().slice(0, 170)
   || [...(message.images ?? []), ...(message.files ?? [])].map(file => file.name).join(", ") || "Attachment";
 const optionId = (id?: string) => id && `turn-${id}`;
 

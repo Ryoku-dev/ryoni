@@ -1,7 +1,9 @@
-import { ArrowBendUpLeftIcon, ArrowClockwiseIcon, BrainIcon, PencilSimpleIcon, QuotesIcon, RobotIcon } from "@phosphor-icons/react";
-import { Fragment, memo, type ReactNode } from "react";
+import { ArrowBendUpLeftIcon, ArrowClockwiseIcon, BrainIcon, FileTextIcon, PencilSimpleIcon, QuotesIcon, RobotIcon } from "@phosphor-icons/react";
+import { Fragment, memo, useState, type ReactNode } from "react";
 import { ryoniChatLink, type RyoniChatLink } from "../chat-links-api";
 import { formatTime } from "../model";
+import { pasteParts, pasteSummary } from "../pasted-text";
+import { Overlay } from "../ui/overlay";
 import { CopyControl, MessageCode } from "./chat/message-code";
 import { MessageLink } from "./chat/message-link";
 import { quoted } from "./chat-reading";
@@ -15,8 +17,38 @@ const references = /((?<!\S)(?:(?:https?|ryoni):\/\/[^\s<>"']{1,2500}|[./\w-]{1,
 const blockStart = /^(?:>(?: |$)| {0,3}(?:`{3,}|~{3,}))/m;
 const quoteLine = /^>(?: |$)/;
 
-// Keep prompts literal, including shell syntax and HTML. Only take quote markers outside code.
+/** A long paste in a sent message: one chip that opens the whole text. */
+function SentPaste({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const { first, size } = pasteSummary(text);
+  return <>
+    <button type="button" className="composer-reference sent-paste" title="Read this paste" aria-label={`Pasted text, ${size}: ${first}`} onClick={() => setOpen(true)}>
+      <FileTextIcon size={13} /><span>{first || "Pasted text"}</span><small>{size}</small>
+    </button>
+    {open && <Overlay open title="Pasted text" close={() => setOpen(false)} footer={<>
+      <small>{size} · {text.length.toLocaleString()} characters</small>
+      <CopyControl value={text} label="Copy this paste" className="omp-code-copy">Copy</CopyControl>
+    </>}><pre className="pasted-text-full" tabIndex={0}>{text}</pre></Overlay>}
+  </>;
+}
+
+/** What the owner sent: their words as written, each long paste folded, and a long message cut short until asked for. */
 export const PromptText = memo(function PromptText({ text }: { text: string }) {
+  const [whole, setWhole] = useState(false);
+  const parts = pasteParts(text);
+  const typed = parts.reduce((total, part) => total + (typeof part === "string" ? part.length + 80 * (part.match(/\n/g)?.length ?? 0) : 0), 0);
+  const long = typed > 1500;
+  const body = parts.map((part, index) => typeof part !== "string" ? <SentPaste key={index} text={part.paste} />
+    : part.trim() && <TypedText key={index} text={parts.length > 1 ? part.trim() : part} />);
+  if (!long) return <>{body}</>;
+  return <>
+    <div className="prompt-fold" data-whole={whole || undefined}>{body}</div>
+    <button type="button" className="prompt-fold-toggle" aria-expanded={whole} onClick={() => setWhole(!whole)}>{whole ? "Show less" : "Show more"}</button>
+  </>;
+});
+
+// Keep prompts literal, including shell syntax and HTML. Only take quote markers outside code.
+function TypedText({ text }: { text: string }) {
   if (!blockStart.test(text)) return <PromptLines text={text} />;
   const blocks: ReactNode[] = [];
   const lines = text.split(/\r?\n/);
@@ -41,7 +73,7 @@ export const PromptText = memo(function PromptText({ text }: { text: string }) {
     }
   }
   return <div className="prompt-lines">{blocks}</div>;
-});
+}
 
 function PromptLines({ text }: { text: string }) {
   return <p>{text.split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/g).map((part, index) => {
