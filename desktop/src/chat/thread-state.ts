@@ -12,6 +12,8 @@ export interface OmpThreadState {
   snoozedUntil?: number;
   resumedAt?: number;
   keepActive?: true;
+  /** Pinned chats lead the active list and never settle by themselves. Settling one unpins it. */
+  pinnedAt?: number;
 }
 
 export interface OmpThreadActivity {
@@ -20,7 +22,7 @@ export interface OmpThreadActivity {
   changedAt?: number;
 }
 
-export type OmpThreadAction = "settle" | "reopen" | "snooze" | "wake" | "keep-active" | "auto-settle";
+export type OmpThreadAction = "settle" | "reopen" | "snooze" | "wake" | "keep-active" | "auto-settle" | "pin" | "unpin";
 export type OmpThreadSection = "active" | "snoozed" | "settled";
 
 export function threadActivityTime(updated: number, state?: OmpThreadState, activity?: OmpThreadActivity, now = Date.now()) {
@@ -37,7 +39,7 @@ export function threadSection(updated: number, state: OmpThreadState | undefined
   // A running chat stays in its place: its row shows a dot, and no new shelf pushes the list around.
   if (activity?.working) return "active";
   if (state?.settledAt) return "settled";
-  if (!state?.keepActive && autoSettleDays !== null && threadActivityTime(updated, state, activity, now) < now - autoSettleDays * day) return "settled";
+  if (!state?.keepActive && !state?.pinnedAt && autoSettleDays !== null && threadActivityTime(updated, state, activity, now) < now - autoSettleDays * day) return "settled";
   return "active";
 }
 
@@ -62,7 +64,7 @@ export function normalizeOmpThreadStates(value: unknown): Record<string, OmpThre
   for (const [id, raw] of Object.entries(value)) {
     if (!/^[a-z0-9][a-z0-9-]{5,89}$/i.test(id) || !raw || typeof raw !== "object") continue;
     const state: OmpThreadState = {};
-    for (const key of ["settledAt", "snoozedAt", "snoozedUntil", "resumedAt"] as const) {
+    for (const key of ["settledAt", "snoozedAt", "snoozedUntil", "resumedAt", "pinnedAt"] as const) {
       if (Number.isSafeInteger(raw[key]) && raw[key] > 0 && raw[key] <= indefiniteSnooze) state[key] = raw[key];
     }
     if (raw.keepActive === true) state.keepActive = true;
@@ -80,4 +82,18 @@ export function unreadChats(unread: string[], before: Record<string, OmpThreadAc
   const ended = Object.keys(before).filter(id => before[id]?.working && !after[id]?.working);
   const next = [...new Set([...unread, ...ended])].filter(id => id !== open);
   return next.length === unread.length && next.every((id, at) => id === unread[at]) ? unread : next;
+}
+
+/** What an action leaves of a chat's list state. A pin survives a snooze and a wake, and settling the chat drops it. */
+export function organizedState(state: OmpThreadState, action: OmpThreadAction, now: number, until?: number): OmpThreadState | undefined {
+  const { keepActive, pinnedAt } = state;
+  switch (action) {
+    case "settle": return { keepActive, settledAt: now };
+    case "snooze": return { keepActive, pinnedAt, snoozedAt: now, snoozedUntil: until };
+    case "reopen": case "wake": return { keepActive, pinnedAt, resumedAt: now };
+    case "keep-active": return { ...state, keepActive: true };
+    case "auto-settle": return { ...state, keepActive: undefined };
+    case "pin": return { ...state, pinnedAt: now };
+    case "unpin": return { ...state, pinnedAt: undefined };
+  }
 }

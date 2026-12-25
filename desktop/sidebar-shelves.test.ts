@@ -54,3 +54,11 @@ test("Chat lists earlier topics right under the current one, Code keeps Settled 
   const code = render(undefined);
   assert.ok(code.indexOf("<span>Settled") > code.indexOf("omp-sidebar-dock"));
 });
+
+test("a pinned chat leads the active list, keeps out of Settled and says it is pinned", () => {
+  const pinned = render(undefined, { "chat-rewrite-the-faq": { pinnedAt: now }, "chat-trip-budget-for-february": { pinnedAt: now } });
+  assert.deepEqual(titles(pinned).slice(0, 2), ["Rewrite the FAQ", "Trip budget for February"], "pinned first, newest of them on top");
+  assert.equal(titles(pinned).length, 5, "a pinned old chat stays active");
+  assert.equal(pinned.match(/aria-label="Pinned"/g)?.length, 2);
+  assert.equal(titles(render(undefined))[0], "Fix the sidebar focus trap", "without pins the newest leads");
+});

@@ -1,7 +1,7 @@
 import { Tooltip as ProjectTooltip } from "@base-ui/react/tooltip";
 import {
   CaretRightIcon as ChevronRight, WarningCircleIcon as CircleAlert, GitBranchIcon as GitBranch,
-  GitForkIcon as GitFork, LinkSimpleIcon as Link2,
+  GitForkIcon as GitFork, LinkSimpleIcon as Link2, PushPinIcon,
   SidebarSimpleIcon as PanelLeftClose, MagnifyingGlassIcon as Search, NotePencilIcon as SquarePen,
 } from "@phosphor-icons/react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -129,7 +129,8 @@ function ThreadRow({ chat, draft, state, activity, unread, selected, section, ac
     <Tooltip side="right" disabled={menu} label={label} target={<button ref={row} type="button" className="omp-project-chat" data-chat-id={chat.id}
       aria-label={label} aria-current={selected ? "page" : undefined} aria-keyshortcuts={removable ? `${settling ? "E " : ""}Delete Backspace` : undefined}
       onPointerDown={event => startContextDrag(event, reference)} onClick={choose} onKeyDown={keys} onContextMenu={event => { event.preventDefault(); setMenu(true); }}>
-      <span className="omp-thread-heading"><span className="omp-thread-title">{preview}</span>
+      <span className="omp-thread-heading">{state?.pinnedAt && section === "active" && <PushPinIcon size={11} weight="fill" className="omp-thread-pin" role="img" aria-label="Pinned" />}
+        <span className="omp-thread-title">{preview}</span>
         {activity?.attention ? <CircleAlert size={13} weight="fill" className="omp-thread-attention" role="img" aria-label="Needs input" />
           : activity?.working ? <span className="omp-project-thread-progress" role="img" aria-label="Working" />
           : unread && <span className="omp-thread-unread" role="img" aria-label="New reply" />}
@@ -224,6 +225,8 @@ export function OmpProjectSidebar({ kind = "code", chats, drafts, registered, hi
       threadActivityTime(left.updated, states?.[left.id], activity[left.id], now));
   const groups: Record<OmpThreadSection, OmpChat[]> = { active: [], snoozed: [], settled: [] };
   for (const chat of sorted) groups[threadSection(chat.updated, states?.[chat.id], activity[chat.id], autoSettleDays, now)].push(chat);
+  // Pinned chats lead the active list. The sort is stable, so each part keeps its order by time.
+  groups.active.sort((a, b) => +!!states?.[b.id]?.pinnedAt - +!!states?.[a.id]?.pinnedAt);
   groups.snoozed.sort((a, b) => (states?.[a.id]?.snoozedUntil ?? 0) - (states?.[b.id]?.snoozedUntil ?? 0));
   const list = (section: OmpThreadSection, rows: OmpChat[]) => <ul className="omp-thread-list" aria-label={`${sections[section]} chats`}>
     {rows.map(chat => <ThreadRow key={chat.id} chat={chat} draft={draftFor(chat)} selected={chat.id === selected} section={section} state={states?.[chat.id]}

@@ -1,7 +1,7 @@
 import {
   AlarmIcon as AlarmClock, ChatTeardropTextIcon, ArchiveIcon as Archive, TrayArrowUpIcon as ArchiveRestore,
   BellRingingIcon as BellRing, CalendarDotsIcon as CalendarClock, CaretRightIcon as ChevronRight,
-  DotsThreeIcon as Ellipsis, MoonIcon as Moon, PushPinSlashIcon as PinOff, TimerIcon as TimerReset, TrashIcon,
+  DotsThreeIcon as Ellipsis, MoonIcon as Moon, PushPinIcon as Pin, PushPinSlashIcon as PinOff, TimerIcon as TimerReset, TrashIcon,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { snoozeChoices, type OmpThreadAction, type OmpThreadActivity, type OmpThreadSection, type OmpThreadState } from "../../chat/thread-state";
@@ -27,6 +27,8 @@ export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, ac
         : section === "snoozed" ? <Menu.Item onSelect={() => action("wake")}><BellRing /> Wake chat</Menu.Item>
           : <Menu.Item disabled={activity?.working || activity?.attention} onSelect={() => action("settle")}>{activity?.working || activity?.attention
             ? <><Archive /> Settle chat <em>Busy</em></> : <><Archive /> Settle chat <kbd>E</kbd></> }</Menu.Item>}
+      {section !== "settled" && (state?.pinnedAt ? <Menu.Item onSelect={() => action("unpin")}><PinOff /> Unpin chat</Menu.Item>
+        : <Menu.Item onSelect={() => action("pin")}><Pin /> Pin chat</Menu.Item>)}
       <Menu.Sub>
         <Menu.SubTrigger disabled={activity?.attention}><Moon /> Snooze <ChevronRight className="omp-thread-menu-arrow" /></Menu.SubTrigger>
         <Menu.Portal><Menu.SubContent className="omp-thread-menu" sideOffset={4} alignOffset={-3} collisionPadding={8}>
@@ -39,7 +41,7 @@ export function OmpThreadMenu({ title, chatId, open, setOpen, section, state, ac
       </Menu.Sub>
       <Menu.Separator />
       {state?.keepActive ? <Menu.Item onSelect={() => action("auto-settle")}><TimerReset /> Use automatic settlement</Menu.Item>
-        : <Menu.Item onSelect={() => action("keep-active")}><PinOff /> Never auto-settle</Menu.Item>}
+        : <Menu.Item onSelect={() => action("keep-active")}><AlarmClock /> Never auto-settle</Menu.Item>}
       <Menu.Separator />
       <ThreadCopySubmenu thread={{ kind: "omp", id: chatId }} copy={copy} />
       {remove && <><Menu.Separator /><Menu.Item data-destructive="" disabled={activity?.working || activity?.attention}

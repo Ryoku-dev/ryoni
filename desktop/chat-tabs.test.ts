@@ -11,7 +11,7 @@ import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-
 import { ChatWelcome, rememberChoice, savedChoice } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
-import { topicsToPutAway, unreadChats } from "./src/chat/thread-state";
+import { organizedState, threadSection, topicsToPutAway, unreadChats } from "./src/chat/thread-state";
 import { settledTodos } from "./src/lib/conversation-details";
 import { lostReports } from "./src/task-flow-api";
 import { useChatTasks } from "./src/components/chat-tasks";
@@ -196,4 +196,17 @@ test("a chat whose turn ended elsewhere is unread until it is opened", () => {
   assert.deepEqual(unreadChats(["a", "b"], {}, {}, "a"), ["b"], "opening a chat reads it");
   const same = ["a"];
   assert.equal(unreadChats(same, { b: {} }, { b: { working: true } }, "c"), same, "nothing new keeps the same list");
+});
+
+test("a pin survives a snooze and a wake, keeps a chat from settling, and settling drops it", () => {
+  const pinned = organizedState({}, "pin", 5)!;
+  assert.equal(pinned.pinnedAt, 5);
+  assert.equal(organizedState(pinned, "snooze", 6, 99)!.pinnedAt, 5);
+  assert.equal(organizedState(organizedState(pinned, "snooze", 6, 99)!, "wake", 7)!.pinnedAt, 5);
+  assert.equal(organizedState(pinned, "settle", 8)!.pinnedAt, undefined);
+  assert.equal(organizedState(pinned, "unpin", 8)!.pinnedAt, undefined);
+  assert.equal(organizedState({}, "bogus" as never, 1), undefined);
+  const old = 1, now = 40 * 86_400_000;
+  assert.equal(threadSection(old, {}, undefined, 1, now), "settled");
+  assert.equal(threadSection(old, pinned, undefined, 1, now), "active");
 });

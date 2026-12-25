@@ -80,7 +80,7 @@ import { connectorProviders, githubWatchFor } from "../../desktop/src/bot-connec
 import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";
 import type { OmpChatReply, OmpChatRequest, HarnessChatRequest, LocalChatRequest } from "../../desktop/src/chat/chat-api";
 import type { OmpTranscriptMessage } from "../../desktop/src/chat/transcript-api";
-import { indefiniteSnooze, type OmpThreadState } from "../../desktop/src/chat/thread-state";
+import { indefiniteSnooze, organizedState, type OmpThreadState } from "../../desktop/src/chat/thread-state";
 import { answerConversationApproval, onApprovalChange, pendingConversationApprovals } from "./conversation-approvals";
 import { productContext, ryoniContext, ryoniHarnessContext, connectorContext, conversationToolContext, conversationTools, sharedChatTool, workerWorkspaceTool } from "./conversation-tools";
 import { composerMentions, describeComposerMentions, shareChats } from "./composer-mentions";
@@ -186,9 +186,9 @@ function changeThreadState(chatId: string, change: (state: OmpThreadState) => Om
 }
 
 function wakeThread(chatId: string, snoozeOnly = false) {
-  return changeThreadState(chatId, ({ settledAt, snoozedUntil, keepActive }) => {
+  return changeThreadState(chatId, ({ settledAt, snoozedUntil, keepActive, pinnedAt }) => {
     if (!snoozedUntil && (!settledAt || snoozeOnly)) return;
-    return { keepActive, resumedAt: Date.now() };
+    return { keepActive, pinnedAt, resumedAt: Date.now() };
   });
 }
 
@@ -215,14 +215,9 @@ async function organizeThread(request: Extract<OmpChatRequest, { op: "omp-chat-o
     if (!Number.isSafeInteger(until) || until! <= now || until! > indefiniteSnooze) throw new OmpError("Choose a future wake time.");
   }
   await changeThreadState(chatId, state => {
-    switch (action) {
-      case "settle": return { keepActive: state.keepActive, settledAt: now };
-      case "snooze": return { keepActive: state.keepActive, snoozedAt: now, snoozedUntil: until };
-      case "reopen": case "wake": return { keepActive: state.keepActive, resumedAt: now };
-      case "keep-active": return { ...state, keepActive: true };
-      case "auto-settle": return { ...state, keepActive: undefined };
-      default: throw new OmpError("Choose a conversation action.");
-    }
+    const next = organizedState(state, action, now, until);
+    if (!next) throw new OmpError("Choose a conversation action.");
+    return next;
   });
   return result();
 }
