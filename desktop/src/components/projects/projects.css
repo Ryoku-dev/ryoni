@@ -49,6 +49,7 @@
   flex: none; width: 7px; height: 7px; margin-inline: 3px; border-radius: 50%; border: 1px solid var(--focus);
   border-block-start-color: transparent;
 }
+.omp-thread-unread { flex: none; width: 7px; height: 7px; margin-inline: 3px; border-radius: 50%; background: var(--focus); }
 .omp-thread-more { margin-block: 2px; }
 .omp-project-shelves > .omp-thread-more { align-self: flex-start; margin-inline: 6px; }
 .omp-snooze-form, .omp-snooze-form label { display: grid; gap: 6px; font-size: 12px; }

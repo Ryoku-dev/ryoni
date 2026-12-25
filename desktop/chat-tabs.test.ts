@@ -11,7 +11,7 @@ import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-
 import { ChatWelcome, rememberChoice, savedChoice } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
-import { topicsToPutAway } from "./src/chat/thread-state";
+import { topicsToPutAway, unreadChats } from "./src/chat/thread-state";
 import { settledTodos } from "./src/lib/conversation-details";
 import { lostReports } from "./src/task-flow-api";
 import { useChatTasks } from "./src/components/chat-tasks";
@@ -187,4 +187,13 @@ test("work that holds finished reports says so before it is deleted", () => {
   const card = read("src/components/chat-tasks.tsx");
   assert.match(card, /if \(running \|\| lost\) setConfirming\(true\)/u, "stopped work with reports asks too");
   assert.match(read("src/app.tsx"), /lostReports\(\[task, \.\.\.partsOf\(workspace, task\.id\)\]\)/u, "so does the task board");
+});
+
+test("a chat whose turn ended elsewhere is unread until it is opened", () => {
+  const working = { a: { working: true }, b: { working: true } };
+  assert.deepEqual(unreadChats([], working, { a: {}, b: { working: true } }, "c"), ["a"]);
+  assert.deepEqual(unreadChats([], working, { a: {}, b: {} }, "a"), ["b"], "the open chat is read as it arrives");
+  assert.deepEqual(unreadChats(["a", "b"], {}, {}, "a"), ["b"], "opening a chat reads it");
+  const same = ["a"];
+  assert.equal(unreadChats(same, { b: {} }, { b: { working: true } }, "c"), same, "nothing new keeps the same list");
 });

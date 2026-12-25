@@ -9,7 +9,7 @@ import { displayOmpTitle, type OmpChat, type OmpChatModel } from "../../chat/cha
 import { draftForPreview } from "../../chat-recovery";
 import { parseRyoniChatLink } from "../../chat-links-api";
 import type { OmpProjectInfo } from "../../projects/project-api";
-import { indefiniteSnooze, threadActivityTime, threadSection, type OmpThreadAction, type OmpThreadActivity,
+import { indefiniteSnooze, threadActivityTime, threadSection, unreadChats, type OmpThreadAction, type OmpThreadActivity,
   type OmpThreadSection, type OmpThreadState } from "../../chat/thread-state";
 import { addContext, startContextDrag } from "../../lib/context-drag";
 import { chatIsRyoniOwn } from "../chat/delete-chats";
@@ -88,8 +88,10 @@ function focusAfterRow(row: HTMLButtonElement): RowFocus {
     sidebar?.querySelector<HTMLElement>(".omp-search input") ?? undefined;
 }
 
-function ThreadRow({ chat, draft, state, activity, selected, section, activeModel, now, choose, organize, custom, copy, remove, topics }: {
-  chat: OmpChat; state?: OmpThreadState; activity?: OmpThreadActivity; selected: boolean; section: OmpThreadSection;
+const unreadKey = "ryoni.unread-chats";
+
+function ThreadRow({ chat, draft, state, activity, unread, selected, section, activeModel, now, choose, organize, custom, copy, remove, topics }: {
+  chat: OmpChat; state?: OmpThreadState; activity?: OmpThreadActivity; unread?: boolean; selected: boolean; section: OmpThreadSection;
   draft: string; activeModel?: OmpChatModel; remove: (focus?: RowFocus) => void;
   now: number; choose: () => void; organize: (action: OmpThreadAction, until?: number) => Promise<boolean>; custom: () => void;
   copy: (value: string, label: string) => void; topics?: boolean;
@@ -129,7 +131,8 @@ function ThreadRow({ chat, draft, state, activity, selected, section, activeMode
       onPointerDown={event => startContextDrag(event, reference)} onClick={choose} onKeyDown={keys} onContextMenu={event => { event.preventDefault(); setMenu(true); }}>
       <span className="omp-thread-heading"><span className="omp-thread-title">{preview}</span>
         {activity?.attention ? <CircleAlert size={13} weight="fill" className="omp-thread-attention" role="img" aria-label="Needs input" />
-          : activity?.working && <span className="omp-project-thread-progress" role="img" aria-label="Working" />}
+          : activity?.working ? <span className="omp-project-thread-progress" role="img" aria-label="Working" />
+          : unread && <span className="omp-thread-unread" role="img" aria-label="New reply" />}
         {snooze && snooze >= indefiniteSnooze ? <small className="omp-thread-age">{wakeLabel(snooze, now)}</small>
           : <time className="omp-thread-age" dateTime={new Date(snooze ?? updated).toISOString()}>
             {snooze ? wakeLabel(snooze, now) : briefAge(updated, now)}</time>}
@@ -189,6 +192,15 @@ export function OmpProjectSidebar({ kind = "code", chats, drafts, registered, hi
   const [settledLimit, setSettledLimit] = useState(settledPageSize);
   const [custom, setCustom] = useState<OmpChat>();
   const [customError, setCustomError] = useState("");
+  // ponytail: kept by this window, so a turn that ends while Ryoni is closed leaves no mark.
+  const [unread, setUnread] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(unreadKey) ?? "[]"); } catch { return []; } });
+  const seen = useRef(activity);
+  useEffect(() => {
+    const before = seen.current;
+    seen.current = activity;
+    setUnread(marked => unreadChats(marked, before, activity, selected));
+  }, [activity, selected]);
+  useEffect(() => { try { localStorage.setItem(unreadKey, JSON.stringify(unread)); } catch { /* Keep the marks in this window. */ } }, [unread]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
@@ -215,7 +227,7 @@ export function OmpProjectSidebar({ kind = "code", chats, drafts, registered, hi
   groups.snoozed.sort((a, b) => (states?.[a.id]?.snoozedUntil ?? 0) - (states?.[b.id]?.snoozedUntil ?? 0));
   const list = (section: OmpThreadSection, rows: OmpChat[]) => <ul className="omp-thread-list" aria-label={`${sections[section]} chats`}>
     {rows.map(chat => <ThreadRow key={chat.id} chat={chat} draft={draftFor(chat)} selected={chat.id === selected} section={section} state={states?.[chat.id]}
-      activity={activity[chat.id]} activeModel={activeModel} topics={chatTab} now={now} choose={() => chooseChat(chat)} copy={copyThread} remove={focus => removeChats([chat], focus)}
+      activity={activity[chat.id]} unread={unread.includes(chat.id)} activeModel={activeModel} topics={chatTab} now={now} choose={() => chooseChat(chat)} copy={copyThread} remove={focus => removeChats([chat], focus)}
       organize={(action, until) => organize(chat, action, until)} custom={() => { setCustomError(""); setCustom(chat); }} />)}
   </ul>;
 

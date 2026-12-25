@@ -74,3 +74,10 @@ export function normalizeOmpThreadStates(value: unknown): Record<string, OmpThre
 /** A new topic puts these away. One that works, waits for its model or asks the owner goes on in the list. */
 export const topicsToPutAway = (ids: (string | undefined)[], activity: Record<string, { working?: boolean; attention?: boolean } | undefined>) =>
   [...new Set(ids)].filter((id): id is string => !!id && !activity[id]?.working && !activity[id]?.attention);
+
+/** Chats whose turn ended while another chat was open: the list marks them until they are opened. */
+export function unreadChats(unread: string[], before: Record<string, OmpThreadActivity>, after: Record<string, OmpThreadActivity>, open?: string) {
+  const ended = Object.keys(before).filter(id => before[id]?.working && !after[id]?.working);
+  const next = [...new Set([...unread, ...ended])].filter(id => id !== open);
+  return next.length === unread.length && next.every((id, at) => id === unread[at]) ? unread : next;
+}
