@@ -372,6 +372,16 @@ test("searching saved chats finds what was said, not what a tool printed, and st
   assert.deepEqual(spread, { hits: [329, 150, 45, 3].map(at => ({ chatId: `many-${at}`, title: `Chat many-${at}`, cwd: "/work", prompt: spread.hits.find(hit => hit.chatId === `many-${at}`)?.prompt, text: "Where is the heron ledger?" })) });
 });
 
+test("a reply that Stop cut stays marked as stopped when the chat is read again", () => {
+  const user = (text: string) => ({ role: "user", content: [{ type: "text", text }], timestamp: 1 });
+  const reply = (text: string, stopReason = "stop") => ({ role: "assistant", content: text ? [{ type: "text", text }] : [], stopReason, timestamp: 2 });
+  const marks = (rows: unknown[]) => nativeTranscript(rows, "fixture").map(message => !!message.stopped);
+  assert.deepEqual(marks([user("count"), reply("One two", "aborted")]), [false, true], "the words that arrived carry the mark");
+  assert.deepEqual(marks([user("count"), reply("", "aborted")]), [true], "a reply stopped before any word marks the message it was for");
+  assert.deepEqual(marks([user("count"), reply("One two three")]), [false, false], "a finished reply has none");
+  assert.deepEqual(marks([reply("", "aborted")]), [], "a mark with nothing to sit on is dropped");
+});
+
 test("a command that Stop ended while it ran reads as stopped, not failed, and keeps what it printed", () => {
   const call = (id: string, command: string) => ({ type: "toolCall", id, name: "bash", arguments: { command } });
   const result = (id: string, text: string, isError = true) => ({ role: "toolResult", toolName: "bash", toolCallId: id, isError, timestamp: 9_000, durationMs: 6_000, content: [{ type: "text", text }] });

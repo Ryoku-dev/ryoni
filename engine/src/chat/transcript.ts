@@ -473,7 +473,7 @@ function skillMessage(row: Record<string, unknown>, id: string, textLimit: numbe
     promptId: createHash("sha256").update(JSON.stringify([at, name, args])).digest("hex").slice(0, 32) };
 }
 
-type TranscriptEntry = { type: "message"; value: OmpTranscriptMessage } | { type: "result"; value: OmpActivity } | { type: "waited"; value: number };
+type TranscriptEntry = { type: "message"; value: OmpTranscriptMessage } | { type: "result"; value: OmpActivity } | { type: "waited"; value: number } | { type: "stopped" };
 
 export function transcriptEntry(item: unknown, prefix: string, index: number, textLimit = 30000): TranscriptEntry | undefined {
   const entry = record(item), native = entry.type === "message" && Object.hasOwn(entry, "message"), row = native ? record(entry.message) : entry;
@@ -563,7 +563,11 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
       });
     }
   }
+  // Both harnesses save the reply Stop cut with this reason. Without words of its own it marks the message before it.
+  const stopped = doer && row.stopReason === "aborted";
+  if (stopped) message.stopped = true;
   if (text || message.activity?.length || message.images?.length) return { type: "message", value: message };
+  if (stopped) return { type: "stopped" };
 }
 
 // "app.ts" and "app.ts:12-18" name the same file, which is how a corrected peek reads.
@@ -579,6 +583,9 @@ export function composeTranscript(rows: TranscriptEntry[], limit = 120): OmpTran
     } else if (row.type === "waited") {
       const asked = result.findLast(message => message.role === "user");
       if (asked) asked.waited = (asked.waited ?? 0) + row.value;
+    } else if (row.type === "stopped") {
+      const last = result.at(-1);
+      if (last) last.stopped = true;
     } else {
       const message = { ...row.value };
       for (const task of message.activity ?? []) calls.set(task.id, message);

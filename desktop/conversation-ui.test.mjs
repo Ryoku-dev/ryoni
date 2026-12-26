@@ -2166,6 +2166,19 @@ async function check(capture) {
     await click(".omp-stopped-turn button");
     await until(() => window.actions.some(a => a.op === "omp-send" && a.text === "Continue"));
     await until(() => !document.querySelector(".omp-status-note"));
+    // A chat opened later has only the saved reply to go by.
+    await load("omp,ryoku-dark");
+    await find(".reading-thread");
+    assert.equal(await read(() => !!document.querySelector(".omp-stopped-turn")), false, "a finished reply has no mark");
+    await read(() => { window.finished = { id: "cut", role: "bot", text: "One two", at: Date.now(), stopped: true }; });
+    await until(() => document.querySelector(".omp-stopped-turn")?.innerText.startsWith("Stopped"));
+    await picture("stopped-saved");
+    await read(() => { window.failed = "Ryoni restarted before this turn was finished."; });
+    await until(() => document.querySelector(".omp-status")?.innerText.includes("Retry"));
+    assert.equal(await read(() => !!document.querySelector(".omp-stopped-turn")), false, "a failed turn offers Retry alone");
+    await read(() => { window.failed = undefined; });
+    await click(".omp-stopped-turn button");
+    await until(() => window.actions.some(a => a.op === "omp-send" && a.text === "Continue"));
   }
 
   async function composerIdentity() {

@@ -189,6 +189,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const [name, setName] = useState("");
   const [notice, setNotice] = useState("");
   // The chat whose last turn the owner stopped; the transcript marks it until something else is sent.
+  // A chat opened later goes by the saved reply instead. A failed turn offers Retry alone, and a goal its own Resume.
   const [stopped, setStopped] = useState<string>();
   const [deleting, setDeleting] = useState<OmpChat[]>();
   const [removing, setRemoving] = useState(false);
@@ -1678,7 +1679,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               {queuedUser && <div className="user-message" aria-live="polite"><div className="user-bubble">
                 <SentChatImages images={detail?.queuedImages} chatId={selected} />{detail?.queued && <PromptText text={detail.queued} />}
               </div></div>}
-              {!historyRows && !busy && !waiting && stopped === selected && !(harness !== "omp" && detail?.goal) && <StoppedTurn onContinue={() => void sendPlain("Continue")} />}
+              {!historyRows && !busy && !waiting && (stopped === selected || messages.at(-1)?.stopped && !detail?.error && !detail?.goal) && !(harness !== "omp" && detail?.goal) && <StoppedTurn onContinue={() => void sendPlain("Continue")} />}
               {!historyRows && showLive && <OmpLiveResponse output={liveOutput} name={harnessName} chatId={selected} />}
               {!historyRows && (busy || waiting) && <div className="omp-live-footer">{(busy || waiting) && <LiveTurnStatus key={selected} waiting={waiting} retryAt={stopping || sending ? undefined : detail?.goal?.retryAt ?? liveOutput?.retryAt}
               tryNow={() => void submitCommand({ op: "omp-chat-action", chatId: selected, action: "retry" }, "Could not try again. Send the message once more.")}
