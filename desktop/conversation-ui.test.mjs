@@ -1827,6 +1827,14 @@ async function check(capture) {
     await wait(900);
     assert.ok(await read(() => !window.actions.some(a => a.op === "omp-send")), "a stopped reply does not send the held message");
     assert.ok(await read(() => !!document.querySelector(".ProseMirror .composer-inline-image")), "the held message stays in the composer");
+    // Escape in the composer stops a running reply, as in a terminal agent.
+    const stops = await read(() => window.actions.filter(a => a.op === "omp-cancel").length);
+    await read(() => { window.busyTurn = true; });
+    await until(() => { const stop = document.querySelector('[aria-label^="Stop "]'); return !!stop && !stop.disabled; });
+    await read(() => document.querySelector(".ProseMirror").focus());
+    await key("Escape");
+    await until(count => window.actions.filter(a => a.op === "omp-cancel").length === count + 1, stops);
+    await read(() => { window.busyTurn = false; });
   }
 
   // A bot cannot be steered: what is sent while it answers waits for the next turn. A message with a picture
@@ -1887,6 +1895,11 @@ async function check(capture) {
     await click('.bot-queue [aria-label="Edit queued message"]');
     await until(() => window.actions.some(a => a.op === "bot-queue" && a.action === "remove" && a.id === "q1"));
     await until(() => document.querySelector(".composer .ProseMirror").textContent.includes("and then this"));
+    // Escape in the composer stops the reply.
+    const stops = await read(() => window.actions.filter(a => a.op === "bot-cancel").length);
+    await read(() => document.querySelector(".composer .ProseMirror").focus());
+    await key("Escape");
+    await until(count => window.actions.filter(a => a.op === "bot-cancel").length === count + 1, stops);
   }
 
   // A bot conversation opens its commands after a slash: a pick runs it, and a path stays a message.

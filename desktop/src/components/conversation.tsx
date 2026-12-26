@@ -363,6 +363,13 @@ export function Conversation(props: Props) {
     }
   }
 
+  /** Stops the running reply, and takes back a message that was waiting for its end. */
+  function stopReply() {
+    if (!thread) return;
+    setHeld(undefined);
+    void props.call({ op: "bot-cancel", threadId: thread.id });
+  }
+
   /** Takes a queued message back into the composer, after anything already typed there. */
   async function editQueued(item: { id: string; text: string }) {
     // ponytail: a message that leaves the queue at this very moment is both sent and put back; check the reply if that is ever seen.
@@ -645,6 +652,8 @@ export function Conversation(props: Props) {
                   }
                   if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) { event.preventDefault(); runCommand(commands[commandAt].name); return; }
                 }
+                // Escape stops the reply, as in a terminal agent. An open menu takes the key first.
+                if (event.key === "Escape" && busy && thread && !event.isComposing && !dictating) { event.preventDefault(); stopReply(); return; }
                 if (event.key === "Enter" && !event.shiftKey && !event.isComposing) void submit(event);
               }} />
             <InputGroupAddon align="block-end" className="composer-tools">
@@ -677,7 +686,7 @@ export function Conversation(props: Props) {
                 onActiveChange={setDictating} openSettings={props.voiceSettings} />
               {(canQueue || holdable) && <Button type="submit" size="icon-sm" variant="secondary" aria-label="Queue message" title="Send after this reply"><QueueIcon /></Button>}
               {busy && thread ? <Button type="button" size="icon-sm" aria-label="Stop response" title="Stop response"
-                onClick={() => { setHeld(undefined); void props.call({ op: "bot-cancel", threadId: thread.id }); }}><SquareIcon weight="fill" /></Button>
+                onClick={stopReply}><SquareIcon weight="fill" /></Button>
                 : <Button type="submit" size="icon-sm" aria-label={goalCommand ? "Start goal" : "Send"} title={goalCommand ? "Start goal" : props.sending ? "Sending…" : "Send"} disabled={!sendReady || (!hasDraft && !dictating)}>
                   {props.sending ? <CircleNotchIcon className="animate-spin motion-reduce:animate-none" /> : <ArrowUp />}</Button>}
             </InputGroupAddon>

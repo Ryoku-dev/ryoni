@@ -1372,6 +1372,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     if (commandsOpen && (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) && commands[cursor] && `/${commands[cursor].name}` !== draft) {
       event.preventDefault(); selectCommand(commands[cursor]); return;
     }
+    // Escape stops the reply, as in a terminal agent. An open menu takes the key first, and Continue brings a stopped turn back.
+    if (event.key === "Escape" && busy && detail?.connected && !stopping && !queuePending && !intent && !dictating) { event.preventDefault(); void stopCurrentTurn(); return; }
     if (event.key === "Enter" && !event.shiftKey) {
       const mode = event.altKey ? (queueMode === "steer" ? "follow_up" : "steer") : queueMode;
       void send(event, canQueue || queueReady && dictating ? mode : undefined);
