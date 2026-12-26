@@ -366,19 +366,21 @@ test("invalid, oversized, unsupported or external content never reaches a harnes
 });
 
 // The built-in Ryoni harness: Ember by default, any provider saved in Ryoni otherwise.
-async function ryoni(input, providers, extra = {}, patience = 8_000) {
+async function ryoni(input, providers, extra = {}, patience = 8_000, pool) {
   const home = await mkdtemp(join(root, "ryoni-"));
   await mkdir(join(home, "harness", "ryoni"), { recursive: true });
   if (providers) await writeFile(join(home, "harness", "ryoni", "providers.json"), JSON.stringify(providers));
+  if (pool) await writeFile(join(home, "harness", "ryoni", "pool.json"), JSON.stringify(pool));
   const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_ENGINE_HOME: home, ...extra };
   const proc = spawn(process.execPath, [cli, "oni-helper"], { cwd: home, env, timeout: patience, killSignal: "SIGKILL" });
-  let stdout = "";
-  proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+  let stdout = "", said = 0;
+  proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; said = Date.now(); });
   proc.stdin.end(JSON.stringify(input));
   const [code] = await once(proc, "close");
+  const lingered = Date.now() - said;
   assert.ok(!(await readdir(home, { recursive: true })).some(name => /sessions|\.jsonl$|ryoni-oni-/.test(name)));
-  const saved = await readFile(join(home, "harness", "ryoni", "providers.json"), "utf8").catch(() => "");
-  return { code, saved, frames: stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) };
+  const [saved, counted] = await Promise.all(["providers.json", "pool-usage.json"].map(name => readFile(join(home, "harness", "ryoni", name), "utf8").catch(() => "")));
+  return { code, saved, counted, lingered, frames: stdout.trim().split("\n").filter(Boolean).map(line => JSON.parse(line)) };
 }
 
 test("ryoni without a Ryoku Account asks to sign in instead of failing silently", async () => {
@@ -406,6 +408,7 @@ async function fakeModel(seen, hold = () => undefined) {
       const tool = again ?? (last.role === "user" && /use ((?:studio|settings)_\w+)/.exec(JSON.stringify(last.content))?.[1]);
       if (/say nothing/.test(JSON.stringify(last.content))) return res.end(chunk({ delta: { role: "assistant" }, finish_reason: "stop" }) + "data: [DONE]\n\n");
       if (tool) {
+        if (/dots first/.test(JSON.stringify(last.content))) res.write(chunk({ delta: { role: "assistant", content: "\u2026 " } }));
         res.write(chunk({ delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_" + seen.length, type: "function", function: { name: tool, arguments: "{}" } }] } }));
         return res.end(chunk({ delta: {}, finish_reason: "tool_calls" }) + "data: [DONE]\n\n");
       }
@@ -892,7 +895,25 @@ async function job(content, data = {}, providerEnv = {}) {
   try { return { ...await ryoni(input, { local }, providerEnv), seen }; }
   finally { server.close(); }
 }
-const shownPlan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off" }], total: 1, note: "", drawn: false };
+const shownPlan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off" }], total: 1, note: "", warn: false, drawn: false };
+
+test("the pool saves its counts as the process ends, and the process does not wait 3 s for that", async () => {
+  const server = await fakeModel([]);
+  try {
+    const here = { name: "Here", baseUrl: `http://127.0.0.1:${server.address().port}/v1`, models: ["fixture"], contextWindow: 65536 };
+    const { frames, counted, lingered } = await ryoni({ harness: "ryoni", provider: "pool", model: "paid", messages: ask("Hello") },
+      { "custom.here": here }, {}, 8_000, { members: { "custom.here": { on: true, models: ["fixture"] } } });
+    assert.deepEqual(frames.at(-1), { done: true }, JSON.stringify(frames));
+    assert.equal(JSON.parse(counted).totals.requests, 1);
+    assert.ok(lingered < 1_500, "the process stayed " + lingered + " ms after its last word");
+  } finally { server.close(); }
+});
+
+test("a model that writes only dots before its call says nothing", async () => {
+  const { frames } = await job("dots first, use settings_find", { mode: "careful" });
+  assert.ok(!frames.some(frame => /^[^\p{L}\p{N}]*$/u.test(frame.delta ?? "x")), JSON.stringify(frames));
+  assert.equal(frames.filter(frame => frame.delta).map(frame => frame.delta).join("").replace(/^\u2026 /, ""), "Two words");
+});
 
 test("oni-helper apps prints the table without opening anything", async () => {
   const home = await mkdtemp(join(root, "apps-"));

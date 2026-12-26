@@ -51,7 +51,7 @@ function providerProblem(error: unknown) {
   // The pool's own words; the time it gives is the useful part of them.
   if (/could answer this chat\./.test(reason)) {
     const again = /Try again in ((?:about )?\d+ (?:second|minute)s?)\.$/.exec(reason)?.[1];
-    return new HelperError("limit", `No provider of this model can answer right now. Try again ${again ? `in ${again}` : "later"}, or choose another model from the model menu.`);
+    return new HelperError("limit", `No provider of this model can answer right now. ${again ? `Try again in ${again}, or choose` : "Choose"} another model from the model menu.`);
   }
   if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthenticated|unauthorized|not logged in|\b40[13]\b/i.test(reason))
     return new HelperError("signin", "Sign in to the model provider again or choose another provider from the model menu.");
@@ -168,7 +168,7 @@ async function runsAtHome(harness: string, provider: string, model: string) {
   const saved = harness === "ryoni" ? record((await read(join(agentDir, "providers.json")))[provider])
     : harness === "pi" ? record(record((await read(join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"), "models.json"))).providers)[provider]) : {};
   const host = URL.parse(string(saved.baseUrl) ?? "")?.hostname.replace(/^\[|\]$/g, "");
-  return !!host && (/(?:^|\.)(?:localhost|local|lan|internal)$/i.test(host) || isIP(host) > 0 && privateAddress(host));
+  return !!host && (!/[.:]/.test(host) || /\.(?:localhost|local|lan|internal|home\.arpa|ts\.net)$/i.test(host) || isIP(host) > 0 && privateAddress(host));
 }
 
 async function readRequest() {
@@ -236,6 +236,8 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
   const args = ["--no-session", "--model", provider + "/" + request.model, "--system-prompt"];
   let streamed = false;
   let wrote = false;
+  // some models write only "…" before a call; an app's job waits for a letter or a number
+  let held = app ? "" : undefined;
   let failure: HelperError | undefined;
   function receive(frame: Frame) {
     if (job?.over) return;
@@ -251,6 +253,12 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
       if (!streamed && !failure) delta = string(message.content) ?? list(message.content).map(record)
         .map(part => part.type === "text" ? string(part.text) : "").join("");
       streamed = false;
+    }
+    if (delta && held !== undefined) {
+      held += delta;
+      if (!/[\p{L}\p{N}]/u.test(held)) return;
+      delta = held;
+      held = undefined;
     }
     if (delta && !signal.aborted) {
       wrote = true;
@@ -411,4 +419,6 @@ export async function oniHelper() {
     clearTimeout(timeout);
     stop.abort();
   }
+  // the pool's save timer would hold the process, and the bubble, for 3 s; it saves as the process ends
+  process.stdout.write("", () => process.exit());
 }
