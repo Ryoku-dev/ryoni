@@ -56,7 +56,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
   if(req.type!=="prompt") return process.exit(2);
   if(req.message.includes("missing login")) return send({type:"response",id,success:false,error:"No API key found for sensitive-provider"});
   reply({agentInvoked:true});
-  const job=omp && /use (settings_\\w+)/.exec(req.message)?.[1];
+  const job=omp && /use ((?:settings|files)_\\w+)/.exec(req.message)?.[1];
   if(job) {
     turn=id;
     // the path it was told, given back as it came
@@ -182,6 +182,22 @@ await script("ryoku", () => {
     if (failures-- > 0) return reply({ isError: true, content: [{ type: "text", text: "There is no setting bar.hidden. Search again with settings_find." }] });
     const planned = () => reply({ content: [{ type: "text", text: "Planned." }], structuredContent: { plan } });
     mode === "late" ? setTimeout(planned, 2_000) : planned();
+  });
+});
+
+// Ryofiles names a drive's folder from its mount on, so /mnt/NAME/Trip is "NAME/Trip", and an open one by its last name.
+await script("ryofiles", () => {
+  const { basename } = require("node:path"), open = JSON.parse(process.env.RYOKU_ASK_CONTEXT).data.folder;
+  const place = path => path.replace(process.env.HOME, "~").replace("/mnt/", "").replace(`/run/media/${basename(process.env.HOME)}/`, "");
+  require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+    const { id, method, params } = JSON.parse(line);
+    if (id == null) return;
+    const reply = result => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    if (method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, instructions: `Open folder: "${place(open)}", 2 files.` });
+    if (method === "tools/list") return reply({ tools: [{ name: "files_look", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }] });
+    const folder = params.arguments.folder;
+    require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify({ called: params.name, folder }) + "\n");
+    reply({ isError: !!folder, content: [{ type: "text", text: folder ? `there is no file called "${place(folder)}/b.txt" in "${basename(folder)}", left alone: 2 (a, ${basename(folder)})` : `"${basename(open)}": 2 files` }] });
   });
 });
 
@@ -1260,15 +1276,35 @@ test("no harness hears the account's name in an app's job", { skip: !!process.en
   assert.ok(!told.includes(name), told.slice(told.indexOf(name) - 200, told.indexOf(name) + 80));
 });
 
-test("a path a model gives back reaches the app as it was", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
-  for (const place of ["/STICK/Trip", "/Trip"]) {
-    let folder;
+test("a path a model gives back reaches Ryofiles as it was, and no answer brings the account's name", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  // typed or open, and what the model may hear of it
+  for (const [path, typed, heard] of [
+    [name => `/run/media/${name}/STICK/Trip`, true, 'no file called \\"STICK/Trip/b.txt\\" in \\"Trip\\"'],
+    [(_, home) => home + "/Trip", true, 'no file called \\"~/Trip/b.txt\\"'],
+    [name => `/mnt/${name}/Trip`, true, 'no file called \\"/mnt/~/Trip/b.txt\\"'],
+    [name => `/mnt/${name}`, true, 'no file called \\"/mnt/~/b.txt\\" in \\"/mnt/~\\"'],
+    [name => `/run/media/${name}/STICK/home/${name}`, true, 'in \\"/run/media/~/STICK/home/~\\"'],
+    [name => `/mnt/${name}/Trip`, false, 'Open folder: \\"/mnt/~/Trip\\"'],
+    [name => `/mnt/${name}`, false, '\\"/mnt/~\\": 2 files'],
+    [name => `/run/media/${name}/STICK/home/${name}`, false, '\\"STICK/home/~\\": 2 files'],
+    [name => `/run/media/${name}/home/${name}`, false, '\\"home/~\\": 2 files'],
+  ]) {
+    let folder, name;
     const { calls } = await run(home => {
-      folder = place === "/Trip" ? home + place : `/run/media/${basename(home)}${place}`;
-      return { ...ompJob, messages: ask(`use settings_find and look in ${folder} please`) };
+      folder = path(name = basename(home), home);
+      return { ...ompJob, messages: ask(`use files_look${typed ? ` and look in ${folder} please` : ""}`), tools: { kind: "app", app: "files", context: { data: { folder: typed ? home : folder } } } };
     });
-    assert.ok(!JSON.stringify(calls.find(row => row.type === "prompt")).includes(folder));
-    assert.equal(calls.find(row => row.called === "settings_find").folder, folder);
+    const told = JSON.stringify(calls.filter(row => row.system || ["prompt", "set_host_tools", "host_tool_result"].includes(row.type)));
+    assert.ok(told.includes(heard), `${heard} is not in ${told.slice(-900)}`);
+    assert.ok(!told.includes(name), told.slice(told.indexOf(name) - 200, told.indexOf(name) + 80));
+    assert.equal(calls.find(row => row.called === "files_look").folder, typed ? folder : undefined);
+  }
+});
+
+test("a value in Settings is no path: ~ stays ~", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  for (const value of ["~", "/mnt/~"]) {
+    const { calls } = await run({ ...ompJob, messages: ask(`use settings_find and look in ${value} please`) });
+    assert.equal(calls.find(row => row.called === "settings_find").folder, value);
   }
 });
 

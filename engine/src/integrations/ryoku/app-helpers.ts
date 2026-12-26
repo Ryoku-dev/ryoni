@@ -2,13 +2,15 @@ import { execFile } from "node:child_process";
 import type { BotCharacter } from "../../../../desktop/src/bot-characters";
 import { list, record, string } from "../../harness/adapter";
 import { shellEnvironment } from "../../harness/omp/environment";
-import { homeward } from "../../harness/ryoni/context";
+import { accountFolder, homeless, homeward, unnamed } from "../../harness/ryoni/context";
 import { mcpServer } from "./mcp-server";
 
 export interface AppHelper {
   id: string; name: string; oni: BotCharacter; window: string; command: string[];
   /** Its command has no `context` verb yet, so the key in its window must not run it. */
   noContext?: boolean;
+  /** Its tools take paths and name folders, so a cleaned path gets the account's name back on the way in and loses it again on the way out. */
+  paths?: boolean;
   /** The kind of job Ember counts. */
   kind: string;
   /** Its tools that propose a change. A model gets one more try after one of them refuses. */
@@ -22,7 +24,7 @@ export const appHelpers: AppHelper[] = [{
   kind: "settings", plans: ["settings_plan"],
   instructions: "You change Ryoku Settings for the person. Find the setting with settings_find, then call settings_plan once with every change. Use settings_show when they only ask where something is. Never guess a setting's id.",
 }, {
-  id: "files", name: "Ryofiles", oni: "cat", window: "ryofiles", command: ["ryofiles", "--ask"], noContext: true,
+  id: "files", name: "Ryofiles", oni: "cat", window: "ryofiles", command: ["ryofiles", "--ask"], noContext: true, paths: true,
   kind: "file", plans: ["files_rename", "files_sort", "files_smaller", "files_trash"],
   instructions: "You work on the person's files in the folder open in Ryofiles. To answer a question, use files_look (what is in a folder), files_find (a file they describe) or files_space (what takes the room). To change something, look or find first if you need the names, then call exactly one of files_rename (new names), files_sort (into folders), files_smaller (smaller copies to send) or files_trash (to the Trash). Never guess a file's name.",
 }];
@@ -102,14 +104,18 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
     const mine = new RegExp(`^${app.id}_[a-z0-9_]{1,40}$`);
     if (!listed.length || listed.length > 8 || listed.some(tool => typeof tool.name !== "string" || !mine.test(tool.name) || record(tool.annotations).readOnlyHint !== true))
       throw new Error("Unexpected tools.");
+    // Ryofiles says "NAME/Trip" for /mnt/NAME/Trip, and "NAME" alone in what follows. Below "~/" a folder may be called that
+    const open = app.paths ? /Open folder: ("[^~"][^"]*")/.exec(server.instructions)?.[1] ?? "" : "";
+    const here = /^"(.*\/~)(?=["/])/.exec(homeless(unnamed(open, "/mnt/~")))?.[1] ?? "";
     const tools = listed.map(tool => {
       const name = String(tool.name), schema = record(tool.inputSchema);
       return {
         name, label: string(tool.title) ?? name, description: string(tool.description) ?? name,
         parameters: { ...schema, type: "object", properties: record(schema.properties) },
         async call(input: Record<string, unknown>): Promise<AppResult> {
-          const result = await server.request("tools/call", { name, arguments: homeward(input) }, 60_000);
-          const text = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n").slice(0, 20_000);
+          const result = await server.request("tools/call", { name, arguments: app.paths ? homeward(input) : input }, 60_000);
+          const said = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n").slice(0, 20_000);
+          const text = app.paths ? unnamed(said, accountFolder(input) || here) : said;
           if (result.isError === true) return { text: text || `${name} failed`, isError: true };
           const { plan, show } = record(result.structuredContent);
           try {
@@ -122,7 +128,7 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
         },
       };
     });
-    return { tools, instructions: server.instructions, close: server.close };
+    return { tools, instructions: unnamed(server.instructions ?? "", here), close: server.close };
   } catch (error) {
     await server.close();
     throw error;

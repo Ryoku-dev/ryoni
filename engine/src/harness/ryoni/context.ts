@@ -186,6 +186,14 @@ export function homeward(value: unknown): unknown {
   return path.startsWith("/") ? scheme + path.replace(taken, (_, before: string) => before + account) : value;
 }
 
+const accountFolders = new RegExp(`"([^"]*${above}~)(?=["/])`, "gi"), standing = new RegExp(`(["(]|, )((?:home|media|mnt|users|mail)/)?${literal(account)}(?=["/),])`, "gi");
+/** The folder with the account's name in the paths of a tool call, as a model may hear it ("/mnt/~"), or "". A stick's own place is none: an app names a stick by its label. */
+export const accountFolder = (input: unknown) =>
+  Array.from(homeless(JSON.stringify(input)).matchAll(accountFolders), found => found[1]).find(place => !/^\/(?:run\/)?media\/~$/i.test(place)) ?? "";
+/** An app shortens such a folder to "NAME", where homeless cannot tell it from any other word. The whole place stands there instead, so it also finds its way back. */
+export const unnamed = (text: string, place: string) =>
+  place ? text.replace(standing, (_, before: string, above: string | undefined) => before + (above ? above + "~" : place)) : text;
+
 /** An app's bot holds no file tool, so its working folder tells the model nothing but the account's name. No other path in what Ryoni sends tells it either. */
 function nameless(messages: Message[]): Message[] {
   return messages.map(message => {
