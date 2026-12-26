@@ -869,7 +869,7 @@ test("the Settings bot holds Settings' tools only, and a change waits for a yes 
   // Put back goes by the receipt, not by a value read off the card: 83% can have been 0.8345.
   await send("use settings_undo id=r_1");
   const back = await card();
-  assert.deepEqual([back.target, back.detail, back.yes], ["Put back: Hide the bar on the second screen", "Bar on DELL: Off → On", "Put back"]);
+  assert.deepEqual([back.target, back.detail, back.yes], ["Put this change back", "Bar on DELL: Off → On", "Put back"]);
   assert.ok(!(await calls()).some(row => row.undone), "nothing is put back before the yes");
   await rpc("conversation-approval", { approvalId: back.id, allow: true });
   await reply();

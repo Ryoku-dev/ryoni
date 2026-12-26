@@ -77,7 +77,7 @@ export async function settingsTurn(origin: () => ConversationApproval["origin"],
     const done = await applyPlan(app, receipt || plan.id, receipt ? "undo" : "apply");
     did[row] = done.said;
     if (receipt) receipts.delete(receipt);
-    if (done.undo) receipts.set(done.undo, receipt ? plan : { ...plan, title: `Put back: ${plan.title}`, yes: "Put back", note: "", warn: false,
+    if (done.undo) receipts.set(done.undo, receipt ? plan : { ...plan, title: "Put this change back", yes: "Put back", note: "", warn: false,
       rows: plan.rows.map(change => ({ ...change, from: change.to, to: change.from })) });
     if (receipts.size > 50) receipts.delete(receipts.keys().next().value!);
     // what did not work is said in Settings' own words, whatever the model makes of it
