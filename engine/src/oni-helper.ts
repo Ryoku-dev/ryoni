@@ -15,7 +15,7 @@ import { botHarnessModel, harnessAdapter, harnessModels, knownHarnesses, oniHelp
 import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { downloads } from "./harness/ryoni/catalog";
-import { homeless } from "./harness/ryoni/context";
+import { account, homeless } from "./harness/ryoni/context";
 import { changeProvider, connectedProviders, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
 import { runsAtHome } from "./harness/home-model";
@@ -108,7 +108,7 @@ async function appJob(id: unknown, context: unknown, small: boolean, signal: Abo
     ended: new Promise<void>(resolve => { settle = resolve; }),
     over: false, planned: false, shown: false, problem: undefined as HelperError | undefined,
     // an app that gave no planning tool says itself what is left to do
-    instructions: [appSystem, server.tools.some(tool => app.plans.includes(tool.name)) && app.instructions, server.instructions].filter(Boolean).join("\n"),
+    instructions: [appSystem, server.tools.some(tool => app.plans.includes(tool.name)) && app.instructions, homeless(server.instructions ?? "")].filter(Boolean).join("\n"),
     tools: [] as HostTool[],
     async close() {
       clearTimeout(timer);
@@ -143,11 +143,12 @@ async function appJob(id: unknown, context: unknown, small: boolean, signal: Abo
       emit({ tool: tool.name, ok: !result.isError });
       if (result.isError) {
         if (plans) refused++;
-        throw new OmpError(result.text);
+        throw new OmpError(homeless(result.text));
       }
       if (result.show) { job.shown = true; emit({ show: result.show }); }
       if (result.plan) { job.planned = true; emit({ plan: result.plan }); end(); return never; }
-      return result.text;
+      // whatever harness asks the model: none of them is told whose computer this is
+      return homeless(result.text);
     });
     line = done.catch(() => {});
     return done;
@@ -190,7 +191,7 @@ async function readRequest() {
       return "[Image " + images.push(image) + "]";
     }).join("\n");
     if (!text.trim()) throw invalid;
-    return { role, content: text };
+    return { role, content: app ? homeless(text) : text };
   });
   return { harness, model, provider, tools: studio, app, message: JSON.stringify(conversation), images };
 }
@@ -394,8 +395,8 @@ export async function oniHelper() {
   const timeout = setTimeout(cancel, 300_000).unref();
   try {
     const request = await readRequest();
-    // Pi and OMP tell the model this folder, so it is never one below the person's home
-    const cwd = await mkdtemp(join(homeless(tmpdir()) === tmpdir() ? tmpdir() : "/tmp", "ryoni-oni-"));
+    // Pi and OMP tell the model this folder, so its path never holds the account's name
+    const cwd = await mkdtemp(join(tmpdir().toLowerCase().includes(account.toLowerCase()) ? "/tmp" : tmpdir(), "ryoni-oni-"));
     try { await run(request, cwd, stop.signal); }
     finally { await rm(cwd, { recursive: true, force: true }); }
     emit({ done: true });

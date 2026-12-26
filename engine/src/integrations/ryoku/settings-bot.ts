@@ -8,7 +8,7 @@ import { localCommand } from "../../commands";
 import { askOwner } from "../../conversation-approvals";
 import { DECLINED_ACTION } from "../../denial";
 import { OmpError } from "../../harness/omp/client";
-import { appHelpers, applyPlan, askContext, dropPlan, openAppHelper, type AppPlan } from "./app-helpers";
+import { appHelpers, applyPlan, askContext, dropPlan, openAppHelper, planBack, type AppPlan } from "./app-helpers";
 
 const app = appHelpers.find(row => row.id === "settings")!;
 const most = 20;
@@ -106,7 +106,9 @@ export async function settingsTurn(origin: () => ConversationApproval["origin"],
       if (!call) {
         const id = String(input.id ?? ""), plan = receipts.get(id);
         if (!plan) throw new OmpError("This can no longer be put back exactly. Say so, and offer to plan the old values as they were shown, which can differ a little.");
-        return decide(plan, stop, id);
+        // Settings says it best, and now: what really changed, and what is true today. An older one cannot.
+        const now = await planBack(app, id, plan, stop);
+        return typeof now === "string" ? `Nothing was put back. ${now}` : decide(now ?? plan, stop, id);
       }
       const result = await call(input).catch(() => { throw new OmpError("Ryoku Settings did not answer. Tell the person to try again."); });
       if (result.isError) throw new OmpError(result.text);

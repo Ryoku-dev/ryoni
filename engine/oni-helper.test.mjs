@@ -16,7 +16,7 @@ const cli = process.env.RYONI_TEST_CLI || join(root, "cli.mjs");
 if (!process.env.RYONI_TEST_CLI) {
   await symlink(join(import.meta.dirname, "node_modules"), join(root, "node_modules"), "dir");
   createRequire(new URL("../desktop/package.json", import.meta.url))("esbuild").buildSync({
-    entryPoints: ["cli", "server", "harness/pi/tools-extension"].map(file => join(import.meta.dirname, "src/" + file + ".ts")), outdir: root, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm",
+    entryPoints: ["cli", "server", "harness/pi/tools-extension", "harness/ryoni/context"].map(file => join(import.meta.dirname, "src/" + file + ".ts")), outdir: root, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm",
     loader: { ".svg": "text" }, nodePaths: [join(import.meta.dirname, "../desktop/node_modules")],
     banner: { js: "import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" },
   });
@@ -36,6 +36,7 @@ if(omp) send({type:"ready",supportedProtocolVersions:[2]});
 require("node:readline").createInterface({input:process.stdin}).on("line", line=>{
   const req=JSON.parse(line), id=req.id;
   note(req);
+  if(req.type==="prompt" && omp && args.at(-1).endsWith(".md")) note({system:require("node:fs").readFileSync(args.at(-1),"utf8")});
   if(req.type==="set_host_tools") held=req.tools.map(t=>({name:t.name}));
   const extra=require("node:fs").existsSync(__dirname+"/extra-tool")?[{name:"bash"}]:[];
   const reply=data=>send({type:"response",success:true,id,data:req.type==="get_state"?{...data,dumpTools:[...held,...extra]}:data});
@@ -144,6 +145,7 @@ await script("ryoku", () => {
   const has = name => require("node:fs").existsSync(process.env.HOME + "/" + name);
   if (verb === "apply" && has("half")) { note({ applied: id }); console.log(JSON.stringify({ ok: false, code: "failed", said: `Changed: Bar. Not changed: Snapshots. /run/media/${require("node:path").basename(process.env.HOME)}: busy`, undo: "r_half" })); process.exit(1); }
   if (verb === "apply") { note({ applied: id }); if (require("node:fs").existsSync(process.env.HOME + "/slow")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700); const ok = !require("node:fs").existsSync(process.env.HOME + "/stale"); console.log(JSON.stringify(ok ? { ok, said: "The bar is hidden on DELL.", undo: "r_1" } : { ok, code: "stale", said: "This changed meanwhile. Nothing was changed.", undo: "" })); process.exit(ok ? 0 : 1); }
+  if (verb === "show" && has("way")) { console.log(JSON.stringify({ id, state: "done", way: JSON.parse(require("node:fs").readFileSync(process.env.HOME + "/way", "utf8")) })); process.exit(0); }
   if (verb === "undo" && has("silent")) process.exit(1);
   if (verb === "undo") { note({ undone: id }); console.log(JSON.stringify({ ok: true, said: "The bar shows on DELL again.", undo: "" })); process.exit(0); }
   if (verb !== "mcp") { console.error("usage: ryoku agent settings context|mcp|apply <plan>|drop <plan>"); process.exit(1); }
@@ -172,7 +174,7 @@ await script("ryoku", () => {
     if (method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, instructions: "Screens: 1 eDP-1, 2 DELL. Open page: " + context.where });
     if (method === "tools/list") return reply({ tools });
     note({ called: params.name });
-    const content = [{ type: "text", text: "found bar" }];
+    const content = [{ type: "text", text: mode === "named" ? `found ${process.env.HOME}/bar on /media/${require("node:path").basename(process.env.HOME)}@pc` : "found bar" }];
     if (params.name === "settings_show") return reply({ content, structuredContent: { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar", secret: 1 }] } } });
     if (params.name !== "settings_plan") return reply({ content });
     if (failures-- > 0) return reply({ isError: true, content: [{ type: "text", text: "There is no setting bar.hidden. Search again with settings_find." }] });
@@ -289,7 +291,7 @@ async function run(input, cancel = false, extra = {}, program = cli) {
   proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; if (cancel === true) stop(); });
   proc.stderr.setEncoding("utf8").on("data", chunk => { stderr += chunk; });
   proc.stdin.on("error", error => assert.equal(error.code, "EPIPE"));
-  proc.stdin.end(typeof input === "string" ? input : JSON.stringify(input));
+  proc.stdin.end(typeof input === "string" ? input : JSON.stringify(typeof input === "function" ? input(home) : input));
   const [code, signal] = await closed;
   assert.equal(signal, null);
   assert.equal(stderr, "");
@@ -925,6 +927,23 @@ test("the Settings bot holds Settings' tools only, and a change waits for a yes 
   assert.deepEqual((await calls()).filter(row => row.undone).at(-1), { undone: "r_half" });
   await rm(join(home, "half"));
 
+  // A Settings that can say what a put back does now is believed over what was planned.
+  await send("use settings_plan");
+  await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
+  await reply();
+  await writeFile(join(home, "way"), JSON.stringify({ rows: [], note: "Changed again since, so left as it is: Bar.", warn: false }));
+  await send("use settings_undo id=r_1");
+  await reply();
+  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /Nothing was put back\. Changed again since, so left as it is: Bar\./);
+  await writeFile(join(home, "way"), JSON.stringify({ rows: [{ label: "Dock", from: "On", to: "Off" }], note: "The microphone listens.", warn: true }));
+  await send("use settings_undo id=r_1");
+  const today = await card();
+  assert.equal(today.detail, "Careful: The microphone listens.\n\nDock: On → Off");
+  await rpc("conversation-approval", { approvalId: today.id, allow: true });
+  await reply();
+  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /Dock: On → Off/);
+  await rm(join(home, "way"));
+
   // A put back that gives no answer can be asked for again.
   await send("use settings_plan");
   await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
@@ -1213,6 +1232,52 @@ test("omp runs a job holding the app's tools and stops at its plan", async () =>
   assert.deepEqual(frames, [{ tool: "settings_plan", ok: true }, { plan: shownPlan }, { done: true }]);
   assert.deepEqual(calls.find(row => row.type === "set_host_tools").tools.map(tool => tool.name), ["settings_find", "settings_plan", "settings_show"]);
   assert.throws(() => process.kill(calls.find(row => row.app).app, 0), { code: "ESRCH" });
+});
+
+test("no harness hears the account's name in an app's job", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  let name;
+  const { calls } = await run(home => {
+    name = basename(home);
+    const where = `${home}/Pictures`;
+    return { ...ompJob, messages: ask(`use settings_find in ${where}`), tools: { kind: "app", app: "settings", context: { where, data: { mode: "named" } } } };
+  });
+  const told = JSON.stringify(calls.filter(row => row.system || ["prompt", "set_host_tools", "host_tool_result"].includes(row.type)));
+  assert.match(told, /Open page: ~\/Pictures/);
+  assert.match(told, /found ~\/bar on \/media\/~/);
+  assert.match(told, /settings_find in ~\/Pictures/);
+  assert.ok(!told.includes(name), told.slice(told.indexOf(name) - 200, told.indexOf(name) + 80));
+});
+
+test("only the account's own folders lose its name", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  const paths = [
+    ["mount /run/media/marta: busy", "mount /run/media/~: busy"],
+    ["/run/media/marta", "/run/media/~"],
+    ["It is at /run/media/marta.", "It is at /run/media/~."],
+    ["open '/mnt/marta' (/media/marta/marta)", "open '/mnt/~' (/media/~/marta)"],
+    ["/run/media/martas/x /run/media/marta-2 /run/media/marta.old", "/run/media/martas/x /run/media/marta-2 /run/media/marta.old"],
+    ["marta 1/2", "marta 1/2"],
+    ["/home/marta/a /home/marta", "~/a ~"],
+    ["~/marta/x ~/Backup/marta ~/media/marta", "~/marta/x ~/Backup/marta ~/media/marta"],
+    ["/home/marta/media/marta/x", "~/media/marta/x"],
+    ["https://example.org/home/marta/page", "https://example.org/home/marta/page"],
+    ["https://example.org/?f=/home/marta/x", "https://example.org/?f=~/x"],
+    ["file:///home/marta/a", "file://~/a"],
+    ["/usr/share/marta a/marta", "/usr/share/marta a/marta"],
+    ["/home/marta2/x /home/martaé /home/marta.old", "/home/marta2/x /home/martaé /home/marta.old"],
+    ["/media/marta@pc /media/marta@pc.lan/x", "/media/~ /media/~/x"],
+    ["/run/media/Marta/x /HOME/MARTA/x", "/run/media/~/x /HOME/~/x"],
+    ["/home/marta=1 /home/marta%20 /home/marta# /home/marta* /home/marta&", "~=1 ~%20 ~# ~* ~&"],
+    ["PATH=/home/marta/bin:/home/marta/b…", "PATH=~/bin:~/b…"],
+    ["/home/marta…", "~…"],
+    ["/.snapshots/3/snapshot/home/marta/x", "/.snapshots/3/snapshot/home/~/x"],
+    ["/run/media/marta/STICK/home/marta/x", "/run/media/~/STICK/home/~/x"],
+    ["/var/home/marta", "/var/home/~"],
+  ];
+  const proc = spawn(process.execPath, ["--input-type=module", "-e", `import { homeless } from ${JSON.stringify(join(root, "harness/ryoni/context.mjs"))};
+console.log(JSON.stringify(${JSON.stringify(paths.map(([said]) => said))}.map(homeless)))`], { env: { HOME: "/home/marta" } });
+  let out = "";
+  for await (const chunk of proc.stdout) out += chunk;
+  assert.deepEqual(JSON.parse(out), paths.map(([, clean]) => clean));
 });
 
 test("every Ember call of one question carries its kind and one id", async () => {

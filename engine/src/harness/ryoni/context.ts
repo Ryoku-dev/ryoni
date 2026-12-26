@@ -153,10 +153,21 @@ function boundSummaryRequest(messages: Message[], window: number): Message[] {
   });
 }
 
-const home = homedir(), account = basename(home);
-/** The home folder is "~", and so is every folder named after the account, as those of plugged-in disks. Settings and Oni Helper read a path the same way. */
-export const homeless = (text: string) => home.length < 2 ? text : text.replaceAll(home, "~")
-  .replace(/\/([^/\s:;,!?|'"`()<>[\]{}]+)/g, (whole, part: string) => part.replace(/[.…]+$/, "") === account ? "/~" + part.slice(account.length) : whole);
+const home = homedir().replace(/\/+$/, ""), literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const account = basename(home);
+const part = "[^\\s:;,!?|'\"`()<>\\[\\]{}]*";
+const named = new RegExp(`(https?://[^\\s;,!?|'"\`()<>\\[\\]{}=&#]+|~/${part})|(${literal(home)}|/(?:home|media|mnt|users|mail|AccountsService/icons)/${literal(account)})(@[\\w-]+(?:\\.[\\w-]+)*)?(/${part})?`, "gi");
+/**
+ * The home folder is "~", and so is the folder the system names after the account on a disk or in another home.
+ * A folder the person called the same, below "~/" or in a web address, keeps its name: without it the model could
+ * not find it. Settings reads a path the same way (desk.js and ask.go in the desktop).
+ */
+export const homeless = (text: string): string => home.length < 2 ? text : text.replace(named, (whole: string, keep: string | undefined, gone: string, _host: string | undefined, rest: string | undefined, at: number) => {
+  // the start of a longer name is another name
+  if (keep || !rest && /^(?:[\w\-\u00c0-\u1fff\u2070-\u2fff\u3040-\ufefe]|\.\w)/.test(text.slice(at + whole.length))) return whole;
+  if (gone === home && !/[\w.\-\u00c0-\u1fff]/.test(text.charAt(at - 1))) return "~" + (rest ?? "");
+  return gone.slice(0, gone.lastIndexOf("/")) + "/~" + homeless(rest ?? "");
+});
 
 /** An app's bot holds no file tool, so its working folder tells the model nothing but the account's name. No other path in what Ryoni sends tells it either. */
 function nameless(messages: Message[]): Message[] {

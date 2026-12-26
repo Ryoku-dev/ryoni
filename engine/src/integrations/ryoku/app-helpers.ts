@@ -127,6 +127,15 @@ const lastLine = (app: AppHelper, args: string[], timeout: number, signal?: Abor
   });
 });
 
+/** What putting a change back would do now, "nothing" with the reason, or undefined from an app that cannot say. */
+export async function planBack(app: AppHelper, receipt: string, plan: AppPlan, signal: AbortSignal): Promise<AppPlan | string | undefined> {
+  const { id, way } = await lastLine(app, ["show", receipt], 15_000, signal), now = record(way);
+  if (id !== receipt || !Array.isArray(now.rows)) return;
+  try {
+    return now.rows.length ? readPlan({ ...now, id: plan.id, title: plan.title, yes: plan.yes }) : words(now.note ?? "", 300) || "It is already as it was.";
+  } catch { return; }
+}
+
 /** Where the person is in the app now, or undefined when it is not open. */
 export const askContext = async (app: AppHelper, signal: AbortSignal) => {
   const context = await lastLine(app, ["context"], 5_000, signal);
