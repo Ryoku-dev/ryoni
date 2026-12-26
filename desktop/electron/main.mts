@@ -79,8 +79,10 @@ function directRequest<T>(socketPath: string | undefined, body: string, timeout:
     });
     client.on("timeout", () => client.destroy(new Error("Ryoni did not respond.")));
     client.on("error", error => {
-      if (["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "")) { engineSocket = undefined; resolve(undefined); }
-      else reject(error);
+      const code = (error as NodeJS.ErrnoException).code ?? "";
+      if (["ENOENT", "ECONNREFUSED"].includes(code)) { engineSocket = undefined; resolve(undefined); }
+      // The engine went away with the request open. Node's own words for it are "socket hang up".
+      else reject(code === "ECONNRESET" || code === "EPIPE" ? new Error("Ryoni restarted in the middle of this. Try again.") : error);
     });
     client.end(body);
   });

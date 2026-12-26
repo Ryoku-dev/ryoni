@@ -6,7 +6,7 @@ import type { OmpChat, OmpChatDetail, OmpChatModel, OmpChatReply, OmpChatRequest
 import type { ComposerMentionRef } from "../../../desktop/src/composer-mentions-api";
 import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../../desktop/src/model";
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
-import { checkpoint, continuationConfig, interruptedChats, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
+import { checkpoint, continuationConfig, interruptedChats, onlyTurn, recoveryAction, revivalContext, stopCheckpoints, type InterruptedChat } from "../harness/omp/recovery";
 import { childSessions, findOmpChat, loadOmpForkOrigin, ompChats, publicEntry, readOmpMessages, rememberOmpChat, shortTitle, type Entry } from "./saved-chats";
 import { deletingChats, refuseDeletingChat, trashedChatIds } from "./chat-trash";
 import { harnessNames, type HarnessId } from "../../../desktop/src/harness/harness-api";
@@ -252,7 +252,7 @@ function rememberWork(session: Session) {
   const goal = session.detail.goal;
   const stopped = session.interrupting || session.stopped;
   checkpoint(session.entry.id, !stopped && goal?.status === "active" && isWorking(session) ? goal.id : undefined,
-    stopped ? [] : session.subagents);
+    stopped ? [] : session.subagents, !stopped && !!session.detail.busy);
 }
 
 async function loadLineage(session: Session) {
@@ -810,6 +810,8 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
       session.detail.queued = undefined;
       session.detail.queuedImages = undefined;
       await archiveSettledTurn(session);
+      // A turn that broke may never say it settled.
+      rememberWork(session);
       session.changedAt = Date.now();
       notifyLive(session.entry.id);
       if (session.detached && canClose(session)) void closeSession(session);
@@ -1176,6 +1178,12 @@ const reap = setInterval(() => {
 
 export function recoverOmpChats() {
   for (const [id, recovery] of interruptedChats()) {
+    if (onlyTurn(recovery)) {
+      checkpoint(id, undefined, []);
+      // A failure that was already written there says more than this does. A chat that is gone gets no record.
+      if (!chatHarness(id)?.error) void findOmpChat(id).then(() => updateChatHarness(id, { error: "Ryoni restarted before this turn was finished." })).catch(() => undefined);
+      continue;
+    }
     void connect(id, false, recovery).catch(() => onAttention(id));
   }
 }

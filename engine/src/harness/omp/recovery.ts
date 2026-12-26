@@ -6,6 +6,8 @@ export interface InterruptedChat {
   goalId?: string;
   agents: string[];
   attempts: number;
+  /** A plain turn was running. */
+  turn?: boolean;
 }
 const journal = join(engineHome, "omp-active.json");
 const overlay = join(engineHome, "omp-rpc.yml");
@@ -33,15 +35,15 @@ function persist() {
 }
 
 // Record just ownership and live work. OMP owns the transcript, prompts, credentials and goal budget.
-export function checkpoint(id: string, goalId: string | undefined, running: Iterable<string>) {
+export function checkpoint(id: string, goalId: string | undefined, running: Iterable<string>, turn = false) {
   if (shuttingDown) return;
   const agents = Array.from(running).filter(name => agentName.test(name));
   const previous = active.get(id);
-  if (!goalId && !agents.length) {
+  if (!goalId && !agents.length && !turn) {
     if (!active.delete(id)) return;
   } else {
-    if (goalId === previous?.goalId && previous?.agents.join(",") === agents.join(",")) return;
-    active.set(id, { goalId, agents, attempts: previous?.attempts ?? 0 });
+    if (goalId === previous?.goalId && previous?.agents.join(",") === agents.join(",") && turn === !!previous?.turn) return;
+    active.set(id, { goalId, agents, attempts: previous?.attempts ?? 0, ...(turn && { turn }) });
   }
   persist();
 }
@@ -54,12 +56,15 @@ export function interruptedChats() {
     for (const [id, row] of Object.entries(data)) {
       if (!/^[a-z0-9-]{6,90}$/i.test(id) || !Array.isArray(row?.agents) || !Number.isInteger(row.attempts) || row.attempts >= 3) continue;
       const agents = row.agents.filter(name => typeof name === "string" && agentName.test(name));
-      if (agents.length || typeof row.goalId === "string") active.set(id, { ...row, agents, attempts: row.attempts + 1 });
+      if (agents.length || typeof row.goalId === "string" || row.turn === true) active.set(id, { ...row, agents, attempts: row.attempts + 1 });
     }
     persist();
   } catch { /* A new profile has no interrupted work. */ }
   return [...active.entries()];
 }
+
+/** A plain turn is not started again by itself: a command could run twice. The chat says it was cut short. */
+export const onlyTurn = (record: InterruptedChat) => !!record.turn && !record.goalId && !record.agents.length;
 
 export function recoveryAction(record: InterruptedChat, goal: { id?: string; status: string } | undefined, busy: boolean) {
   if (busy) return;

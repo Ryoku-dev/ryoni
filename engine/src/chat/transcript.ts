@@ -222,7 +222,9 @@ function prowlOutput(result: Record<string, unknown>) {
 /** Why a tool failed, as one line. `summary` drops control codes, long blobs and secrets. */
 // Tool messages written for the model, put in words the owner would use.
 const plainFailures: [RegExp, string][] = [[/^No system check is saved yet\. Use check\.?$/i, "No system check has been run yet."],
-  [/peek target must be file:line/i, "Prowl needs a file and a line, like src/app.ts:12."]];
+  [/peek target must be file:line/i, "Prowl needs a file and a line, like src/app.ts:12."],
+  // What OMP writes for a step that was running when its process went away.
+  [/^Previous OMP process exited before this tool returned/i, "Ryoni restarted while this ran, so its result is not known."]];
 const plainFailure = (text?: string) => plainFailures.find(([pattern]) => text && pattern.test(text))?.[1] ?? text;
 
 function failureReason(result: Record<string, unknown>) {

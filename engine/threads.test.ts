@@ -11,7 +11,7 @@ import type { OmpActivity } from "../desktop/src/chat/transcript-api";
 import { shortTitle } from "./src/chat/saved-chats";
 import { titleFromPrompt } from "../desktop/src/model";
 import { fitDetails } from "../desktop/src/lib/conversation-details";
-import { recoveryAction } from "./src/harness/omp/recovery";
+import { checkpoint, interruptedChats, onlyTurn, recoveryAction } from "./src/harness/omp/recovery";
 import { childSessions, readOmpMessages, searchOmpMessages } from "./src/chat/saved-chats";
 import { applyTranscriptEvent, nativeTranscript, transcriptEntry } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
@@ -392,4 +392,21 @@ test("a command that Stop ended while it ran reads as stopped, not failed, and k
     result: { content: [{ type: "text", text: "41 passed\n\n[aborted]" }], isError: true } });
   const [live] = turn.streamActivity;
   assert.deepEqual([live.state, !!live.startedAt, live.error, live.output], ["cancelled", true, undefined, "41 passed"], "the row on screen while the chat is open says the same");
+});
+
+test("a plain turn the engine did not finish is remembered, and is not one to start again", () => {
+  checkpoint("chat-plain-turn", undefined, [], true);
+  checkpoint("chat-with-goal", "goal-A", [], true);
+  const found = new Map(interruptedChats());
+  assert.equal(found.get("chat-plain-turn")?.turn, true, "the record outlives the engine");
+  assert.equal(onlyTurn(found.get("chat-plain-turn")!), true, "the chat says it was cut short");
+  assert.equal(onlyTurn(found.get("chat-with-goal")!), false, "a goal goes on by itself, as before");
+  checkpoint("chat-plain-turn", undefined, []);
+  checkpoint("chat-with-goal", undefined, []);
+  assert.deepEqual(interruptedChats().map(([id]) => id), [], "a turn that ended leaves nothing behind");
+  const [reply] = nativeTranscript([
+    { role: "assistant", content: [{ type: "toolCall", id: "a", name: "bash", arguments: { command: "npm test" } }] },
+    { role: "toolResult", toolName: "bash", toolCallId: "a", isError: true, content: [{ type: "text", text: "Previous OMP process exited before this tool returned; its outcome is unknown." }] },
+  ], "fixture");
+  assert.equal(reply.activity?.[0].error, "Ryoni restarted while this ran, so its result is not known.", "the step that was running says so in the owner's words");
 });
