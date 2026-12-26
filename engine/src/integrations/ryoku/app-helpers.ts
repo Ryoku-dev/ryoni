@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import type { BotCharacter } from "../../../../desktop/src/bot-characters";
 import { list, record, string } from "../../harness/adapter";
 import { shellEnvironment } from "../../harness/omp/environment";
-import { homeward, saysAccount, twoPlaces } from "../../harness/ryoni/context";
+import { homeward, saysAccount, twoHomes, twoPlaces } from "../../harness/ryoni/context";
 import { mcpServer } from "./mcp-server";
 
 export interface AppHelper {
@@ -89,7 +89,7 @@ export function readShow(value: unknown): AppShow {
   }) };
 }
 
-const unsure = "This folder is called like your account, and this version of Ryofiles cannot tell it from another one. Nothing was changed. Ask about another folder, or try again after the next update of Ryofiles.";
+const unsure = 'A folder on one of your drives is called like your account or "~", and this version of Ryofiles cannot tell which one is meant. Nothing was changed. Ask about another folder, or try again after the next update of Ryofiles.';
 const appEnvironment = () => ({ ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR });
 
 /** Starts an app's tool server for one question, told whether the model is a small one, and refuses it unless every tool is read-only and the app's own. */
@@ -106,7 +106,8 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
     if (!listed.length || listed.length > 8 || listed.some(tool => typeof tool.name !== "string" || !mine.test(tool.name) || record(tool.annotations).readOnlyHint !== true))
       throw new Error("Unexpected tools.");
     const older = !!app.paths && !server.places, at = older ? server.instructions.search(/Open folder: "/) : -1;
-    const open = at < 0 ? "" : server.instructions.slice(at + "Open folder: ".length), lost = older && (twoPlaces(open) || saysAccount(open));
+    const open = at < 0 ? "" : server.instructions.slice(at + "Open folder: ".length);
+    const lost = older && (twoPlaces(open) || saysAccount(open, open));
     const refused = { text: `No plan was made and nothing will change. Say this to the person and add nothing: ${unsure}`, isError: true };
     const tools = listed.map(tool => {
       const name = String(tool.name), schema = record(tool.inputSchema);
@@ -114,16 +115,14 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
         name, label: string(tool.title) ?? name, description: string(tool.description) ?? name,
         parameters: { ...schema, type: "object", properties: record(schema.properties) },
         async call(input: Record<string, unknown>): Promise<AppResult> {
-          let args: unknown = input;
-          try {
-            if (lost) throw new Error("Two places.");
-            if (older) args = homeward(input);
-          } catch { return refused; }
+          if (lost) return refused;
+          let args: Record<string, unknown> = input;
+          if (older) try { args = record(homeward(input)); if (twoHomes(args)) return refused; } catch { return refused; }
           const result = await server.request("tools/call", { name, arguments: args }, 60_000);
           const text = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n").slice(0, 20_000);
-          if (result.isError === true) return older && saysAccount(text) ? refused : { text: text || `${name} failed`, isError: true };
           const { plan, show } = record(result.structuredContent);
-          if (older && !plan && saysAccount(text)) return refused;
+          if (older && !plan && saysAccount(text, string(input.folder) ?? open)) return refused;
+          if (result.isError === true) return { text: text || `${name} failed`, isError: true };
           try {
             return { text, isError: false, ...(plan === undefined ? {} : { plan: readPlan(plan) }), ...(show === undefined ? {} : { show: readShow(show) }) };
           } catch (error) {

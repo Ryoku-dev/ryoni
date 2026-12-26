@@ -16,7 +16,7 @@ const cli = process.env.RYONI_TEST_CLI || join(root, "cli.mjs");
 if (!process.env.RYONI_TEST_CLI) {
   await symlink(join(import.meta.dirname, "node_modules"), join(root, "node_modules"), "dir");
   createRequire(new URL("../desktop/package.json", import.meta.url))("esbuild").buildSync({
-    entryPoints: ["cli", "server", "harness/pi/tools-extension", "harness/ryoni/context"].map(file => join(import.meta.dirname, "src/" + file + ".ts")), outdir: root, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm",
+    entryPoints: ["cli", "server", "harness/pi/tools-extension", "harness/ryoni/context", "integrations/ryoku/app-helpers"].map(file => join(import.meta.dirname, "src/" + file + ".ts")), outdir: root, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm",
     loader: { ".svg": "text" }, nodePaths: [join(import.meta.dirname, "../desktop/node_modules")],
     banner: { js: "import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" },
   });
@@ -188,7 +188,7 @@ await script("ryoku", () => {
 // Ryofiles names a drive's folder from its mount on, so /mnt/NAME/Trip is "NAME/Trip", and an open one by its last name.
 // With data.places it is one that knows cleaned paths and tells and takes them itself.
 await script("ryofiles", () => {
-  const { basename } = require("node:path"), { folder: open, places, list } = JSON.parse(process.env.RYOKU_ASK_CONTEXT).data, name = basename(process.env.HOME);
+  const { basename } = require("node:path"), { folder: open, opened, places, list } = JSON.parse(process.env.RYOKU_ASK_CONTEXT).data, name = basename(process.env.HOME);
   const note = row => require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify(row) + "\n");
   const place = path => places ? path.replaceAll("/" + name, "/~") : path.replace(process.env.HOME, "~").replace("/mnt/", "").replace(`/run/media/${name}/`, "");
   require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
@@ -197,7 +197,7 @@ await script("ryofiles", () => {
     const reply = result => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
     if (method === "initialize") {
       note({ hello: params.capabilities });
-      return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {}, ...(places ? { experimental: { "ryoku/places": {} } } : {}) }, instructions: `Open folder: "${place(open)}", 2 files.` });
+      return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {}, ...(places ? { experimental: { "ryoku/places": {} } } : {}) }, instructions: `Open folder: ${opened ?? `"${place(open)}", 2 files.`}` });
     }
     if (method === "tools/list") return reply({ tools: [{ name: "files_look", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }] });
     const folder = params.arguments.folder;
@@ -1312,6 +1312,47 @@ test("an older Ryofiles gets a stick's path back, and no call where the account'
   assert.match((await inRyofiles(name => `/run/media/${name}/STICK`, { typed: true, list: () => `"home": 1 folder.\nother/, 2026-12-26` })).told, /1 folder/);
   // open and called like the account, Ryofiles says the same for a stick with that label
   assert.equal((await inRyofiles(name => `/run/media/${name}/${name}/Trip`, { typed: false })).call, undefined);
+});
+
+// [open folder, as Ryofiles says it], a call, and Ryofiles' answer to it. The words are those of the published Ryofiles.
+const withOlder = async rows => {
+  const home = join(root, "own", "marta");
+  await mkdir(home, { recursive: true });
+  const proc = spawn(process.execPath, ["--input-type=module", "-e", `import { appHelpers, openAppHelper } from ${JSON.stringify(join(root, "integrations/ryoku/app-helpers.mjs"))};
+const out = [];
+for (const [opened, call, list] of ${JSON.stringify(rows)}) {
+  const app = await openAppHelper(appHelpers.find(row => row.id === "files"), { data: { opened, list } }, false, new AbortController().signal);
+  out.push([app.instructions, (await app.tools[0].call(call)).text]);
+  await app.close();
+}
+console.log(JSON.stringify(out)); process.exit(0);`], { env: { HOME: home, PATH: root, SHELL: "/bin/false" }, stdio: ["ignore", "pipe", "inherit"] });
+  let out = "";
+  for await (const chunk of proc.stdout) out += chunk;
+  return JSON.parse(out);
+};
+
+test("an ordinary home loses nothing with an older Ryofiles, whatever is called like its person", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  const own = '"marta", "Marta CV.pdf", "Mail", "Media", "home"', rows = [
+    [`"Home"\nIn it: ${own}`, {}, `"Home": 1 file and 4 folders.\nmarta/, 2026-12-26\nMarta CV.pdf, 2 B, 2026-12-26`],
+    [`"Home"\nIn it: ${own}`, {}, `Free on this disk: 31 GB of 31 GB\n"Home" holds 38 B. Largest first:\n38 B, 1 file  marta/`],
+    [`"Home"\nIn it: ${own}`, { words: ["cv"] }, 'Found 3 in "Home".\nmarta/CV.pdf, 2 B\nMail/Marta CV.pdf, 2 B\nbackup/home/marta/CV.pdf, 2 B'],
+    ['"~/Pictures"\nIn it: "marta"', { folder: "~" }, '"Home": 1 folder.\nmarta/, 2026-12-26'],
+    ['"~/backup/home"\nIn it: "marta"', {}, '"home": 1 folder.\nmarta/, 2026-12-26'],
+    ['"~/Mail"\nIn it: "Marta CV.pdf"', {}, '"Mail": 2 files.\nmarta, 2 B, 2026-12-26\nMarta CV.pdf, 2 B, 2026-12-26'],
+    ['"Media"\nIn it: "Marta CV.pdf", "marta"', {}, '"Media": 1 file and 1 folder.\nmarta/, 2026-12-26\nMarta CV.pdf, 2 B, 2026-12-26'],
+    ['"STICK"\nIn it: "marta"', { folder: "/run/media/~/STICK" }, 'Found 2 in "STICK".\nmarta/a.txt, 2 B\nMail/Marta CV.pdf, 2 B'],
+    ['"STICK"', { files: ["~/Pictures/a.jpg", "~/marta/b.jpg"] }, "Left alone, changed just now: 2"],
+    ['"~/Pictures"', { folder: "~/Trip", files: ["~/Pictures/a.jpg"] }, "Left alone, changed just now: 1"],
+  ];
+  assert.deepEqual(await withOlder(rows), rows.map(([opened, , list]) => [`Open folder: ${opened}`, list]));
+});
+
+test("an older Ryofiles is not asked where ~ beside a folder could be the home folder or the rest of a path", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  const rows = [
+    ['"Home"', { folder: "/run/media/~/home", files: ["~/a.txt"] }], ['"Home"', { folder: "home", files: ["./~/a.txt"] }], ['"Home"', { folder: "/run/media/~", files: ["file://~/STICK/a.txt"] }],
+    ['"Home"', { folder: "~/../../mnt", names: [{ from: "~", to: "x" }] }], ['"home"\nIn it: "marta"', {}], ['"Users"\nIn it: "Marta"', {}],
+  ];
+  for (const [, text] of await withOlder(rows.map(row => [...row, "asked"]))) assert.match(text, /called like your account/);
 });
 
 test("a Ryofiles that knows cleaned paths gets and gives them as they are", { skip: !!process.env.RYONI_TEST_CLI }, async () => {

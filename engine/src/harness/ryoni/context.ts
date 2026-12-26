@@ -192,17 +192,25 @@ function accountEntries(folder: string) {
   try { return readdirSync(folder).filter(entry => entry === "~" || entry.toLowerCase() === name || entry.toLowerCase().startsWith(name + "@")); }
   catch { return []; }
 }
+/** For such a Ryofiles "~/x" is in the home folder, whatever folder stands beside it. Beside "/run/media/~/home" it can also be the rest of a path that was cleaned. */
+export function twoHomes({ folder, ...rest }: Record<string, unknown>) {
+  if (typeof folder !== "string" || inHome.test(folder) || !/"\s*(?:file:\/\/)?(?:\.\/+)*~(?:\/|")/.test(JSON.stringify(rest))) return false;
+  return !existsSync(folder) || !folder.startsWith("/") || accountEntries(folder).length > 0;
+}
 /**
  * Such a Ryofiles calls the open folder "NAME/Trip", for /mnt/NAME/Trip and for a stick with that label alike, and
- * "~/Trip" also when a drive holds a folder really called "~".
+ * "~/Trip" also when a drive holds a folder really called "~". "Home" is its word for the home folder.
  */
-export const twoPlaces = (open: string) => standing.test(open) ||
+export const twoPlaces = (open: string) => !open.startsWith('"Home"') && standing.test(open) ||
   ["/run/media/" + account, "/media/" + account, "/media", "/mnt"].some(drives => existsSync(drives + "/~"));
 
-const spoken = new RegExp(`(?<![\\w~/.-])(?:[^"\\n/~][^"\\n~]*/)?(?:home|media|mnt|users|mail)/${literal(account)}(?![\\w.-])`, "i");
-const homes = /"(?:[^"\n~]*\/)?(?:home|media|mnt|users|mail)"/i, alone = new RegExp(`(?<![\\w/.-])${literal(account)}(?![\\w.-])`, "i");
-/** Such a Ryofiles shortens the place of an old home on a drive to "home/NAME", or to NAME in a list of "home". homeless cannot tell that from any other word. */
-export const saysAccount = (text: string) => spoken.test(text) || homes.test(text) && alone.test(text);
+const inHome = /^"?(?:~(?=["/]|$)|Home(?="|$))(?![^"]*\/\.\.(?:["/]|$))/, whole = `${literal(account)}(?=[/",)]|$)`;
+const oldHome = new RegExp(`(?<![\\w.-])(?:home|[Uu]sers|run/media)/${whole}`, "im"), homes = /"(?:[^"\n]*\/)?(?:home|[Uu]sers)"/, alone = new RegExp(`(?<![\\w/.-])${whole}`, "im");
+/**
+ * Such a Ryofiles shortens an old home on a drive to "home/NAME", or to NAME in a list of "home", where homeless cannot
+ * tell it from any other word. In the home folder a folder of that name is the person's own.
+ */
+export const saysAccount = (text: string, folder: string) => !inHome.test(folder) && (oldHome.test(text) || homes.test(text) && alone.test(text));
 
 /** An app's bot holds no file tool, so its working folder tells the model nothing but the account's name. No other path in what Ryoni sends tells it either. */
 function nameless(messages: Message[]): Message[] {

@@ -21,7 +21,7 @@ export async function mcpServer(name: string, [command, ...args]: string[], env:
   try {
     const hello = await request("initialize", { protocolVersion: "2025-06-18", capabilities: { experimental: { [places]: {} } }, clientInfo: { name: "ryoni", version: "1.0.0" } });
     child.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    return { request, instructions: string(hello.instructions) ?? "", places: places in record(record(hello.capabilities).experimental), close: child.close, get over() { return over; } };
+    return { request, instructions: string(hello.instructions) ?? "", places: !!record(record(hello.capabilities).experimental)[places], close: child.close, get over() { return over; } };
   } catch (error) {
     await child.close();
     throw error;
