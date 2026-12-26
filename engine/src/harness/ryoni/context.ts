@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename } from "node:path";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
@@ -157,7 +158,7 @@ const home = homedir().replace(/\/+$/, ""), literal = (text: string) => text.rep
 export const account = basename(home);
 const part = "[^\\s:;,!?|'\"`()<>\\[\\]{}]*";
 const above = "/(?:home|media|mnt|users|mail|AccountsService/icons)/";
-const named = new RegExp(`(https?://[^\\s;,!?|'"\`()<>\\[\\]{}=&#]+|~/${part})|(${literal(home)}|${above}${literal(account)})(@[\\w-]+(?:\\.[\\w-]+)*)?(/${part})?`, "gi");
+const named = new RegExp(`(https?://[^\\s;,!?|'"\`()<>\\[\\]{}=&#]+|(?<![^/]/)~/${part})|(${literal(home)}|${above}${literal(account)})(@[\\w-]+(?:\\.[\\w-]+)*)?(/${part})?`, "gi");
 /**
  * The home folder is "~", and so is the folder the system names after the account on a disk or in another home.
  * A folder the person called the same, below "~/" or in a web address, keeps its name: without it the model could
@@ -166,33 +167,42 @@ const named = new RegExp(`(https?://[^\\s;,!?|'"\`()<>\\[\\]{}=&#]+|~/${part})|(
 export const homeless = (text: string): string => home.length < 2 ? text : text.replace(named, (whole: string, keep: string | undefined, gone: string, _host: string | undefined, rest: string | undefined, at: number) => {
   // the start of a longer name is another name
   if (keep || !rest && /^(?:[\w\-\u00c0-\u1fff\u2070-\u2fff\u3040-\ufefe]|\.\w)/.test(text.slice(at + whole.length))) return whole;
-  if (gone === home && !/[\w.\-\u00c0-\u1fff]/.test(text.charAt(at - 1))) return "~" + (rest ?? "");
-  return gone.slice(0, gone.lastIndexOf("/")) + "/~" + homeless(rest ?? "");
+  if (gone === home && !/[\w.~\-\u00c0-\u1fff]/.test(text.charAt(at - 1))) return "~" + (rest ?? "");
+  return gone.slice(0, gone.lastIndexOf("/")) + homeless("./~" + (rest ?? "")).slice(1);
 });
 
-const taken = new RegExp(`(${above})~(?=/|$)`, "gi");
+const taken = new RegExp(`${above}~(?=/|$)`, "gi"), stick = /^\/(?:run\/)?media\/(?=~(?:\/|$))/;
+const standing = new RegExp(`^"(?:(?:[^"]*/)?(?:home|media|mnt|users|mail)/)?${literal(account)}(?=["/])`, "i");
 /**
- * The way back from homeless, for what a model asks an app for: no app knows a stick below "/run/media/~".
- * Only a value that is a path from its first character on. In other text and in web addresses "~" stays "~",
- * so a model cannot have the account's name filled in where it was not taken out.
+ * The way back from homeless, for a Ryofiles that does not know cleaned paths itself (contract, section 6): it gets a
+ * stick's path with the account's name in it again. Throws for a path that can mean two places, or whose name such a
+ * Ryofiles would say aloud: that call is refused, never guessed.
  */
-export function homeward<T>(value: T): T;
 export function homeward(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(homeward);
   if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, homeward(inner)]));
-  if (typeof value !== "string" || home.length < 2) return value;
-  const [scheme] = /^(?:file:\/\/)?/.exec(value)!, path = value.slice(scheme.length);
-  if (path === "~" || path.startsWith("~/")) return scheme + home + path.slice(1);
-  return path.startsWith("/") ? scheme + path.replace(taken, (_, before: string) => before + account) : value;
+  if (typeof value !== "string" || !value.startsWith("/")) return value;
+  const base = stick.exec(value)?.[0] ?? "";
+  if ((value.match(taken)?.length ?? 0) > (base ? 1 : 0) || base && accountEntries(base).some(name => name !== account)) throw new Error("Two places.");
+  return base ? base + account + value.slice(base.length + 1) : value;
 }
+/** What the cleaning would call "~" in this folder. */
+function accountEntries(folder: string) {
+  const name = account.toLowerCase();
+  try { return readdirSync(folder).filter(entry => entry === "~" || entry.toLowerCase() === name || entry.toLowerCase().startsWith(name + "@")); }
+  catch { return []; }
+}
+/**
+ * Such a Ryofiles calls the open folder "NAME/Trip", for /mnt/NAME/Trip and for a stick with that label alike, and
+ * "~/Trip" also when a drive holds a folder really called "~".
+ */
+export const twoPlaces = (open: string) => standing.test(open) ||
+  ["/run/media/" + account, "/media/" + account, "/media", "/mnt"].some(drives => existsSync(drives + "/~"));
 
-const accountFolders = new RegExp(`"([^"]*${above}~)(?=["/])`, "gi"), standing = new RegExp(`(["(]|, )((?:home|media|mnt|users|mail)/)?${literal(account)}(?=["/),])`, "gi");
-/** The folder with the account's name in the paths of a tool call, as a model may hear it ("/mnt/~"), or "". A stick's own place is none: an app names a stick by its label. */
-export const accountFolder = (input: unknown) =>
-  Array.from(homeless(JSON.stringify(input)).matchAll(accountFolders), found => found[1]).find(place => !/^\/(?:run\/)?media\/~$/i.test(place)) ?? "";
-/** An app shortens such a folder to "NAME", where homeless cannot tell it from any other word. The whole place stands there instead, so it also finds its way back. */
-export const unnamed = (text: string, place: string) =>
-  place ? text.replace(standing, (_, before: string, above: string | undefined) => before + (above ? above + "~" : place)) : text;
+const spoken = new RegExp(`(?<![\\w~/.-])(?:[^"\\n/~][^"\\n~]*/)?(?:home|media|mnt|users|mail)/${literal(account)}(?![\\w.-])`, "i");
+const homes = /"(?:[^"\n~]*\/)?(?:home|media|mnt|users|mail)"/i, alone = new RegExp(`(?<![\\w/.-])${literal(account)}(?![\\w.-])`, "i");
+/** Such a Ryofiles shortens the place of an old home on a drive to "home/NAME", or to NAME in a list of "home". homeless cannot tell that from any other word. */
+export const saysAccount = (text: string) => spoken.test(text) || homes.test(text) && alone.test(text);
 
 /** An app's bot holds no file tool, so its working folder tells the model nothing but the account's name. No other path in what Ryoni sends tells it either. */
 function nameless(messages: Message[]): Message[] {

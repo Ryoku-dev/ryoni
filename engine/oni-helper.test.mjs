@@ -186,18 +186,23 @@ await script("ryoku", () => {
 });
 
 // Ryofiles names a drive's folder from its mount on, so /mnt/NAME/Trip is "NAME/Trip", and an open one by its last name.
+// With data.places it is one that knows cleaned paths and tells and takes them itself.
 await script("ryofiles", () => {
-  const { basename } = require("node:path"), open = JSON.parse(process.env.RYOKU_ASK_CONTEXT).data.folder;
-  const place = path => path.replace(process.env.HOME, "~").replace("/mnt/", "").replace(`/run/media/${basename(process.env.HOME)}/`, "");
+  const { basename } = require("node:path"), { folder: open, places, list } = JSON.parse(process.env.RYOKU_ASK_CONTEXT).data, name = basename(process.env.HOME);
+  const note = row => require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify(row) + "\n");
+  const place = path => places ? path.replaceAll("/" + name, "/~") : path.replace(process.env.HOME, "~").replace("/mnt/", "").replace(`/run/media/${name}/`, "");
   require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
     const { id, method, params } = JSON.parse(line);
     if (id == null) return;
     const reply = result => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
-    if (method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, instructions: `Open folder: "${place(open)}", 2 files.` });
+    if (method === "initialize") {
+      note({ hello: params.capabilities });
+      return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {}, ...(places ? { experimental: { "ryoku/places": {} } } : {}) }, instructions: `Open folder: "${place(open)}", 2 files.` });
+    }
     if (method === "tools/list") return reply({ tools: [{ name: "files_look", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }] });
     const folder = params.arguments.folder;
-    require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify({ called: params.name, folder }) + "\n");
-    reply({ isError: !!folder, content: [{ type: "text", text: folder ? `there is no file called "${place(folder)}/b.txt" in "${basename(folder)}", left alone: 2 (a, ${basename(folder)})` : `"${basename(open)}": 2 files` }] });
+    note({ called: params.name, folder });
+    reply({ isError: !!folder && !list, content: [{ type: "text", text: list ?? (folder ? `there is no file called "${place(folder)}/b.txt"` : `"${basename(open)}": 2 files`) }] });
   });
 });
 
@@ -1276,28 +1281,47 @@ test("no harness hears the account's name in an app's job", { skip: !!process.en
   assert.ok(!told.includes(name), told.slice(told.indexOf(name) - 200, told.indexOf(name) + 80));
 });
 
-test("a path a model gives back reaches Ryofiles as it was, and no answer brings the account's name", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
-  // typed or open, and what the model may hear of it
-  for (const [path, typed, heard] of [
-    [name => `/run/media/${name}/STICK/Trip`, true, 'no file called \\"STICK/Trip/b.txt\\" in \\"Trip\\"'],
-    [(_, home) => home + "/Trip", true, 'no file called \\"~/Trip/b.txt\\"'],
-    [name => `/mnt/${name}/Trip`, true, 'no file called \\"/mnt/~/Trip/b.txt\\"'],
-    [name => `/mnt/${name}`, true, 'no file called \\"/mnt/~/b.txt\\" in \\"/mnt/~\\"'],
-    [name => `/run/media/${name}/STICK/home/${name}`, true, 'in \\"/run/media/~/STICK/home/~\\"'],
-    [name => `/mnt/${name}/Trip`, false, 'Open folder: \\"/mnt/~/Trip\\"'],
-    [name => `/mnt/${name}`, false, '\\"/mnt/~\\": 2 files'],
-    [name => `/run/media/${name}/STICK/home/${name}`, false, '\\"STICK/home/~\\": 2 files'],
-    [name => `/run/media/${name}/home/${name}`, false, '\\"home/~\\": 2 files'],
-  ]) {
-    let folder, name;
-    const { calls } = await run(home => {
-      folder = path(name = basename(home), home);
-      return { ...ompJob, messages: ask(`use files_look${typed ? ` and look in ${folder} please` : ""}`), tools: { kind: "app", app: "files", context: { data: { folder: typed ? home : folder } } } };
-    });
-    const told = JSON.stringify(calls.filter(row => row.system || ["prompt", "set_host_tools", "host_tool_result"].includes(row.type)));
-    assert.ok(told.includes(heard), `${heard} is not in ${told.slice(-900)}`);
-    assert.ok(!told.includes(name), told.slice(told.indexOf(name) - 200, told.indexOf(name) + 80));
-    assert.equal(calls.find(row => row.called === "files_look").folder, typed ? folder : undefined);
+const inRyofiles = async (path, { typed, places = false, list }) => {
+  let folder, name;
+  const { calls } = await run(home => {
+    folder = path(name = basename(home), home);
+    return { ...ompJob, messages: ask(`use files_look${typed ? ` and look in ${folder} please` : ""}`), tools: { kind: "app", app: "files", context: { data: { folder: typed ? home + "/Trip" : folder, places, list: list?.(name) } } } };
+  });
+  const told = JSON.stringify(calls.filter(row => row.system || ["prompt", "set_host_tools", "host_tool_result"].includes(row.type)));
+  assert.ok(!told.includes(name), told.slice(told.indexOf(name) - 200, told.indexOf(name) + 80));
+  assert.deepEqual(calls.find(row => row.hello).hello, { experimental: { "ryoku/places": {} } });
+  return { told, folder, name, call: calls.find(row => row.called) };
+};
+
+test("an older Ryofiles gets a stick's path back, and no call where the account's name could mean two places", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  const stick = await inRyofiles(name => `/run/media/${name}/STICK/Trip`, { typed: true });
+  assert.equal(stick.call.folder, stick.folder);
+  assert.match(stick.told, /no file called \\"STICK\/Trip\/b\.txt/);
+  assert.equal((await inRyofiles((_, home) => home + "/Trip", { typed: true })).call.folder, "~/Trip");
+  for (const typed of [true, false]) for (const path of [name => `/mnt/${name}/Trip`, name => `/mnt/${name}`, name => `/run/media/${name}/STICK/home/${name}`, name => `/run/media/${name}/home/${name}/Trip`]) {
+    const { call, told } = await inRyofiles(path, { typed });
+    assert.equal(call, undefined);
+    assert.match(told, /called like your account/);
+  }
+  // an old home on a drive is "NAME" in a list of "home", and "home/NAME" in a search of the drive
+  for (const list of [name => `"home": 1 folder.\n${name}/, 2026-12-26`, name => `Found 1 in "STICK".\nold/home/${name}/a.txt, 3 B`]) {
+    const { call, told } = await inRyofiles(name => `/run/media/${name}/STICK`, { typed: true, list });
+    assert.ok(call);
+    assert.match(told, /called like your account/);
+  }
+  assert.match((await inRyofiles(name => `/run/media/${name}/STICK`, { typed: true, list: () => `"home": 1 folder.\nother/, 2026-12-26` })).told, /1 folder/);
+  // open and called like the account, Ryofiles says the same for a stick with that label
+  assert.equal((await inRyofiles(name => `/run/media/${name}/${name}/Trip`, { typed: false })).call, undefined);
+});
+
+test("a Ryofiles that knows cleaned paths gets and gives them as they are", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  for (const [path, clean] of [[name => `/mnt/${name}/Trip`, "/mnt/~/Trip"], [name => `/run/media/${name}/home/${name}`, "/run/media/~/home/~"], [() => "/mnt/./~/Trip", "/mnt/./~/Trip"], [name => `/mnt/${name}/./Trip`, "/mnt/~/./Trip"]]) {
+    const typed = await inRyofiles(path, { typed: true, places: true });
+    assert.equal(typed.call.folder, clean);
+    assert.ok(typed.told.includes(`no file called \\"${clean}/b.txt`), typed.told.slice(-400));
+    const open = await inRyofiles(name => path(name) + "/In", { typed: false, places: true });
+    assert.ok(open.told.includes(`Open folder: \\"${clean}/In\\"`), open.told.slice(-400));
+    assert.ok(open.call);
   }
 });
 
@@ -1332,25 +1356,25 @@ test("only the account's own folders lose its name", { skip: !!process.env.RYONI
     ["/.snapshots/3/snapshot/home/marta/x", "/.snapshots/3/snapshot/home/~/x"],
     ["/run/media/marta/STICK/home/marta/x", "/run/media/~/STICK/home/~/x"],
     ["/var/home/marta", "/var/home/~"],
+    // an old home on a disk called home, whoever cleaned the first half; and a stick labelled like the account keeps its label
+    ["/run/media/marta/home/marta/x /run/media/~/home/marta/x", "/run/media/~/home/~/x /run/media/~/home/~/x"],
+    ["/run/media/~/marta/x /mnt/./~/x /mnt/~/./x file://~/media/marta", "/run/media/~/marta/x /mnt/./~/x /mnt/~/./x file://~/media/marta"],
   ];
-  const back = [
-    // every form a path is cleaned to finds the way back
-    ...["/run/media/marta", "/run/media/marta/STICK/My trip/a.txt", "/media/marta/x", "/mnt/marta", "/home/marta", "/home/marta/a", "/home/marta/media/marta/x", "/var/home/marta/x",
-      "/.snapshots/3/snapshot/home/marta/x", "/run/media/marta/STICK/home/marta/x", "file:///home/marta/a", "file:///run/media/marta/a", "/var/lib/AccountsService/icons/marta"],
-    { folder: "/run/media/marta/STICK", files: ["/home/marta/a", "b.txt"], inside: true, more: null, count: 2 },
-  ];
-  // and nothing else gets the name
-  const alone = ["https://example.org/home/~/page", "see /home/~/x", "Trip ~", "a/~/b", "~marta/x", "/run/media/~x/a", "/srv/~/a", "/home/~old", " /home/~", "-o/home/~", "STICK/Trip", ""];
+  // the way back for an older Ryofiles: whole paths on a stick, refused where a second name was taken out, and nothing else gets the name
+  const back = ["/run/media/marta", "/run/media/marta/STICK/My trip/a.txt", "/media/marta/x", { folder: "/run/media/marta/STICK", files: ["b.txt"], inside: true, more: null, count: 2 }];
+  const refused = ["/mnt/~", "/mnt/~/x", "/var/home/~/x", "/run/media/~/STICK/home/~/x", "/run/media/~/home/~", "/run/media/~/../../../mnt/~", { files: ["b.txt", "/mnt/~/a"] }];
+  const alone = ["~", "~/x", "https://example.org/home/~/page", "see /home/~/x", "Trip ~", "a/~/b", "~marta/x", "/run/media/~x/a", "/srv/~/a", "/home/~old", " /home/~", "-o/home/~", "STICK/Trip", ""];
   const proc = spawn(process.execPath, ["--input-type=module", "-e", `import { homeless, homeward } from ${JSON.stringify(join(root, "harness/ryoni/context.mjs"))};
-const back = ${JSON.stringify(back)}, cleaned = back.map(value => JSON.parse(JSON.stringify(value), (_, inner) => typeof inner === "string" ? homeless(inner) : inner));
-console.log(JSON.stringify([${JSON.stringify(paths.map(([said]) => said))}.map(homeless), cleaned, cleaned.map(value => homeward(value)), ${JSON.stringify(alone)}.map(homeward)]))`], { env: { HOME: "/home/marta" } });
+const cleaned = ${JSON.stringify(back)}.map(value => JSON.parse(JSON.stringify(value), (_, inner) => typeof inner === "string" ? homeless(inner) : inner));
+const turned = value => { try { return homeward(value); } catch { return "refused"; } };
+console.log(JSON.stringify([${JSON.stringify(paths.map(([said]) => said))}.map(homeless), cleaned, cleaned.map(turned), ${JSON.stringify(refused)}.map(turned), ${JSON.stringify(alone)}.map(turned)]))`], { env: { HOME: "/home/marta" } });
   let out = "";
   for await (const chunk of proc.stdout) out += chunk;
-  const [clean, sent, returned, same] = JSON.parse(out);
+  const [clean, sent, returned, no, same] = JSON.parse(out);
   assert.deepEqual(clean, paths.map(([, after]) => after));
-  // below "~/" a folder keeps its name, so only what stands in front of it is looked for
-  for (const value of sent) assert.doesNotMatch(JSON.stringify(value).replace(/~\/[^"]*/, ""), /marta/);
+  assert.doesNotMatch(JSON.stringify(sent), /marta/);
   assert.deepEqual(returned, back);
+  assert.deepEqual(no, refused.map(() => "refused"));
   assert.deepEqual(same, alone);
 });
 

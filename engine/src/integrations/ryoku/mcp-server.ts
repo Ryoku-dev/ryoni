@@ -1,6 +1,9 @@
 import { record, string } from "../../harness/adapter";
 import { jsonProcess, pendingReplies } from "../../harness/process";
 
+/** Said by both sides at the start: "~" in a path stands for the account, and the app alone says which place that is. */
+const places = "ryoku/places";
+
 // A Ryoku app answers MCP over stdio, one call at a time. Every Oni Helper reply starts one,
 // so it is spoken here rather than through the SDK's client, which a packaged Ryoni would unpack first.
 export async function mcpServer(name: string, [command, ...args]: string[], env: NodeJS.ProcessEnv, signal: AbortSignal) {
@@ -16,9 +19,9 @@ export async function mcpServer(name: string, [command, ...args]: string[], env:
     return answer;
   };
   try {
-    const hello = await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ryoni", version: "1.0.0" } });
+    const hello = await request("initialize", { protocolVersion: "2025-06-18", capabilities: { experimental: { [places]: {} } }, clientInfo: { name: "ryoni", version: "1.0.0" } });
     child.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    return { request, instructions: string(hello.instructions) ?? "", close: child.close, get over() { return over; } };
+    return { request, instructions: string(hello.instructions) ?? "", places: places in record(record(hello.capabilities).experimental), close: child.close, get over() { return over; } };
   } catch (error) {
     await child.close();
     throw error;
