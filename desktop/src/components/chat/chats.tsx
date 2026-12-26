@@ -1891,7 +1891,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       {dialog === "shortcuts" && <ShortcutList rows={[["Search chats, messages, bots and actions", "Ctrl K"], ["New chat", "Ctrl N"], ["Show or hide the sidebar", "Ctrl B"],
         ["Show or hide the side panel", "Ctrl Alt B"], ["Expand the side panel", "Ctrl Alt E"], ["Changes", "Ctrl D"], ["Files", "Ctrl P"], ["Terminal", "Ctrl J"],
         ["Add a panel tab", "Ctrl T"], ["Close the panel tab", "Ctrl W"], ["Find in this chat", "Ctrl F"], ["Recent chats", "Ctrl Tab"],
-        ["Show session commands", "/"], ...composerShortcuts,
+        ["Show session commands", "/"], ["While a reply runs, queue instead of steer, or the reverse", "Alt Enter"], ...composerShortcuts,
         ["Settle the focused chat in the list", "E"], ["Delete or remove the focused chat in the list", "Delete Backspace"]]} />}
     </Overlay>}
     {turnUndo?.ask && turnUndo.chat === selected && <Overlay open close={() => setTurnUndo({ ...turnUndo, ask: false })}
