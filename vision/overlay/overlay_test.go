@@ -1,0 +1,120 @@
+package overlay
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+func testOverlay() (*overlay, func(hands bool, v map[string]any), *[]any) {
+	o := &overlay{scene: testScene()}
+	said := &[]any{}
+	return o, func(hands bool, v map[string]any) {
+		body, _ := json.Marshal(v)
+		o.hear(asked{body, func(v any) { *said = append(*said, v) }, hands}, nil)
+	}, said
+}
+
+// Anything of the owner's can reach the socket. It must not be able to put words or a question in Oni's mouth.
+func TestHandsCannotSpeakForOni(t *testing.T) {
+	o, send, _ := testOverlay()
+	send(false, map[string]any{"op": "status", "state": "working", "title": "real"})
+	send(true, map[string]any{"op": "status", "state": "waiting", "approve": true, "title": "forged"})
+	send(true, map[string]any{"op": "style", "mascot": ""})
+	if o.scene.status.Title != "real" || o.scene.style.Mascot == "" {
+		t.Fatal("the socket changed what only Ryoni may say")
+	}
+	send(true, map[string]any{"op": "cursor", "output": "A", "x": 99999, "y": -5})
+	if o.scene.flying == nil || o.scene.flying.to != (pt{1279, 0}) {
+		t.Fatalf("a place off the screen was not brought back: %+v", o.scene.flying)
+	}
+}
+
+// A click meant for a window must not become a yes to a question that came up under it.
+func TestYesNeedsAMoment(t *testing.T) {
+	s := testScene()
+	s.setStatus(statusLine{State: "waiting", Approve: true, Detail: "Close it?"})
+	run(s, .3)
+	s.draw()
+	var yes button
+	for _, b := range s.pill.buttons {
+		if b.id == "yes" {
+			yes = b
+		}
+	}
+	click := func() string {
+		s.pill.point(yes.x+yes.w/2, yes.y+yes.h/2)
+		s.pill.press(true)
+		return s.pill.press(false)
+	}
+	if got := click(); got != "" {
+		t.Fatalf("answered %q straight away", got)
+	}
+	run(s, .5)
+	s.draw()
+	if got := click(); got != "yes" {
+		t.Fatalf("answered %q, want yes", got)
+	}
+	// letting go somewhere else is a change of mind
+	s.pill.point(yes.x+5, yes.y+5)
+	s.pill.press(true)
+	s.pill.point(1, 1)
+	if got := s.pill.press(false); got != "" {
+		t.Fatalf("answered %q after moving away", got)
+	}
+	// no needs no moment
+	s.setStatus(statusLine{State: "working"})
+	s.setStatus(statusLine{State: "waiting", Approve: true, Detail: "And this?"})
+	s.step(.01)
+	s.pill.point(s.pill.buttons[0].x+5, s.pill.buttons[0].y+5)
+	s.pill.press(true)
+	if got := s.pill.press(false); got != "no" {
+		t.Fatalf("answered %q, want no", got)
+	}
+}
+
+func TestScreenshotsAreClean(t *testing.T) {
+	o, send, _ := testOverlay()
+	s := o.scene
+	send(false, map[string]any{"op": "status", "state": "working", "title": "x"})
+	send(true, map[string]any{"op": "cursor", "output": "A", "x": 400, "y": 300, "label": "Go", "action": "click"})
+	send(true, map[string]any{"op": "draw", "output": "A", "kind": "box", "x": 10, "y": 10, "w": 90, "h": 40})
+	run(s, 1)
+	if n := len(s.draw()); n < 6 {
+		t.Fatalf("only %d pictures", n)
+	}
+	send(true, map[string]any{"op": "tuck", "id": 1, "keep": "drawings"})
+	if left := s.draw(); len(left) != 1 {
+		t.Fatalf("%d pictures left, want the drawing alone", len(left))
+	}
+	send(true, map[string]any{"op": "tuck", "id": 2})
+	if left := s.draw(); len(left) != 0 {
+		t.Fatalf("%d pictures left in a screenshot", len(left))
+	}
+	if len(o.after) != 2 {
+		t.Fatal("nobody would hear that the screen is clear")
+	}
+	send(true, map[string]any{"op": "go"})
+	run(s, .1)
+	if len(s.draw()) < 3 {
+		t.Fatal("Oni did not come back")
+	}
+}
+
+func TestWordsKeepClearOfButtons(t *testing.T) {
+	s := testScene()
+	for _, words := range []string{"", "Short", "Your ticket for 9:40 is filled in. Press “Pay €62.00” in Firefox if it looks right.", "نص عربي طويل جدا لا ينتهي أبدا في هذا السطر الواحد من الشاشة"} {
+		for _, st := range []statusLine{{State: "working", Detail: words}, {State: "waiting", Hand: true, Detail: words}, {State: "waiting", Approve: true, Detail: words}, {State: "done", Answer: true, Say: words}} {
+			s.setStatus(st)
+			run(s, 1)
+			s.draw()
+			p := &s.pill
+			first := p.buttons[0]
+			if !p.stacked && p.shape[0]+pillLeft+max(p.head.w, p.body.w) > first.x {
+				t.Errorf("%s: the words run under a button: %q", st.State, words)
+			}
+			if first.x < p.shape[0] || p.w > pillWide-2*pillPad+.5 || p.h > pillTall-pillPad-20 {
+				t.Errorf("%s: the pill is %gx%g, its first button at %g: %q", st.State, p.w, p.h, first.x, words)
+			}
+		}
+	}
+}
