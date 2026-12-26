@@ -33,7 +33,7 @@ const fixture = `
       if (request.op === "vision-settings") return { vision };
       if (request.op === "vision-settings-set") {
         Object.assign(settings, request.patch);
-        if (request.patch.agreed?.includes("openai")) fresh = [];
+        if (request.patch.agreed) fresh = request.patch.agreed.length ? [] : ["ember"];
         return { vision: { ...vision, settings: { ...settings }, newRecipients: fresh } };
       }
       if (request.op === "vision-apps") return { visionApps: [{ id: "firefox", name: "Firefox" }] };
@@ -45,6 +45,7 @@ const fixture = `
       return {};
     },
   };
+  window.forget = () => { settings.agreed = []; fresh = ["ember"]; window.dispatchEvent(new Event("focus")); };
   window.newRecipient = () => { fresh = ["openai"]; window.dispatchEvent(new Event("focus")); };
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}><DesktopTasks enabled>
     <div style={{ display: "flex", height: "100%" }}>
@@ -139,6 +140,16 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     await until("!document.querySelector('.vision-new')");
     out.agreed = (await sent("vision-settings-set")).at(-1).patch.agreed;
 
+    // Nobody was agreed to yet: Start waits for that.
+    await run("window.forget()");
+    await until("!!document.querySelector('.vision-new')");
+    out.firstTime = await text(".vision-new");
+    await type("What should Oni do?", "Open my mail");
+    out.waits = await run("document.querySelector('.vision-composer [type=submit]').disabled");
+    await press("Allow");
+    await until("!document.querySelector('.vision-composer [type=submit]').disabled");
+    out.agreedFirst = (await sent("vision-settings-set")).at(-1).patch.agreed;
+
     await press("Open Oni Vision", ".desktop-task");
     out.opened = await run("window.opened");
     done(out);
@@ -162,5 +173,8 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
   assert.equal(seen.removed, "old");
   assert.match(seen.newLine, /New since you agreed: OpenAI/);
   assert.deepEqual(seen.agreed, ["ember", "openai"]);
+  assert.match(seen.firstTime, /pictures of your screen .* go to Ryoku Ember\. Nothing is sent until you allow it/);
+  assert.equal(seen.waits, true);
+  assert.deepEqual(seen.agreedFirst, ["ember"]);
   assert.deepEqual(seen.opened, [{ kind: "view", view: "vision" }]);
 });

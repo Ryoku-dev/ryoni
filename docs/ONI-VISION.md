@@ -1,6 +1,6 @@
 # Oni Vision
 
-Oni Vision is Ryoni's computer use: an oni that reads the screen, points, draws, clicks and types on any
+Oni Vision is Ryoni's computer use: an oni that reads the screen, points, draws, clicks and types on a
 Linux desktop, and knows Ryoku's own commands when it runs on Ryoku.
 
 | Part | Where | What it does |
@@ -29,6 +29,38 @@ Linux desktop, and knows Ryoku's own commands when it runs on Ryoku.
 | `background` | Only what an app offers through its own controls (AT-SPI). The mouse stays the owner's |
 | `guide` | Points and draws. The owner clicks |
 | `dry` | Points at each step it would do. Nothing is touched |
+
+## Desktops
+
+| Desktop | Windows from | Mouse and keys | Pictures | Oni on screen |
+|---|---|---|---|---|
+| Ryoku | `ryoku wm`, and Hyprland itself for open scratchpads | Wayland virtual devices and `wtype` | `grim` | Layer shell |
+| Hyprland, niri, Sway | Their own sockets | the same | the same | the same |
+| Others with the wlroots protocols | The foreign toplevel list, without places | the same | the same | the same |
+| X11 | EWMH | XTEST | The root window | Shaped windows |
+| GNOME and KDE on Wayland | Nothing yet | Nothing yet | Nothing yet | Through Xwayland |
+
+Buttons and fields come from AT-SPI, and `oni-vision access` asks apps to publish them before they start.
+Where an app offers none, `tesseract` reads the words in the picture. **Ready** on the page runs
+`oni-vision check` and says in plain words what is missing.
+
+The owner's own hands are read from `/dev/input`, which needs the `input` group. Without it, taking the
+mouse does not pause Oni, Esc twice does nothing, and Stop on the screen and the shortcut remain.
+
+## Who gets the screen
+
+`agreed` in the settings lists the providers the owner said yes to. Nothing goes to any other, and before
+the first yes to none. A model that runs on this computer needs no yes. The page asks; a task started from
+the ask box, a chat or by voice is refused with where to say yes.
+
+`press` is who makes the last press: `owner` (Oni leaves it to them), `ask` (after a yes) or `auto` (Oni
+itself, for a plain send or save on a page without a word or sum about money). What runs by itself later,
+passwords and card numbers stay the owner's at every level.
+
+## From a shortcut
+
+    ryoni --oni-vision         opens or closes the ask box
+    ryoni --oni-vision-stop    pauses the task, also when no Ryoni window is open
 
 ## Hands
 

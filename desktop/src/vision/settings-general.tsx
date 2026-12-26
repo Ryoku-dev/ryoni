@@ -135,7 +135,7 @@ function Shortcut({ page, which, label, help }: { page: Page; which: "ask" | "st
   </Row>;
 }
 
-const commands = [["Open the ask box", "ryoku-ryoni --oni-vision"], ["Stop Oni", "ryoku-ryoni --oni-vision-stop"]] as const;
+const commands = [["Open the ask box", "ryoni --oni-vision"], ["Stop Oni", "ryoni --oni-vision-stop"]] as const;
 
 export function General({ page, call, navigate, checked }: { page: Page; call: EngineCall; navigate: (page: string) => void; checked: Checked }) {
   const { settings, errors, save } = page;
