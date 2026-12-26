@@ -353,6 +353,8 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
   // A plan or something to show is a whole answer, and stopping the model for its plan is no failure.
   if (signal.aborted) throw failure ?? failed;
   if (job?.planned) return;
+  // an answer can be a mark or a face; only dots are not one
+  if (held && /[^\s.…]/u.test(held)) { wrote = true; emit({ delta: held }); }
   if (failure || !wrote && !job?.shown) throw failure ?? (app ? noAnswer : failed);
 }
 

@@ -406,6 +406,7 @@ async function fakeModel(seen, hold = () => undefined) {
       const chunk = part => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, ...part }] })}\n\n`;
       const last = asked.messages.at(-1), again = /again (settings_\w+)/.exec(JSON.stringify(asked.messages.filter(row => row.role === "user")))?.[1];
       const tool = again ?? (last.role === "user" && /use ((?:studio|settings)_\w+)/.exec(JSON.stringify(last.content))?.[1]);
+      if (/thumbs/.test(JSON.stringify(last.content))) return res.end(chunk({ delta: { content: "👍" } }) + chunk({ delta: {}, finish_reason: "stop" }) + "data: [DONE]\n\n");
       if (/say nothing/.test(JSON.stringify(last.content))) return res.end(chunk({ delta: { role: "assistant" }, finish_reason: "stop" }) + "data: [DONE]\n\n");
       if (tool) {
         if (/dots first/.test(JSON.stringify(last.content))) res.write(chunk({ delta: { role: "assistant", content: "\u2026 " } }));
@@ -924,6 +925,7 @@ test("a model that writes only dots before its call says nothing", async () => {
   const { frames } = await job("dots first, use settings_find", { mode: "careful" });
   assert.ok(!frames.some(frame => /^[^\p{L}\p{N}]*$/u.test(frame.delta ?? "x")), JSON.stringify(frames));
   assert.equal(frames.filter(frame => frame.delta).map(frame => frame.delta).join("").replace(/^\u2026 /, ""), "Two words");
+  assert.deepEqual((await job("thumbs up?")).frames, [{ delta: "👍" }, { done: true }], "a face is an answer");
 });
 
 test("oni-helper apps prints the table without opening anything", async () => {
