@@ -1,7 +1,12 @@
 import { poolRequest } from "./harness/ryoni/pool";
 import { localRequest, onLocalChange, startLocal, stopLocal } from "./local/local";
 import { obscuraVersion } from "./harness/ryoni/obscura";
-import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, watchComputer } from "./computer";
+import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, saveVision, visionState, watchComputer } from "./computer";
+import { closeHands, visionApps, visionCheck } from "./vision/hands";
+import { history, removeHistory } from "./vision/history";
+import { forget, memories } from "./vision/memory";
+import { addNote, appNotes, removeNote } from "./vision/notes";
+import { closeOverlay, demo, refreshOverlay } from "./vision/overlay";
 import { checkEmber, connectedProviders } from "./harness/ryoni/providers";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -973,7 +978,8 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "computer-task": {
       if (typeof request.text !== "string" || !request.text.trim()) throw new Error("Invalid message.");
       const wait = request.wait === undefined ? Infinity : Math.max(0, Number(request.wait) || 0);
-      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait, expected: request.expected, reviewedModels: request.reviewedModels, mode: request.mode === "show" ? "show" : undefined }) });
+      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait, expected: request.expected, reviewedModels: request.reviewedModels,
+        mode: request.mode === "show" ? "guide" : visionModes.find(mode => mode === request.mode) }) });
     }
     case "computer-control": {
       if (!["pause", "resume", "cancel", "yes", "no"].includes(request.action)) throw new Error("Invalid action.");
@@ -985,6 +991,23 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       if (connectedProviders().includes("ember")) await checkEmber();
       return result({ computerSettings: computerSettings() });
     case "computer-settings-set": saveComputerModel(request.model); return result({ computerSettings: computerSettings() });
+    case "vision-settings":
+      if (connectedProviders().includes("ember")) await checkEmber();
+      return result({ vision: await visionState() });
+    case "vision-settings-set":
+      saveVision(request.patch);
+      refreshOverlay();
+      return result({ vision: await visionState() });
+    case "vision-check": return result({ visionCheck: await visionCheck() });
+    case "vision-apps": return result({ visionApps: await visionApps() });
+    case "vision-demo": await demo(); return result();
+    case "vision-history": return result({ visionHistory: history(typeof request.query === "string" ? request.query.slice(0, 200) : "") });
+    case "vision-history-remove": removeHistory(request.id); return result({ visionHistory: history() });
+    case "vision-memory": return result({ visionMemory: memories() });
+    case "vision-memory-remove": forget(request.id); return result({ visionMemory: memories() });
+    case "vision-notes": return result({ visionNotes: appNotes() });
+    case "vision-notes-add": return result({ visionNotes: addNote(request.app, request.name, request.text) });
+    case "vision-notes-remove": return result({ visionNotes: removeNote(request.app, request.id) });
     case "voice-reply":
       return result({ voiceReply: voiceReply(store.read().workspace, active.has(request.threadId), request.threadId, request.messageId) });
     case "conversation-approval": {
@@ -1341,7 +1364,7 @@ if (ryoku) await store.write(async ({ workspace }) => ({ workspace: await ryoku.
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 // a finished download is a new model in the menu, whoever is looking
 onLocalChange(() => void harnessRequest({ op: "harnesses", refresh: true }).catch(() => undefined));
-server.listen(socketPath, () => { recoverOmpChats(); void reportCutReplies(); void harnesses(); void sweepChatWorkdirs(); void startLocal().catch(error => console.error("Local models did not start.", error)); });
+server.listen(socketPath, () => { recoverOmpChats(); refreshOverlay(); void reportCutReplies(); void harnesses(); void sweepChatWorkdirs(); void startLocal().catch(error => console.error("Local models did not start.", error)); });
 const stopLearning = startLearning({
   bots: () => store.read().workspace,
   skillFolders,
@@ -1354,6 +1377,7 @@ const stopLearning = startLearning({
 store.onChange(forgetGoneBots);
 watchBotClients(id => store.read().workspace.threads.some(thread => thread.id === id));
 
+const visionModes = ["drive", "background", "guide", "dry"] as const;
 let stopping = false;
 async function shutdown(code = 0) {
   if (stopping) return;
@@ -1364,6 +1388,8 @@ async function shutdown(code = 0) {
   await waitForChatTrash();
   clearSecretFiles();
   closeTerminals();
+  closeOverlay();
+  closeHands();
   stopProwlJobs();
   stopBotLive();
   connectors.close();

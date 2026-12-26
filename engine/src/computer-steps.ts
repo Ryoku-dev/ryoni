@@ -3,6 +3,7 @@
 // (MIT, see desktop/licenses/freefall-MIT.txt): a line can run while the model
 // is still writing the next one.
 import type { AgentTool } from "@earendil-works/pi-agent-core";
+import type { VisionMode, VisionSettings } from "../../desktop/src/vision-api";
 
 export type Point = [number, number];
 export interface Control { ref?: string; role: string; name?: string; value?: string; states?: string[]; box?: number[]; off?: boolean; /** a word of the picture that is not in the window that was read */ outside?: boolean }
@@ -48,14 +49,42 @@ export class HandsHeld extends Error {
   constructor(readonly by: "busy" | "stopped", message: string) { super(message); }
 }
 
+/** Working in the background, and only the owner's mouse or keyboard would do this. */
+export class NeedsMouse extends Error {}
+
+/** How a task may act: settled before its first look. */
+export interface HandSetup {
+  mode: VisionMode;
+  /** The one app that may be seen and used. */
+  private?: string;
+  managers?: boolean;
+  seeOni?: boolean;
+  seeDrawings?: boolean;
+  tolerance?: VisionSettings["tolerance"];
+  speed?: VisionSettings["pace"];
+  draw?: boolean;
+}
+
 /** A tool only one desktop has. `asks` returns the question the owner must answer yes to first, `refuses` why this is theirs to do. */
 export type HandTool = AgentTool<any> & { asks?: (params: any) => string | undefined; refuses?: (params: any) => string | undefined };
+
+export interface HandStatus {
+  id: string; state: string; pill: string; title: string; goal: string; detail: string; updated: number;
+  say?: string; approve?: boolean; hand?: boolean;
+  /** when the question turns into a no, in ms since 1970 */
+  until?: number;
+  question?: string;
+  /** plan steps done, and how many there are */
+  progress?: [number, number];
+}
 
 /**
  * The hands on one kind of desktop. The loop, the safety rules and the UI are
  * the same everywhere; reading the screen and moving the mouse are not.
  */
 export interface ComputerHands {
+  /** Before each session of a task. */
+  begin?(setup: HandSetup): void;
   /** What the model should know about this desktop, in a few lines. */
   guide(): Promise<string>;
   look(options: { window?: string; picture?: boolean; settle?: boolean; clipboard?: boolean; zoom?: number[] }, signal?: AbortSignal): Promise<Look>;
@@ -65,7 +94,7 @@ export interface ComputerHands {
   words?(signal?: AbortSignal): Promise<Control[]>;
   tools(): Promise<HandTool[]>;
   /** Show the owner what is going on, outside Ryoni's own window. */
-  status?(status: { id: string; state: string; pill: string; title: string; goal: string; detail: string; say?: string; approve?: boolean; hand?: boolean; updated: number }): Promise<unknown> | void;
+  status?(status: HandStatus): Promise<unknown> | void;
   /** Point the owner at a control they are to press, after bringing it into view. */
   point?(target: Target): Promise<unknown>;
   /** What the desktop's own model calls used since then, for the usage log. */

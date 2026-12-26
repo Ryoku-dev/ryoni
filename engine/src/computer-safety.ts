@@ -3,6 +3,7 @@
 // it cannot tell apart from one counts as one.
 // The word lists and the way lookalike letters are read come from freefall
 // (MIT, see desktop/licenses/freefall-MIT.txt), cut to what a button says.
+import type { VisionPress } from "../../desktop/src/vision-api";
 import { controlAt, textual, type Control, type Look, type Point, type Step } from "./computer-steps";
 import { otherNames } from "./computer-words";
 
@@ -241,6 +242,19 @@ export function pressedOrNot(text: string): "yes" | "no" | undefined {
  * `ask`: it runs after their yes. `refuse`: never, with what to do instead.
  */
 export interface Risk { hand?: string; ask?: string; refuse?: string; /** what the owner is to press, when it is not what the step points at */ on?: Control; /** the yes is for typing in this field, not for one text */ typing?: boolean }
+
+const keeps = /by itself|password|passcode|send to a device/i;
+const plainSend = /^(?:Press “(?:send|reply|post|submit|save|comment|publish)(?: (?:now|all|message|reply|post|comment|changes|draft))?”|Press \S+ to (?:send|submit|save)\b)/i;
+const money = /\b(?:pay|payment|checkout|purchase|place order|order total|card number|cvc|cvv|iban|password)\b/i;
+const costly = /\b(?:pay|payment|purchase|buy|order|checkout|donate|transfer|refund|subscribe|delete|remove|card number|cvc|cvv|iban|password|sign in|log in)\b/i;
+
+/** The owner's choice of who makes the last press: them, Oni after a yes, or Oni itself for a plain send or save. */
+export function pressLevel(danger: Risk | undefined, press: VisionPress, look: Look): Risk | undefined {
+  if (!danger?.hand || press === "owner" || keeps.test(danger.hand)) return danger;
+  // one word on the page about money or a password is enough to ask
+  if (press === "auto" && plainSend.test(danger.hand) && !costly.test(danger.hand) && !look.controls.some(c => c.role !== "document web" && (c.name ?? "").length < 60 && money.test(c.name ?? ""))) return undefined;
+  return { ask: `${danger.hand}?`, on: danger.on };
+}
 
 export interface Moment {
   /** with the words in the picture as its controls when the window lists none */

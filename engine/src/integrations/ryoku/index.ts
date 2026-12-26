@@ -11,7 +11,7 @@ import { doctorContext, doctorFindings, doctorRequest, doctorTool, refreshDoctor
 import { forgetRyokuDesktopTurn, ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentSummary, ryokuAgentTool,
   ryokuDesktopNote, ryokuDesktopState, ryokuDesktopTurn, ryokuSettingsContext, toolLadder } from "./ryoku-agent";
 import { settingsTurn, withSettingsBot } from "./settings-bot";
-import { ryokuHands } from "./computer";
+import { ryokuComputer } from "./computer";
 import { watchRyoku } from "./ryoku-native";
 import { installed, openDesktopApp } from "../../commands";
 import { ryoportAvailable, ryoportBusy, ryoportGuide, ryoportRequest, ryoportTool } from "./ryoport";
@@ -74,8 +74,8 @@ function handle(request: RyokuRequest, switches: Switches): Promise<RyoportReply
 /** Ryoku's side of the engine. Core reaches it through desktop() and gets undefined where there is no Ryoku. */
 export const ryoku = {
   handle, available, chatTools, botRun,
-  /** The mouse, keyboard and eyes of the desktop agent. */
-  hands: ryokuHands,
+  /** What Oni Vision gets here on top of its own hands. */
+  computer: ryokuComputer,
   watch: watchRyoku,
   watchMachine: (name: string, switches: Switches, send: Parameters<typeof watchMachine>[2]) => watchMachine(name, machinesOn(switches), send),
   busy: ryoportBusy,

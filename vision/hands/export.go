@@ -9,3 +9,10 @@ func X11Outputs() ([]Output, error) {
 	defer x.Close()
 	return x.outputs(), nil
 }
+
+// AdoptSession takes the desktop's address from the user manager when this
+// process was started before there was one.
+func AdoptSession() { adoptSessionEnv() }
+
+// Apps is every installed app a person would start.
+func Apps() []desktopApp { return installedApps() }

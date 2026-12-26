@@ -105,6 +105,8 @@ func lookAtDesktop(ctx context.Context, d desk, windowID string, picture, settle
 	if err != nil {
 		return deskLook{}, err
 	}
+	// newest in front first, so the model reads them in the order the owner used them
+	slices.SortStableFunc(state.Windows, func(a, b Window) int { return a.FocusOrder - b.FocusOrder })
 	config := current()
 	out := deskLook{Windows: []lookWindow{}, Controls: []uiElement{}, OwnerBusy: ownerBusy()}
 	target, name := (*Window)(nil), ""

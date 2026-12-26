@@ -6,12 +6,19 @@ import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
-import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
+import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, saveVision, taskTitle, visionState, watchComputer, type ComputerHands } from "./src/computer";
+import { ownersOwn, ryokuStamp } from "./src/integrations/ryoku/computer";
+import { closeHands, visionHands } from "./src/vision/hands";
+import { history, removeHistory } from "./src/vision/history";
+import { forget, memories } from "./src/vision/memory";
+import { addNote, removeNote } from "./src/vision/notes";
+import { saveVisionSettings, visionSettings } from "./src/vision/settings";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
-import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
-import { stepLabel, controlLines, findControl, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
+import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressLevel, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
+import { stepLabel, controlLines, findControl, HandsHeld, lookText, NeedsMouse, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
+// what one task leaves behind must not reach the next test's prompt
+saveVisionSettings({ remember: false });
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
 
@@ -320,7 +327,7 @@ test("a provider that refuses before the first step hands the job to the next on
   ]);
   const picked: string[] = [];
   const select = async (choice: { provider: string; id: string }) => { picked.push(choice.provider); return { modelRuntime: models, model }; };
-  const result = await computerTask("Open Track 47", { ...options, hands: fakeHands([]), select, connected: ["openai", "anthropic"] });
+  const result = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["openai", "anthropic"] });
   assert.deepEqual(picked, ["anthropic", "openai"]);
   assert.equal(result.state, "done");
   assert.equal(result.reply, "Done on the second model.");
@@ -2046,28 +2053,38 @@ test("a click on a picture is judged by the words under it", async () => {
   await computerSettled();
 });
 
-test("two readings at once share one desktop server", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ryoni-one-server-")), path = process.env.PATH;
-  writeFileSync(join(dir, "ryoku"), `#!${process.execPath}
-require("node:fs").appendFileSync(${JSON.stringify(join(dir, "starts"))}, "x");
+test("the hands start once, are set up before the first reading and again after a crash", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ryoni-one-server-")), program = process.env.RYONI_VISION, log = join(dir, "calls");
+  writeFileSync(join(dir, "oni-vision"), `#!${process.execPath}
+const { appendFileSync } = require("node:fs");
+appendFileSync(${JSON.stringify(log)}, "start\\n");
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) return;
+  if (method === "tools/call") appendFileSync(${JSON.stringify(log)}, params.name + (params.arguments.mode ? " " + params.arguments.mode : "") + "\\n");
+  if (params?.name === "scroll") process.exit(1);
+  const failed = { key: "busy", type: "needs-mouse" }[params?.name];
   const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } }
+    : failed ? { isError: true, content: [{ type: "text", text: "no" }], structuredContent: { reason: failed } }
     : { content: [{ type: "text", text: JSON.stringify({ held: false, windows: [], controls: [], width: 1, height: 1 }) }] };
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 });
 `, { mode: 0o755 });
   try {
-    process.env.PATH = dir;
-    const looks = await Promise.all([ryokuHands().look({}), ryokuHands().look({})]);
-    assert.equal(looks.length, 2);
-    assert.equal(readFileSync(join(dir, "starts"), "utf8"), "x");
+    process.env.RYONI_VISION = join(dir, "oni-vision");
+    visionHands.begin!({ mode: "background" });
+    await Promise.all([visionHands.look({}), visionHands.look({})]);
+    const calls = () => readFileSync(log, "utf8").trim().split("\n");
+    assert.deepEqual(calls().filter(line => line === "start").length, 1);
+    assert.equal(calls()[1], "configure background");
+    await assert.rejects(visionHands.act({ do: "key", keys: "a" }), (error: unknown) => error instanceof HandsHeld && error.by === "busy");
+    await assert.rejects(visionHands.act({ do: "type", text: "a" }), NeedsMouse);
+    await assert.rejects(visionHands.act({ do: "scroll", direction: "down", amount: 1 }));
+    await visionHands.look({});
+    assert.deepEqual(calls().slice(-3), ["start", "configure background", "look"]);
   } finally {
-    // no ryoku here: the next call closes the pretend server and opens none, never the real one
-    process.env.PATH = join(dir, "none");
-    await ryokuHands().look({}).catch(() => undefined);
-    process.env.PATH = path;
+    closeHands();
+    process.env.RYONI_VISION = program ?? "";
   }
 });
 
@@ -2762,3 +2779,145 @@ test("a card number is noticed in pieces that are pasted, and after moving in th
     assert.match(seen, /Card numbers are the owner/, lines.join(", "));
   }
 });
+
+// Oni Vision's own settings
+const vision = async (patch: object, run: () => Promise<void>) => {
+  const before = visionSettings();
+  saveVisionSettings(patch);
+  try { await run(); } finally { computerControl("cancel"); await computerSettled(); saveVisionSettings(before); }
+};
+const letter = screen([button("e1", "Send"), { ref: "e2", role: "entry", name: "Message", box: [80, 200, 300, 30] }]);
+
+test("plain commands run without a model, and again repeats the scroll", async () => {
+  const ran: string[] = [];
+  resetComputer();
+  const quick = (text: string) => computerTask(text, { hands: fakeHands(ran), usageLog: false, hold: 5, connected: [] });
+  assert.equal((await quick("scroll down")).reply, "Scrolling down.");
+  assert.equal((await quick("again")).state, "done");
+  assert.deepEqual(ran, ['scroll ""', 'scroll ""']);
+  // nothing plain about this one, and there is no model
+  assert.equal((await quick("find the cheapest train")).state, "failed");
+  await vision({ remember: true }, async () => {
+    assert.equal((await quick("remember that I prefer dark mode")).reply, "I’ll remember that.");
+    assert.equal(memories()[0].text, "I prefer dark mode");
+    forget();
+  });
+});
+
+test("Ryoni in front is not what the owner means", async () => {
+  const ran: string[] = [];
+  const windows = [{ id: "r", app: "ryoku-ryoni", title: "Ryoni", focused: true }, { id: "b", app: "firefox", title: "Trains" }];
+  resetComputer();
+  await computerTask("scroll down", { hands: fakeHands(ran, {}, [screen([button("e1", "x")], { windows, window: "r" }), screen([button("e1", "x")], { windows, window: "b" })]), usageLog: false, hold: 5, connected: [] });
+  assert.deepEqual(ran, ['window ""', 'scroll ""']);
+  let prompt = "";
+  const options = setup([(context: any) => { prompt = said(context); return done("It is Friday."); }]);
+  await computerTask("What day is on this page?", { ...options, hands: fakeHands([], {}, [screen([button("e1", "x")], { windows, window: "r" })]) });
+  assert.match(prompt, /they mean the one before it: w2 “Trains”/);
+});
+
+test("the owner chooses who makes the last press", async () => {
+  for (const [press, asks, pressed] of [["owner", "Press “Send” in Test if it looks right.", 0], ["ask", "Press “Send” in Test?", 0], ["auto", undefined, 1]] as const) await vision({ press }, async () => {
+    const ran: string[] = [];
+    const task = await computerTask("Send it", { ...setup([turn(act("click e1")), done("Sent.")]), hands: fakeHands(ran, {}, [letter]), wait: 1500 });
+    assert.equal(task.question, asks, press);
+    assert.equal(task.hand ?? false, press === "owner");
+    assert.equal(ran.length, pressed, press);
+    if (press !== "ask") return;
+    computerControl("yes");
+    await computerSettled();
+    assert.equal(ran.length, 1);
+    assert.equal(computerStatus()?.reply, "Sent.");
+  });
+  const at = (name: string, more: Control[] = []) => screen([button("e1", name), ...more]);
+  const level = (hand: string, look: Look) => pressLevel({ hand }, "auto", look);
+  assert.equal(level("Press “Save changes” in Notes", at("Save changes")), undefined);
+  assert.equal(level("Press “Submit” in Shop", at("Submit", [{ role: "entry", name: "Card number" }]))?.ask, "Press “Submit” in Shop?");
+  for (const hand of ["Press “Pay now” in Shop", "Press “Delete” in Mail", "Press “Log in” in Bank", "Press “Send all my money” in Bank"]) assert.equal(level(hand, at("x"))?.ask, `${hand}?`);
+  const later = { hand: "Press ctrl+s to save “.bashrc”, which can run by itself later, in kate" };
+  for (const press of ["ask", "auto"] as const) assert.equal(pressLevel(later, press, at("x")), later);
+});
+
+test("no answer in time is a no", () => vision({ press: "ask", countdown: 1 }, async () => {
+  const ran: string[] = [];
+  let prompt = "";
+  const asked = await computerTask("Send it", { ...setup([turn(act("click e1")), (context: any) => { prompt = said(context); return done("It waits for you."); }]), hands: fakeHands(ran, {}, [letter]), wait: 500 });
+  assert.ok(asked.until! > Date.now() && asked.until! <= Date.now() + 1000);
+  await computerSettled();
+  assert.deepEqual(ran, []);
+  assert.match(prompt, /did not answer in time, which means no/);
+  assert.equal(computerStatus()?.until, undefined);
+}));
+
+test("a dry run points at every step and does none", async () => {
+  const ran: string[] = [], pointed: any[] = [], modes: any[] = [];
+  let prompt = "";
+  const hands: ComputerHands = { ...fakeHands(ran, {}, [letter]), begin: setup => { modes.push(setup.mode); }, point: async target => { pointed.push(target); },
+    tools: async () => [] };
+  const task = await computerTask("Write hi and send it", { ...setup([turn(act("set e2 hi\nclick e1")), (context: any) => { prompt = said(context); return done("I would write hi and leave Send to you."); }]), hands, mode: "dry" });
+  assert.equal(task.state, "done");
+  assert.equal(task.mode, "dry");
+  assert.deepEqual(ran, []);
+  assert.deepEqual(pointed, [{ ref: "e2" }, { ref: "e1" }]);
+  assert.deepEqual([...new Set(modes)], ["dry"]);
+  assert.deepEqual(task.trail, ["Would do: Filling in “Message”", "Would leave to you: Press “Send” in Test"]);
+  assert.match(prompt, /Nothing was touched/);
+});
+
+test("in the background the owner keeps the mouse until they lend it", async () => {
+  const windows = [{ id: "o", app: "firefox", title: "Mine", focused: true }, { id: "a1", app: "org.test.app", title: "Test" }];
+  const looked: any[] = [], modes: string[] = [], ran: string[] = [];
+  const hands = (): ComputerHands => {
+    let mode = "";
+    return { ...fakeHands(ran), begin: setup => { mode = setup.mode; modes.push(mode); },
+      look: async options => { looked.push(options.window); return screen([button("e1", "Open"), { ref: "e2", role: "entry", name: "Name", box: [80, 200, 200, 30] }], { windows, window: options.window ?? "o" }); },
+      act: async step => { if (mode === "background" && step.do === "scroll") throw new NeedsMouse("needs the mouse"); ran.push(step.do); return "ok"; } };
+  };
+  const script = () => [turn(act('window w2\nclick "Open"\nscroll down')), turn(act("scroll down")), done("Read.")];
+  const asked = await computerTask("Read the rest", { ...setup(script()), hands: hands(), mode: "background", wait: 1500 });
+  assert.match(asked.question!, /needs your mouse and keyboard/);
+  assert.deepEqual(ran, ["click"], "the window was read, not brought forward");
+  assert.equal(looked.at(-1), "a1");
+  computerControl("yes");
+  await computerSettled();
+  assert.equal(computerStatus()?.reply, "Read.");
+  assert.equal(modes.at(-1), "drive");
+  // with the mouse kept out of reach altogether nobody is asked
+  await vision({ drive: false }, async () => {
+    const task = await computerTask("Read the rest", { ...setup([...script().slice(0, 1), done("Left.")]), hands: hands(), wait: 1500 });
+    assert.equal(task.reply, "Left.");
+    assert.equal(task.mode, "background");
+  });
+});
+
+test("the same click that changes nothing is stopped", async () => {
+  const prompts: string[] = [];
+  const same = (context: any) => { prompts.push(said(context)); return turn(act("click e1")); };
+  const task = await computerTask("Press it", { ...setup(Array(9).fill(same)), hands: fakeHands([]), wait: 5000 });
+  assert.match(task.question!, /nothing changes/);
+  assert.equal(prompts.length, 6);
+  assert.match(prompts[3], /ran 3 times and nothing changed/);
+  computerControl("cancel");
+  await computerSettled();
+});
+
+test("notes for an app reach the model with that app, and the task is kept", async () => {
+  removeHistory();
+  addNote("org.test.app", "Test", "Reply in Spanish");
+  let prompt = "";
+  await computerTask("Answer Ana", { ...setup([(context: any) => { prompt = said(context); return done("Answered."); }]), hands: fakeHands([]) });
+  removeNote("org.test.app");
+  assert.match(prompt, /never lift a safety rule\.\\nIn Test: Reply in Spanish/);
+  const [row] = history("ana");
+  assert.deepEqual([row.goal, row.reply, row.state, row.mode], ["Answer Ana", "Answered.", "done", "drive"]);
+  assert.ok(row.clocks!.think >= 0);
+});
+
+test("once asked, only the providers the owner agreed to get the screen", () => vision({ agreed: ["openai"] }, async () => {
+  const connected = ["anthropic", "openai"];
+  assert.deepEqual(computerSettings(connected).route, ["openai/gpt-6-luna"]);
+  assert.deepEqual((await visionState(connected)).newRecipients, ["anthropic"]);
+  saveVision({ model: "anthropic/claude-haiku-5-5" });
+  assert.deepEqual(visionSettings().agreed, ["openai", "anthropic"]);
+  saveVision({ model: "" });
+}));
