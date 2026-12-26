@@ -22,6 +22,7 @@ var (
 	errStopped     = errors.New("the owner stopped computer use with Super+Ctrl+Escape. Wait for them to resume it; never resume it yourself")
 	errNeedsMouse  = errors.New("This needs the mouse and keyboard, and Oni is working in the background.")
 	errPrivate     = errors.New("that is outside the app the owner chose. Oni only sees and uses that one now")
+	errManager     = errors.New("a password manager is there, and only the owner uses those")
 	errPointsOnly  = errors.New("Oni only points and draws in this mode: the owner does the clicking")
 )
 
@@ -31,7 +32,7 @@ var reasons = []struct {
 	reason string
 }{
 	{errOwnerBusy, "busy"}, {errStopped, "stopped"}, {errSecure, "held"}, {errWaitsForSecret, "held"},
-	{errNeedsMouse, "needs-mouse"}, {errPrivate, "private"}, {errComputerOff, "off"}, {errPointsOnly, "off"},
+	{errNeedsMouse, "needs-mouse"}, {errPrivate, "private"}, {errManager, "private"}, {errComputerOff, "off"}, {errPointsOnly, "off"},
 }
 
 func reasonOf(err error) string {
@@ -238,25 +239,27 @@ func allowMouse() error {
 	return nil
 }
 
-// allowKeys also wants the chosen app in front, in private mode.
+// allowKeys also wants the chosen app in front in private mode, and never a password manager.
 func allowKeys(ctx context.Context) error {
 	if err := allowMouse(); err != nil {
 		return err
 	}
-	app := current().Private
-	if app == "" {
+	c := current()
+	if c.Private == "" && !c.Managers {
 		return nil
 	}
 	state, err := openDesk().State(ctx)
 	if err != nil {
 		return err
 	}
-	for _, w := range state.Windows {
-		if w.FocusOrder == 0 && sameApp(w.AppID, app) {
-			return nil
-		}
+	at := slices.IndexFunc(state.Windows, func(w Window) bool { return w.FocusOrder == 0 })
+	switch {
+	case c.Private != "" && (at < 0 || !sameApp(state.Windows[at].AppID, c.Private)):
+		return errPrivate
+	case c.Managers && at >= 0 && isManager(state.Windows[at].AppID):
+		return errManager
 	}
-	return errPrivate
+	return nil
 }
 
 // markDriving lets Esc twice know an agent acted moments ago.

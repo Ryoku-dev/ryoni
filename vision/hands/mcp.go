@@ -593,6 +593,14 @@ func serveTools(in io.Reader, out io.Writer, info map[string]any, instructions s
 	var readErr error
 	go func() {
 		defer close(requests)
+		// nobody is left to hear what is still running
+		defer func() {
+			calling.Lock()
+			defer calling.Unlock()
+			for _, cancel := range calls {
+				cancel()
+			}
+		}()
 		reader := bufio.NewReaderSize(in, 1<<20)
 		for {
 			line, err := reader.ReadBytes('\n')

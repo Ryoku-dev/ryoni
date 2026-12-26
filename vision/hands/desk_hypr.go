@@ -52,7 +52,8 @@ type hyprMonitor struct {
 		ID int `json:"id"`
 	} `json:"activeWorkspace"`
 	SpecialWorkspace struct {
-		ID int `json:"id"`
+		ID   int    `json:"id"`
+		Name string `json:"name"`
 	} `json:"specialWorkspace"`
 }
 

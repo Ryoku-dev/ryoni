@@ -18,13 +18,13 @@ const desktop = import.meta.dirname;
 /** Just enough of the engine: the settings file, one task and its live stream. */
 async function standIn(home) {
   const state = { task: null, theme: "dark", requests: [], settings: {
-    enabled: true, mode: "drive", drive: true, mascot: "crown", speak: true,
+    enabled: true, mode: "drive", drive: true, mascot: "crown", speak: true, agreed: ["ember"],
     keys: { ask: "Super+Alt+O", stop: "Super+Alt+Pause" },
   } };
   const viewers = new Set();
   const save = () => writeFile(join(home, "computer-settings.json"), JSON.stringify(state.settings));
   const push = task => { state.task = task; for (const view of viewers) view.write(JSON.stringify(task) + "\n"); };
-  const vision = () => ({ settings: state.settings, models: { route: ["ember/ember"], automatic: null }, newRecipients: state.recipients ?? [], ryoku: false, ryokuOff: false });
+  const vision = () => ({ settings: state.settings, models: { route: ["ember/ember"], automatic: null }, newRecipients: state.settings.agreed.length ? [] : ["ember"], ryoku: false, ryokuOff: false });
   const base = { id: "t1", plan: [], reply: "", model: "ember/ember", steps: 1, ms: 100 };
   async function answer(request) {
     state.requests.push(request);
@@ -92,6 +92,7 @@ async function stage(t) {
     const socket = process.env.STAND_IN, command = process.argv[2];
     if (command === "ssh-ensure") console.log("RYONI_SSH " + JSON.stringify({ socket }));
     else if (command === "watch-computer") http.get({ socketPath: socket, path: "/computer-live" }, reply => reply.pipe(process.stdout));
+    else if (command === "vision-stop") http.request({ socketPath: socket, method: "POST" }, reply => reply.resume()).end(JSON.stringify({ op: "computer-control", action: "pause" }));
     else process.exit(1);`);
   await chmod(launcher, 0o755);
   const engine = await standIn(home);
@@ -200,7 +201,7 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
     await click("Drive");
     await until("the modes", async () => (await text()).includes("Dry run"));
     await shot("ask-modes-dark");
-    result.tall = box().getContentSize()[1];
+    result.tall = await until("room for the modes", () => box().getContentSize()[1] > result.box.height + 100);
     await js(box(), "[...document.querySelectorAll('.vision-ask-modes label')][1].click()");
     await until("the mode saved", async () => (await asked("vision-settings-set")).length);
     await js(box(), "document.querySelector('.vision-ask-field input').focus()");
@@ -303,13 +304,14 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
     await js(main(), "window.ryoni.engine({ op: 'vision-settings-set', patch: { enabled: true } })");
     result.onAgain = app.accessibilitySupportEnabled;
 
-    // A provider the owner has not agreed to is asked about in Ryoni, not here.
-    await engine({ set: { recipients: ["openai"] } });
+    // Who gets the screen is said in Ryoni, not here.
+    const agree = who => js(main(), "window.ryoni.engine({ op: 'vision-settings-set', patch: { agreed: " + JSON.stringify(who) + " } })");
+    await agree([]);
     await command("--oni-vision");
     await until("sent to Ryoni", async () => box() && !box().isVisible() && (await asked("vision-settings")).length);
     await wait(300);
     result.newProvider = { box: box().isVisible() };
-    await engine({ set: { recipients: [] } });
+    await agree(["ember"]);
 
     await command("--oni-vision");
     await until("open once more", () => box().isVisible());
@@ -332,7 +334,7 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
   assert.deepEqual(result.voice, ["allowed", "denied"]);
   // Measured from the moment the running Ryoni hears the command.
   assert.ok(result.reopen < 150, `reopened in ${result.reopen} ms`);
-  assert.ok(result.tall > result.box.height + 100, "the window grows with the list of modes");
+  assert.equal(result.tall, true);
   assert.deepEqual(result.start, { op: "computer-task", text: "Find the biggest file in Downloads", wait: 0, expected: null, reviewedModels: ["ember/ember"], mode: "background" });
   assert.deepEqual(result.steer, { op: "computer-task", text: "Only videos", expected: { id: "t1", state: "working" }, wait: 0 });
   assert.deepEqual(result.paused, { op: "computer-control", action: "pause", expected: { id: "t1", state: "working" } });
@@ -352,7 +354,7 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
   assert.ok(engine.state.requests.length);
 });
 
-test("the command line opens only the box, stops nothing on its own, and keeps what Ryoku had allowed", async t => {
+test("the command line opens only the box, stops a task with no window open, and keeps what Ryoku had allowed", async t => {
   const { root, engine, start } = await stage(t);
   const report = `
     await wait(600);
@@ -362,6 +364,7 @@ test("the command line opens only the box, stops nothing on its own, and keeps w
     app.exit();`;
   // No window at all, and it leaves by itself.
   assert.equal(await start(report, ["--oni-vision-stop"]), undefined);
+  assert.deepEqual(engine.state.requests, [{ op: "computer-control", action: "pause" }]);
 
   const only = await start(`
     await until("the box alone", () => box()?.isVisible());

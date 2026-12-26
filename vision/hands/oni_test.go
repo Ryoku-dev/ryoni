@@ -71,10 +71,15 @@ type answer struct {
 func call(t *testing.T, name string, args map[string]any) answer {
 	t.Helper()
 	line, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": map[string]any{"name": name, "arguments": args}})
-	var out bytes.Buffer
-	if err := serveMCP(bytes.NewReader(append(line, '\n')), &out); err != nil {
+	in, say := io.Pipe()
+	hear, answers := io.Pipe()
+	go func() { answers.CloseWithError(serveMCP(in, answers)) }()
+	_, _ = say.Write(append(line, '\n'))
+	out, err := bufio.NewReader(hear).ReadBytes('\n')
+	if err != nil {
 		t.Fatal(err)
 	}
+	say.Close()
 	var reply struct {
 		Result struct {
 			Content           []struct{ Text string }
@@ -82,8 +87,8 @@ func call(t *testing.T, name string, args map[string]any) answer {
 			StructuredContent struct{ Reason string }
 		}
 	}
-	if err := json.Unmarshal(out.Bytes(), &reply); err != nil {
-		t.Fatal(err, out.String())
+	if err := json.Unmarshal(out, &reply); err != nil {
+		t.Fatal(err, string(out))
 	}
 	a := answer{failed: reply.Result.IsError, reason: reply.Result.StructuredContent.Reason}
 	if len(reply.Result.Content) > 0 {
@@ -346,6 +351,20 @@ func TestPasswordManagersAreCoveredAndUnread(t *testing.T) {
 	if isManager("firefox") {
 		t.Error("firefox is no password manager")
 	}
+	// and nothing is pressed in one
+	shotOf(t)
+	spy := spies(t)
+	for tool, args := range map[string]map[string]any{"click": {"x": 10, "y": 10}, "key": {"keys": "enter"}, "type": {"text": "hi"}} {
+		if got := call(t, tool, args); got.reason != "private" || !strings.Contains(got.text, "password manager") {
+			t.Errorf("%s: %+v", tool, got)
+		}
+	}
+	if len(spy.did) != 0 {
+		t.Errorf("did %v", spy.did)
+	}
+	if got := call(t, "click", map[string]any{"x": 700, "y": 10}); got.failed {
+		t.Errorf("beside it: %+v", got)
+	}
 }
 
 func events(kind, code uint16, value int32) []byte {
@@ -510,6 +529,39 @@ func TestRyokuStateBecomesWindows(t *testing.T) {
 	 "windows":[{"id":"a","appId":"x","output":"DP-1","workspace":"2","focusOrder":0,"x":1,"y":2,"width":3,"height":4,"placed":true},{"id":"b","output":"DP-1","workspace":"5","focusOrder":1}]}`))
 	if err != nil || !state.Outputs[0].Focused || !state.Windows[0].Visible || state.Windows[1].Visible || !state.Windows[0].Placed {
 		t.Errorf("%+v %v", state, err)
+	}
+}
+
+// Hyprland's scratchpads lie over the workspace Ryoku calls shown.
+func TestAnOpenScratchpadIsOnScreen(t *testing.T) {
+	old := hyprAsk
+	t.Cleanup(func() { hyprAsk = old })
+	windows := func() []Window {
+		return []Window{{ID: "a", Workspace: "1", Visible: true}, {ID: "b", Workspace: "special:keys"}, {ID: "c", Workspace: "special:music"}}
+	}
+	hyprAsk = func(context.Context, string) ([]byte, error) {
+		return []byte(`[{"id":0,"name":"DP-1","activeWorkspace":{"id":1},"specialWorkspace":{"id":-98,"name":"special:keys"}}]`), nil
+	}
+	got := windows()
+	openScratchpads(context.Background(), got)
+	if !got[0].Visible || !got[1].Visible || got[2].Visible {
+		t.Errorf("%+v", got)
+	}
+	hyprAsk = func(context.Context, string) ([]byte, error) { return nil, errors.New("no answer") }
+	got = windows()
+	openScratchpads(context.Background(), got)
+	if !got[1].Visible || !got[2].Visible {
+		t.Error("what may be on screen has to be hidden")
+	}
+}
+
+func TestStackingSaysWhatCoversWhat(t *testing.T) {
+	mine, below, above := Window{Floating: true, Stack: 2}, Window{Floating: true, Stack: 1}, Window{Floating: true, Stack: 3, FocusOrder: 9}
+	if below.covers(mine) || !above.covers(mine) {
+		t.Error("the stacking order was not followed")
+	}
+	if !(Window{Floating: true}).covers(Window{}) || (Window{FocusOrder: 1}).covers(Window{}) {
+		t.Error("without one, floating windows and the last used cover")
 	}
 }
 

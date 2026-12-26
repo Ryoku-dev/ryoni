@@ -243,16 +243,17 @@ export function pressedOrNot(text: string): "yes" | "no" | undefined {
  */
 export interface Risk { hand?: string; ask?: string; refuse?: string; /** what the owner is to press, when it is not what the step points at */ on?: Control; /** the yes is for typing in this field, not for one text */ typing?: boolean }
 
-const keeps = /by itself|password|passcode|send to a device/i;
-const plainSend = /^(?:Press “(?:send|reply|post|submit|save|comment|publish)(?: (?:now|all|message|reply|post|comment|changes|draft))?”|Press \S+ to (?:send|submit|save)\b)/i;
-const money = /\b(?:pay|payment|checkout|purchase|place order|order total|card number|cvc|cvv|iban|password)\b/i;
+const keeps = /by itself|starts at login|password|passcode|send to a device/i;
+const plainSend = /^(?:Press “(?:send|reply|post|save|comment|publish)(?: (?:now|all|message|reply|post|comment|changes|draft))?”|Press \S+ to (?:send|save)\b)/i;
+const amount = String.raw`[$€£¥₹₩₽₺₫₪฿₴₦]|\b(?:EUR|USD|GBP|CHF|JPY|CNY|INR|BRL|CAD|AUD|PLN|SEK|NOK|DKK|CZK|HUF|RON|TRY|RUB|BTC|ETH|USDT|R\$|kr|zł|Kč|Ft|lei|руб|грн)(?![\p{L}])`;
+const money = new RegExp(String.raw`(?:${amount})\s?\d|\d\s?(?:${amount}|元|円|원)|(?<![\p{L}])(?:pay|payments?|payee|checkout|purchase|buy|buying|order|cart|basket|transfer|invoice|donate|refund|subscribe|total|balance|card number|cvc|cvv|iban|bic|password|bestell|bezahl|zahl|kauf|überweis|warenkorb|passwor|pagar|pago|comprar|compra|pedido|transfer|contraseñ|payer|paiement|acheter|achat|commande|virement|panier|mot de passe|pagament|acquist|ordin|bonific|carrello|encomenda|zapłac|płat|zamów|kup|przelew|koszyk|betal|bestel|köp|kjøp|köb|оплат|плат|куп|заказ|перевод|корзин|парол|ödeme|satın|sipariş|havale|sepet)|购买|支付|付款|订单|转账|购物车|密码|購入|支払|注文|振込|カート|パスワード|구매|결제|주문|송금|장바구니|비밀번호`, "iu");
 const costly = /\b(?:pay|payment|purchase|buy|order|checkout|donate|transfer|refund|subscribe|delete|remove|card number|cvc|cvv|iban|password|sign in|log in)\b/i;
 
 /** The owner's choice of who makes the last press: them, Oni after a yes, or Oni itself for a plain send or save. */
 export function pressLevel(danger: Risk | undefined, press: VisionPress, look: Look): Risk | undefined {
   if (!danger?.hand || press === "owner" || keeps.test(danger.hand)) return danger;
-  // one word on the page about money or a password is enough to ask
-  if (press === "auto" && plainSend.test(danger.hand) && !costly.test(danger.hand) && !look.controls.some(c => c.role !== "document web" && (c.name ?? "").length < 60 && money.test(c.name ?? ""))) return undefined;
+  // one word or sum on the page about money or a password is enough to ask, in any field, line or title
+  if (press === "auto" && plainSend.test(danger.hand) && !costly.test(danger.hand) && ![...look.windows.filter(w => w.focused || w.id === look.window).map(w => w.title), ...look.controls.flatMap(c => [c.name, c.value])].some(text => money.test(text ?? ""))) return undefined;
   return { ask: `${danger.hand}?`, on: danger.on };
 }
 

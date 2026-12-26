@@ -12,10 +12,10 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { emberKey } from "./account";
-import { changeProvider, checkEmber, connectedProviders, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
+import { accountKey, changeProvider, checkEmber, connectedProviders, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
-import type { VisionMode, VisionPress, VisionReply, VisionTask } from "../../desktop/src/vision-api";
+import { staysHere, type VisionMode, type VisionPress, type VisionReply, type VisionTask } from "../../desktop/src/vision-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, pressLevel, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
@@ -39,14 +39,14 @@ const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { pro
 export const savedComputerModel = () => visionSettings().model;
 export function saveComputerModel(model: unknown) { saveVision({ model }); }
 export function computerSettings(connected = connectedProviders()) {
-  return { model: savedComputerModel(), automatic: computerChoices(connected, "")[0] ?? null, route: nextModels(connected).map(modelKey) };
+  return { model: savedComputerModel(), automatic: computerChoices(connected, "")[0] ?? null, route: shownRoute(connected).map(modelKey) };
 }
 
 /** Saves settings. Choosing a model is agreeing to send it the screen. */
 export function saveVision(patch: unknown) {
   const model = (patch as { model?: unknown } | undefined)?.model, agreed = visionSettings().agreed;
   const provider = typeof model === "string" && model ? model.split("/")[0] : "";
-  const saved = saveVisionSettings(provider && agreed.length && !agreed.includes(provider) ? { agreed: [...agreed, provider], ...patch as object } : patch);
+  const saved = saveVisionSettings(provider && !agreed.includes(provider) ? { agreed: [...agreed, provider], ...patch as object } : patch);
   if (model !== undefined) working = undefined;
   return saved;
 }
@@ -55,10 +55,11 @@ export function saveVision(patch: unknown) {
 const ryokuOff = async () => !!await desktop() && ryokuSays() === false;
 
 export async function visionState(connected = connectedProviders()): Promise<NonNullable<VisionReply["vision"]>> {
-  const settings = visionSettings(), choices = computerChoices(connected);
+  // signed in to a Ryoku Account with nothing connected: a task connects Ember by itself
+  if (!computerChoices(connected).length && await accountKey()) connected = [...connected, "ember"];
   return {
-    settings, models: { route: nextModels(connected).map(modelKey), automatic: computerChoices(connected, "")[0] ?? null },
-    newRecipients: settings.agreed.length ? [...new Set(choices.map(choice => choice.provider))].filter(provider => !settings.agreed.includes(provider)) : [],
+    settings: visionSettings(), models: { route: shownRoute(connected).map(modelKey), automatic: computerChoices(connected, "")[0] ?? null },
+    newRecipients: [...new Set(computerChoices(connected).filter(choice => !allowed(choice)).map(choice => choice.provider))],
     ryoku: !!await desktop(), ryokuOff: await ryokuOff(),
   };
 }
@@ -81,14 +82,20 @@ export function computerChoices(connected: string[], override = process.env.RYON
 }
 const modelKey = (choice: { provider: string; id: string }) => `${choice.provider}/${choice.id}`;
 
-// Once the owner was asked who may get the screen, nobody else does.
-const allowed = (choice: { provider: string }) => { const { agreed } = visionSettings(); return !agreed.length || agreed.includes(choice.provider); };
+// Only who the owner agreed to gets the screen. What runs on this computer needs no yes.
+const allowed = (choice: { provider: string; id: string }) => staysHere(modelKey(choice)) || visionSettings().agreed.includes(choice.provider);
 
 function nextModels(connected: string[]) {
   const choices = computerChoices(connected).filter(allowed);
   // the one that worked last goes first, until the usual first one changes, as when Ember is turned on
   if (working && choices[0] && modelKey(choices[0]) === working.first) choices.sort((a, b) => Number(modelKey(b) === working!.key) - Number(modelKey(a) === working!.key));
   return choices;
+}
+
+/** What the next task uses, or what it would use once the owner says yes to it. */
+function shownRoute(connected: string[]) {
+  const mine = nextModels(connected);
+  return mine.length ? mine : computerChoices(connected);
 }
 
 async function withEmber() {
@@ -537,7 +544,10 @@ async function askOwner(run: Run, question: string, kind: "approve" | "hand"): P
     setTimeout(() => { if (run.answer === mine) { answerStep(run, "no answer"); void publish(task); } }, countdown * 1000).unref();
   }
   await publish(task);
-  return timed(task, "owner", said);
+  const answer = await timed(task, "owner", said);
+  // a setting may have changed while it waited
+  begin(run);
+  return answer;
 }
 
 // hand the answer over; the task goes on in the context it stopped in
@@ -563,14 +573,19 @@ class Handed extends Error {}
 
 const middle = (box: number[]): [number, number] => [Math.round(box[0] + box[2] / 2), Math.round(box[1] + box[3] / 2)];
 
+// what a question is about, shown on the screen while it waits
+function pointAt(run: Run, on: Control | undefined, target: Target | undefined) {
+  const spot: Target | undefined = on?.ref ? { ref: on.ref } : on?.box ? { at: middle(on.box), label: on.name } : target;
+  if (spot) void run.hands.point?.(spot).catch(() => undefined);
+}
+
 // The press that sends, pays or deletes is the owner's. Show them what is ready and
 // what to press, wait until they did, and never press it for them.
 async function handOver(run: Run, line: string, hand: string, on: Control | undefined, target: Target | undefined, before: Control[], hold: number, ready?: string): Promise<never> {
   const { task } = run, { window, windows, typing } = run.look!, title = windows.find(w => w.id === window)?.title;
   // they cannot press what is behind another window
   if (!run.work && window && windows.some(w => w.focused && w.id !== window)) await toFront(run, window, hold);
-  const spot: Target | undefined = on?.ref ? { ref: on.ref } : on?.box ? { at: middle(on.box), label: on.name } : target;
-  if (spot) void run.hands.point?.(spot).catch(() => undefined);
+  pointAt(run, on, target);
   const answered = askOwner(run, `${ready ? `${ready} ` : ""}${hand} if it looks right.`, "hand"), mine = run.answer;
   // It was pressed once what there was to press is gone, or what was typed left its field.
   const typed = run.typed?.trim().split(/[\n\r\t]/)[0].slice(0, 40), tab = (controls: Control[]) => controls.find(c => /tab$/.test(c.role) && c.states?.includes("selected"))?.name;
@@ -727,6 +742,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     }
   };
   if (danger) {
+    pointAt(run, danger.on ?? first.about, "target" in step ? step.target : undefined);
     await permitted(run, danger);
     await agreed();
   }
@@ -824,7 +840,10 @@ async function pointOut(run: Run, step: Step, control: Control | undefined, dang
 
 /** Tells the hands how this task may act. */
 function begin(run: Run) {
-  const { privateApp, hideManagers: managers, seeOni, seeDrawings, tolerance, pace: speed, draw } = visionSettings(), { mode } = run.task;
+  const { privateApp, hideManagers: managers, seeOni, seeDrawings, tolerance, pace: speed, draw, drive } = visionSettings();
+  // the owner can take the mouse back while a task waits
+  if (!run.task.mode && !drive) run.task.mode = "background";
+  const { mode } = run.task;
   run.hands.begin?.({ mode: mode === "show" ? "guide" : mode ?? "drive", private: privateApp || undefined, managers, seeOni, seeDrawings, tolerance, speed, draw });
 }
 
@@ -1115,7 +1134,7 @@ async function drive(run: Run, options: Options) {
         const available = new Map(choices.map(choice => [modelKey(choice), choice]));
         choices = task.reviewedModels.flatMap(key => available.get(key) ?? []);
       }
-      if (!choices.length) throw new Error("Choose a model in Settings › Oni Vision, or sign in to Ryoku Ember.");
+      if (!choices.length) throw new Error(first || !options.connected && await accountKey() ? "Nobody may see your screen yet. Open Oni Vision in Ryoni and choose who gets it, then ask again." : "Choose a model in Settings › Oni Vision, or sign in to Ryoku Ember.");
       ({ modelRuntime: models, model } = await select(choices.shift()!));
     }
     task.model = `${model.provider}/${model.id}`;
@@ -1292,8 +1311,10 @@ async function quickly(run: Run, reading: Promise<Look | Error>, hold: number): 
     if (meant && !meant.focused && !quick.steps[0].startsWith("open ")) await toFront(run, meant.id, hold);
     for (const line of quick.steps) await runStep(run, line, hold);
   } catch (error) {
-    if (task.state === "working") return false; // the model finds another way
-    throw error;
+    if (task.state !== "working") throw error;
+    // what the owner did or refused is not to be tried again
+    if (error instanceof Handed) run.feedback = `(${error.message})`;
+    return false; // the model finds another way
   }
   if (quick.scroll) lastScroll = { ...quick.scroll, at: Date.now() };
   task.reply = quick.say;
@@ -1377,7 +1398,7 @@ export async function computerTask(text: string, options: Options & { wait?: num
   }
   const { reviewedModels } = options;
   if (options.expected === null || reviewedModels !== undefined) {
-    const route = nextModels(options.connected ?? connectedProviders()).map(modelKey);
+    const route = shownRoute(options.connected ?? connectedProviders()).map(modelKey);
     if (!route.length) route.push("ember/ember");
     if (!Array.isArray(reviewedModels) || !reviewedModels.length || reviewedModels.length > route.length ||
         reviewedModels.some((key, index) => route[index] !== key)) {

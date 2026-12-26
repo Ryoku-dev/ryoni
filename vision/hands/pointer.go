@@ -77,8 +77,8 @@ func (p *pointerSession) global(x, y int) ([2]int, error) {
 	}
 	lx, ly := p.shot.logical(x, y)
 	at := [2]int{p.shot.X + lx, p.shot.Y + ly}
-	if !p.shield.allows(at) {
-		return [2]int{}, errPrivate
+	if err := p.shield.refuses(at); err != nil {
+		return [2]int{}, err
 	}
 	return at, nil
 }

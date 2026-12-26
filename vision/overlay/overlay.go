@@ -84,6 +84,7 @@ func Main() int {
 			return o.scene.pill.hover >= 0
 		},
 		press: func(down bool) {
+			o.scene.catchUp(time.Since(o.last).Seconds())
 			question := o.scene.status.Question
 			if id := o.scene.pill.press(down); id != "" {
 				say(map[string]any{"event": "press", "button": id, "question": question})
@@ -261,6 +262,7 @@ func (o *overlay) hear(a asked, in chan<- asked) {
 		return
 	}
 	s := o.scene
+	s.catchUp(time.Since(o.last).Seconds())
 	ack := func() {
 		if l.ID != 0 {
 			a.reply(map[string]any{"ack": l.ID})

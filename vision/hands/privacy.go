@@ -83,11 +83,10 @@ func shieldFor(ctx context.Context, state State) shield {
 		}
 		return s
 	}
-	// another app's window over the chosen one: floating ones are above tiles,
-	// and a more recently used one may be
+	// another app's window over the chosen one
 	for _, m := range mine {
 		for _, o := range windows {
-			if !o.Visible || sameApp(o.AppID, c.Private) || !(o.Floating || !m.Floating && o.FocusOrder < m.FocusOrder) {
+			if !o.Visible || sameApp(o.AppID, c.Private) || !o.covers(m) {
 				continue
 			}
 			if o.Placed {
@@ -115,14 +114,17 @@ func currentShield(ctx context.Context) (shield, error) {
 	return shieldFor(ctx, state), nil
 }
 
-// allows says whether a global point may be acted on.
-func (s shield) allows(at [2]int) bool {
-	if !s.private {
-		return true
-	}
+// refuses is why a global point may not be acted on: what is not shown is not touched.
+func (s shield) refuses(at [2]int) error {
 	p := image.Pt(at[0], at[1])
 	in := func(r image.Rectangle) bool { return p.In(r) }
-	return slices.ContainsFunc(s.allow, in) && !slices.ContainsFunc(s.deny, in)
+	switch {
+	case s.private && (!slices.ContainsFunc(s.allow, in) || slices.ContainsFunc(s.deny, in)):
+		return errPrivate
+	case slices.ContainsFunc(s.deny, in):
+		return errManager
+	}
+	return nil
 }
 
 // cover paints a picture of shot black where the shield says so.

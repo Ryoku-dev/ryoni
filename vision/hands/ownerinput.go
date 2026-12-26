@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -129,7 +130,8 @@ func watchOwnerInput() {
 // ownerDevices lists the event devices of real keyboards and mice, and whether
 // each has an Esc key. udev gives a Bluetooth one no link of its own, so what
 // a device can do is read from sysfs. A uinput device sits right under
-// virtual/input and is some program's, not the owner's hands.
+// virtual/input and is some program's, not the owner's hands, but for a key
+// remapper's: it keeps the real keyboard to itself and sends their keys on.
 func ownerDevices() map[string]bool {
 	found := map[string]bool{}
 	for _, pattern := range []string{"by-path/*-event-kbd", "by-path/*-event-mouse", "by-id/*-event-kbd", "by-id/*-event-mouse"} {
@@ -146,7 +148,10 @@ func ownerDevices() map[string]bool {
 	nodes, _ := filepath.Glob("/sys/class/input/event*/device")
 	for _, node := range nodes {
 		where, err := filepath.EvalSymlinks(node)
-		if err != nil || strings.HasPrefix(where, "/sys/devices/virtual/input/") {
+		if err != nil {
+			continue
+		}
+		if name, _ := os.ReadFile(filepath.Join(node, "name")); strings.HasPrefix(where, "/sys/devices/virtual/input/") && !remapper.Match(name) {
 			continue
 		}
 		body, _ := os.ReadFile(filepath.Join(node, "capabilities", "key"))
@@ -160,6 +165,8 @@ func ownerDevices() map[string]bool {
 	}
 	return found
 }
+
+var remapper = regexp.MustCompile(`(?i)\b(?:keyd|kanata|kmonad|xremap|input-remapper|evremap|makima|logiops)\b`)
 
 // keyBits reads sysfs's list of the keys a device has: 64-bit words in hex,
 // the highest first.

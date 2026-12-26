@@ -11,7 +11,7 @@ import type { Workspace } from "../model";
 import { BotPortrait } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { TooltipProvider } from "../ui/tooltip";
-import type { VisionMode, VisionReply } from "../vision-api";
+import { mayStart, type VisionMode, type VisionReply } from "../vision-api";
 import { updateVoicePreferences } from "../voice-input";
 import { modeAbout, modeNames } from "./words";
 import "../styles.css";
@@ -79,8 +79,8 @@ function Ask() {
       const next = (await engine({ op: "vision-settings" })).vision;
       if (!next) throw new Error("Oni Vision did not answer.");
       setVision(next);
-      // Turning it on and agreeing to a new provider both happen on its page.
-      if (visible.current && (!next.settings.enabled || next.newRecipients.length)) window.ryoni?.visionOpen();
+      // Turning it on and saying who gets the screen both happen on its page.
+      if (visible.current && (!next.settings.enabled || next.models.route.length && !mayStart(next))) window.ryoni?.visionOpen();
     } catch (cause) { setError(reason(cause)); }
   }
 
@@ -222,7 +222,7 @@ function Ask() {
               event.preventDefault();
               event.currentTarget.form!.requestSubmit();
             }} />
-          <VoiceComposerControl ref={voice} composer={dictation} disabled={pending} label="Dictate" />
+          <VoiceComposerControl ref={voice} composer={dictation} disabled={pending || !shown.now} label="Dictate" />
         </div>
         {modes && !live && settings && <fieldset className="vision-ask-modes" id="vision-ask-modes">
           <legend>Mode</legend>

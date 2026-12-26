@@ -1,6 +1,6 @@
 import { CheckCircleIcon, CloudArrowUpIcon, EyeIcon, GearSixIcon, HandPalmIcon, LockSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { VisionCheck, VisionMode, VisionReply, VisionSettings } from "../vision-api";
+import { mayStart, type VisionCheck, type VisionMode, type VisionReply, type VisionSettings } from "../vision-api";
 import { CopyControl } from "../components/chat/message-code";
 import { RyokuSettingsButton } from "../components/chat/message-link";
 import { DesktopProblem, isActive, LiveTask, railWords, said, useDesktop, useDesktopRequest, useRailState } from "../components/computer-task";
@@ -120,9 +120,9 @@ function Ask({ vision, save, start, pending, openSettings }: {
   }, []);
 
   const { settings, models: { route }, newRecipients } = vision;
-  const names = recipients(route);
+  const names = recipients(route), newNames = recipients(newRecipients) || newRecipients.join(", ");
   const chosen = settings.privateApp;
-  const blocked = pending || !route.length || disconnected;
+  const blocked = pending || !mayStart(vision) || disconnected;
   // Read from the box: dictation may have added words since this was rendered.
   const submit = () => {
     const text = box.current?.value.trim();
@@ -166,7 +166,8 @@ function Ask({ vision, save, start, pending, openSettings }: {
           <button type="button" onClick={() => openSettings("vision")}>Change</button></p>}
     </div>
     {!!newRecipients.length && <div className="vision-new" role="status">
-      <p>New since you agreed: {recipients(newRecipients) || newRecipients.join(", ")}. Your screen is not sent there until you allow it.</p>
+      <p>{mayStart(vision) ? <>New since you agreed: {newNames}. Your screen is not sent there until you allow it.</>
+        : <>While Oni works, pictures of your screen and the text of the app in use go to {newNames}. Nothing is sent until you allow it.</>}</p>
       <Button size="sm" variant="outline" onClick={() => save({ agreed: [...new Set([...settings.agreed, ...newRecipients])] })}>Allow</Button>
     </div>}
     <ul className="vision-examples" aria-label="Examples">
@@ -277,7 +278,7 @@ export function VisionPage({ environment, settingsOpen, openSettings }: {
             : <Ask vision={vision} save={patch => void save(patch)} start={start} pending={pending} openSettings={openSettings} />}
           <DesktopProblem error={error || saveError} />
           {loadError && <p className="desktop-problem" role="alert">{loadError}<Button size="xs" variant="outline" onClick={() => void load()}>Try again</Button></p>}
-          {vision?.settings.enabled && <History changed={`${task?.id}/${task?.state}`} kept={vision.settings.history} busy={pending || !!active || !on || !vision.models.route.length} again={start} />}
+          {vision?.settings.enabled && <History changed={`${task?.id}/${task?.state}`} kept={vision.settings.history} busy={pending || !!active || !on || !mayStart(vision)} again={start} />}
         </>}
       </div>
     </div>

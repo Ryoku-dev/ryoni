@@ -108,7 +108,7 @@ func (p *pill) compose() {
 			head = "May I?"
 			b = []button{{id: "no", words: no}, {id: "yes", words: "Yes, go on", main: true}}
 		default:
-			b = []button{{id: "stop", words: "Stop"}, {id: "answer", words: "Answer", main: true}}
+			b = []button{{id: "close", words: "End"}, {id: "answer", words: "Answer", main: true}}
 		}
 	case "done":
 		head = "Done"
@@ -160,12 +160,13 @@ func (p *pill) compose() {
 	p.changes++
 }
 
-// covers says whether the pill, on that side, lies over what Oni works on or has drawn.
-func (p *pill) covers(high bool) bool {
+// covers says how much the pill would be in the way on that side: 2 over the
+// pointer, where its own clicks would hit the pill, 1 over the rest of what Oni works on or has drawn.
+func (p *pill) covers(high bool) int {
 	s := p.scene
 	o := s.out(p.output)
 	if o == nil {
-		return false
+		return 0
 	}
 	const room = 20
 	wide := math.Max(p.w, 380) + 2*room // one that grew and shrank with its words would change sides with them
@@ -176,16 +177,22 @@ func (p *pill) covers(high bool) bool {
 	hit := func(q []float64) bool {
 		return len(q) == 4 && q[0] < x+wide && q[0]+q[2] > x && q[1] < y+h && q[1]+q[3] > y
 	}
+	if hit(s.aim) {
+		return 2
+	}
 	if hit(s.work) {
-		return true
+		return 1
 	}
 	for _, n := range s.notes {
 		if n.Output == p.output && hit([]float64{float64(n.X), float64(n.Y), float64(n.W), float64(n.H)}) {
-			return true
+			return 1
 		}
 	}
-	return false
+	return 0
 }
+
+// leaving says it is on its way out, and no click is meant for it any more.
+func (p *pill) leaving() bool { return p.next != p.high || !p.visible() }
 
 func (p *pill) step(dt float64) (moving bool) {
 	s := p.scene
@@ -202,11 +209,15 @@ func (p *pill) step(dt float64) (moving bool) {
 			p.compose()
 		}
 	}
-	if st := s.status.State; (st == "working" || st == "waiting") && !p.over && p.next == p.high && p.covers(p.high) && !p.covers(!p.high) {
-		p.next = !p.high
+	if st := s.status.State; (st == "working" || st == "waiting") && p.next == p.high {
+		// a pointer on it is the owner's, unless Oni's own has just gone there
+		if here := p.covers(p.high); here > p.covers(!p.high) && (here == 2 || !p.over) {
+			p.next = !p.high
+		}
 	}
 	if p.next != p.high && p.in.x < .01 {
 		p.high = p.next
+		p.leave()
 		if s.status.State == "waiting" {
 			p.at = s.now
 		}
@@ -265,6 +276,9 @@ func (p *pill) draw() {
 		y, top = pillPad-(1-p.in.x)*26, 0
 	}
 	p.shape = [4]float64{x, y, w, h}
+	if p.leaving() {
+		p.shape = [4]float64{}
+	}
 	mark := s.art.glow
 	switch s.status.State {
 	case "waiting":
@@ -447,7 +461,8 @@ func (p *pill) press(down bool) (id string) {
 	if b.main && s.status.State != "done" && (s.now-p.at < settle || s.now-s.acted < settle) {
 		return ""
 	}
-	if b.id == "close" && s.status.State != "paused" {
+	// here it ends the task, and Ryoni says when that is so
+	if b.id == "close" && s.status.State != "paused" && s.status.State != "waiting" {
 		p.closed = true
 	}
 	return b.id

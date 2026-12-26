@@ -1,5 +1,12 @@
 import type { BotCharacter } from "./bot-characters";
 
+/** A provider id or "provider/model" key that runs on this computer. Whole ids only: Ollama's own cloud carries its name. */
+export const staysHere = (key: string) => key === "pool/local" || /^(this-computer|local|llama|strata|ollama)(\/|$)/.test(key);
+
+/** Whether a task could start: some model of the route runs here or was agreed to. */
+export const mayStart = ({ models, settings }: Pick<NonNullable<VisionReply["vision"]>, "models" | "settings">) =>
+  models.route.some(key => staysHere(key) || settings.agreed.includes(key.split("/")[0]));
+
 /** Settings of Oni Vision, Ryoni's computer use. The engine keeps them; every field has a default. */
 export type VisionMode = "drive" | "background" | "guide" | "dry";
 export type VisionPointer = "tail" | "jelly" | "glass" | "classic";
@@ -47,7 +54,7 @@ export interface VisionSettings {
 
   /** Accelerators such as "Super+Alt+O", or "" for none. */
   keys: { ask: string; stop: string };
-  /** The providers the owner agreed to send the screen to. Empty until they were asked; from then on no other gets it. */
+  /** The providers the owner agreed to send the screen to. No other gets it, so nothing is sent before they were asked. */
   agreed: string[];
 }
 

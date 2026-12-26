@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -103,6 +104,41 @@ func TestAServerKeepsItsOwnReading(t *testing.T) {
 	}
 	if ref, _, err := loadRef("e1"); err != nil || ref.Name != "Save" {
 		t.Errorf("e1 is %q, %v", ref.Name, err)
+	}
+}
+
+// A button or key held when Ryoni goes away would stay down.
+func TestCallsEndWithTheirClient(t *testing.T) {
+	allowedBox(t)
+	began := slowKeyboard(t)
+	in, say := io.Pipe()
+	ended := make(chan error)
+	go func() { ended <- serveMCP(in, io.Discard) }()
+	_, _ = io.WriteString(say, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"type","arguments":{"text":"one"}}}`+"\n")
+	waitForFile(t, began)
+	say.Close()
+	select {
+	case <-ended:
+	case <-time.After(3 * time.Second):
+		t.Fatal("it went on typing")
+	}
+}
+
+func TestSignsAreNamedForWtype(t *testing.T) {
+	for combo, want := range map[string]string{"ctrl+-": "U002D", "ctrl+=": "U003D", "?": "U003F", "é": "U00E9", "ctrl+plus": "plus", "ctrl+s": "s", "7": "7", "enter": "Return"} {
+		mods, key, err := parseCombo(combo)
+		if args := chordArgs(mods, key, 1); err != nil || !slices.Contains(args, want) {
+			t.Errorf("%s: %v %v", combo, args, err)
+		}
+	}
+}
+
+func TestRemappersSendTheOwnersKeys(t *testing.T) {
+	for name, theirs := range map[string]bool{"keyd virtual keyboard": true, "kanata": true, "My KMonad output": true, "input-remapper keyboard": true, "xremap": true,
+		"ydotoold virtual device": false, "Oni": false} {
+		if remapper.MatchString(name) != theirs {
+			t.Errorf("%s: %v", name, !theirs)
+		}
 	}
 }
 

@@ -172,7 +172,7 @@ export function General({ page, call, navigate, checked }: { page: Page; call: E
     <h2 className="settings-subtitle">Shortcuts</h2>
     <SettingsGroup>
       <Shortcut page={page} which="ask" label="Open the ask box" help="Ask Oni from any app." />
-      <Shortcut page={page} which="stop" label="Stop Oni" help="Ends what Oni is doing." />
+      <Shortcut page={page} which="stop" label="Stop Oni" help="Pauses what Oni is doing." />
       <div className="vision-commands">
         <p>Esc twice while Oni works stops it too, where the desktop allows it. To set the keys in your compositor’s own config, run these.</p>
         {commands.map(([name, command]) => <div key={command}>

@@ -1,6 +1,6 @@
 import { providerName } from "../model";
 import { modelLabel } from "../harness/pool-api";
-import type { VisionCheck, VisionMode } from "../vision-api";
+import { staysHere, type VisionCheck, type VisionMode } from "../vision-api";
 
 export const modeNames: Record<VisionMode, string> = { drive: "Drive", background: "Background", guide: "Guide", dry: "Dry run" };
 export const modeAbout: Record<VisionMode, string> = {
@@ -21,10 +21,8 @@ export function modelName(key?: string, automatic?: { provider: string; id: stri
   return id ? modelLabel(provider, id) : key;
 }
 
-// Whole ids only: Ollama's own cloud carries its name, and nothing sent there stays here.
-const local = (key: string) => key === "pool/local" || /^(this-computer|local|llama|strata|ollama)(\/|$)/.test(key);
 const recipient = (id: string) => id === "ember" ? "Ryoku Ember" : id === "pool" ? "Ryoni Auto" : providerName(id);
 const list = new Intl.ListFormat("en");
 
 /** Who outside this computer these provider ids or "provider/model" keys reach, as words. "" for nobody. */
-export const recipients = (keys: string[]) => list.format([...new Set(keys.filter(key => !local(key)).map(key => recipient(key.split("/")[0])))]);
+export const recipients = (keys: string[]) => list.format([...new Set(keys.filter(key => !staysHere(key)).map(key => recipient(key.split("/")[0])))]);

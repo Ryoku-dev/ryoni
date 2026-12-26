@@ -30,6 +30,17 @@ type Window struct {
 	Placed                              bool
 	Column, Row                         int
 	Visible                             bool
+	// Stack is known where the desktop says what lies over what: higher is above
+	Stack int
+}
+
+// covers says whether w may lie over another window that shares its place.
+// Without a stacking order floating ones are above tiles, and one used more recently may be.
+func (w Window) covers(other Window) bool {
+	if w.Stack > 0 && other.Stack > 0 {
+		return w.Stack > other.Stack
+	}
+	return w.Floating || !other.Floating && w.FocusOrder < other.FocusOrder
 }
 
 type State struct {

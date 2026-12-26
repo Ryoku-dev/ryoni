@@ -3,10 +3,11 @@ package overlay
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func testOverlay() (*overlay, func(hands bool, v map[string]any), *[]any) {
-	o := &overlay{scene: testScene()}
+	o := &overlay{scene: testScene(), last: time.Now()}
 	said := &[]any{}
 	return o, func(hands bool, v map[string]any) {
 		body, _ := json.Marshal(v)
@@ -72,6 +73,46 @@ func TestYesNeedsAMoment(t *testing.T) {
 	}
 }
 
+// With animations off there are two frames a second, and the clock stood still between them.
+func TestAQuestionIsNewWhenItComes(t *testing.T) {
+	o, send, _ := testOverlay()
+	s := o.scene
+	s.style.Still = true
+	send(false, map[string]any{"op": "status", "state": "working", "title": "x"})
+	run(s, 1)
+	o.last = time.Now().Add(-5 * time.Second)
+	send(false, map[string]any{"op": "status", "state": "waiting", "approve": true, "detail": "Delete it?", "question": 1})
+	s.step(time.Since(o.last).Seconds())
+	s.draw()
+	yes := s.pill.buttons[1]
+	s.pill.point(yes.x+5, yes.y+5)
+	s.pill.press(true)
+	if got := s.pill.press(false); got != "" {
+		t.Fatalf("answered %q straight away", got)
+	}
+	// the next question is another one
+	run(s, 1)
+	s.setStatus(statusLine{State: "waiting", Approve: true, Detail: "And this?", Question: 2})
+	s.step(.01)
+	s.pill.press(true)
+	if got := s.pill.press(false); got != "" {
+		t.Fatalf("answered the next question %q straight away", got)
+	}
+}
+
+func TestAPlainQuestionCanEndTheTask(t *testing.T) {
+	s := testScene()
+	s.setStatus(statusLine{State: "waiting", Detail: "Which account?"})
+	run(s, 1)
+	s.draw()
+	b := s.pill.buttons[0]
+	s.pill.point(b.x+5, b.y+5)
+	s.pill.press(true)
+	if got := s.pill.press(false); got != "close" || b.words != "End" || !s.pill.visible() {
+		t.Fatalf("%s sent %q", b.words, got)
+	}
+}
+
 func TestScreenshotsAreClean(t *testing.T) {
 	o, send, _ := testOverlay()
 	s := o.scene
@@ -120,11 +161,23 @@ func TestPillMakesRoom(t *testing.T) {
 	if p.high {
 		t.Error("the pill covers a tall box while the other side is free")
 	}
-	s.cursor(cursorLine{Output: "A", X: 640, Y: 690, Action: "click"})
+	s.cursor(cursorLine{Output: "A", X: 640, Y: 360, Box: []int{560, 670, 160, 36}})
 	s.pill.over = true
 	run(s, 1)
 	if p.high {
 		t.Error("the pill ran from the owner's pointer")
+	}
+	// Oni's own is there, and its click is for what is below
+	s.cursor(cursorLine{Output: "A", X: 640, Y: 690, Action: "click"})
+	s.step(.01)
+	s.draw()
+	if p.shape != ([4]float64{}) {
+		t.Error("the pill takes the click on its way out")
+	}
+	run(s, 1)
+	s.draw()
+	if !p.high || p.over || p.shape == ([4]float64{}) {
+		t.Error("the pill did not come back on the other side")
 	}
 }
 

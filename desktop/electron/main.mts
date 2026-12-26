@@ -337,9 +337,11 @@ function openWindow() {
   void window.loadFile(index);
 }
 
-// Stop has nothing to stop when Ryoni was not running: the lock only reaches the one that is.
-if (!app.requestSingleInstanceLock() || process.argv.includes("--oni-vision-stop")) {
+// A Ryoni that is open gets the command through the lock. A task outlives the window, so with none open the engine is told.
+if (!app.requestSingleInstanceLock()) {
   app.quit();
+} else if (process.argv.includes("--oni-vision-stop")) {
+  execFile(launcher, ["vision-stop"], { timeout: 12_000 }, () => app.quit());
 } else {
   app.on("second-instance", (_event, args) => { if (!visionCommand(args)) presentTarget(getTarget(args)); });
   app.on("open-url", (event, value) => {

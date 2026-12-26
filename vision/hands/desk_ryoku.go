@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"slices"
 	"strings"
 )
 
@@ -79,7 +80,28 @@ func (ryokuDesk) State(ctx context.Context) (State, error) {
 	if err != nil {
 		return State{}, fmt.Errorf("ryoku wm state: %w", err)
 	}
-	return parseRyoku(body)
+	state, err := parseRyoku(body)
+	if err == nil {
+		openScratchpads(ctx, state.Windows)
+	}
+	return state, err
+}
+
+// openScratchpads marks the windows of a Hyprland special workspace: Ryoku names
+// only the workspace below it as shown. With no answer they count as shown.
+func openScratchpads(ctx context.Context, windows []Window) {
+	special := func(w Window) bool { return strings.HasPrefix(w.Workspace, "special:") }
+	if !slices.ContainsFunc(windows, special) {
+		return
+	}
+	var monitors []hyprMonitor
+	body, err := hyprAsk(ctx, "j/monitors")
+	known := err == nil && json.Unmarshal(body, &monitors) == nil
+	for i := range windows {
+		if special(windows[i]) {
+			windows[i].Visible = !known || slices.ContainsFunc(monitors, func(m hyprMonitor) bool { return m.SpecialWorkspace.Name == windows[i].Workspace })
+		}
+	}
 }
 
 func (ryokuDesk) Focus(ctx context.Context, id string) error {

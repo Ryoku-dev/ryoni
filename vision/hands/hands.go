@@ -6,7 +6,10 @@ package hands
 
 import (
 	"fmt"
+	"io"
 	"os"
+	"os/signal"
+	"syscall"
 )
 
 // Main serves MCP on stdio until the client closes it.
@@ -16,7 +19,19 @@ func Main(args []string) int {
 		return 2
 	}
 	adoptSessionEnv()
-	if err := serveMCP(os.Stdin, os.Stdout); err != nil {
+	// told to go, it ends the call it is in first: a button or key it holds would stay down
+	in, end := io.Pipe()
+	go func() {
+		_, err := io.Copy(end, os.Stdin)
+		end.CloseWithError(err)
+	}()
+	told := make(chan os.Signal, 1)
+	signal.Notify(told, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
+	go func() {
+		<-told
+		end.Close()
+	}()
+	if err := serveMCP(in, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "oni-vision hands:", err)
 		return 1
 	}

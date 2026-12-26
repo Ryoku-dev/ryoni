@@ -68,6 +68,7 @@ type scene struct {
 	size  float64
 	art   *mascot
 	now   float64
+	ahead float64 // how much of the next step now already holds
 	wall  time.Time
 
 	status   statusLine
@@ -100,6 +101,7 @@ type scene struct {
 	frame   []float64
 	frameAt float64
 	work    []float64 // what the last step was about, on its own output
+	aim     []float64 // the pointer, the oni and its label there
 	owner   *pt       // the owner's own pointer, when it is known
 	glow    spring
 	esc     bool
@@ -258,20 +260,19 @@ func (s *scene) cursor(e cursorLine) {
 		s.ripples = append(s.ripples, ripple{at: to, born: at, double: true})
 	}
 	s.frame = nil
-	// the pointer, the oni and its label
-	s.work = []float64{to.x - float64(o.X) - 8, to.y - float64(o.Y) - 8, 150 * s.size, 80 * s.size}
+	s.aim = []float64{to.x - float64(o.X) - 8, to.y - float64(o.Y) - 8, 150 * s.size, 80 * s.size}
+	s.work = nil
 	if len(e.Box) == 4 && e.Box[2] > 0 && e.Box[3] > 0 && float64(e.Box[2]*e.Box[3]) < .35*float64(o.Width*o.Height) {
 		s.frame = []float64{float64(o.X + e.Box[0]), float64(o.Y + e.Box[1]), float64(e.Box[2]), float64(e.Box[3])}
 		s.frameAt = s.now
-		x, y := math.Min(s.work[0], float64(e.Box[0])), math.Min(s.work[1], float64(e.Box[1]))
-		s.work = []float64{x, y, math.Max(s.work[0]+s.work[2], float64(e.Box[0]+e.Box[2])) - x, math.Max(s.work[1]+s.work[3], float64(e.Box[1]+e.Box[3])) - y}
+		s.work = []float64{float64(e.Box[0]), float64(e.Box[1]), float64(e.Box[2]), float64(e.Box[3])}
 	}
 }
 
 func (s *scene) setStatus(next statusLine) {
-	was := s.status.State
+	was, another := s.status.State, next.Question != s.status.Question
 	s.status = next
-	if next.State != was {
+	if next.State != was || another && next.State == "waiting" {
 		s.statusAt = s.now
 		if next.State != "waiting" {
 			s.frame = nil
@@ -287,7 +288,7 @@ func (s *scene) setStatus(next statusLine) {
 		}
 	}
 	if next.State == "working" && (was == "" || was == "idle" || was == "done" || was == "failed") {
-		s.awake, s.label, s.frame, s.action, s.work = false, "", nil, "", nil
+		s.awake, s.label, s.frame, s.action, s.work, s.aim = false, "", nil, "", nil, nil
 		s.pill.next = false
 	}
 	s.pill.changed = true
@@ -353,12 +354,23 @@ func (s *scene) here() (oni, arrow bool) {
 }
 
 // step moves everything on and answers whether anything still moves.
+// catchUp brings the clock to where the next step will be, dt after the last. With
+// nothing moving that one can be long ago, and what is stamped now would look old at once.
+func (s *scene) catchUp(dt float64) {
+	if !s.frozen {
+		s.now += dt - s.ahead
+		s.ahead = dt
+	}
+}
+
 func (s *scene) step(dt float64) (moving bool) {
 	s.wall = time.Now()
 	if s.frozen {
+		s.ahead = 0
 		return false
 	}
-	s.now += dt
+	s.now += dt - s.ahead
+	s.ahead = 0
 	dt = math.Min(dt, .05)
 	soft := !s.style.Still
 	oni, arrow := s.here()

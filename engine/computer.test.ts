@@ -18,7 +18,7 @@ import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pre
 import { stepLabel, controlLines, findControl, HandsHeld, lookText, NeedsMouse, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
 
 // what one task leaves behind must not reach the next test's prompt
-saveVisionSettings({ remember: false });
+saveVisionSettings({ remember: false, agreed: ["anthropic", "openai"] });
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
 
@@ -2818,8 +2818,8 @@ test("Ryoni in front is not what the owner means", async () => {
 
 test("the owner chooses who makes the last press", async () => {
   for (const [press, asks, pressed] of [["owner", "Press “Send” in Test if it looks right.", 0], ["ask", "Press “Send” in Test?", 0], ["auto", undefined, 1]] as const) await vision({ press }, async () => {
-    const ran: string[] = [];
-    const task = await computerTask("Send it", { ...setup([turn(act("click e1")), done("Sent.")]), hands: fakeHands(ran, {}, [letter]), wait: 1500 });
+    const ran: string[] = [], pointed: any[] = [];
+    const task = await computerTask("Send it", { ...setup([turn(act("click e1")), done("Sent.")]), hands: { ...fakeHands(ran, {}, [letter]), point: async target => { pointed.push(target); } }, wait: 1500 });
     assert.equal(task.question, asks, press);
     assert.equal(task.hand ?? false, press === "owner");
     assert.equal(ran.length, pressed, press);
@@ -2828,11 +2828,21 @@ test("the owner chooses who makes the last press", async () => {
     await computerSettled();
     assert.equal(ran.length, 1);
     assert.equal(computerStatus()?.reply, "Sent.");
+    assert.deepEqual(pointed, [{ ref: "e1" }], "what is asked about is shown");
   });
   const at = (name: string, more: Control[] = []) => screen([button("e1", name), ...more]);
   const level = (hand: string, look: Look) => pressLevel({ hand }, "auto", look);
   assert.equal(level("Press “Save changes” in Notes", at("Save changes")), undefined);
   assert.equal(level("Press “Submit” in Shop", at("Submit", [{ role: "entry", name: "Card number" }]))?.ask, "Press “Submit” in Shop?");
+  assert.equal(level("Press “Send” in Bank", screen([button("e1", "Send")], { windows: [{ id: "a1", app: "firefox", title: "Confirm transfer", focused: true }] }))?.ask, "Press “Send” in Bank?");
+  for (const name of ["Gesamt 249,00 €", "$12", "Total: 40 USD", "Jetzt kaufen", "Mot de passe", "支払い", "Quantity in your cart"]) {
+    assert.ok(level("Press “Send” in Shop", at("Send", [{ role: "label", name }]))?.ask, name);
+    assert.ok(level("Press “Send” in Shop", at("Send", [{ role: "entry", name: "Text", value: name }]))?.ask, name);
+  }
+  for (const name of ["Dear Ana, see you at 9:40", "Meeting on 12 May", "Bold"]) assert.equal(level("Press “Send” in Mail", at("Send", [{ role: "label", name }])), undefined, name);
+  assert.ok(level("Press “Submit” in Shop", at("Submit"))?.ask, "submit says nothing about what it does");
+  const login = { hand: "Press ctrl+s to save “sync.desktop”, which starts at login, in kate" };
+  assert.equal(pressLevel(login, "auto", at("x")), login);
   for (const hand of ["Press “Pay now” in Shop", "Press “Delete” in Mail", "Press “Log in” in Bank", "Press “Send all my money” in Bank"]) assert.equal(level(hand, at("x"))?.ask, `${hand}?`);
   const later = { hand: "Press ctrl+s to save “.bashrc”, which can run by itself later, in kate" };
   for (const press of ["ask", "auto"] as const) assert.equal(pressLevel(later, press, at("x")), later);
@@ -2888,6 +2898,16 @@ test("in the background the owner keeps the mouse until they lend it", async () 
     assert.equal(task.reply, "Left.");
     assert.equal(task.mode, "background");
   });
+  // or when they take it back while a task waits
+  modes.length = 0;
+  await vision({ press: "ask" }, async () => {
+    const waiting = await computerTask("Send it", { ...setup([turn(act("click e1")), done("Left.")]), hands: { ...fakeHands([], {}, [letter]), begin: setup => { modes.push(setup.mode); } }, wait: 1500 });
+    assert.equal(waiting.mode, undefined);
+    saveVisionSettings({ drive: false });
+    computerControl("yes");
+    await computerSettled();
+    assert.deepEqual([modes[0], modes.at(-1), computerStatus()?.mode], ["drive", "background", "background"]);
+  });
 });
 
 test("the same click that changes nothing is stopped", async () => {
@@ -2911,6 +2931,34 @@ test("notes for an app reach the model with that app, and the task is kept", asy
   const [row] = history("ana");
   assert.deepEqual([row.goal, row.reply, row.state, row.mode], ["Answer Ana", "Answered.", "done", "drive"]);
   assert.ok(row.clocks!.think >= 0);
+});
+
+test("nobody gets the screen before the owner said who", () => vision({ agreed: [] }, async () => {
+  const connected = ["anthropic", "openai"];
+  assert.equal(computerSettings(connected).route.length, 2, "what the owner would say yes to");
+  assert.deepEqual((await visionState(connected)).newRecipients.sort(), connected);
+  let picked = 0;
+  const { models, model, ...options } = setup([done("Seen.")]);
+  const select = async () => { picked++; return { modelRuntime: models, model }; };
+  const task = await computerTask("What is on my screen?", { ...options, hands: fakeHands([]), select, connected });
+  assert.equal(task.state, "failed");
+  assert.match(task.reply, /Nobody may see your screen yet/);
+  assert.equal(picked, 0);
+  saveVision({ model: "openai/gpt-6-luna" });
+  assert.deepEqual(visionSettings().agreed, ["openai"], "choosing a model is a yes to it");
+  saveVision({ model: "" });
+}));
+
+test("a plain command the owner refused is not tried again", async () => {
+  const ran: string[] = [];
+  let prompt = "";
+  const files = screen([{ ref: "e1", role: "list item", name: "report.odt", box: [80, 200, 200, 30], states: ["selected", "focused"] }], { windows: [{ id: "a1", app: "org.gnome.Nautilus", title: "Documents", focused: true }] });
+  const asked = await computerTask("press delete", { ...setup([(context: any) => { prompt = said(context); return done("Left it."); }]), quick: true, hands: fakeHands(ran, {}, [files]), wait: 1500 });
+  assert.equal(asked.hand, true);
+  computerControl("no");
+  await computerSettled();
+  assert.match(prompt, /They said no\. Leave it undone/);
+  assert.deepEqual(ran, []);
 });
 
 test("once asked, only the providers the owner agreed to get the screen", () => vision({ agreed: ["openai"] }, async () => {

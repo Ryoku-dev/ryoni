@@ -41,6 +41,8 @@ type xpart struct {
 	shown      bool
 	region     [4]int
 	everPlaced bool
+	mask       xproto.Pixmap // its cut out shape
+	masked     image.Point   // the size of that
 }
 
 func openX11(hear stageHears) (*x11Stage, error) {
@@ -209,6 +211,9 @@ func (s *x11Stage) show(scene *scene, pictures map[string]*picture, after func()
 			xproto.UnmapWindow(s.c, p.win)
 			if isNote(name) && pictures[name] == nil && !scene.tucked {
 				xproto.DestroyWindow(s.c, p.win)
+				if p.mask != 0 {
+					xproto.FreePixmap(s.c, p.mask)
+				}
 				delete(s.parts, name)
 			}
 		}
@@ -285,13 +290,20 @@ func (s *x11Stage) cut(p *xpart, c *canvas) {
 			}
 		}
 	}
-	id, _ := xproto.NewPixmapId(s.c)
-	xproto.CreatePixmap(s.c, 1, id, xproto.Drawable(s.root), uint16(w), uint16(h))
+	// kept, as xgb hands out each new id only once and there is one for every frame
+	if size := image.Pt(w, h); p.masked != size {
+		if p.mask != 0 {
+			xproto.FreePixmap(s.c, p.mask)
+		}
+		p.mask, _ = xproto.NewPixmapId(s.c)
+		xproto.CreatePixmap(s.c, 1, p.mask, xproto.Drawable(s.root), uint16(w), uint16(h))
+		p.masked = size
+	}
+	id := p.mask
 	if s.bits == 0 {
 		s.bits, _ = xproto.NewGcontextId(s.c)
 		xproto.CreateGC(s.c, s.bits, xproto.Drawable(id), xproto.GcForeground|xproto.GcBackground, []uint32{1, 0})
 	}
 	xproto.PutImage(s.c, xproto.ImageFormatXYBitmap, xproto.Drawable(id), s.bits, uint16(w), uint16(h), 0, 0, 0, 1, data)
 	shape.Mask(s.c, shape.SoSet, shape.SkBounding, p.win, 0, 0, id)
-	xproto.FreePixmap(s.c, id)
 }

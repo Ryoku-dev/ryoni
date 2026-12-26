@@ -103,6 +103,10 @@ func pressKey(ctx context.Context, combo string, repeat int) error {
 // repeat times, modifiers up, after the keymap has settled.
 func chordArgs(mods []string, key string, repeat int) []string {
 	args := []string{"-s", keymapSettleMs}
+	// wtype takes key names, and no sign is its own name: ctrl+- was refused
+	if r := []rune(key); len(r) == 1 && (r[0] > 'z' || !unicode.IsLetter(r[0]) && !unicode.IsDigit(r[0])) {
+		key = fmt.Sprintf("U%04X", r[0])
+	}
 	for _, mod := range mods {
 		args = append(args, "-M", mod)
 	}

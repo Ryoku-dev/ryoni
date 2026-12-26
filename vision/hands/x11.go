@@ -105,7 +105,8 @@ func (x11Desk) State(context.Context) (State, error) {
 	defer x.Close()
 	state := State{Outputs: x.outputs()}
 	stacked := x.cardinals(x.root, "_NET_CLIENT_LIST_STACKING")
-	if len(stacked) == 0 {
+	ordered := len(stacked) > 0
+	if !ordered {
 		stacked = x.cardinals(x.root, "_NET_CLIENT_LIST")
 	}
 	active := x.cardinals(x.root, "_NET_ACTIVE_WINDOW")
@@ -113,7 +114,7 @@ func (x11Desk) State(context.Context) (State, error) {
 	hidden := x.atom("_NET_WM_STATE_HIDDEN")
 	order := 1
 	// topmost first, the nearest thing X has to a focus history
-	for _, id := range slices.Backward(stacked) {
+	for i, id := range slices.Backward(stacked) {
 		window := xproto.Window(id)
 		geometry, err := xproto.GetGeometry(x.Conn, xproto.Drawable(window)).Reply()
 		if err != nil {
@@ -125,6 +126,9 @@ func (x11Desk) State(context.Context) (State, error) {
 		}
 		w := Window{ID: strconv.FormatUint(uint64(id), 10), X: int(at.DstX), Y: int(at.DstY),
 			Width: int(geometry.Width), Height: int(geometry.Height), Placed: true, Floating: true, Visible: true}
+		if ordered {
+			w.Stack = i + 1
+		}
 		if class := strings.Split(string(x.property(window, "WM_CLASS")), "\x00"); len(class) > 1 {
 			w.AppID = class[1]
 		}
