@@ -264,6 +264,17 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
       emit({ type: "message_update", messageId: owner.id, message: { role: "assistant" },
         assistantMessageEvent: { type: `${kind}_end`, contentIndex: index, content: value.type === "text" ? value.text : value.thinking } });
     },
+    retried() {
+      // A reply that already called a tool is a finished step: the failed try wrote nothing after it.
+      if (!streaming || !reply || reply.blocks.some(block => block.type === "toolCall")) return;
+      for (const [index, block] of reply.blocks.entries()) {
+        if (block.type === "toolCall") continue;
+        const kind = block.type;
+        if (block.type === "text") block.text = ""; else block.thinking = "";
+        // A block's start empties it in the window. An empty block is never saved.
+        emit({ type: "message_update", messageId: reply.id, message: { role: "assistant" }, assistantMessageEvent: { type: `${kind}_start`, contentIndex: index } });
+      }
+    },
     toolStart(tool) {
       if (!streaming) return;
       const shown = ownTool(tool.name) ?? tool.name;

@@ -881,6 +881,40 @@ test("a guessed end is looked at again within minutes, by another chat's answer 
   await goal.client.close(); await other.client.close();
 });
 
+test("an answer that is started again after a broken stream keeps only the try that got through", async () => {
+  const { openChatClient } = await import("./src/harness/chat-client");
+  const { readChat } = await import("./src/harness/chat-file");
+  const path = join(root, "retried.jsonl"), harness = scripted("codex"), frames: OmpFrame[] = [];
+  const client = await openChatClient(harness.adapter, { chat: { id: "chat-retried", path, cwd: root }, instructions: "", models: () => [], remember: () => {} });
+  client.subscribe(frame => { frames.push(frame); });
+  const turn = client.prompt("Count to ten.");
+  while (!harness.told.length) await new Promise(resolve => setTimeout(resolve, 5));
+  const { events } = harness;
+  events.step();
+  // The stream dies half way: the program ends that message, says it tries again, and writes the answer anew.
+  events.delta("thinking", "a:0", "Counting.");
+  events.delta("text", "a:1", "One two three");
+  events.block("text", "a:1", "One two three");
+  events.retried?.();
+  events.status("Codex lost its connection to the model. Trying again.");
+  events.delta("text", "b:0", "One two three four five.");
+  events.block("text", "b:0", "One two three four five.");
+  events.end({});
+  assert.equal(await turn, "One two three four five.");
+  const saved = (await readChat(path)).branch.flatMap(entry => {
+    const message = entry.message as { role: string; content: { type: string; text?: string }[] } | undefined;
+    return message?.role === "assistant" ? message.content.map(block => block.text ?? block.type) : [];
+  });
+  assert.deepEqual(saved, ["One two three four five."], "the words of the dead try are not saved");
+  // The window draws what the frames say: the dead try's blocks are emptied the moment the program starts again.
+  const { applyOmpEvent } = await import("./src/chat/events");
+  const detail = { messages: [] } as unknown as Parameters<typeof applyOmpEvent>[0];
+  for (const frame of frames) if (frame.type === "message_update") applyOmpEvent(detail, frame, () => {});
+  assert.equal(detail.stream, "One two three four five.");
+  assert.equal(detail.streamThinking ?? "", "");
+  await client.close();
+});
+
 test("a message is never lost when the answer cannot start, and the next turn reads it", async () => {
   const { openChatClient } = await import("./src/harness/chat-client");
   const { readChat } = await import("./src/harness/chat-file");

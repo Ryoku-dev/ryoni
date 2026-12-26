@@ -38,7 +38,8 @@ export function sessionEvents(events: HarnessEvents, name: string) {
       case "tool_execution_start": events.toolStart({ id: String(frame.toolCallId), name: String(frame.toolName), args: record(frame.args) }); return;
       case "tool_execution_update": events.toolUpdate(String(frame.toolCallId), output(frame.partialResult).flatMap(part => part.type === "text" ? [part.text] : []).join("\n")); return;
       case "tool_execution_end": events.toolEnd(String(frame.toolCallId), { content: output(frame.result), isError: frame.isError === true, details: record(record(frame.result).details) }); return;
-      case "auto_retry_start": events.status(retrying(name, string(frame.errorMessage))); return;
+      // The failed message is taken out of the model's context and written anew, so its words go from the answer too.
+      case "auto_retry_start": events.retried?.(); events.status(retrying(name, string(frame.errorMessage))); return;
       case "compaction_end":
         if (frame.result) {
           events.compacted?.(frame.reason === "manual", frame.result);

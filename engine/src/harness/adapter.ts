@@ -62,6 +62,8 @@ export interface HarnessEvents {
   commands(commands: OmpCommand[]): void;
   todos(phases: OmpTodoPhase[]): void;
   status(text?: string): void;
+  /** The program starts its answer again after a failed try: what that try wrote is no part of the answer. */
+  retried?(): void;
   compacted?(manual: boolean, result: unknown): void;
   approve(request: Approval): Promise<"once" | "always" | "deny">;
   ask(title: string, questions: Question[]): Promise<NonNullable<OmpAnswer["answers"]> | undefined>;
