@@ -11,6 +11,7 @@
 .bot-conversation .message-task { gap: 6px; padding: 3px 6px; border-radius: var(--control-radius); background: var(--surface); }
 .bot-conversation .message-task .text-link { font-size: 12px; }
 .bot-conversation .message-event[data-failed] > svg { color: var(--danger); }
+.bot-conversation .message-event[data-stopped] > svg { color: var(--muted); }
 .connector-source { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
 .connector-source summary { cursor: pointer; }
 .connector-source summary:hover { color: var(--ink); }

@@ -112,7 +112,8 @@ const fixture = String.raw`
     bot.paused = view === "agent-fail-paused";
     Object.assign(thread, { title: "Nightly builds", messages: [
       { id: "ask", at: now - 300, role: "user", text: "Set my wallpaper to the mountain picture." },
-      { id: "down", at: now - 200, role: "event", failed: true, text: "Ryoni could not start its agent on this computer." },
+      ...view === "agent-fail-stopped" ? [{ id: "cut", at: now - 250, role: "bot", text: "The mountain picture is" }] : [],
+      { id: "down", at: now - 200, role: "event", failed: true, text: view === "agent-fail-stopped" ? "Bot turn stopped." : "Ryoni could not start its agent on this computer." },
       // An older failure, or a timed run that failed, offers nothing: Try again would re-send the wrong words.
       ...view === "agent-fail-old" ? [{ id: "later", at: now - 100, role: "assistant", text: "Done, the wallpaper is set." },
         { id: "timed", at: now - 50, role: "event", failed: true, run: "scheduled", text: "Ryoni could not start its agent on this computer." }] : [],
@@ -429,7 +430,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" || welcome ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "agent-fail-stopped", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" || welcome ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -1696,6 +1697,16 @@ async function check(capture) {
     await until(() => document.querySelectorAll(".run-failure").length === 2);
     assert.equal(await read(() => document.querySelectorAll(".run-failure button").length), 0,
       "an older failure and a timed run's failure give no Try again that would re-send the wrong words");
+    // A reply that was stopped is no failure: a quiet line and Try again, with no alarm and no Doctor.
+    await load("agent-fail-stopped,ryoku-dark");
+    await find(".message-event[data-stopped]");
+    const stop = await read(() => ({ text: document.querySelector(".run-failure").innerText, alarm: !!document.querySelector(".message-event[data-failed]"),
+      actions: [...document.querySelectorAll(".run-failure button")].map(button => button.textContent.trim()) }));
+    assert.match(stop.text, /^Reply stopped\./);
+    assert.ok(!stop.alarm, "a stop is not drawn as a failure");
+    assert.deepEqual(stop.actions, ["Try again"], "the request is found past the words the reply had written");
+    assert.ok(await read(() => [...document.querySelectorAll(".bot-message")].some(row => row.innerText.includes("The mountain picture is"))), "the written words stay");
+    await picture("reply-stopped");
   }
 
   // The send control keeps one name, a new chat hands over at once, and a keystroke is not a draft.
@@ -1858,6 +1869,13 @@ async function check(capture) {
     await read(() => { window.botBusy = false; document.querySelector(".composer .ProseMirror").focus(); document.execCommand("insertText", false, "a"); });
     await until(() => window.actions.some(a => a.op === "send" && a.images?.length === 1));
     await until(() => !document.querySelector(".composer .omp-after-reply"));
+
+    // The first queued message can interrupt the reply instead of waiting for it.
+    await read(() => { window.state = { ...window.state, threads: window.state.threads.map(thread => ({ ...thread, queued: [{ id: "q1", text: "and then this" }] })) }; });
+    await turn(true);
+    await until(() => !!document.querySelector('[aria-label="Stop response"]') && [...document.querySelectorAll(".bot-queue button")].some(button => button.textContent === "Send now"));
+    await read(() => [...document.querySelectorAll(".bot-queue button")].find(button => button.textContent === "Send now").click());
+    await until(() => window.actions.some(a => a.op === "bot-queue" && a.action === "send"));
   }
 
   async function pickAndSearch() {
@@ -3048,6 +3066,7 @@ async function check(capture) {
   if (want("goals")) await goalHere();
   if (process.env.RYONI_ONLY && want("goals")) { await firstGoal(); await nativeGoal(); await interruptedGoal(); await assignWork(); }
   if (process.env.RYONI_ONLY && want("stopped")) await stoppedNote();
+  if (process.env.RYONI_ONLY && want("fail")) await agentFailure();
   if (process.env.RYONI_ONLY) { app.exit(); return; }
   await firstDraft();
   await deleteChats();

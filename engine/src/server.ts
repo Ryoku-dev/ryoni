@@ -491,8 +491,11 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
         workerIds: reply && workers.size ? [...workers] : undefined,
         model: reply?.model, activity, ...runOrigin(work), failed: !reply && !question && !skipped || undefined,
       };
-      const next = updateThread(workspace, { ...thread, messages: [...thread.messages, response] }, false);
       const stopped = live.signal.aborted;
+      // A stopped reply keeps the words it had written, as an answer of its own before the line that says it stopped.
+      const written = stopped && !reply && !question ? live.written() : undefined;
+      const said: OmpTranscriptMessage[] = written ? [{ id: crypto.randomUUID(), role: "bot", text: written, at, activity, ...runOrigin(work) }, { ...response, activity: undefined }] : [response];
+      const next = updateThread(workspace, { ...thread, messages: [...thread.messages, ...said] }, false);
       if (work && task) {
         const run: Run = { at, botId: bot.id, taskId: task.id, threadId: thread.id, id: messageId, routineId: work.routine?.id, failed: response.failed,
           inbox: work.routine?.destination === "inbox" && !response.failed || undefined };
@@ -516,7 +519,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     if (handed) flows.ended(work.task.id);
     // A stopped or failed reply holds the queue, so nothing is sent into the same problem or past a change of mind.
     if (learnFrom && !live.signal.aborted) void settled(botKey(bot.id, origin.id), learnFrom).catch(() => undefined);
-    if (answered && !live.signal.aborted) void sendQueued(origin.id).catch(() => console.error("A queued bot message could not be sent."));
+    if (sendAfterStop.delete(origin.id) || answered && !live.signal.aborted) void sendQueued(origin.id).catch(() => console.error("A queued bot message could not be sent."));
   });
   return result({ threadId: origin.id, messageId });
 }
@@ -552,6 +555,9 @@ function changeQueue(threadId: string, change: (queued: NonNullable<Thread["queu
     return { result: undefined, workspace: updateThread(workspace, { ...thread, queued: queued.length ? queued : undefined }, false) };
   });
 }
+
+/** Conversations whose owner pressed Send now mid-reply: the queue goes on as soon as that reply has stopped. */
+const sendAfterStop = new Set<string>();
 
 async function sendQueued(threadId: string) {
   if (active.has(threadId)) return;
@@ -974,6 +980,11 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
         return [...queued, { id: crypto.randomUUID(), text }];
       });
       if (action === "remove") await changeQueue(threadId, queued => queued.filter(item => item.id !== queuedId));
+      if (action === "send" && active.has(threadId)) {
+        sendAfterStop.add(threadId);
+        cancelBotLive(threadId);
+        return result();
+      }
       // The reply may have ended between typing and queueing, so an idle conversation sends at once.
       if (action !== "remove") await sendQueued(threadId);
       return result();
@@ -983,7 +994,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
       flows.tick();
       return result({ taskId });
     }
-    case "bot-cancel": cancelBotLive(request.threadId); return result();
+    case "bot-cancel": sendAfterStop.delete(request.threadId); cancelBotLive(request.threadId); return result();
     case "bot-timer": return result({ botTimer: await readBotTimer(store.read().workspace.bots.find(bot => bot.id === request.botId)) });
     case "bot-timer-toggle": {
       if (typeof request.active !== "boolean") throw new OmpError("Choose whether to enable the timer.");

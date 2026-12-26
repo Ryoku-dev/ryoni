@@ -406,16 +406,18 @@ export function Conversation(props: Props) {
         <Button variant="ghost-muted" size="compact" onClick={() => props.onTask(assignment)}>View task</Button>
       </div>
     );
+    // A reply that was stopped did not fail: it gets a quiet line, with no alarm and no Doctor.
+    const stopped = message.role === "event" && message.failed && !message.run && message.text === "Bot turn stopped.";
     if (message.role === "event") return (
       <div id={`message-${message.id}`}>
         {!!message.activity?.length && <div className="message-event-activity"><OmpActivityGroup items={message.activity} /></div>}
-        <div className="message-event" data-failed={message.failed || undefined}>
-          {message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
+        <div className="message-event" data-failed={message.failed && !stopped || undefined} data-stopped={stopped || undefined}>
+          {stopped ? <SquareIcon size={14} weight="fill" /> : message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
           {message.failed ? <div>{message.run && <strong>{message.run === "connector" ? "Connector run failed" : message.run === "scheduled" ? "Scheduled run failed" : "Task run failed"}</strong>}
-            <RunFailure text={message.text} {...(message.id === messages?.at(-1)?.id && !message.run ? {
+            <RunFailure text={stopped ? "Reply stopped." : message.text} {...(message.id === messages?.at(-1)?.id && !message.run ? {
               // Only the newest failure of a chat turn gets a way on: an older card, or a timed,
               // connector or task run, would re-send the wrong words or blame a later pause.
-              paused: bot.paused, resume: props.resume, doctor: props.doctor,
+              paused: bot.paused, resume: props.resume, doctor: stopped ? undefined : props.doctor,
               retry: asked?.text.trim() && !props.busy ? () => { void props.onSend(asked!.text, [], [], false); } : undefined,
             } : {})} /></div> : <span>{message.text}</span>}
           {task && <Button variant="ghost-muted" size="compact" onClick={() => props.onTask(task)}>View task</Button>}
@@ -502,9 +504,11 @@ export function Conversation(props: Props) {
               {messages.map((message, index) => {
                 const previous = messages[index - 1];
                 const separator = !previous || new Date(previous.at).toDateString() !== new Date(message.at).toDateString();
+                // A stopped reply leaves its written words before the line that says so, so that line's request is one further back.
+                const request = message.role === "event" && previous?.role === "bot" ? messages[index - 2] : previous;
                 return <Fragment key={message.id}>
                   {separator && <TranscriptDate at={message.at} />}
-                  {renderMessage(message, previous?.role === "user" ? previous : undefined)}
+                  {renderMessage(message, request?.role === "user" ? request : undefined)}
                 </Fragment>;
               })}
             </>
@@ -572,7 +576,7 @@ export function Conversation(props: Props) {
           <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
             {!!thread?.queued?.length && <ul className="bot-queue" aria-label="Queued messages">{thread.queued.map((item, index) => <li key={item.id}>
               <QueueIcon size={14} /><span>{item.text}</span>
-              {!busy && !index && <Button type="button" size="xs" variant="ghost-muted" disabled={needsModel} onClick={() => void queue("send")}>Send now</Button>}
+              {!index && <Button type="button" size="xs" variant="ghost-muted" disabled={needsModel} title={busy ? "Stop this reply and send this now" : undefined} onClick={() => void queue("send")}>Send now</Button>}
               <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Remove queued message" title="Remove" onClick={() => void queue("remove", { id: item.id })}><X /></Button>
             </li>)}</ul>}
             {held === threadId && <p className="omp-after-reply" role="status"><span>Sends this message when this reply ends.</span>

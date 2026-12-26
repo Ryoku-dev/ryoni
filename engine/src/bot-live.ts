@@ -51,6 +51,8 @@ export function startBotLive(id: string) {
       const tools = detail.streamActivity?.filter(row => row.kind !== "reasoning");
       return tools?.length ? settleTranscriptActivity(tools) : undefined;
     },
+    /** The words written so far, for a turn that is cut short. */
+    written: () => detail.stream?.trim() || undefined,
     finish: () => { turns.delete(id); notify(id); },
   };
 }
