@@ -47,6 +47,16 @@ function words(value: unknown, most: number, least = 0, tail = 0) {
   if (cut.trim().length < least) throw broken();
   return cut;
 }
+/** What the person has to know, in whole sentences: what does not fit is counted, never cut in the middle. */
+function sentences(value: unknown, most: number) {
+  const line = words(value, Infinity);
+  if ([...line].length <= most) return line;
+  const all = Array.from(new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(line), part => part.segment);
+  let kept = 0, text = "";
+  while (text.length + all[kept].length <= most - 40) text += all[kept++];
+  const left = all.length - kept;
+  return kept ? `${text.trim()} ${left} more ${left === 1 ? "warning does" : "warnings do"} not fit here.` : words(line, most);
+}
 function rows<T>(value: unknown, most: number, read: (row: Record<string, unknown>) => T) {
   // Never shortened: a plan shows every row it was given, or none.
   if (!Array.isArray(value) || value.length > most) throw broken();
@@ -54,15 +64,17 @@ function rows<T>(value: unknown, most: number, read: (row: Record<string, unknow
 }
 const planId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
+/** Room for all of an app's warnings at once, and for what stays as it is. */
+const putBackNote = 1000;
 // Contract section 3. Only the named keys are passed on.
-export function readPlan(value: unknown): AppPlan {
+export function readPlan(value: unknown, noteMost = 300): AppPlan {
   const plan = record(value), id = plan.id, drawn = plan.drawn === true;
   if (!planId(id)) throw broken();
   const changes = rows(plan.rows ?? [], 50, row => ({ label: words(row.label, 300, 1, 80), from: words(row.from ?? "", 300, 0, 80), to: words(row.to ?? "", 300, 0, 80) }));
   if (!changes.length && !drawn) throw broken();
   const total = Number.isSafeInteger(plan.total) && (plan.total as number) >= changes.length ? plan.total as number : changes.length;
-  return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total, note: words(plan.note ?? "", 300), warn: plan.warn === true, drawn,
-    ...(plan.back === undefined ? {} : { back: words(plan.back, 1000) }) };
+  return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total, note: sentences(plan.note ?? "", noteMost), warn: plan.warn === true, drawn,
+    ...(plan.back === undefined ? {} : { back: sentences(plan.back, putBackNote) }) };
 }
 
 export function readShow(value: unknown): AppShow {
@@ -133,7 +145,7 @@ export async function planBack(app: AppHelper, receipt: string, plan: AppPlan, s
   const { id, way } = await lastLine(app, ["show", receipt], 15_000, signal), now = record(way);
   if (id !== receipt || !Array.isArray(now.rows)) return;
   try {
-    return now.rows.length ? readPlan({ ...now, id: plan.id, title: plan.title, yes: plan.yes }) : words(now.note ?? "", 300) || "It is already as it was.";
+    return now.rows.length ? readPlan({ ...now, id: plan.id, title: plan.title, yes: plan.yes }, putBackNote) : sentences(now.note ?? "", putBackNote) || "It is already as it was.";
   } catch { return; }
 }
 

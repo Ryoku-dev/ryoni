@@ -937,6 +937,16 @@ test("the Settings bot holds Settings' tools only, and a change waits for a yes 
   await send("use settings_undo id=r_1");
   await reply();
   assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /Nothing was put back\. Changed again since, so left as it is: Bar\./);
+  // Every warning stands whole. What does not fit is counted.
+  const warnings = [...Array(9)].map((_, i) => `Warning number ${i} says in one full sentence, with a comma, what the person has to know before they say yes to this.`);
+  for (const [some, told] of [[warnings.slice(0, 7), warnings.slice(0, 7).join(" ")], [warnings, `${warnings.slice(0, 8).join(" ")} 1 more warning does not fit here.`]]) {
+    await writeFile(join(home, "way"), JSON.stringify({ rows: [{ label: "Dock", from: "On", to: "Off" }], note: some.join(" "), warn: true }));
+    await send("use settings_undo id=r_1");
+    const long = await card();
+    assert.equal(long.detail, `Careful: ${told}\n\nDock: On → Off`);
+    await rpc("conversation-approval", { approvalId: long.id, allow: false });
+    await reply();
+  }
   await writeFile(join(home, "way"), JSON.stringify({ rows: [{ label: "Dock", from: "On", to: "Off" }], note: "The microphone listens.", warn: true }));
   await send("use settings_undo id=r_1");
   const today = await card();
