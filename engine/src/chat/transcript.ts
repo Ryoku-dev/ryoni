@@ -195,11 +195,18 @@ function textOutput(result: Record<string, unknown>) {
   return typeof block?.text === "string" ? block.text : undefined;
 }
 
+// What ends the output of a command that Stop ended while it ran: Ryoni's own harness writes the
+// first, OMP the second. Such a command did run, so it is no failure and keeps what it printed.
+const stopMark = /(?:^|\n)\s*(?:Command aborted|\[aborted\])\s*$/;
+const stoppedRunning = (name: string, result: Record<string, unknown>, failed: boolean) =>
+  name === "bash" && failed && stopMark.test(textOutput(result) ?? "");
+
 const outputLimit = 4000;
 /** The end of what a command printed: the last lines are where a build or a test says what went wrong. */
-function commandOutput(result: Record<string, unknown>) {
+function commandOutput(result: Record<string, unknown>, stopped = false) {
   // OMP ends the result with its own notes for the model, such as [took 2.43s] and [exit code 1]: the step already says those.
-  const text = textOutput(result)?.replace(/(?:\s*\[(?:took|ended by|exit code) [^\]\n]*\])+\s*$/, "").trimEnd();
+  const raw = textOutput(result);
+  const text = (stopped ? raw?.replace(stopMark, "") : raw)?.replace(/(?:\s*\[(?:took|ended by|exit code) [^\]\n]*\])+\s*$/, "").trimEnd();
   if (!text) return;
   const tail = text.length > outputLimit ? text.slice(-outputLimit) : text;
   return maskSecrets(tail === text ? text : "…" + tail.slice(tail.indexOf("\n") + 1));
@@ -389,12 +396,13 @@ function toolFrame(frame: Record<string, unknown>, prior: OmpActivity[] = []) {
   const result = record(complete ? frame.result : frame.partialResult ?? frame.update);
   // A command that reported an exit code ran. Only a tool that could not run is a failure.
   const exit = name === "bash" && complete ? exitCode(result) : undefined;
-  const status = exit !== undefined && exit !== 0 ? (ranQuietly(exit, record(frame.args).command ?? prior.find(row => row.id === id)?.summary) ? "complete" : "error")
+  const stopped = complete && stoppedRunning(name, result, frame.isError === true || result.isError === true);
+  const status = stopped ? "cancelled" : exit !== undefined && exit !== 0 ? (ranQuietly(exit, record(frame.args).command ?? prior.find(row => row.id === id)?.summary) ? "complete" : "error")
     : complete ? resultState(result, frame.isError === true ? "error" : "complete") : "running";
   const activity = projection(id, name, status, result.details, frame.args, name === "ryoni_prowl" && complete ? prowlOutput(result) : undefined,
     status === "error" ? failureReason(result) : undefined);
   if (exit !== undefined && status !== "error") activity.exit = exit;
-  if (name === "bash" && ranAtAll(activity)) activity.output = commandOutput(result);
+  if (name === "bash" && (stopped || ranAtAll(activity))) activity.output = commandOutput(result, stopped);
   if (frame.type === "tool_execution_start") activity.startedAt = Date.now();
   activity.visual ??= prior.find(row => row.id === id)?.visual;
   activity.images = toolImages(result.content, activity.visual, true);
@@ -472,11 +480,14 @@ export function transcriptEntry(item: unknown, prefix: string, index: number, te
     if (id && name) {
       // The same rule as the live row: a command with an exit code ran, so a reload does not turn it red.
       const exit = name === "bash" ? exitCode(row) : undefined;
-      const state = exit !== undefined && exit !== 0 ? (ranQuietly(exit) ? "complete" : "error") : resultState(row, "complete");
+      const stopped = stoppedRunning(name, row, row.isError === true);
+      const state = stopped ? "cancelled" : exit !== undefined && exit !== 0 ? (ranQuietly(exit) ? "complete" : "error") : resultState(row, "complete");
       const value = projection(id, name, state, row.details, undefined, name === "ryoni_prowl" ? prowlOutput(row) : undefined,
         state === "error" ? failureReason(row) : undefined);
       if (exit !== undefined && state !== "error") value.exit = exit;
-      if (name === "bash" && ranAtAll(value)) value.output = commandOutput(row);
+      if (name === "bash" && (stopped || ranAtAll(value))) value.output = commandOutput(row, stopped);
+      // A saved result holds when it ended and sometimes how long it took. The row only has to say it started.
+      if (stopped) value.startedAt = typeof row.timestamp === "number" ? row.timestamp - (typeof row.durationMs === "number" ? row.durationMs : 0) : 1;
       value.images = toolImages(row.content, value.visual);
       return { type: "result", value };
     }

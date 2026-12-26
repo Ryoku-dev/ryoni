@@ -370,3 +370,26 @@ test("searching saved chats finds what was said, not what a tool printed, and st
   const spread = await searchOmpMessages("heron ledger", 8000, many);
   assert.deepEqual(spread, { hits: [329, 150, 45, 3].map(at => ({ chatId: `many-${at}`, title: `Chat many-${at}`, cwd: "/work", prompt: spread.hits.find(hit => hit.chatId === `many-${at}`)?.prompt, text: "Where is the heron ledger?" })) });
 });
+
+test("a command that Stop ended while it ran reads as stopped, not failed, and keeps what it printed", () => {
+  const call = (id: string, command: string) => ({ type: "toolCall", id, name: "bash", arguments: { command } });
+  const result = (id: string, text: string, isError = true) => ({ role: "toolResult", toolName: "bash", toolCallId: id, isError, timestamp: 9_000, durationMs: 6_000, content: [{ type: "text", text }] });
+  const [reply] = nativeTranscript([
+    { role: "assistant", content: [call("a", "sleep 600"), call("b", "npm run build"), call("c", "npm test"), call("d", "ls"), call("e", "echo Command aborted")] },
+    result("a", "Command aborted"), result("b", "building\n\n\nCommand aborted"), result("c", "41 passed\n\n[aborted]"), result("d", "Operation aborted"),
+    result("e", "Command aborted", false),
+  ], "fixture");
+  const [quiet, loud, omp, waiting, said] = reply.activity ?? [];
+  assert.deepEqual([quiet.state, quiet.startedAt, quiet.error, quiet.output], ["cancelled", 3_000, undefined, undefined]);
+  assert.deepEqual([loud.state, loud.startedAt, loud.error, loud.output], ["cancelled", 3_000, undefined, "building"], "Ryoni's own harness ends the output with its mark");
+  assert.deepEqual([omp.state, !!omp.startedAt, omp.error, omp.output], ["cancelled", true, undefined, "41 passed"], "OMP ends it with another");
+  assert.deepEqual([waiting.state, waiting.startedAt, waiting.output], ["cancelled", undefined, undefined], "a step that was still waiting never ran");
+  assert.deepEqual([said.state, said.output], ["complete", "Command aborted"], "a command that printed the words itself and ended well is untouched");
+
+  const turn: { streamActivity: OmpActivity[] } = { streamActivity: [] };
+  applyTranscriptEvent(turn, { type: "tool_execution_start", toolName: "bash", toolCallId: "live", args: { command: "npm test" } });
+  applyTranscriptEvent(turn, { type: "tool_execution_end", toolName: "bash", toolCallId: "live", isError: true,
+    result: { content: [{ type: "text", text: "41 passed\n\n[aborted]" }], isError: true } });
+  const [live] = turn.streamActivity;
+  assert.deepEqual([live.state, !!live.startedAt, live.error, live.output], ["cancelled", true, undefined, "41 passed"], "the row on screen while the chat is open says the same");
+});
