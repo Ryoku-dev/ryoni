@@ -355,6 +355,32 @@ test("a provider that refuses before the first step hands the job to the next on
   assert.equal(result.reply, "Done on the second model.");
 });
 
+test("a chosen model that refuses stops with its reason; only Automatic, or a tick on the form, goes on with another", async () => {
+  const broke = '400 {"message":"Your credit balance is too low to access the API."}';
+  const work = async (saved: string, connected: string[], tick?: boolean) => {
+    const { models, model, ...options } = setup([fauxAssistantMessage("", { stopReason: "error", errorMessage: broke }),
+      fauxAssistantMessage([fauxToolCall("done", { summary: "Done on the second model." })], { stopReason: "toolUse" })]);
+    const picked: string[] = [];
+    const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: { getModel: () => model, streamSimple: (_: any, context: any, more: any) => models.streamSimple(model, context, more) } as any, model: { ...model, ...choice } as any }; };
+    saveComputerModel(saved);
+    const { route } = computerSettings(connected);
+    const result = await computerTask("Open Track 47", { ...options, hands: fakeHands([]), select, connected, ...tick === undefined ? {} : { expected: null, reviewedModels: tick ? route : route.slice(0, 1) } });
+    return [result.state, picked, result.reply];
+  };
+  const haiku = "anthropic/claude-haiku-5-5", second = "Done on the second model.";
+  const stopped = (name: string) => `${name} did not take this task: Your credit balance is too low to access the API. Choose another model for computer use in Ryoni Settings › Ryoku.`;
+  try {
+    assert.deepEqual(await work("", ["anthropic", "openai"]), ["done", [haiku, "openai/gpt-6-luna"], second], "a key with no credit first in the list: the next one goes on");
+    assert.deepEqual(await work(haiku, ["anthropic", "openai", "ember"]), ["failed", [haiku], stopped("claude-haiku-5-5")]);
+    assert.deepEqual(await work("pool/free", ["pool", "anthropic", "ember"]), ["failed", ["pool/free"], stopped("Ryoni Free")], "neither a plan nor a paid key");
+    assert.deepEqual(await work("pool/auto", ["pool", "anthropic", "ember"]), ["done", ["pool/auto", "ember/ember"], second], "Ryoni Auto goes to Ember, not to a key that was not turned on for it");
+    assert.deepEqual(await work("pool/auto", ["pool", "anthropic"]), ["failed", ["pool/auto"], stopped("Ryoni Auto")]);
+    assert.deepEqual(await work(haiku, ["anthropic", "openai"], false), ["failed", [haiku], stopped("claude-haiku-5-5")], "the form without the tick");
+    assert.deepEqual(await work(haiku, ["anthropic", "openai"], true), ["done", [haiku, "openai/gpt-6-luna"], second], "and with it");
+    assert.deepEqual(await work(haiku, ["anthropic", "openai"]), ["failed", [haiku], stopped("claude-haiku-5-5")], "a tick is for one task: the next one starts with the chosen model again");
+  } finally { saveComputerModel(""); }
+});
+
 // After an engine restart a paused task came back, and "keep going" started it
 // on the first model again: its key had no credit, and since the task already
 // had steps it failed instead of handing over. A refusal before the session's

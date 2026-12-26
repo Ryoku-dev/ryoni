@@ -67,7 +67,8 @@ export function computerChoice(connected: string[], override = chosenComputerMod
 
 // every usable model in order; a provider that refuses (no credit, a bad
 // key) before the first step hands the job to the next one. A model the owner
-// chose stays first when it is not connected: it says so, and none is taken for it.
+// chose stays first, also when it is not connected, and the rest is only what
+// the form offers beside it: see mayTakeOver.
 export function computerChoices(connected: string[], override = chosenComputerModel(), ember = emberUsable()) {
   const [provider, id] = override?.split(/\/(.*)/s) ?? [];
   // a model from Settings › Local models was chosen for where the screen goes: nothing takes over when it fails
@@ -80,10 +81,17 @@ export function computerChoices(connected: string[], override = chosenComputerMo
 const chooseAnother = "Choose another model for computer use in Ryoni Settings › Ryoku.";
 const modelKey = (choice: { provider: string; id: string }) => `${choice.provider}/${choice.id}`;
 
+/** Without a choice Ryoni goes through its list. Ryoni Auto promises no paid key that was not turned on for it, only
+ *  Ember, as in chats. After any other choice nobody is shown the screen unless the owner allowed them on the form. */
+const mayTakeOver = (choice: { provider: string; id: string }) => {
+  const chosen = chosenComputerModel();
+  return !chosen || chosen === "pool/auto" && choice.provider === "ember";
+};
+
 function nextModels(connected: string[]) {
   const choices = computerChoices(connected);
   // the one that worked last goes first, until the usual first one changes, as when Ember is turned on
-  if (working && choices[0] && modelKey(choices[0]) === working.first) choices.sort((a, b) => Number(modelKey(b) === working!.key) - Number(modelKey(a) === working!.key));
+  if (!chosenComputerModel() && working && choices[0] && modelKey(choices[0]) === working.first) choices.sort((a, b) => Number(modelKey(b) === working!.key) - Number(modelKey(a) === working!.key));
   return choices;
 }
 
@@ -94,6 +102,11 @@ async function withEmber() {
 // a dropped link is no answer from the model: a demo run died on one timeout
 const dropped = /connection error|ETIMEDOUT|ECONNRESET|EAI_AGAIN|socket hang up|fetch failed/i;
 const refused = /credit|billing|quota|insufficient|unauthori[sz]ed|invalid.*(api|key)|\b40[123]\b|\b429\b/i;
+/** What a chosen model that refused leaves behind: its own reason, and where to choose another. */
+function refusal(model: Model<any>, said: string) {
+  const reason = emberRefusal(said)?.message ?? /"message"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(said)?.[1] ?? said;
+  return `${modelLabel(model.provider, model.id)} did not take this task: ${reason.slice(0, 220).replace(/[.\s]*$/, "")}. ${chooseAnother}`;
+}
 let working: { key: string; first: string } | undefined;
 
 // A fresh context after this many actions keeps a long job quick; the plan
@@ -1018,7 +1031,7 @@ async function drive(run: Run, options: Options) {
       if (task.reviewedModels) {
         const available = new Map(choices.map(choice => [modelKey(choice), choice]));
         choices = task.reviewedModels.flatMap(key => available.get(key) ?? []);
-      }
+      } else choices = choices.filter((choice, index) => !index || mayTakeOver(choice));
       if (!choices.length) throw new Error("Choose a connected model for computer use in Ryoni Settings › Ryoku, or sign in to Ryoku Ember.");
       while (!models || !model) {
         const choice = choices.shift()!;
@@ -1114,7 +1127,8 @@ async function drive(run: Run, options: Options) {
         // task, which keeps its brief and what the owner said
         const said = String((error as Error)?.message);
         const next = !options.model && sessionSteps === 0 && (refused.test(said) || emberRefusal(said)) ? choices.shift() : undefined;
-        if (!next) throw error;
+        // a pause or a lost connection is not the model's refusal
+        if (!next) throw !options.model && chosenComputerModel() && (refused.test(said) || emberRefusal(said)) ? new Error(refusal(model, said)) : error;
         ({ modelRuntime: models, model } = await select(next));
         task.model = `${model.provider}/${model.id}`;
         fresh = task.log.length === 0 && task.plan.length === 0;
