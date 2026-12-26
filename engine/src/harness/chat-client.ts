@@ -490,6 +490,25 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     })().catch(error => { asked.answer = error instanceof OmpError ? error.message : readableFailure(name); done("error"); side.stop(); });
   }
 
+  /** One answer from the chat's model that the chat never holds: no tools, no history, nothing saved. */
+  async function compose(prompt: string) {
+    const side = await offerTools({ tools: () => [], call: async () => ({ content: [], isError: true }) }, adapter.id === "ryoni");
+    let text = "", over = false, opened: Awaited<ReturnType<typeof adapter.start>> | undefined;
+    try {
+      return await new Promise<string>((resolve, reject) => {
+        const fail = (reason?: string) => reject(new OmpError(readableFailure(name, reason)));
+        const timer = setTimeout(() => fail(), 90_000);
+        const quiet: HarnessEvents = { ...Object.fromEntries(Object.keys(events).map(key => [key, () => undefined])) as unknown as HarnessEvents, approve: async () => "deny" as const, ask: async () => undefined,
+          delta(kind, _key, delta) { if (kind === "text" && text.length < 4000) text += delta; },
+          block(kind, _key, whole) { if (kind === "text" && whole && !text) text = whole.slice(0, 4000); },
+          end(result) { clearTimeout(timer); if (text.trim() && !result.aborted) resolve(text); else fail(result.error); },
+          closed(reason) { clearTimeout(timer); if (text.trim()) resolve(text); else fail(reason); } };
+        void adapter.start({ cwd: chat.cwd, model, effort, instructions: "You write short texts for a developer's tools. Answer with the text asked for and nothing else.", builtins: "none", persona: true, ephemeral: true, tools: side, skills: [] }, quiet)
+          .then(session => { opened = session; return over ? session.close() : session.send(prompt, []); }).catch(error => { clearTimeout(timer); reject(error instanceof OmpError ? error : new OmpError(readableFailure(name))); });
+      });
+    } finally { over = true; void opened?.close().catch(() => undefined); side.stop(); }
+  }
+
   async function savedQuestions() {
     if (questions.length) return;
     const { entries } = await readChat(chat.path);
@@ -610,6 +629,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     },
     get_btw_history: async () => { await savedQuestions(); return { records: questions }; },
     btw: data => sideQuestion(String(data.question), string(data.recordId)),
+    compose: async data => ({ text: await compose(String(data.prompt)) }),
     btw_cancel: async data => {
       const entry = questions.find(item => item.id === data.recordId), asked = entry?.followUps.at(-1) ?? entry;
       if (!entry || asked?.status !== "running") return {};

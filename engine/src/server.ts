@@ -47,7 +47,7 @@ import { handleBotFiles, readBotDocuments } from "./bot-files";
 import { botSystemPrompt, usesBotMemory } from "./bot-prompt";
 import { botMemoryTool } from "./bot-memory";
 import { previewBotModel, providerCatalog, providerModels } from "./harness/omp/models/connections";
-import { activeChatPid, recoverOmpChats, dropChatSession, endOwnGoal, exposeOmpConversationTools, hasOwnGoal, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, trackOmpCompacted, trackOmpFinished, watchOmpChat } from "./chat/session";
+import { activeChatPid, composeInChat, recoverOmpChats, dropChatSession, endOwnGoal, exposeOmpConversationTools, hasOwnGoal, newOmpChat, ompChatActivity, ompChatRequest, stopOmpChats, trackOmpAttention, trackOmpCompacted, trackOmpFinished, watchOmpChat } from "./chat/session";
 import { findOmpChat, readNativeChatImage, readOmpMessages, searchOmpMessages } from "./chat/saved-chats";
 import { chatTrashBusy, deletedChats, purgeStoredChat, refuseDeletingChat, showTrashFiles, trackChatTrash, waitForChatTrash } from "./chat/chat-trash";
 import { deleteChatBatch, recoverChatTrash, restoreChatBatch, trashError } from "./chat/trash-requests";
@@ -99,7 +99,7 @@ import { attachmentContext, localAttachmentPath, savePastedText } from "./attach
 import { defaultVisualBrowser } from "../../desktop/src/visual-browser-api";
 import { closeVisualBrowsers, visualBrowserRequest, visualBrowserTool, watchVisualBrowser } from "./visual-browser";
 import { voiceContext, voiceReply, voiceThread } from "./voice";
-import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush, workspaceRevert } from "./workspace-tools";
+import { commitAsk, commitDraft, commitSubject, workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush, workspaceRevert } from "./workspace-tools";
 import { turnChanges, undoTurn } from "./turn-undo";
 import { serveShown, showCode, shownFromAnswer, shownText, showTool } from "./shown-media";
 import { answerSecretRequest, clearSecretFiles, secretContext, secretTool } from "./secret-requests";
@@ -1035,7 +1035,12 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     }
     case "workspace-diff": return result({ workspaceDiff: await workspaceDiff(request.cwd, request.scope === "branch" ? "branch" : "working") });
     // The app's own error line is wiped by the next poll. These answer with the reason, so the panel keeps Git's words up.
-    case "workspace-commit": case "workspace-push": case "workspace-revert": case "workspace-turn-undo": try {
+    case "workspace-commit": case "workspace-commit-message": case "workspace-push": case "workspace-revert": case "workspace-turn-undo": try {
+      if (request.op === "workspace-commit-message") {
+        const subject = commitSubject(await composeInChat(request.chatId, commitAsk(await commitDraft(request.cwd, request.paths))));
+        if (!subject) throw new OmpError("The model wrote nothing. Try again, or write the message yourself.");
+        return result({ workspaceMessage: subject });
+      }
       if (request.op === "workspace-commit") return result({ workspaceCommitted: await workspaceCommit(request.cwd, request.message, request.paths) });
       if (request.op === "workspace-push") return result({ workspacePushed: await workspacePush(request.cwd) });
       if (request.op === "workspace-revert") {

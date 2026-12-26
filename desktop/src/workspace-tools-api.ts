@@ -47,6 +47,8 @@ export interface TerminalInfo { id: string; cwd: string; title: string; exited?:
 export type WorkspaceToolsRequest =
   | { op: "workspace-diff"; cwd: string; scope: WorkspaceDiffScope }
   | { op: "workspace-commit"; cwd: string; message: string; paths: string[] }
+  /** Asks the chat's model for a subject line for these files. The chat never shows the question or the answer. */
+  | { op: "workspace-commit-message"; cwd: string; paths: string[]; chatId: string }
   | { op: "workspace-push"; cwd: string }
   | { op: "workspace-revert"; cwd: string; path?: string; hunk?: number; shown?: string; undo?: boolean }
   | { op: "workspace-turn-changes"; chatId: string }
@@ -62,6 +64,7 @@ export interface WorkspaceToolsReply {
   workspaceDiff?: WorkspaceDiff;
   /** The new commit as "abc1234 Subject", or where a push went. */
   workspaceCommitted?: string;
+  workspaceMessage?: string;
   workspaceReverted?: true;
   /** Why a commit, push, revert or undo did not happen, in Git's words where it has any. */
   workspaceRefused?: string;

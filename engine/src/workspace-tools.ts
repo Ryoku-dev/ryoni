@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import type { WorkspaceDiff, WorkspaceDiffFile, WorkspaceDiffScope, WorkspaceFile, WorkspaceFileList } from "../../desktop/src/workspace-tools-api";
 import { OmpError } from "./harness/omp/client";
 import { projectDirectory } from "./projects/projects";
+import { maskSecrets, withoutSecrets } from "./secret-mask";
 
 const exec = promisify(execFile);
 const fileLimit = 400;
@@ -150,6 +151,40 @@ export async function workspaceCommit(path: string, message: unknown, paths: unk
   if (present.length) await slowGit(cwd, ["add", "-A", "--", ...present]);
   await slowGit(cwd, ["commit", "-m", message.trim(), "--", ...paths]);
   return await tryGit(cwd, ["log", "-1", "--format=%h %s"]);
+}
+
+const draftLimit = 24_000;
+
+/** What a commit of these files would hold, as words for a model: recent subjects, the files and the patch, cut to fit a small prompt, without the lines that look like secrets. */
+export async function commitDraft(path: string, paths: unknown) {
+  const cwd = await projectDirectory(path);
+  if (!Array.isArray(paths) || !paths.length || paths.length > fileLimit * 2 || !paths.every(insideProject)) throw new OmpError("Choose the changed files to commit.");
+  const shape = ["--no-color", "--no-ext-diff", "--no-textconv"];
+  // ponytail: a repository with no commit yet has no HEAD to compare with, so only its new files are described.
+  const known = await tryGit(cwd, ["--literal-pathspecs", "diff", ...shape, "--stat=100", "--patch", "HEAD", "--", ...paths]);
+  const fresh = (await tryGit(cwd, ["--literal-pathspecs", "ls-files", "--others", "--exclude-standard", "-z", "--", ...paths])).split("\0").filter(Boolean);
+  let added = "";
+  for (const file of fresh) {
+    if (added.length > draftLimit) { added += `\nnew file: ${file}`; continue; }
+    // Without an index to compare with, Git exits 1 when the two differ and still prints the patch.
+    added += await exec("git", ["--no-pager", "diff", "--no-index", ...shape, "--", "/dev/null", file], { cwd, timeout: 9000, maxBuffer: 4 * 1024 * 1024 })
+      .then(() => "", error => typeof error.stdout === "string" ? error.stdout.slice(0, draftLimit) : `\nnew file: ${file}`);
+  }
+  // A line that looks like a key or a password is left out: a subject line loses nothing by it.
+  const changes = withoutSecrets(maskSecrets(`${known}\n${added}`.trim()));
+  if (!changes) throw new OmpError("These files have no changes to describe.");
+  const recent = await tryGit(cwd, ["log", "-8", "--format=%s"]);
+  return [recent && `Recent commit subjects in this repository:\n${recent}`,
+    `Changes to commit:\n${changes.length > draftLimit ? changes.slice(0, draftLimit) + "\n[cut here: the rest is not shown]" : changes}`].filter(Boolean).join("\n\n");
+}
+
+/** What a model is asked for, around commitDraft's text. One line, because the commit form holds one. */
+export const commitAsk = (changes: string) => `Write the subject line of the Git commit for the changes below. Say what changed, in the imperative, in at most 72 characters, with no period at the end. Match the style of the recent subjects when there are any. Answer with that one line only: no quotes, no code fence, no explanation.\n\n${changes}`;
+
+/** The first real line of a model's answer, without the fence, quotes or label some models add. */
+export function commitSubject(answer: string) {
+  const line = answer.split("\n").map(row => row.trim()).find(row => row && !row.startsWith("```")) ?? "";
+  return line.replace(/^(?:commit message|subject)\s*:\s*/i, "").replace(/^(["'`])(.*)\1$/, "$2").trim().slice(0, 200);
 }
 
 /** Pushes the current branch to its upstream, or publishes it to the first remote. Never forces. */

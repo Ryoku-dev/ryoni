@@ -1,6 +1,7 @@
 // The toolbar and file sections follow T3 Code's diff panel, MIT. See licenses/t3code-MIT.txt.
 import {
   ArrowClockwiseIcon, ArrowCounterClockwiseIcon, ArrowElbowDownLeftIcon, CaretRightIcon, ChatCenteredTextIcon, ColumnsIcon, FileTextIcon, GitDiffIcon, ListDashesIcon, RowsIcon,
+  SparkleIcon, SpinnerGapIcon,
 } from "@phosphor-icons/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { EngineCall } from "../engine-api";
@@ -62,8 +63,10 @@ const FileDiff = memo(function FileDiff({ file, split, mention, revert }: { file
   </div>;
 });
 
-export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
+export function DiffPanel({ call, cwd, active, busy, open, mention, review, writer }: {
   call: EngineCall; cwd: string; active: boolean; busy: boolean; open: (path: string) => void; mention: (text: string) => void; review: () => void;
+  /** The chat whose model can write a commit message. Left out where the harness has no hidden request for it. */
+  writer?: string;
 }) {
   const [scope, setScope] = useState<WorkspaceDiffScope>("working");
   const [diff, setDiff] = useState<WorkspaceDiff>();
@@ -74,6 +77,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
   // The commit form: its message and the files left out of it. Undefined while closed.
   const [commit, setCommit] = useState<{ message: string; skip: Record<string, boolean> }>();
   const [sending, setSending] = useState(false);
+  const [writing, setWriting] = useState(false);
   const [done, setDone] = useState("");
   // The last reverted change can be put back until something else is done here.
   const [undo, setUndo] = useState(false);
@@ -130,6 +134,17 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
       await load();
     } finally { setSending(false); }
   }
+  const paths = () => chosen.flatMap(file => file.previousPath ? [file.path, file.previousPath] : [file.path]);
+  async function write() {
+    if (!writer) return;
+    setWriting(true);
+    setRefused("");
+    try {
+      const reply = await call({ op: "workspace-commit-message", cwd, paths: paths(), chatId: writer });
+      if (reply?.workspaceMessage) setCommit(form => form && { ...form, message: reply.workspaceMessage! });
+      else setRefused(reply?.workspaceRefused ?? "Could not write a message.");
+    } finally { setWriting(false); }
+  }
   return <section className="diff-panel" aria-label="Changes">
     <div className="panel-toolbar">
       <ChoiceSelect compact aria-label="Changes to show" value={scope} onValueChange={value => setScope(value as WorkspaceDiffScope)}>
@@ -155,11 +170,13 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review }: {
     </div>
     {commit && <form className="diff-commit" onSubmit={event => {
       event.preventDefault();
-      void run({ op: "workspace-commit", cwd, message: commit.message, paths: chosen.flatMap(file => file.previousPath ? [file.path, file.previousPath] : [file.path]) });
+      void run({ op: "workspace-commit", cwd, message: commit.message, paths: paths() });
     }}>
-      <input autoFocus aria-label="Commit message" placeholder="Commit message" maxLength={4000} value={commit.message}
+      <input autoFocus aria-label="Commit message" placeholder={writing ? "Writing a message…" : "Commit message"} maxLength={4000} value={commit.message} disabled={writing}
         onChange={event => setCommit({ ...commit, message: event.target.value })} onKeyDown={event => { if (event.key === "Escape") setCommit(undefined); }} />
-      <Button type="submit" size="xs" disabled={!commit.message.trim() || !chosen.length || sending || busy}>
+      {writer && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Write the message from these changes" title="Write the message from these changes"
+        disabled={!chosen.length || writing || sending || busy} onClick={() => void write()}>{writing ? <SpinnerGapIcon className="animate-spin" /> : <SparkleIcon />}</Button>}
+      <Button type="submit" size="xs" disabled={!commit.message.trim() || !chosen.length || sending || busy || writing}>
         {sending ? "Committing…" : `Commit ${chosen.length} ${chosen.length === 1 ? "file" : "files"}`}</Button>
     </form>}
     {refused && <p className="diff-note diff-done diff-refused" role="alert">{refused}</p>}

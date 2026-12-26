@@ -11,7 +11,7 @@ import type { TerminalFrame } from "../desktop/src/workspace-tools-api";
 import { closeTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./src/terminal";
 import { rememberTurn, turnChanges, undoTurn } from "./src/turn-undo";
 import { parsePatch } from "../desktop/src/lib/patch";
-import { workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush, workspaceRevert } from "./src/workspace-tools";
+import { commitAsk, commitDraft, commitSubject, workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush, workspaceRevert } from "./src/workspace-tools";
 
 async function project(t: { after: (run: () => Promise<void>) => void }) {
   const root = await mkdtemp(join(tmpdir(), "ryoni-tools-"));
@@ -231,6 +231,28 @@ test("a new file is removed and a deleted one is restored, and each can be put b
   assert.equal(has("big.bin"), true, "a new file too large to put back is left alone");
   await assert.rejects(workspaceRevert(dir, "src/keep.ts", undefined, undefined, false), /no changes to revert/);
   await assert.rejects(workspaceRevert(dir, "never.txt", undefined, undefined, false), /no longer there/);
+});
+
+test("the words a model gets for a commit hold the chosen files only, new ones too, without secrets", async t => {
+  const { cwd } = await project(t);
+  await writeFile(join(cwd, "src/keep.ts"), "one\n2\nthree\n");
+  await writeFile(join(cwd, "gone.ts"), "bye for now\n");
+  await writeFile(join(cwd, "src/fresh.ts"), "export const key = \"sk-test-1234567890abcdef\";\nexport const size = 3;\n");
+  const draft = await commitDraft(cwd, ["src/keep.ts", "src/fresh.ts"]);
+  assert.match(draft, /Recent commit subjects in this repository:\nStart/);
+  assert.match(draft, /-two\n\+2/, "the change to a tracked file");
+  assert.match(draft, /\+export const size = 3;/, "the content of a file Git does not know yet");
+  assert.doesNotMatch(draft, /gone\.ts|bye for now/, "a file left out of the commit is left out of the words");
+  assert.doesNotMatch(draft, /sk-test-1234567890abcdef/, "a key in the patch never reaches the model");
+  await writeFile(join(cwd, "big.txt"), "x".repeat(60_000));
+  const long = await commitDraft(cwd, ["big.txt", "src/keep.ts"]);
+  assert.ok(long.length < 26_000 && long.includes("[cut here: the rest is not shown]"), "a large change is cut to fit");
+  await assert.rejects(commitDraft(cwd, ["../outside.ts"]), /Choose the changed files/);
+  await assert.rejects(commitDraft(cwd, ["src/old name.ts"]), /no changes to describe/);
+  assert.match(commitAsk(draft), /at most 72 characters[\s\S]*Changes to commit:/);
+  assert.equal(commitSubject("```\nFix the caret jump\n```\nIt keeps the caret."), "Fix the caret jump");
+  assert.equal(commitSubject("Commit message: \"Add the size constant\"\n"), "Add the size constant");
+  assert.equal(commitSubject("\n\n"), "");
 });
 
 test("folders without Git and repositories without commits still open", async t => {

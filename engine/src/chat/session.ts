@@ -920,6 +920,13 @@ async function harnessPicker(harness: HarnessId, query: unknown, chatId?: string
   return { rows: rows.slice(0, 100), recent: 0, total: rows.length };
 }
 
+/** One hidden answer from this chat's model: never shown, never saved. OMP has no request for it. */
+export async function composeInChat(chatId: string, prompt: string) {
+  if (harnessOf(chatId) === "omp") throw new OmpError("An OMP chat cannot write this. Ask the agent in the chat.");
+  const { client } = await connect(chatId);
+  return (await client.request<{ text: string }>("compose", { prompt })).text;
+}
+
 export async function ompChatRequest(request: HarnessChatRequest, modelContext = ""): Promise<OmpChatReply> {
   if (request.op === "omp-chats") return { ompChats: await ompChats(!!request.refresh), ompLocalHost: hostname() };
   if (request.op === "omp-chat-activity") return { ompChatActivity: await ompChatActivity() };

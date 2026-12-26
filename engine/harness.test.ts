@@ -338,6 +338,16 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
     assert.match(answer, /is not signed in\. Sign in from Settings/);
     assert.doesNotMatch(answer, /sk-test|api_key|Invalid API key/);
   }
+  // A one-off text, such as a commit message, comes back to the caller and never enters the chat.
+  const write = async (adapter: HarnessAdapter) => {
+    const client = await openChatClient(adapter, { chat: { id: `chat-write-${adapter.id}`, path: join(home, `write-${adapter.id}.jsonl`), cwd: home },
+      model: { provider: "local", id: "small" }, instructions: "", models: () => [], remember: () => {} });
+    t.after(() => client.close());
+    return client.request<{ text: string }>("compose", { prompt: "Write one line." });
+  };
+  assert.deepEqual(await write(littleCoder), { text: "Side answer" });
+  assert.doesNotMatch(await readFile(join(home, "write-little-coder.jsonl"), "utf8").catch(() => ""), /Side answer|Write one line/);
+  await assert.rejects(write(claude), (error: Error) => /is not signed in\. Sign in from Settings/.test(error.message) && !/sk-test/.test(error.message));
 });
 
 await import("./omp-providers.test");
