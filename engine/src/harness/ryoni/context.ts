@@ -186,11 +186,11 @@ export function homeward(value: unknown): unknown {
   if ((value.match(taken)?.length ?? 0) > (base ? 1 : 0) || base && accountEntries(base).some(name => name !== account)) throw new Error("Two places.");
   return base ? base + account + value.slice(base.length + 1) : value;
 }
-/** What the cleaning would call "~" in this folder. */
+/** What the cleaning would call "~" in this folder. Throws for one that is there and cannot be read: nobody knows then. */
 function accountEntries(folder: string) {
   const name = account.toLowerCase();
   try { return readdirSync(folder).filter(entry => entry === "~" || entry.toLowerCase() === name || entry.toLowerCase().startsWith(name + "@")); }
-  catch { return []; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return []; throw error; }
 }
 /** For such a Ryofiles "~/x" is in the home folder, whatever folder stands beside it. Beside "/run/media/~/home" it can also be the rest of a path that was cleaned. */
 export function twoHomes({ folder, ...rest }: Record<string, unknown>) {
@@ -199,9 +199,9 @@ export function twoHomes({ folder, ...rest }: Record<string, unknown>) {
 }
 /**
  * Such a Ryofiles calls the open folder "NAME/Trip", for /mnt/NAME/Trip and for a stick with that label alike, and
- * "~/Trip" also when a drive holds a folder really called "~". "Home" is its word for the home folder.
+ * "~/Trip" also when a drive holds a folder really called "~". In the home folder that name is the person's own.
  */
-export const twoPlaces = (open: string) => !open.startsWith('"Home"') && standing.test(open) ||
+export const twoPlaces = (open: string) => !inHome.test(open) && standing.test(open) ||
   ["/run/media/" + account, "/media/" + account, "/media", "/mnt"].some(drives => existsSync(drives + "/~"));
 
 const inHome = /^"?(?:~(?=["/]|$)|Home(?="|$))(?![^"]*\/\.\.(?:["/]|$))/, whole = `${literal(account)}(?=[/",)]|$)`;

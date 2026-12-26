@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
@@ -1338,6 +1338,7 @@ test("an ordinary home loses nothing with an older Ryofiles, whatever is called 
     [`"Home"\nIn it: ${own}`, { words: ["cv"] }, 'Found 3 in "Home".\nmarta/CV.pdf, 2 B\nMail/Marta CV.pdf, 2 B\nbackup/home/marta/CV.pdf, 2 B'],
     ['"~/Pictures"\nIn it: "marta"', { folder: "~" }, '"Home": 1 folder.\nmarta/, 2026-12-26'],
     ['"~/backup/home"\nIn it: "marta"', {}, '"home": 1 folder.\nmarta/, 2026-12-26'],
+    ...["~/backup/home/marta", "~/backup/home/marta/x", "~/Mail/Marta", "~/Media/marta", "~/mnt/marta", "~/Users/Marta"].map(open => [`"${open}"\nIn it: "a.txt"`, {}, `"${open.split("/").at(-1)}": 1 file.\na.txt, 2 B, 2026-12-26`]),
     ['"~/Mail"\nIn it: "Marta CV.pdf"', {}, '"Mail": 2 files.\nmarta, 2 B, 2026-12-26\nMarta CV.pdf, 2 B, 2026-12-26'],
     ['"Media"\nIn it: "Marta CV.pdf", "marta"', {}, '"Media": 1 file and 1 folder.\nmarta/, 2026-12-26\nMarta CV.pdf, 2 B, 2026-12-26'],
     ['"STICK"\nIn it: "marta"', { folder: "/run/media/~/STICK" }, 'Found 2 in "STICK".\nmarta/a.txt, 2 B\nMail/Marta CV.pdf, 2 B'],
@@ -1348,11 +1349,16 @@ test("an ordinary home loses nothing with an older Ryofiles, whatever is called 
 });
 
 test("an older Ryofiles is not asked where ~ beside a folder could be the home folder or the rest of a path", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  const closed = join(root, "closed");
+  await mkdir(join(closed, "marta"), { recursive: true });
+  await chmod(closed, 0o311);
   const rows = [
-    ['"Home"', { folder: "/run/media/~/home", files: ["~/a.txt"] }], ['"Home"', { folder: "home", files: ["./~/a.txt"] }], ['"Home"', { folder: "/run/media/~", files: ["file://~/STICK/a.txt"] }],
+    ['"Home"', { folder: closed, files: ["~/a.txt"] }], ['"Home"', { folder: "/run/media/~/home", files: ["~/a.txt"] }], ['"Home"', { folder: "home", files: ["./~/a.txt"] }], ['"Home"', { folder: "/run/media/~", files: ["file://~/STICK/a.txt"] }],
     ['"Home"', { folder: "~/../../mnt", names: [{ from: "~", to: "x" }] }], ['"home"\nIn it: "marta"', {}], ['"Users"\nIn it: "Marta"', {}],
   ];
-  for (const [, text] of await withOlder(rows.map(row => [...row, "asked"]))) assert.match(text, /called like your account/);
+  const answers = await withOlder(rows.map(row => [...row, "asked"]));
+  await chmod(closed, 0o711);
+  for (const [, text] of answers) assert.match(text, /called like your account/);
 });
 
 test("a Ryofiles that knows cleaned paths gets and gives them as they are", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
