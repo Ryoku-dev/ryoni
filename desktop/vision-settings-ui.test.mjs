@@ -1,0 +1,132 @@
+// Run with node --test vision-settings-ui.test.mjs. Starts its own xvfb-run and Electron, over a stand-in engine.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runFixture } from "./electron-fixture.mjs";
+
+const fixture = `
+  import { createRoot } from "react-dom/client";
+  import { AppSettings } from "./src/components/app-settings";
+  import { initialWorkspace } from "./src/fixtures";
+  import { settingsSections } from "./src/lib/settings-pages";
+  import { visionViewOf } from "./src/vision/settings";
+  import { TooltipProvider } from "./src/ui/tooltip";
+  import "@fontsource-variable/ibm-plex-sans";
+  import "./src/styles.css";
+  const settings = { enabled: true, mode: "drive", drive: true, pace: "normal", model: "", mascot: "crown", pointer: "tail", size: "normal",
+    pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: true, follow: false, draw: true, seeDrawings: true, seeOni: false,
+    press: "owner", countdown: 0, tolerance: "standard", privateApp: "", hideManagers: true, remember: true, history: true, speak: false,
+    keys: { ask: "", stop: "" }, agreed: ["ember"] };
+  const s = window.__s = { settings, sent: [], refuse: "",
+    memory: [{ id: "1", kind: "preference", text: "I prefer dark mode", at: 1 }, { id: "2", kind: "task", text: "Sort the Downloads folder by type -> Done, 41 files moved.", at: 2 }],
+    notes: [{ app: "thunderbird", name: "Thunderbird", notes: [{ id: "n", text: "Sign emails with just my first name" }] }] };
+  const vision = () => ({ settings: structuredClone(s.settings), models: { route: ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" } },
+    newRecipients: ["anthropic"], ryokuOff: false, ryoku: false });
+  const check = { desktop: "niri", backend: "wayland", parts: ["screen", "pointer", "keyboard", "controls", "windows", "stop", "overlay", "follow", "words"]
+    .map(id => id === "follow" ? { id, ok: false, why: "niri does not say where your pointer is." } : { id, ok: true }) };
+  const engine = async request => {
+    s.sent.push(request);
+    if (request.op === "vision-settings") return { vision: vision() };
+    if (request.op === "vision-settings-set") {
+      if (s.refuse) throw new Error("Error invoking remote method 'ryoni:engine': Error: " + s.refuse);
+      Object.assign(s.settings, request.patch);
+      if (!s.settings.drive && s.settings.mode === "drive") s.settings.mode = "background";
+      return { vision: vision() };
+    }
+    if (request.op === "vision-check") return { visionCheck: check };
+    if (request.op === "vision-apps") return { visionApps: [{ id: "firefox", name: "Firefox" }, { id: "thunderbird", name: "Thunderbird" }, { id: "org.gnome.Nautilus", name: "Files" }] };
+    if (request.op === "vision-memory") return { visionMemory: s.memory };
+    if (request.op === "vision-memory-remove") return { visionMemory: s.memory = request.id ? s.memory.filter(m => m.id !== request.id) : [] };
+    if (request.op === "vision-notes") return { visionNotes: s.notes };
+    if (request.op === "vision-notes-add") return { visionNotes: s.notes = [...s.notes, { app: request.app, name: request.name, notes: [{ id: "m", text: request.text }] }] };
+    return {};
+  };
+  const known = { engine, copyText: async text => { s.copied = text; return true; }, runtime: async () => ({ version: "0.9.0" }) };
+  window.ryoni = new Proxy(known, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
+  const models = [{ provider: "ember", id: "ember", name: "Ryoku Ember" }];
+  const call = async () => ({ harnesses: [{ id: "ryoni", enabled: true, installed: true, connections: ["ember"], models }], providers: [], ompModelPicker: { rows: models, total: 1 } });
+  window.__rows = settingsSections.find(page => page.id === "vision").rows.map(([row]) => [row, visionViewOf(row)]);
+  const query = new URLSearchParams(location.search);
+  if (!query.has("light")) document.documentElement.classList.add("dark");
+  createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
+    <AppSettings workspace={{ ...initialWorkspace(), preferences: {} }} close={() => { s.closed = true; }} change={() => {}} call={call}
+      welcome={() => {}} credentialsChanged={() => {}} initialSection="vision" />
+  </TooltipProvider>);
+`;
+
+// The page-side helpers every step uses.
+const helpers = `
+  window.wait = ms => new Promise(done => setTimeout(done, ms));
+  window.one = selector => document.querySelector(selector);
+  window.tab = async name => { [...document.querySelectorAll(".vision-settings [role=tab]")].find(t => t.textContent === name)
+    .dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true })); await wait(150); };
+  window.row = key => one('[data-setting="' + key + '"]');
+  window.press = (element, keys) => element.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...keys }));
+  window.button = (inside, words) => [...inside.querySelectorAll("button")].find(b => b.textContent.trim() === words);
+  true;
+`;
+
+test("Oni Vision settings save at once, hold every row the search names, and put a refused control back", async t => {
+  const result = await runFixture(t, { name: "vision-settings", fixture, script: `
+    await wait(600);
+    await web.executeJavaScript(${JSON.stringify(helpers)});
+    done(await web.executeJavaScript(\`(async () => {
+      const out = {};
+      const found = {};
+      for (const [view, name] of [["general", "General"], ["look", "Look"], ["safety", "Safety and privacy"], ["memory", "Memory"]]) {
+        await tab(name);
+        for (const element of document.querySelectorAll('[data-setting^="vision-"]')) found[element.dataset.setting] = view;
+      }
+      out.missing = window.__rows.filter(([key, view]) => found[key] !== view);
+
+      await tab("Look");
+      one("#vision-trail").click(); await wait(50);
+      out.saved = window.__s.sent.at(-1).patch;
+      window.__s.refuse = "That is not a value for glow.";
+      one("#vision-glow").click(); await wait(100);
+      out.refused = { on: one("#vision-glow").getAttribute("aria-checked"), why: row("vision-glow").querySelector("[role=alert]")?.textContent };
+      window.__s.refuse = "";
+      out.follow = { off: one("#vision-follow").disabled, why: row("vision-follow").textContent };
+
+      await tab("General");
+      one("#vision-drive").click(); await wait(100);
+      const drive = one('input[name="vision-mode"][value="drive"]');
+      out.drive = { off: drive.disabled, why: drive.closest("label").textContent, mode: one('input[name="vision-mode"]:checked').value };
+
+      const ask = () => row("vision-key-ask").querySelector("button");
+      ask().click(); await wait(50);
+      press(ask(), { key: "Escape", code: "Escape" }); await wait(100);
+      out.escape = { closed: !!window.__s.closed, open: !!row("vision-key-ask") };
+      ask().click(); await wait(50);
+      press(ask(), { key: "Meta", code: "MetaLeft", metaKey: true });
+      press(ask(), { key: "o", code: "KeyO", metaKey: true, altKey: true }); await wait(100);
+      out.keys = { sent: window.__s.sent.at(-1).patch, shown: ask().textContent };
+
+      await tab("Memory");
+      button(row("vision-remember").parentElement, "Delete all").click(); await wait(100);
+      out.beforeConfirm = window.__s.memory.length;
+      button(one(".settings-confirm-popup"), "Delete all").click(); await wait(100);
+      out.afterConfirm = window.__s.memory.length;
+
+      const search = one('input[aria-label="Search settings"]');
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(search, "private mode");
+      search.dispatchEvent(new Event("input", { bubbles: true })); await wait(100);
+      button(one(".settings-search-results"), "What Oni sees").click(); await wait(200);
+      out.search = { tab: one(".vision-settings [role=tab][data-state=active]").textContent, pulsed: row("vision-private")?.classList.contains("settings-search-target-pulse") };
+      return out;
+    })()\`));` });
+
+  assert.deepEqual(result.missing, [], "every row the search names is on the tab it is sent to");
+  assert.deepEqual(result.saved, { trail: false });
+  assert.deepEqual(result.refused, { on: "true", why: "That is not a value for glow." });
+  assert.equal(result.follow.off, true);
+  assert.match(result.follow.why, /niri does not say/);
+  assert.equal(result.drive.off, true);
+  assert.match(result.drive.why, /Let Oni use the mouse and keyboard/);
+  assert.equal(result.drive.mode, "background", "the mode the engine saved is the one shown");
+  assert.deepEqual(result.escape, { closed: false, open: true }, "Escape while recording leaves Settings open");
+  assert.deepEqual(result.keys.sent, { keys: { ask: "Super+Alt+O", stop: "" } });
+  assert.equal(result.keys.shown, "Super + Alt + O");
+  assert.equal(result.beforeConfirm, 2, "nothing goes before the confirm");
+  assert.equal(result.afterConfirm, 0);
+  assert.deepEqual(result.search, { tab: "Safety and privacy", pulsed: true });
+});

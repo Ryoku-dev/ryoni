@@ -1,0 +1,52 @@
+/* The window is transparent and as tall as the card, so only the card is seen. */
+html:root, html:root body, html:root #root { height: auto; background: transparent; }
+
+.vision-ask { background: var(--surface); color: var(--ink); border: 1px solid var(--edge); border-radius: 14px; overflow: hidden; }
+.vision-ask p { margin: 0; overflow-wrap: anywhere; }
+
+.vision-ask-task { display: flex; align-items: center; gap: 12px; padding: 14px 16px 0; }
+.vision-ask-task > div { min-width: 0; flex: 1; display: grid; gap: 3px; }
+.vision-ask-goal { font-size: 15px; font-weight: 600; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.vision-ask-now { display: flex; gap: 8px; font-size: 13px; color: var(--muted); }
+.vision-ask-now b { flex: none; font-weight: 600; }
+.vision-ask-now b[data-state=working] { color: var(--signal); }
+.vision-ask-now b:is([data-state=paused], [data-state=asking]) { color: var(--warning); }
+.vision-ask-now span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* The one thing that cannot wait, so it is the loudest. */
+.vision-ask-question { display: grid; gap: 10px; margin: 12px 16px 0; padding: 11px 13px; border: 1px solid var(--signal); border-radius: var(--control-radius); background: var(--signal-wash); }
+.vision-ask-question p { font-size: 15px; line-height: 1.45; max-height: 7.3em; overflow: auto; }
+.vision-ask-question [role=group] { display: flex; justify-content: flex-end; gap: 8px; }
+
+.vision-ask .vision-ask-result { padding: 13px 18px; border-block-end: 1px solid var(--line); background: var(--paper); font-size: 14px; line-height: 1.5; max-height: 7.5em; overflow: auto; user-select: text; white-space: pre-wrap; }
+.vision-ask .vision-ask-result[data-state=failed] { color: var(--danger); }
+
+.vision-ask-field { display: flex; align-items: center; gap: 14px; padding: 16px 16px 14px; }
+.vision-ask .bot-portrait { --portrait-size: 72px; }
+.vision-ask .vision-ask-task .bot-portrait { margin-block-start: -2px; }
+.vision-ask-field > input { flex: 1; min-width: 0; height: 44px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 21px; font-weight: 420; caret-color: var(--signal); }
+.vision-ask-field > input::placeholder { color: var(--subtle); }
+/* The window is the field's own ring; a second one inside it says nothing. */
+.vision-ask-field > input:focus-visible { outline: none; }
+.vision-ask-field:has(> input[data-live]) { padding-block: 12px; }
+.vision-ask-field > input[data-live] { height: 38px; padding-inline: 11px; font-size: 14px; background: var(--paper); border: 1px solid var(--edge); border-radius: var(--control-radius); }
+.vision-ask-field > input[data-live]:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
+.vision-ask .voice-error { position: static; }
+.vision-ask .voice-control { flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
+
+.vision-ask-modes { display: grid; margin: 0; padding: 6px 8px; border: 0; border-block-start: 1px solid var(--line); }
+.vision-ask-modes legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.vision-ask-modes label { display: grid; grid-template-columns: 7.5em 1fr; align-items: baseline; gap: 10px; padding: 7px 10px; border-radius: var(--control-radius); cursor: pointer; }
+.vision-ask-modes label:hover { background: var(--hover); }
+.vision-ask-modes label:has(:checked) { background: var(--selection); }
+.vision-ask-modes label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: -2px; }
+.vision-ask-modes label[data-off] { cursor: default; opacity: .6; }
+.vision-ask-modes input { position: absolute; opacity: 0; pointer-events: none; }
+.vision-ask-modes b { font-size: 13px; font-weight: 600; }
+.vision-ask-modes span { font-size: 12.5px; line-height: 1.4; color: var(--muted); }
+
+.vision-ask .vision-ask-error { padding: 0 16px 10px; font-size: 12.5px; color: var(--danger); }
+
+.vision-ask footer { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 10px; border-block-start: 1px solid var(--line); }
+.vision-ask footer [aria-expanded=true] svg { rotate: 180deg; }
+.vision-ask-hint { flex: 1; min-width: 0; padding-inline-start: 4px; font-size: 12.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

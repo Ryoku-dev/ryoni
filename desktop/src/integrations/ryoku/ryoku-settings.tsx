@@ -22,11 +22,12 @@ export function RyokuColoursRow({ ryoku, change }: { ryoku?: RyokuPreferences; c
 }
 
 /** Settings › Ryoku. Only drawn on a Ryoku desktop. */
-export function RyokuSettings({ call, ryoku, change, openModels }: {
+export function RyokuSettings({ call, ryoku, change, openModels, openVision }: {
   call: EngineCall;
   ryoku?: RyokuPreferences;
   change: (patch: Partial<RyokuPreferences>) => void;
   openModels: () => void;
+  openVision: () => void;
 }) {
   const host = useRyokuHost();
   const [launchError, setLaunchError] = useState<"ryoku" | "ryoport">();
@@ -52,7 +53,7 @@ export function RyokuSettings({ call, ryoku, change, openModels }: {
       {launchError === "ryoku" && launchFailed}
     </SettingsGroup>
     <RyokuAgentSettings call={call} enabled={ryoku?.agentDesktop === true} change={agentDesktop => change({ agentDesktop })}
-      models={openModels} check={() => openSettings("system-check")} onLive={setLive} />
+      openVision={openVision} check={() => openSettings("system-check")} onLive={setLive} />
     {/* Nothing can be done here without Ryoport on the machine, so the whole card waits for it. */}
     {host.status?.ryoport && <SettingsGroup>
       <div className="field settings-row" data-setting="ryoport"><label htmlFor="ryoport-integration">Ryoport integration<small>{`Ryoport ${host.status?.ryoport} · ${ryoportConsent} The Ryoport panel manages them. ${ryokuChangeConsent}`}</small></label>

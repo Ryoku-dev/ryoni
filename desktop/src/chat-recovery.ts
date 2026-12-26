@@ -3,7 +3,7 @@ import { chatMessageLimit } from "./model";
 import { environmentStorageKey } from "./ssh-environment-api";
 import type { Activity } from "./components/sidebar";
 
-const activities: readonly Activity[] = ["chat", "code", "chats", "inbox", "bots", "dashboard", "goals", "tasks", "routines"];
+const activities: readonly Activity[] = ["chat", "code", "chats", "inbox", "bots", "dashboard", "goals", "tasks", "routines", "vision"];
 const viewKey = "view";
 const cache = new Map<string, string | null>();
 

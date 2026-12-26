@@ -15,8 +15,9 @@ const sections = { visual: { name: "Browser and desktop", icon: BrowserIcon }, s
   models: { name: "Supporting models", icon: CpuIcon } };
 export type BrowserView = keyof typeof sections;
 
-export function BrowserSettings({ call, value, change, ryoku, view: section, onView: setSection }: {
+export function BrowserSettings({ call, value, change, ryoku, vision, view: section, onView: setSection }: {
   ryoku?: () => void;
+  vision: () => void;
   call: EngineCall; value: VisualBrowserPreferences; change: (patch: Partial<VisualBrowserPreferences>) => void;
   /** AppSettings owns the sub-view, so a row search can bring the row back on screen. */
   view: BrowserView; onView: (view: BrowserView) => void;
@@ -115,9 +116,13 @@ export function BrowserSettings({ call, value, change, ryoku, view: section, onV
         </ChoiceSelect></label>
     </SettingsGroup>
     <h3 className="browser-settings-heading">Computer use</h3>
-    <p className="browser-settings-note">In a chat’s side panel, open Desktop to show a window or display. Add a screenshot to share just one frame. A desktop task stops before anything is sent, paid for, posted or deleted: you press that button yourself.</p>
-    {ryoku && <SettingsGroup><div className="field settings-row"><span>Agent desktop control<small>Turn it on, choose a model for desktop and voice tasks and manage which commands agents can run on the Desktop page.</small></span>
-      <Button variant="outline" size="sm" onClick={ryoku}>Open Desktop page</Button></div></SettingsGroup>}
+    <p className="browser-settings-note">In a chat’s side panel, open Desktop to show a window or display. Add a screenshot to share just one frame.</p>
+    <SettingsGroup>
+      <div className="field settings-row"><span>Oni Vision<small>Turn computer use on, choose its model and set what Oni may see and press.</small></span>
+        <Button variant="outline" size="sm" onClick={vision}>Open Oni Vision</Button></div>
+      {ryoku && <div className="field settings-row"><span>Agent desktop control<small>Manage which commands agents in a chat can run on the Desktop page.</small></span>
+        <Button variant="outline" size="sm" onClick={ryoku}>Open Desktop page</Button></div>}
+    </SettingsGroup>
     <h3 className="browser-settings-heading">OMP tools</h3>
     <SettingsGroup title="Native tools">
       {!native && (error ? <p className="field settings-row" role="status">OMP tools are unavailable. The chat browser and local preview still work.</p> : <SettingsSkeleton />)}

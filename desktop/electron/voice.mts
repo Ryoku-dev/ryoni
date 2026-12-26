@@ -143,13 +143,15 @@ async function installModel(modelId: string, signal: AbortSignal, progress: (val
   }
 }
 
-export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBackend) {
+export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBackend, askUrl?: string) {
   const jobs = new Map<string, AbortController>();
-  function trusted(event: IpcMainInvokeEvent) {
-    if (event.senderFrame?.url !== rendererUrl || event.senderFrame.parent) throw new Error("This voice request was denied.");
+  // Oni's ask box may dictate and read aloud. Keys, models and sign-in stay with the main window.
+  function trusted(event: IpcMainInvokeEvent, askBox = false) {
+    const url = event.senderFrame?.url;
+    if (url !== rendererUrl && !(askBox && askUrl && url === askUrl) || event.senderFrame?.parent) throw new Error("This voice request was denied.");
   }
-  async function runJob<T>(event: IpcMainInvokeEvent, id: string, work: (signal: AbortSignal) => Promise<T>) {
-    trusted(event);
+  async function runJob<T>(event: IpcMainInvokeEvent, id: string, work: (signal: AbortSignal) => Promise<T>, askBox = false) {
+    trusted(event, askBox);
     if (typeof id !== "string" || !/^[a-f\d-]{36}$/i.test(id)) throw new Error("Invalid voice request.");
     const key = `${event.sender.id}:${id}`;
     if (jobs.has(key)) throw new Error("A voice request with this identifier is already running.");
@@ -166,10 +168,10 @@ export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBacken
       jobs.delete(key);
     }
   }
-  ipcMain.handle("ryoni:voice-status", async event => { trusted(event); return voiceStatus(); });
-  ipcMain.handle("ryoni:speech-available", event => { trusted(event); return canReadAloud(); });
+  ipcMain.handle("ryoni:voice-status", async event => { trusted(event, true); return voiceStatus(); });
+  ipcMain.handle("ryoni:speech-available", event => { trusted(event, true); return canReadAloud(); });
   ipcMain.handle("ryoni:speech-wave", (event, id: string, text: string, language: string, speed: number) =>
-    runJob(event, id, signal => speechWave(text, language, speed, signal)));
+    runJob(event, id, signal => speechWave(text, language, speed, signal), true));
   ipcMain.handle("ryoni:voice-transcribe", (event, id: string, bytes: unknown, options: VoiceOptions = { device: "auto" }) => runJob(event, id, signal => {
     if (!(bytes instanceof ArrayBuffer) || bytes.byteLength < 4 || bytes.byteLength > audioLimit || !options || typeof options !== "object") throw new Error("This recording is empty or too large.");
     if (options.destination === "environment") {
@@ -178,9 +180,9 @@ export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBacken
     }
     if (options.destination !== undefined && options.destination !== "local" && !isCloudVoiceProvider(options.destination)) throw new Error("Choose a valid destination in Voice settings.");
     return transcribe(bytes, options, signal);
-  }));
+  }, true));
   ipcMain.handle("ryoni:voice-remote-status", (event, modelPath?: string) => {
-    trusted(event);
+    trusted(event, true);
     if (modelPath !== undefined && (typeof modelPath !== "string" || modelPath.length > 4096)) throw new Error("Enter a valid speech model path.");
     return remote?.status(modelPath) ?? { ready: false, detail: "Connect an SSH environment to transcribe on that host." };
   });
@@ -189,7 +191,7 @@ export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBacken
     return remote.install(signal);
   }));
   ipcMain.handle("ryoni:voice-cloud-credential", (event, provider: unknown) => {
-    trusted(event);
+    trusted(event, true);
     if (!isCloudVoiceProvider(provider)) throw new Error("Choose a valid cloud speech provider.");
     return cloudVoiceCredential(provider);
   });
@@ -211,5 +213,5 @@ export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBacken
     const selected = model === "whisper:import" ? await importWhisper(event.sender, signal) : await downloadWhisper(progress, signal);
     return selected ? { ...await voiceStatus(), selected } : undefined;
   }));
-  ipcMain.handle("ryoni:voice-cancel", (event, id: string) => { trusted(event); jobs.get(`${event.sender.id}:${id}`)?.abort(); });
+  ipcMain.handle("ryoni:voice-cancel", (event, id: string) => { trusted(event, true); jobs.get(`${event.sender.id}:${id}`)?.abort(); });
 }

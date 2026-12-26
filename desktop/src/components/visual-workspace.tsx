@@ -304,7 +304,6 @@ function BrowserView({ scope, agent, reads, busy, userOpened, close, attach, min
 }
 
 function DesktopView({ recent, stopAgent, attach, addResult }: { addResult?: (text: string) => void; recent?: OmpActivity; stopAgent?: () => void; attach?: AttachCapture }) {
-  const { status } = useRyokuHost();
   const [local] = useState(() => !window.ryoni?.currentEnvironment());
   const [stream, setStream] = useState<MediaStream>();
   const [error, setError] = useState("");
@@ -363,7 +362,7 @@ function DesktopView({ recent, stopAgent, attach, addResult }: { addResult?: (te
   }
 
   return <>
-    {local && status?.shell && <ComputerTask addResult={addResult} />}
+    {local && <ComputerTask addResult={addResult} />}
     <div className="visual-stage visual-desktop-stage">
       {stream ? <video ref={video} autoPlay playsInline muted aria-label="Live desktop view" />
         : <div className="visual-idle"><MonitorIcon size={27} weight="duotone" /><strong>Preview your desktop</strong>

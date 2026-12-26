@@ -45,7 +45,7 @@ const flag = (value: unknown) => typeof value === "boolean";
 const one = (...values: unknown[]) => (value: unknown) => values.includes(value);
 const fields: Record<Field, (value: unknown) => boolean> = {
   enabled: flag, mode: one("drive", "background", "guide", "dry"), drive: flag, pace: one("careful", "normal", "fast"),
-  model: v => typeof v === "string" && v.length <= 200 && (!v || /^[a-z0-9_-]+\/[\w.:@/-]+$/i.test(v)),
+  model: v => typeof v === "string" && v.length <= 200 && (!v || /^[a-z0-9_.-]+\/[\w.:@/-]+$/i.test(v)),
   mascot: one("", ...characterIds), pointer: one("tail", "jelly", "glass", "classic"), size: one("small", "normal", "large"),
   pointerSpeed: one("slow", "normal", "fast"), trail: flag, glow: flag, labels: flag, idle: flag, follow: flag,
   draw: flag, seeDrawings: flag, seeOni: flag,
@@ -53,12 +53,12 @@ const fields: Record<Field, (value: unknown) => boolean> = {
   tolerance: one("sensitive", "standard", "assistive"),
   privateApp: v => typeof v === "string" && v.length <= 256 && !/\p{Cc}/u.test(v),
   hideManagers: flag, remember: flag, history: flag, speak: flag,
-  agreed: v => Array.isArray(v) && v.length <= 200 && v.every(p => typeof p === "string" && /^[a-z0-9_-]{1,80}$/i.test(p)),
+  agreed: v => Array.isArray(v) && v.length <= 200 && v.every(p => typeof p === "string" && /^[a-z0-9_.-]{1,80}$/i.test(p)),
 };
 
 const modifiers = ["Super", "Ctrl", "Alt", "Shift"];
 const named = ["Space", "Enter", "Return", "Escape", "Tab", "Backspace", "Delete", "Insert", "Home", "End", "PageUp", "PageDown",
-  "Up", "Down", "Left", "Right", "Print", "Pause", "Menu", "Plus", "Minus", "Equal", "Comma", "Period", "Slash", "Backslash"];
+  "Up", "Down", "Left", "Right", "Print", "Plus", "Minus", "Equal", "Comma", "Period", "Slash", "Backslash"];
 const title = (word: string, known: string[]) => known.find(k => k.toLowerCase() === word.toLowerCase());
 
 /** An accelerator in one spelling, so that the same keys compare equal. Throws what is wrong with it. */

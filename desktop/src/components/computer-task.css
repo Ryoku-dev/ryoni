@@ -1,54 +1,65 @@
-.desktop-task { display: grid; gap: 8px; padding: 11px 13px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.5; max-height: 56%; overflow: auto; overflow-wrap: anywhere; }
-.desktop-task :is(header, footer, li, header > div), .desktop-steer { display: flex; align-items: center; gap: 6px; }
-.desktop-task header { flex-wrap: wrap; position: sticky; top: -11px; padding-block: 5px; margin-block: -5px; background: var(--surface); z-index: 1; }
-.desktop-task header > :is(div, button) { margin-inline-start: auto; }
-.desktop-task strong { color: var(--ink); font-size: 13px; }
-.desktop-task :is(small, p, li[data-done]) { color: var(--muted); font-size: inherit; margin: 0; }
-.desktop-task [data-state=working] { color: var(--signal); }
-.desktop-task [data-state=paused] { color: var(--warning); }
-.desktop-task [role=alert], .desktop-task [data-state=failed] { color: var(--danger); }
-.desktop-task p.desktop-goal { color: var(--ink); white-space: pre-wrap; font-size: 13px; }
-.desktop-task :is(input, textarea) { min-width: 0; flex: 1; padding: 7px 9px; color: var(--ink); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--control-radius); resize: vertical; font: inherit; }
-.desktop-task :is(input, textarea):focus-visible { outline: 2px solid var(--focus); }
-.desktop-fallback { display: flex; align-items: start; gap: 8px; cursor: pointer; }
-.desktop-task .desktop-fallback input { flex: none; margin: 2px 0; accent-color: var(--signal); }
-.desktop-task ol { display: grid; gap: 4px; padding: 0; }
-.desktop-task li svg { flex: none; }
-.desktop-task li[data-done] svg { color: var(--success); }
-.desktop-trail { display: grid; gap: 4px; }
+/* The side panel */
+.desktop-task { display: grid; gap: 10px; padding: 11px 13px; background: var(--surface); border-bottom: 1px solid var(--line); font-size: 12px; line-height: 1.5; max-height: 56%; overflow: auto; overflow-wrap: anywhere; }
+.desktop-task > header { display: flex; align-items: center; gap: 6px; }
+.desktop-task > header > button { margin-inline-start: auto; }
+.desktop-task > header strong { font-size: 13px; }
+
+/* The running task, shared by the side panel and the Oni Vision page */
+.desktop-live { display: grid; gap: 14px; min-width: 0; overflow-wrap: anywhere; }
+.desktop-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; }
+.desktop-head > .bot-portrait { --portrait-size: 72px; }
+.desktop-head-copy { flex: 1 1 200px; min-width: 0; display: grid; gap: 3px; }
+.desktop-goal { color: var(--ink); white-space: pre-wrap; font-weight: 600; }
+.desktop-meta { display: flex; flex-wrap: wrap; column-gap: 12px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.desktop-meta [data-state] { font-weight: 600; color: var(--ink); }
+.desktop-meta [data-state=working] { color: var(--signal); }
+.desktop-meta [data-state=needs] { color: var(--warning); }
+.desktop-controls { display: flex; gap: 6px; margin-inline-start: auto; }
+.desktop-ask { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--signal); border-radius: var(--control-radius); background: var(--signal-wash); }
+.desktop-ask strong { font-size: 18px; font-weight: 600; line-height: 1.35; white-space: pre-wrap; }
+.desktop-ask p { color: var(--muted); }
+.desktop-ask [role=group] { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.desktop-ask [role=group] button { min-width: 96px; }
+.desktop-countdown { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 450; }
+.desktop-plan { display: grid; gap: 5px; }
+.desktop-plan li { display: flex; align-items: baseline; gap: 8px; }
+.desktop-plan svg { flex: none; align-self: center; color: var(--muted); }
+.desktop-plan li[data-done] { color: var(--muted); }
+.desktop-plan li[data-done] svg { color: var(--success); }
+.desktop-detail { color: var(--muted); }
+.desktop-steer { display: flex; align-items: center; gap: 6px; }
+.desktop-steer input { min-width: 0; flex: 1; height: 32px; padding: 0 10px; color: var(--ink); background: var(--paper); border: 1px solid var(--edge); border-radius: var(--control-radius); font: inherit; }
+.desktop-problem { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--danger); font-size: 13px; }
+
+.desktop-trail { display: grid; gap: 4px; min-width: 0; }
 .desktop-trail > button { justify-self: start; padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .desktop-trail > button:hover { color: var(--ink); }
-.desktop-task .desktop-trail ol { gap: 0; max-height: 220px; overflow: auto; }
-.desktop-task .desktop-trail li { position: relative; display: block; padding: 3px 0 3px 18px; color: var(--muted); }
-.desktop-trail li::before { content: ""; position: absolute; left: 3px; top: 9px; width: 7px; height: 7px; border-radius: 50%; background: var(--edge); }
-.desktop-trail li:not(:last-child)::after { content: ""; position: absolute; left: 6px; top: 18px; bottom: -7px; width: 1px; background: var(--line); }
-.desktop-task .desktop-trail li:last-child { color: var(--ink); animation: desktop-step 180ms ease-out; }
-.desktop-trail li[data-now]::before { background: var(--signal); box-shadow: 0 0 0 4px var(--signal-wash); }
-@keyframes desktop-step { from { opacity: 0; transform: translateY(4px); } }
-.desktop-ask { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--signal); border-radius: var(--control-radius); background: var(--signal-wash); }
-.desktop-ask [role=group] { display: flex; gap: 6px; justify-content: flex-end; }
-.desktop-ask [role=group] button { min-width: 56px; }
-.desktop-mode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-.desktop-mode label { display: flex; align-items: center; gap: 9px; padding: 8px 10px; border: 1px solid var(--edge); border-radius: var(--control-radius); cursor: pointer; }
-.desktop-mode label:hover { background: var(--paper); }
-.desktop-mode label:has(:checked) { border-color: var(--signal); background: var(--signal-wash); }
-.desktop-mode label:has(:focus-visible) { outline: 2px solid var(--focus); outline-offset: 1px; }
-.desktop-task .desktop-mode input { position: absolute; opacity: 0; pointer-events: none; }
-.desktop-mode svg { flex: none; width: 18px; height: 18px; color: var(--muted); }
-.desktop-mode :checked + svg { color: var(--signal); }
-.desktop-mode span { display: grid; line-height: 1.35; }
-.desktop-mode b { color: var(--ink); font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .desktop-task .desktop-trail li:last-child { animation: none; } }
-.desktop-task summary { cursor: pointer; }
-.desktop-task footer { flex-wrap: wrap; justify-content: flex-end; }
-.desktop-task footer > :first-child { margin-inline-end: auto; }
-.activity-rail .rail-action.desktop-task-action { color: var(--warning); background: var(--surface); }
-.activity-rail .rail-action.desktop-task-action[data-active] { color: var(--signal); background: var(--signal-wash); }
+.desktop-trail[data-all] ol { max-height: 320px; overflow: auto; }
+.desktop-trail li { position: relative; padding: 3px 0 3px 18px; color: var(--muted); }
+.desktop-trail li::before { content: ""; position: absolute; left: 3px; top: .72em; width: 7px; height: 7px; border-radius: 50%; background: var(--edge); }
+.desktop-trail li:not(:last-child)::after { content: ""; position: absolute; left: 6px; top: calc(.72em + 9px); bottom: calc(-.72em + 2px); width: 1px; background: var(--line); }
+.desktop-trail li[data-now] { color: var(--ink); }
+.desktop-trail li[data-now]::before { background: var(--signal); box-shadow: 0 0 0 3px var(--signal-wash); }
+
+.desktop-result summary { cursor: pointer; }
 .desktop-result p { padding-block: 8px; white-space: pre-wrap; }
-.desktop-copy { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; color: var(--muted); border-radius: var(--control-radius); padding: 4px; }
-.desktop-copy:hover { color: var(--ink); background: var(--surface); }
-.activity-rail .rail-action.desktop-task-action[data-state=done] { color: var(--success); }
-.activity-rail .rail-action.desktop-task-action[data-state=failed] { color: var(--danger); }
-.desktop-task-action span { white-space: normal; }
-.overlay-body > .desktop-task { max-height: none; background: transparent; border: 0; padding: 0; }
-.overlay-body > .desktop-task header { position: static; margin: 0; background: none; }
+.desktop-result footer { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; }
+.desktop-result footer > :first-child { margin-inline-end: auto; }
+.desktop-copy { display: inline-flex; gap: 5px; align-items: center; font-size: 12px; color: var(--muted); border-radius: var(--control-radius); padding: 4px 6px; cursor: pointer; }
+.desktop-copy:hover { color: var(--ink); background: var(--hover); }
+
+/* The rail shows a task without being opened */
+.rail-oni { position: absolute; inset: 6px 9px auto auto; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); box-shadow: 0 0 0 2px var(--rail); pointer-events: none; }
+.rail-oni:is([data-state=needs], [data-state=lost]) { background: var(--warning); }
+.rail-oni[data-state=needs] { inset: 4px 7px auto auto; width: 10px; height: 10px; }
+.rail-oni[data-state=paused] { background: var(--subtle); }
+.activity-rail .rail-action:has(+ .rail-oni[data-state=needs]) { color: var(--warning); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-ryoku-reduced-motion]) {
+    .rail-oni[data-state=working] { animation: rail-oni 1.4s ease-in-out infinite; }
+    .desktop-trail li:last-child { animation: desktop-step 180ms ease-out; }
+  }
+}
+@keyframes rail-oni { 50% { translate: 0 4px; scale: .75; } }
+@keyframes desktop-step { from { opacity: 0; translate: 0 4px; } }

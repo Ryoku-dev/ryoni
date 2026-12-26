@@ -1,0 +1,101 @@
+/* Settings, Oni Vision. Rows and cards are the Settings ones; this is what they do not have. */
+.vision-settings { gap: 14px; }
+.vision-settings > [data-slot=tabs-list] { margin-block-end: 2px; }
+.vision-load { display: grid; justify-items: start; gap: 10px; }
+.vision-error { grid-column: 1 / -1; margin: 0; font-size: 12px; font-weight: 400; color: var(--danger); }
+.vision-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; }
+.settings-page .settings-row.field:has(> .vision-controls) > :first-child > small { -webkit-line-clamp: 3; }
+.vision-controls kbd { font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; }
+.vision-controls [data-recording] { border-color: var(--focus); color: var(--focus); }
+.settings-page .settings-page-content .vision-settings .settings-subtitle { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; }
+.vision-note { display: grid; gap: 4px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.vision-note [data-tone=attention] { color: var(--warning); }
+.vision-empty { margin: 0; font-size: 12px; color: var(--muted); }
+
+/* General */
+.vision-status { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-auto-flow: column; align-items: center; gap: 14px; padding: 14px 15px; }
+.vision-status .bot-portrait { --portrait-size: 46px; }
+.vision-status:not([data-on]) .bot-portrait { filter: saturate(.25); opacity: .7; }
+.vision-status > label { display: grid; gap: 2px; min-width: 0; }
+.vision-status strong { font-size: 15px; font-weight: 620; }
+.vision-status small { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.vision-status small[data-tone=attention] { color: var(--warning); }
+.vision-status > .vision-error { grid-row: 2; }
+.vision-check-block { padding: 11px 15px; font-size: 13px; }
+.vision-check-block header { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 8px; }
+.vision-check-block header > span { flex: 1 1 14rem; display: grid; gap: 3px; min-width: 0; }
+.vision-check-block strong { font-weight: 600; }
+.vision-check-block header small { font-size: 12px; color: var(--muted); }
+.vision-check-block ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 7px 16px; margin-block-start: 11px; }
+.vision-check-block li { display: flex; gap: 8px; align-items: flex-start; line-height: 1.4; }
+.vision-check-block li > svg { flex: none; margin-block-start: 2px; color: var(--success); }
+.vision-check-block li[data-ok=false] > svg { color: var(--warning); }
+.vision-check-block li small { display: block; font-size: 12px; color: var(--muted); }
+.vision-copy { display: inline-flex; align-items: center; gap: 6px; padding: 5px 9px; font-size: 12px; font-weight: 500; color: var(--muted); border-radius: var(--control-radius); }
+.vision-copy:hover { color: var(--ink); background: var(--hover); }
+
+.vision-choice { display: flex; gap: 11px; align-items: flex-start; padding: 11px 15px; cursor: pointer; }
+.vision-choice:hover { background: var(--nav-hover); }
+.vision-choice:has(input:checked) { background: var(--hover); }
+.vision-choice:has(input:disabled) { cursor: default; background: none; }
+.vision-choice:has(input:disabled) strong { color: var(--muted); }
+.vision-choice:first-child { border-radius: 11px 11px 0 0; }
+.vision-choice:last-child { border-radius: 0 0 11px 11px; }
+.vision-choice input { flex: none; width: 15px; height: 15px; margin-block-start: 2px; accent-color: var(--action); }
+.vision-choice > span { display: grid; gap: 2px; min-width: 0; }
+.vision-choice strong { font-size: 13px; font-weight: 600; }
+.vision-choice small { font-size: 12px; line-height: 1.45; color: var(--muted); }
+.vision-choice-more { padding-inline-start: 41px; }
+
+.vision-commands { display: grid; gap: 8px; padding: 11px 15px; font-size: 12px; }
+.vision-commands p { margin: 0 0 2px; color: var(--muted); line-height: 1.5; max-width: 74ch; }
+.vision-commands > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.vision-commands > div > span { width: 9rem; font-weight: 600; }
+.vision-commands code { font: 12px var(--font-mono); padding: 4px 8px; background: var(--raised); border-radius: 6px; overflow-wrap: anywhere; user-select: all; }
+
+/* Look: the preview stays in view while the choices scroll, where the window is tall enough for both */
+.vision-stage { display: grid; gap: 9px; background: var(--paper); }
+.vision-stage > div:last-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.vision-stage > div:last-child p { flex: 1 1 14rem; margin: 0; font-size: 12px; color: var(--muted); }
+@media (min-height: 880px) {
+  .vision-stage { position: sticky; inset-block-start: 0; z-index: 2; margin-block: -8px -6px; padding-block: 8px 10px; border-block-end: 1px solid var(--line); }
+}
+.vision-onis { display: grid; grid-template-columns: repeat(auto-fill, minmax(58px, 1fr)); gap: 8px; padding: 14px; justify-items: center; }
+.vision-pick { position: relative; display: grid; place-items: center; cursor: pointer; border: 1px solid var(--line); background: var(--surface); }
+.vision-pick:hover { background: var(--hover); border-color: var(--edge); }
+.vision-pick:has(input:checked) { border-color: var(--focus); background: var(--selection); box-shadow: inset 0 0 0 1px var(--focus); }
+.vision-pick:has(input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
+.vision-pick > input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.vision-onis .vision-pick { width: 58px; height: 58px; border-radius: 50%; }
+.vision-onis .bot-portrait { --portrait-size: 40px; }
+.vision-pick canvas { width: 44px; height: 44px; }
+.vision-alone { border-block-start: 1px solid var(--line); }
+.vision-pointers { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; padding: 14px; }
+.vision-pointers .vision-pick { gap: 4px; padding: 12px 4px 9px; border-radius: var(--control-radius); font-size: 12px; font-weight: 500; }
+[data-setting=vision-pointer] > .vision-error { padding: 0 15px 10px; }
+
+/* Safety */
+.vision-apps { display: grid; gap: 8px; }
+.vision-apps input { min-height: 34px; padding-inline: 10px; border: 1px solid var(--edge); border-radius: var(--control-radius); background: var(--paper); font-size: 13px; }
+.vision-apps p { margin: 0; font-size: 12px; color: var(--muted); }
+.vision-apps ul { max-height: min(320px, 46vh); overflow: auto; }
+.vision-apps li button { width: 100%; padding: 8px 10px; text-align: start; font-size: 13px; border-radius: var(--control-radius); }
+.vision-apps li button:hover { background: var(--hover); }
+.vision-apps li button[aria-pressed=true] { background: var(--selection); font-weight: 600; }
+
+/* Memory */
+.vision-list li { display: flex; align-items: center; gap: 12px; padding: 8px 9px 8px 15px; font-size: 13px; }
+.vision-list li + li { border-block-start: 1px solid var(--line); }
+.vision-list li > span { flex: 1; min-width: 0; display: grid; gap: 1px; overflow-wrap: anywhere; }
+.vision-list li small { font-size: 12px; color: var(--muted); }
+.vision-list .vision-list-title { padding-block: 9px 6px; font-weight: 610; }
+.settings-page .vision-list .vision-list-title + li { border-block-start: 0; }
+.vision-foot { display: flex; justify-content: flex-end; padding: 8px 12px; }
+.vision-note-form { display: grid; grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 11px 15px; }
+.vision-note-form > .choice-select { width: 100%; }
+.vision-note-form input { min-width: 0; min-height: 32px; padding-inline: 10px; border: 1px solid var(--edge); border-radius: var(--control-radius); background: var(--paper); font-size: 13px; }
+@container (max-width: 510px) {
+  .vision-note-form { grid-template-columns: minmax(0, 1fr); justify-items: start; }
+  .vision-note-form input { width: 100%; }
+  .vision-pointers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

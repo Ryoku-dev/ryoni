@@ -7,6 +7,7 @@ export function engineWait(op: string, action?: unknown) {
   if (op === "forge-worktree") return 130_000;
   // A commit hook or a push may run two minutes, and a model may take 90 seconds to write the message.
   if (op === "workspace-commit" || op === "workspace-commit-message" || op === "workspace-push") return 140_000;
-  if (op === "omp-skill-registry-action") return 60_000;
-  return op === "omp-skill-search" || op === "omp-send" || op === "omp-cancel" || op === "omp-chat-queue" || op === "prowl-overview" || op.startsWith("forge-") || op.startsWith("local") ? 34_000 : 22_000;
+  // The first check may stand behind the desktop's own question about sharing the screen.
+  if (op === "omp-skill-registry-action" || op === "vision-check") return 60_000;
+  return op === "omp-skill-search" || op === "omp-send" || op === "omp-cancel" || op === "omp-chat-queue" || op === "prowl-overview" || op.startsWith("vision-") || op.startsWith("forge-") || op.startsWith("local") ? 34_000 : 22_000;
 }

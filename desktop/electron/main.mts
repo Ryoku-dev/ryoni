@@ -4,7 +4,7 @@ import { registerUpdates } from "./runtime-updates.mjs";
 import { registerDesktopUpdates } from "./desktop-updates.mjs";
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { execFile, spawn } from "node:child_process";
 import { request as httpRequest } from "node:http";
 import { homedir } from "node:os";
@@ -12,7 +12,7 @@ import { basename, isAbsolute, join } from "node:path";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Notification, shell, type WebContents } from "electron";
+import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Notification, session, shell, type Session, type WebContents } from "electron";
 import { parseLaunchLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
 import { ryokuHere } from "./ryoku.mjs";
 import { oniHelper, oniQuestionBody, updateOniOnStart, type OniReply } from "./oni-helper.mjs";
@@ -27,6 +27,7 @@ import { SshEnvironments } from "./ssh-environments.mjs";
 import { clipboardVideo, sampleVideo, type VideoSource } from "./video-frames.mjs";
 import { registerVoiceIpc } from "./voice.mjs";
 import { keepShownFrames, registerShownMedia } from "./shown-media.mjs";
+import { askUrl, registerVision, visionOn } from "./vision.mjs";
 
 const directory = import.meta.dirname;
 const index = fileURLToPath(new URL("../dist/index.html", import.meta.url));
@@ -42,6 +43,7 @@ function pauseForRestart(pause: boolean) {
     resumeEngine = undefined;
     restarting = undefined;
   }
+  vision.sync();
 }
 let selected = getTarget(process.argv);
 const checkoutLauncher = fileURLToPath(new URL("../../bin/ryoku-ryoni-engine", import.meta.url));
@@ -126,19 +128,10 @@ function unwatchEngine(channel: string, key: unknown) {
 app.setName("Ryoni");
 app.setDesktopName("ryoku-ryoni.desktop");
 app.commandLine.appendSwitch("class", "ryoku-ryoni");
-// Electron does not notice AT-SPI on Linux, so an agent using Ryoku's
-// computer use would find this window empty. Build the tree, which costs
-// some speed, only while the owner allows computer use.
-function ryokuComputerUse(): boolean {
-  // The setting outlives a removed Ryoku.
-  if (!ryokuHere()) return false;
-  try {
-    const conf = readFileSync(join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ryoku", "agent.conf"), "utf8");
-    return /^\s*computer_use\s*=\s*true\s*$/m.test(conf);
-  } catch {
-    return false;
-  }
-}
+// Electron does not notice AT-SPI on Linux, so Oni would find this window
+// empty. Build the tree, which costs some speed, only while Oni Vision is on.
+// Wayland gives an app global shortcuts only through the portal.
+app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
 
 app.setPath("userData", join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "ryoku", "ryoni-desktop"));
 const ssh = new SshEnvironments(app.getPath("userData"), launcher);
@@ -178,27 +171,38 @@ function presentTarget(target?: RyoniLaunchTarget) {
     selected = target;
     window?.webContents.send("ryoni:target", target);
   }
+  // Ryoni may have been started only for the ask box.
+  if (!window && app.isReady()) openWindow();
   if (window?.isMinimized()) window.restore();
   window?.focus();
+}
+
+/** The two commands people bind in their compositor. */
+function visionCommand(args: string[]) {
+  if (args.includes("--oni-vision-stop")) vision.stop();
+  else if (args.includes("--oni-vision")) vision.toggle();
+  else return false;
+  return true;
 }
 
 // Keep the workspace capability out of renderer replies and agent tool arguments.
 const vaultOwners = new Map<string, string>();
 let unlockedWorkspace: { id?: string; socket?: string } | undefined;
 
-type EngineReply = { ryokuResultFile?: boolean; resultFilePath?: string;  computerSettings?: { enabled?: boolean }; ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
+type EngineReply = { ryokuResultFile?: boolean; resultFilePath?: string;  computerSettings?: { enabled?: boolean }; vision?: { settings: { enabled: boolean; speak: boolean; keys: { ask: string; stop: string } } }; ompBrowserUrl?: string; ompAuthFlow?: { browserUrl?: string }; botAppFlow?: { browserUrl?: string };
   botFileImport?: { imported: string[]; skipped: string[] }; botFileError?: string; vault?: { status?: string } };
 
-async function engine(request: { op?: string; [key: string]: unknown }, scope?: { id?: string; socket?: string }) {
+// "here" asks this computer's engine even while the window shows another environment.
+async function engine(request: { op?: string; [key: string]: unknown }, scope?: { id?: string; socket?: string; here?: true }) {
   // A renderer refresh during the handoff must not respawn the old engine.
   if (restarting) await restarting;
   const environment = scope ? scope.id : ssh.active;
   const remote = !!environment;
   if (remote && request?.op === "ryoku-result-file") throw new Error("Open This computer to hand files to desktop apps.");
-  if (request?.op === "computer-task" || request?.op === "computer-control" || request?.op === "computer-status") {
-    if (remote) throw new Error("Open This computer to work on desktop tasks.");
+  if (request?.op?.startsWith("computer-") || request?.op?.startsWith("vision-")) {
+    if (remote && request.op !== "computer-status") throw new Error("Oni Vision works on the computer in front of you. Open This computer.");
     const stopping = request.op === "computer-control" && (request.action === "pause" || request.action === "cancel");
-    if (!stopping && request.op !== "computer-status" && !ryokuComputerUse()) throw new Error("Enable computer use in Ryoku first.");
+    if ((request.op === "computer-task" || request.op === "computer-control") && !stopping && !visionOn()) throw new Error("Turn on Oni Vision first.");
   }
   if (request?.op === "agent-vault" || request?.op?.startsWith("bot-apps-") || request?.op === "conversation-approval") {
     const key = environment ?? "";
@@ -212,9 +216,10 @@ async function engine(request: { op?: string; [key: string]: unknown }, scope?: 
   }
   const timeout = engineWait(request.op, request.action);
   const socket = remote ? scope?.socket ?? await ssh.socket() : undefined;
-  if (environment !== ssh.active || remote && !socket) throw new Error("The workspace changed. Retry in the current environment.");
+  if (!scope?.here && environment !== ssh.active || remote && !socket) throw new Error("The workspace changed. Retry in the current environment.");
   const handled = (reply: EngineReply) => {
-    if (reply.computerSettings) reply.computerSettings.enabled = !remote && ryokuComputerUse();
+    if (reply.computerSettings) reply.computerSettings.enabled = !remote && visionOn();
+    if (request.op === "vision-settings-set" && reply.vision) vision.changed(reply.vision.settings);
     if (request.op === "agent-vault" && reply.vault && environment === ssh.active) {
       unlockedWorkspace = reply.vault.status === "open" ? { id: environment, socket } : undefined;
     }
@@ -241,6 +246,32 @@ async function lockWorkspace() {
   // The engine outlives its window. If the workspace is offline, the engine's idle timeout still applies.
   await Promise.race([engine({ op: "agent-vault", request: { action: "lock" } }, workspace).catch(() => undefined), delay(1500)]);
   vaultOwners.delete(workspace.id ?? "");
+}
+
+const vision = registerVision({
+  rendererUrl, launcher, preload: join(directory, "preload.cjs"),
+  engine: request => engine(request, { here: true }),
+  open: () => presentTarget(parseLaunchLink("ryoni://vision")),
+  restarting: () => !!restarting,
+});
+
+// Both windows share one session, so one pair of handlers answers for them.
+function guard(session: Session) {
+  const page = (contents: WebContents | null, url?: string) => !!contents &&
+    (contents === window?.webContents && url === rendererUrl || contents === vision.contents() && url === askUrl);
+  session.setPermissionCheckHandler((contents, permission, origin, details) =>
+    // A notification check names only the origin. This session loads no other page.
+    permission === "notifications" ? (!contents || contents === window?.webContents) && origin.startsWith("file://") :
+    String(permission) === "display-capture" ? contents === window?.webContents && details.isMainFrame && details.requestingUrl === rendererUrl :
+    permission === "media" && details.mediaType === "audio" && details.isMainFrame && page(contents, details.requestingUrl));
+  session.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const display = permission === "display-capture" ||
+      (permission === "media" && "mediaTypes" in details && details.mediaTypes?.length === 0);
+    const microphone = permission === "media" && "mediaTypes" in details &&
+      details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio";
+    const main = contents === window?.webContents && details.requestingUrl === rendererUrl;
+    callback(details.isMainFrame && (microphone ? page(contents, details.requestingUrl) : main && (display || permission === "notifications")));
+  });
 }
 
 async function openProviderPage(value?: string) {
@@ -274,19 +305,6 @@ function openWindow() {
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", event => event.preventDefault());
   keepShownFrames(window);
-  window.webContents.session.setPermissionCheckHandler((contents, permission, origin, details) =>
-    // A notification check names only the origin. This session loads no other page.
-    permission === "notifications" ? (!contents || contents === window?.webContents) && origin.startsWith("file://") :
-    (String(permission) === "display-capture" || (permission === "media" && details.mediaType === "audio")) &&
-    contents === window?.webContents && details.isMainFrame && details.requestingUrl === rendererUrl);
-  window.webContents.session.setPermissionRequestHandler((contents, permission, callback, details) => {
-    const display = permission === "display-capture" ||
-      (permission === "media" && "mediaTypes" in details && details.mediaTypes?.length === 0);
-    const microphone = permission === "media" && "mediaTypes" in details &&
-      details.mediaTypes?.length === 1 && details.mediaTypes[0] === "audio";
-    callback((display || microphone || permission === "notifications") && contents === window?.webContents &&
-      details.isMainFrame && details.requestingUrl === rendererUrl);
-  });
   window.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
     const parent = window;
     if (!parent || request.frame?.url !== rendererUrl || !request.userGesture || !request.videoRequested || request.audioRequested) {
@@ -314,14 +332,16 @@ function openWindow() {
     for (const watcher of watchers.values()) watcher.cancel();
     watchers.clear();
     window = null;
+    vision.mainClosed();
   });
   void window.loadFile(index);
 }
 
-if (!app.requestSingleInstanceLock()) {
+// Stop has nothing to stop when Ryoni was not running: the lock only reaches the one that is.
+if (!app.requestSingleInstanceLock() || process.argv.includes("--oni-vision-stop")) {
   app.quit();
 } else {
-  app.on("second-instance", (_event, args) => presentTarget(getTarget(args)));
+  app.on("second-instance", (_event, args) => { if (!visionCommand(args)) presentTarget(getTarget(args)); });
   app.on("open-url", (event, value) => {
     const target = parseLaunchLink(value);
     if (target || value === "ryoni://open") { event.preventDefault(); presentTarget(target); }
@@ -395,6 +415,7 @@ if (!app.requestSingleInstanceLock()) {
     return { installed: existsSync("/usr/bin/prowl"), ryokuHost };
   });
   ipcMain.handle("ryoni:engine", async (event, request: { op?: string }) => {
+    if (vision.may(event, request)) return engine(request, { here: true });
     if (event.senderFrame?.url !== rendererUrl || ["omp-chat-export", "bot-file-import", "background-release", "background-check"].includes(request?.op ?? "")) throw new Error("The workspace request was denied.");
     const reply = await engine(request);
     // Without Ryoku's apps the engine names the file it checked. Only this process opens it or sees the path.
@@ -660,22 +681,23 @@ if (!app.requestSingleInstanceLock()) {
     event.returnValue = event.senderFrame?.url === rendererUrl && fresh && !selected;
   });
   void app.whenReady().then(() => {
-    if (ryokuComputerUse()) app.setAccessibilitySupportEnabled(true);
     oniUpdate = updateOniOnStart().catch(() => ({ error: "Oni Helper did not update." }));
     void oniUpdate.then(({ notice }) => {
       if (notice && Notification.isSupported()) new Notification({ title: "Ryoni", body: notice }).show();
     });
     registerUpdates(rendererUrl);
     registerDesktopUpdates(rendererUrl, () => window, lockWorkspace, pauseForRestart);
-    registerVoiceIpc(rendererUrl, new SshVoice(ssh));
+    registerVoiceIpc(rendererUrl, new SshVoice(ssh), askUrl);
     registerShownMedia(rendererUrl, () => ssh.active ? ssh.socket() : localSocket(), () => window);
-    openWindow();
+    guard(session.defaultSession);
+    vision.start();
+    if (!visionCommand(process.argv)) openWindow();
   });
   app.on("before-quit", event => {
     if (!unlockedWorkspace) return;
     event.preventDefault();
     void lockWorkspace().then(() => app.quit());
   });
-  app.on("will-quit", () => { sshPrompts.close(); ssh.dispose(); });
+  app.on("will-quit", () => { vision.quit(); sshPrompts.close(); ssh.dispose(); });
   app.on("window-all-closed", () => app.quit());
 }
