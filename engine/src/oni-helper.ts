@@ -54,7 +54,7 @@ function providerProblem(error: unknown) {
 
 const tooLong = new HelperError("too-long", "This took too long, so it was stopped. Nothing was changed. Ask for a smaller step.");
 const offline = new HelperError("offline", "No connection to the model. Nothing was changed. Try again.");
-const noToolsModel = new HelperError("no-tools-model", "This model cannot do jobs in apps. Choose another model.");
+const noToolsModel = new HelperError("no-tools-model", "This model cannot do jobs in apps. Choose Ryoku Ember, Ryoni Auto or Ryoni Free from the model menu.");
 const noAnswer = new HelperError("failed", "No answer came back. Try other words, or another model.");
 const appToolsFailed = new HelperError("tools", "The model could not be given this app's tools. Nothing was changed. Try again, or choose another model.");
 const appOld = (name: string) => new HelperError("app-old", `Update ${name} to ask it for things.`);

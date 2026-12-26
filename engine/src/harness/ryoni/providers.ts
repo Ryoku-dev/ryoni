@@ -175,6 +175,8 @@ export async function checkEmber() {
 
 /** Headers every Ember call of this process carries, so all calls of one question count as one ask. */
 export const emberJob: Record<string, string> = {};
+/** Off until the privacy page names the kind of job and the ask's id. The page has to be true on the day they are first sent. */
+const sendEmberJob = process.env.RYONI_EMBER_JOB_HEADERS === "1";
 
 // The account server explains a refusal in words meant for the person. pi keeps the raw body, and
 // would retry a used-up month as if it were a busy moment. "busy" stays as it is, to be retried.
@@ -442,7 +444,7 @@ export async function selectedModel(choice?: Choice, effort?: string, say?: (tex
     const { createAssistantMessageEventStream } = await loadModels();
     modelRuntime.streamSimple = (target, context, options) => {
       if (target.provider !== "ember") return stream(target, context, options);
-      const events = stream(target, context, { ...options, headers: { ...options?.headers, ...emberJob } });
+      const events = stream(target, context, { ...options, headers: { ...options?.headers, ...(sendEmberJob ? emberJob : {}) } });
       const out = createAssistantMessageEventStream();
       void (async () => {
         for await (const event of events) out.push(event.type === "error" ? { ...event, error: { ...event.error, errorMessage: emberProblem(event.error.errorMessage, auto) } } : event);

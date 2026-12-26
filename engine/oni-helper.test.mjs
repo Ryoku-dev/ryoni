@@ -394,6 +394,7 @@ async function fakeModel(seen, hold = () => undefined) {
       if (req.method !== "POST") return res.end("{}");
       const asked = JSON.parse(body);
       seen.push({ ...asked, path: req.url, authorization: req.headers.authorization, kind: req.headers["x-ember-kind-key"], ask: req.headers["x-ember-ask-key"],
+        named: Object.keys(req.headers).filter(name => name.startsWith("x-ember-")),
         // Cloudflare logs the value of a header whose name does not say it is a key
         logged: Object.keys(req.headers).filter(name => name.startsWith("x-ember-") && !name.endsWith("-key")) });
       await hold(asked);
@@ -1008,8 +1009,10 @@ test("every Ember call of one question carries its kind and one id", async () =>
   const hub = await mkdtemp(join(root, "hub-"));
   await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1 $2" = "account ember" ] && echo '{"key":"emb_fixture_device_key","model":"ember"}'\n`, { mode: 0o700 });
   try {
-    const extra = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}` };
+    const off = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}` }, extra = { ...off, RYONI_EMBER_JOB_HEADERS: "1" };
     const ember = { harness: "ryoni", provider: "ember", model: "ember" };
+    await ryoni({ ...ember, messages: ask("use settings_show"), tools: { kind: "app", app: "settings", context: {} } }, undefined, off);
+    assert.deepEqual(seen.splice(0).map(row => row.named), [[], []], "sent nothing while the switch is off");
     const done = await ryoni({ ...ember, messages: ask("use settings_show"), tools: { kind: "app", app: "settings", context: {} } }, undefined, extra);
     assert.equal(done.code, 0, JSON.stringify(done.frames));
     assert.equal(seen.length, 2, "the call and the sentence after it");
@@ -1036,7 +1039,7 @@ test("a harness that brings tools of its own is refused for a job", async () => 
   for (const [harness, provider] of [["claude", "anthropic"], ["codex", "openai"]]) {
     const { code, calls, frames } = await run({ ...ompJob, harness, provider, model: "fixture" });
     assert.equal(code, 1, harness);
-    assert.deepEqual(frames, [{ error: "This model cannot do jobs in apps. Choose another model.", code: "no-tools-model" }], harness);
+    assert.deepEqual(frames, [{ error: "This model cannot do jobs in apps. Choose Ryoku Ember, Ryoni Auto or Ryoni Free from the model menu.", code: "no-tools-model" }], harness);
     assert.deepEqual(calls, [], harness + " was started");
   }
 });
