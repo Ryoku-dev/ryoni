@@ -1,0 +1,140 @@
+package hands
+
+import (
+	"cmp"
+	"errors"
+	"image"
+	"image/color"
+	"image/draw"
+	"math"
+	"slices"
+	"strconv"
+)
+
+// Drawings over the screen: they show the owner something and never click.
+
+type agentNote struct {
+	Output string   `json:"output"`
+	Kind   string   `json:"kind"`
+	X      int      `json:"x"`
+	Y      int      `json:"y"`
+	W      int      `json:"w"`
+	H      int      `json:"h"`
+	Text   string   `json:"text,omitempty"`
+	N      int      `json:"n,omitempty"`
+	Size   int      `json:"size,omitempty"`
+	Points [][2]int `json:"points,omitempty"`
+	Ink    string   `json:"ink,omitempty"`
+	Edge   string   `json:"edge,omitempty"`
+}
+
+// drawNote and eraseNotes are how the overlay is told; tests swap them.
+var drawNote = func(n agentNote) error {
+	line := map[string]any{"op": "draw", "output": n.Output, "kind": n.Kind, "x": n.X, "y": n.Y, "w": n.W, "h": n.H}
+	for key, value := range map[string]any{"text": n.Text, "n": n.N, "size": n.Size, "ink": n.Ink, "edge": n.Edge} {
+		if value != "" && value != 0 {
+			line[key] = value
+		}
+	}
+	if n.Points != nil {
+		line["points"] = n.Points
+	}
+	overlay.send(line)
+	return nil
+}
+
+var eraseNotes = func() error {
+	overlay.send(map[string]any{"op": "erase"})
+	return nil
+}
+
+var noteKinds = []string{"circle", "arrow", "underline", "note", "box", "step", "pen", "write"}
+
+// drawOnShot draws a note given in pixels of the newest screenshot; it
+// points, it never clicks.
+func drawOnShot(note agentNote) (string, error) {
+	if err := allowComputer(false); err != nil {
+		return "", err
+	}
+	if !slices.Contains(noteKinds, note.Kind) {
+		return "", errors.New("draw a circle, arrow, underline, note, box, step, pen or write")
+	}
+	if (note.Kind == "note" || note.Kind == "write") && note.Text == "" {
+		return "", errors.New("a " + note.Kind + " needs its words")
+	}
+	if note.Kind == "step" && (note.N < 1 || note.N > 99) {
+		return "", errors.New("a step needs its number n, 1 to 99")
+	}
+	if note.Kind == "pen" && (len(note.Points) < 2 || len(note.Points) > 400) {
+		return "", errors.New("a pen stroke needs 2 to 400 points")
+	}
+	shot, err := lastCapture()
+	if err != nil {
+		return "", err
+	}
+	drew := "drew a " + note.Kind
+	if note.Kind != "step" && note.Kind != "note" {
+		if img, err := readShot(shot.Path); err == nil {
+			if placeAndInk(inkedSince(img, shot.Path), &note, shot.Scale) {
+				drew = "drew a " + note.Kind + ", moved to a clear spot at " + strconv.Itoa(note.X) + "," + strconv.Itoa(note.Y)
+			}
+			if note.Kind == "write" {
+				inked.rects = append(inked.rects, textBox(note, cmp.Or(note.Size, int(math.Round(30*shot.Scale)))))
+			}
+		}
+	}
+	if note.Kind == "pen" {
+		lo, hi := [2]int{math.MaxInt, math.MaxInt}, [2]int{math.MinInt, math.MinInt}
+		for i, p := range note.Points {
+			x, y := shot.logical(p[0], p[1])
+			note.Points[i] = [2]int{x, y}
+			lo, hi = [2]int{min(lo[0], x), min(lo[1], y)}, [2]int{max(hi[0], x), max(hi[1], y)}
+		}
+		note.X, note.Y, note.W, note.H = lo[0], lo[1], hi[0]-lo[0], hi[1]-lo[1]
+	} else {
+		x, y := shot.logical(note.X, note.Y)
+		right, bottom := shot.logical(note.X+note.W, note.Y+note.H)
+		note.X, note.Y, note.W, note.H = x, y, right-x, bottom-y
+	}
+	if note.Size > 0 {
+		note.Size = max(1, int(math.Round(float64(note.Size)/shot.Scale)))
+	}
+	note.Output = shot.Output
+	return drew, drawNote(note)
+}
+
+func clearNotes() (string, error) {
+	inked.rects = nil
+	return "cleared the notes", eraseNotes()
+}
+
+// Notes written since the newest screenshot are not in it, so two notes in a row
+// landed on each other. They count as taken until the next screenshot shows them.
+var inked struct {
+	path  string
+	rects []image.Rectangle
+}
+
+func inkedSince(img image.Image, path string) image.Image {
+	if inked.path != path {
+		inked.path, inked.rects = path, nil
+	}
+	if len(inked.rects) == 0 {
+		return img
+	}
+	out := image.NewRGBA(img.Bounds())
+	draw.Draw(out, out.Bounds(), img, img.Bounds().Min, draw.Src)
+	for _, r := range inked.rects {
+		r = r.Intersect(out.Bounds())
+		for y := r.Min.Y; y < r.Max.Y; y++ {
+			for x := r.Min.X; x < r.Max.X; x++ {
+				if (x+y)%2 == 0 {
+					out.Set(x, y, color.Black)
+				} else {
+					out.Set(x, y, color.White)
+				}
+			}
+		}
+	}
+	return out
+}

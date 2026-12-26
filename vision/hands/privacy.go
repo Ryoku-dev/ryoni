@@ -1,0 +1,165 @@
+package hands
+
+import (
+	"context"
+	"image"
+	"image/draw"
+	"slices"
+	"strings"
+)
+
+// What pictures and controls must not show: everything but the chosen app in
+// private mode, and password managers when the owner asked for that. When the
+// place of something to hide or show is not known, there is no picture at all.
+
+// managerApps are substrings of the app ids password managers run under.
+var managerApps = []string{"1password", "bitwarden", "keepassxc", "dashlane", "lastpass", "protonpass", "proton-pass", "proton pass",
+	"seahorse", "org.gnome.world.secrets", "org.gnome.passwordsafe", "kwalletmanager", "enpass", "nordpass",
+	"authenticator", "authy"}
+
+func isManager(app string) bool {
+	app = appKey(app)
+	return slices.ContainsFunc(managerApps, func(m string) bool { return strings.Contains(app, m) })
+}
+
+func appKey(id string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(id)), ".desktop")
+}
+
+func sameApp(a, b string) bool { return appKey(a) == appKey(b) }
+
+type shield struct {
+	private     bool
+	allow, deny []image.Rectangle // global logical
+	blind       string            // why no picture can be given
+}
+
+func box(w Window) image.Rectangle { return image.Rect(w.X, w.Y, w.X+w.Width, w.Y+w.Height) }
+
+// shieldFor works out what to hide from the windows open now.
+func shieldFor(ctx context.Context, state State) shield {
+	c := current()
+	s := shield{private: c.Private != ""}
+	if !s.private && !c.Managers {
+		return s
+	}
+	windows := slices.Clone(state.Windows)
+	for i := range windows {
+		w := &windows[i]
+		if w.Visible && (s.private && sameApp(w.AppID, c.Private) || c.Managers && isManager(w.AppID)) {
+			place(ctx, w, state)
+		}
+	}
+	var mine []Window
+	unplaced := false
+	for _, w := range windows {
+		if !w.Visible {
+			continue
+		}
+		if c.Managers && isManager(w.AppID) {
+			if w.Placed {
+				s.deny = append(s.deny, box(w))
+			} else {
+				s.blind = "A password manager is on screen and its place is not known, so there is no picture."
+			}
+			continue
+		}
+		if s.private && sameApp(w.AppID, c.Private) {
+			if w.Placed {
+				mine = append(mine, w)
+				s.allow = append(s.allow, box(w))
+			} else {
+				unplaced = true
+			}
+		}
+	}
+	if !s.private {
+		return s
+	}
+	if len(mine) == 0 {
+		s.blind = "No window of the chosen app is on screen, so there is no picture."
+		if unplaced {
+			s.blind = "Where the chosen app's window is cannot be known here, so there is no picture."
+		}
+		return s
+	}
+	// another app's window over the chosen one: floating ones are above tiles,
+	// and a more recently used one may be
+	for _, m := range mine {
+		for _, o := range windows {
+			if !o.Visible || sameApp(o.AppID, c.Private) || !(o.Floating || !m.Floating && o.FocusOrder < m.FocusOrder) {
+				continue
+			}
+			if o.Placed {
+				if over := box(o).Intersect(box(m)); !over.Empty() {
+					s.deny = append(s.deny, over)
+				}
+			} else if o.Floating && o.Output == m.Output {
+				s.blind = "Another app's window may cover the chosen one, so there is no picture."
+			}
+		}
+	}
+	return s
+}
+
+// currentShield reads the desktop only when something is to be hidden.
+func currentShield(ctx context.Context) (shield, error) {
+	c := current()
+	if c.Private == "" && !c.Managers {
+		return shield{}, nil
+	}
+	state, err := openDesk().State(ctx)
+	if err != nil {
+		return shield{}, err
+	}
+	return shieldFor(ctx, state), nil
+}
+
+// allows says whether a global point may be acted on.
+func (s shield) allows(at [2]int) bool {
+	if !s.private {
+		return true
+	}
+	p := image.Pt(at[0], at[1])
+	in := func(r image.Rectangle) bool { return p.In(r) }
+	return slices.ContainsFunc(s.allow, in) && !slices.ContainsFunc(s.deny, in)
+}
+
+// cover paints a picture of shot black where the shield says so.
+func (s shield) cover(img *image.RGBA, shot capture) {
+	// rounded outwards: a pixel half inside a hidden window is hidden
+	scaled := func(r image.Rectangle, grow int) image.Rectangle {
+		f := func(v int) int { return int(float64(v) * shot.Scale) }
+		return image.Rect(f(r.Min.X-shot.X)-grow, f(r.Min.Y-shot.Y)-grow, f(r.Max.X-shot.X)+grow, f(r.Max.Y-shot.Y)+grow)
+	}
+	if s.private {
+		kept := image.NewRGBA(img.Bounds())
+		draw.Draw(kept, kept.Bounds(), image.Black, image.Point{}, draw.Src)
+		for _, r := range s.allow {
+			in := scaled(r, 0)
+			draw.Draw(kept, in, img, in.Min, draw.Src)
+		}
+		copy(img.Pix, kept.Pix)
+	}
+	for _, r := range s.deny {
+		draw.Draw(img, scaled(r, 1), image.Black, image.Point{}, draw.Src)
+	}
+}
+
+// ownWindow refuses a window of another app in private mode.
+func ownWindow(ctx context.Context, id string) error {
+	app := current().Private
+	if app == "" {
+		return nil
+	}
+	state, err := openDesk().State(ctx)
+	if err != nil {
+		return err
+	}
+	for _, w := range state.Windows {
+		if w.ID == id && sameApp(w.AppID, app) {
+			return nil
+		}
+	}
+	return errPrivate
+}
