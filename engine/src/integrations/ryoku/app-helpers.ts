@@ -34,12 +34,13 @@ export interface AppShow { title: string; items: { label: string; detail: string
 export interface AppResult { text: string; isError: boolean; plan?: AppPlan; show?: AppShow }
 
 const broken = () => new Error("The app answered with something Oni Helper cannot read.");
-/** A string the person will read: one line, no control characters, cut to its limit in whole characters. */
-function words(value: unknown, most: number, least = 0) {
+/** A string the person will read: one line, no control characters, cut to its limit in whole characters. `tail` of them stay from its end. */
+function words(value: unknown, most: number, least = 0, tail = 0) {
   if (typeof value !== "string") throw broken();
   const line = value.replace(/[\n\t\u2028\u2029]/g, " ");
   if (/\p{Cc}/u.test(line)) throw broken();
-  const cut = [...line].slice(0, most).join("");
+  const all = [...line];
+  const cut = all.length <= most ? line : tail ? all.slice(0, most - tail - 1).join("") + "…" + all.slice(-tail).join("") : all.slice(0, most).join("");
   if (cut.trim().length < least) throw broken();
   return cut;
 }
@@ -54,7 +55,7 @@ const planId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-
 export function readPlan(value: unknown): AppPlan {
   const plan = record(value), id = plan.id, drawn = plan.drawn === true;
   if (!planId(id)) throw broken();
-  const changes = rows(plan.rows ?? [], 50, row => ({ label: words(row.label, 200, 1), from: words(row.from ?? "", 200), to: words(row.to ?? "", 200) }));
+  const changes = rows(plan.rows ?? [], 50, row => ({ label: words(row.label, 300, 1, 80), from: words(row.from ?? "", 300, 0, 80), to: words(row.to ?? "", 300, 0, 80) }));
   if (!changes.length && !drawn) throw broken();
   const total = Number.isSafeInteger(plan.total) && (plan.total as number) >= changes.length ? plan.total as number : changes.length;
   return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total, note: words(plan.note ?? "", 300), drawn };
@@ -70,10 +71,16 @@ export function readShow(value: unknown): AppShow {
   }) };
 }
 
+const appEnvironment = () => ({ ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR });
+
 /** Starts an app's tool server for one question, and refuses it unless every tool is read-only and the app's own. */
 export async function openAppHelper(app: AppHelper, context: Record<string, unknown>, signal: AbortSignal) {
-  const env = { ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR, RYOKU_ASK_CONTEXT: JSON.stringify(context) };
-  const server = await mcpServer(app.name, [...app.command, "mcp"], env, signal);
+  // Once it runs, the caller closes it: after a stop a plan may still be on its way, and has to be dropped.
+  signal.throwIfAborted();
+  const starting = new AbortController(), stop = () => starting.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  const server = await mcpServer(app.name, [...app.command, "mcp"], { ...appEnvironment(), RYOKU_ASK_CONTEXT: JSON.stringify(context) }, starting.signal)
+    .finally(() => signal.removeEventListener("abort", stop));
   try {
     const listed = list((await server.request("tools/list", {})).tools).map(record);
     const mine = new RegExp(`^${app.id}_[a-z0-9_]{1,40}$`);
@@ -108,5 +115,5 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
 
 /** Forgets a plan nobody will be shown, so a preview the app drew goes away. */
 export const dropPlan = (app: AppHelper, id: string) => new Promise<void>(done => {
-  execFile(app.command[0], [...app.command.slice(1), "drop", id], { env: shellEnvironment(process.cwd()), timeout: 5_000 }, () => done());
+  execFile(app.command[0], [...app.command.slice(1), "drop", id], { env: appEnvironment(), timeout: 5_000 }, () => done());
 });

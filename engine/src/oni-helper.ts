@@ -292,8 +292,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
       if (!job?.over) throw failure ?? (app && jobProblem(error)) ?? error;
     }
     finally {
-      await client?.close();
-      await studio?.close();
+      await Promise.all([client?.close(), studio?.close()]);
     }
   } else {
     const flags = ["--mode", "rpc", "--no-tools", "--no-mcp", "--no-extensions", "--no-skills", "--no-context-files",

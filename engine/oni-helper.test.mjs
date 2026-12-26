@@ -146,7 +146,7 @@ await script("ryoku", () => {
   if (mode === "builtin") tools.push(tool("bash"), tool("write"));
   if (mode === "many") for (let i = 0; i < 6; i++) tools.push(tool("settings_more" + i));
   const plan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off", key: "displays.bar.DP-1" }], total: 1, note: "", drawn: false, extra: 1 };
-  if (mode === "long") Object.assign(plan, { title: "x".repeat(81), note: "\u{1F331}".repeat(301), rows: Array(50).fill({ label: "l".repeat(201), from: "a\nb\tc", to: "Off" }), total: 51 });
+  if (mode === "long") Object.assign(plan, { title: "x".repeat(81), note: "\u{1F331}".repeat(301), rows: Array(50).fill({ label: "l".repeat(300) + "x.desktop", from: "a\nb\tc", to: "Off" }), total: 51 });
   if (mode === "control") plan.rows[0].to = "Off\u001b[2J";
   if (mode === "rows") plan.rows = [];
   if (mode === "overfull") plan.rows = Array(51).fill(plan.rows[0]);
@@ -165,7 +165,7 @@ await script("ryoku", () => {
     if (params.name !== "settings_plan") return reply({ content });
     if (failures-- > 0) return reply({ isError: true, content: [{ type: "text", text: "There is no setting bar.hidden. Search again with settings_find." }] });
     const planned = () => reply({ content: [{ type: "text", text: "Planned." }], structuredContent: { plan } });
-    mode === "late" ? setTimeout(planned, 600) : planned();
+    mode === "late" ? setTimeout(planned, 2_000) : planned();
   });
 });
 
@@ -948,7 +948,8 @@ test("long texts in a plan are cut to whole characters, not refused", async () =
   const { plan } = frames.find(frame => frame.plan);
   assert.equal(plan.title, "x".repeat(80));
   assert.equal(plan.note, "\u{1F331}".repeat(300));
-  assert.deepEqual([plan.rows.length, plan.total, plan.rows[0].label.length, plan.rows[0].from], [50, 51, 200, "a b c"]);
+  assert.deepEqual([plan.rows.length, plan.total, plan.rows[0].label.length, plan.rows[0].from], [50, 51, 300, "a b c"]);
+  assert.match(plan.rows[0].label, /l…l+x\.desktop$/, "a cut name keeps its end, where the kind of file stands");
 });
 
 test("a plan that lands after a stop is dropped by the app", async () => {
