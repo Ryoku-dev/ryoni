@@ -1331,6 +1331,16 @@ console.log(JSON.stringify(out)); process.exit(0);`], { env: { HOME: home, PATH:
   return JSON.parse(out);
 };
 
+test("a long list is cut between two names, and says so", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  const names = Array.from({ length: 700 }, (_, i) => `~/Trip/a rather long folder name/picture ${i}.jpg`);
+  const [[, told], [, whole]] = await withOlder([[`"~/Trip", 700 files.`, {}, names.join("\n")], [`"~/Trip", 9 files.`, {}, names.slice(0, 9).join("\n")]]);
+  const lines = told.split("\n"), last = lines.pop();
+  assert.ok(told.length <= 20_100 && lines.length > 300, String(told.length));
+  assert.deepEqual(lines, names.slice(0, lines.length));
+  assert.equal(last, "The list goes on. This is only its first part.");
+  assert.equal(whole, names.slice(0, 9).join("\n"));
+});
+
 test("an ordinary home loses nothing with an older Ryofiles, whatever is called like its person", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
   const own = '"marta", "Marta CV.pdf", "Mail", "Media", "home"', rows = [
     [`"Home"\nIn it: ${own}`, {}, `"Home": 1 file and 4 folders.\nmarta/, 2026-12-26\nMarta CV.pdf, 2 B, 2026-12-26`],
