@@ -13,8 +13,10 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { emberKey } from "./account";
 import { changeProvider, checkEmber, connectedProviders, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
-import { ollamaCloud, ryoniLocal, thisComputer } from "../../desktop/src/harness/local-api";
+import { isRyoniLocal, ollamaCloud, ryoniLocal, thisComputer } from "../../desktop/src/harness/local-api";
+import { modelLabel } from "../../desktop/src/harness/pool-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
+import { OmpError } from "./harness/omp/client";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
@@ -31,13 +33,15 @@ const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { pro
 const settingsPath = () => join(engineHome, "computer-settings.json");
 // Ryoni 0.5.25 moves on to its usual models, Ember first, when it does not know the provider chosen here, and
 // sends them pictures of the screen. Behind a provider it does have it finds no such model and stops.
-const behind = new RegExp(`^[^/]+/(?=(?:${thisComputer}|${ollamaCloud})/)`);
+// Ryoni Free it knows, but passes over in the same way while no free provider is on.
+const behind = new RegExp(`^[^/]+/(?=(?:${thisComputer}|${ollamaCloud})/|pool/free$)`);
 export function savedComputerModel(): string {
   try {
     const model = JSON.parse(readFileSync(settingsPath(), "utf8")).model;
     return model === "pool/local" ? modelKey(ryoniLocal) : typeof model === "string" ? model.replace(behind, "") : "";
   } catch { return ""; }
 }
+const chosenComputerModel = () => process.env.RYONI_COMPUTER_MODEL || savedComputerModel();
 export function saveComputerModel(model: unknown) {
   if (typeof model !== "string" || model.length > 200 || (model && !/^[a-z0-9_-]+\/[\w.:@/-]+$/i.test(model))) throw new Error("Choose a model as provider/id.");
   const here = behind.test(`-/${model}`), connected = here ? connectedProviders() : [];
@@ -57,21 +61,23 @@ export function computerSettings(connected = connectedProviders()) {
 // The model of the first of Ryoni's own providers that is connected (in
 // Ryoni's settings, never the pi TUI's sign-ins), or the one the owner chose,
 // or RYONI_COMPUTER_MODEL.
-export function computerChoice(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel()) {
+export function computerChoice(connected: string[], override = chosenComputerModel()) {
   return computerChoices(connected, override)[0];
 }
 
 // every usable model in order; a provider that refuses (no credit, a bad
-// key) before the first step hands the job to the next one
-export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel(), ember = emberUsable()) {
+// key) before the first step hands the job to the next one. A model the owner
+// chose stays first when it is not connected: it says so, and none is taken for it.
+export function computerChoices(connected: string[], override = chosenComputerModel(), ember = emberUsable()) {
   const [provider, id] = override?.split(/\/(.*)/s) ?? [];
   // a model from Settings › Local models was chosen for where the screen goes: nothing takes over when it fails
-  if (id && behind.test(`-/${override}`)) return [{ provider, id }];
-  const pinned = provider && id && connected.includes(provider) ? [{ provider, id }]
-    : provider && emberStandsIn(provider, id) && connected.includes("ember") ? [{ provider: "ember", id: "ember" }] : [];
+  if (id && [thisComputer, ollamaCloud].includes(provider)) return [{ provider, id }];
+  const pinned = !provider || !id ? [] : !connected.includes(provider) && emberStandsIn(provider, id) && connected.includes("ember")
+    ? [{ provider: "ember", id: "ember" }] : [{ provider, id }];
   const usual = ember ? [computerModels.at(-1)!, ...computerModels.slice(0, -1)] : computerModels;
   return [...pinned, ...usual.filter(choice => connected.includes(choice.provider) && choice.provider !== pinned[0]?.provider)];
 }
+const chooseAnother = "Choose another model for computer use in Ryoni Settings › Ryoku.";
 const modelKey = (choice: { provider: string; id: string }) => `${choice.provider}/${choice.id}`;
 
 function nextModels(connected: string[]) {
@@ -1014,7 +1020,16 @@ async function drive(run: Run, options: Options) {
         choices = task.reviewedModels.flatMap(key => available.get(key) ?? []);
       }
       if (!choices.length) throw new Error("Choose a connected model for computer use in Ryoni Settings › Ryoku, or sign in to Ryoku Ember.");
-      ({ modelRuntime: models, model } = await select(choices.shift()!));
+      while (!models || !model) {
+        const choice = choices.shift()!;
+        try { ({ modelRuntime: models, model } = await select(choice)); }
+        catch (error) {
+          if (!chosenComputerModel() || !(error instanceof OmpError)) throw error;
+          // the owner allowed the next ones by name on the form
+          if (task.reviewedModels && choices.length) continue;
+          throw isRyoniLocal(choice.provider, choice.id) ? error : new Error(`${modelLabel(choice.provider, choice.id)} is not connected, or no longer offered, so no model was shown your screen. ${chooseAnother}`);
+        }
+      }
     }
     task.model = `${model.provider}/${model.id}`;
     const Agent = options.Agent ?? (await sdkModule("pi-agent-core")).Agent;

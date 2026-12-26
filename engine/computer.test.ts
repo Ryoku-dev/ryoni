@@ -7,6 +7,7 @@ import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
+import { OmpError } from "./src/harness/omp/client";
 import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
@@ -313,6 +314,34 @@ test("new desktop tasks and voice follow-ups do not inherit each other's goals a
   assert.match(prompts[1], /voice-answer/);
 });
 
+test("a chosen model that is not connected is never passed over: nobody sees the screen, and the sentence says where to change it", async () => {
+  const { models, model, ...options } = setup([1, 2].map(() => fauxAssistantMessage([fauxToolCall("done", { summary: "Allowed on the form." })], { stopReason: "toolUse" })));
+  const picked: string[] = [];
+  const select = async (choice: { provider: string; id: string }) => {
+    picked.push(choice.provider);
+    if (!["anthropic", "ember"].includes(choice.provider)) throw new OmpError("Choose an available model for Ryoni.");
+    return { modelRuntime: models, model };
+  };
+  const run = { ...options, hands: fakeHands([]), select, connected: ["anthropic", "ember"] };
+  try {
+    for (const [saved, name] of [["openai/gpt-6-luna", "gpt-6-luna"], ["pool/free", "Ryoni Free"]]) {
+      saveComputerModel(saved); picked.length = 0;
+      const result = await computerTask("Open Track 47", run);
+      assert.deepEqual([result.state, picked], ["failed", [saved.split("/")[0]]]);
+      assert.equal(result.reply, `${name} is not connected, or no longer offered, so no model was shown your screen. Choose another model for computer use in Ryoni Settings › Ryoku.`);
+      // the form names the model, and offers the others by name
+      const { route } = computerSettings(run.connected);
+      assert.equal(route[0], saved);
+      picked.length = 0;
+      assert.equal((await computerTask("Open Track 47", { ...run, expected: null, reviewedModels: route.slice(0, 1) })).state, "failed");
+      assert.deepEqual(picked, [saved.split("/")[0]], "without the tick nothing takes over");
+      picked.length = 0;
+      assert.equal((await computerTask("Open Track 47", { ...run, expected: null, reviewedModels: route })).state, "done");
+      assert.deepEqual(picked, [saved.split("/")[0], route[1].split("/")[0]], "with it the next one named there goes on");
+    }
+  } finally { saveComputerModel(""); }
+});
+
 test("a provider that refuses before the first step hands the job to the next one", async () => {
   const { models, model, ...options } = setup([
     fauxAssistantMessage("", { stopReason: "error", errorMessage: '400 {"message":"Your credit balance is too low to access the API."}' }),
@@ -400,7 +429,7 @@ test("the computer model follows Ryoni's connected providers", () => {
   // Ryoni Auto with nothing left in the pool is answered by Ember, not by a paid key the owner did not pick
   assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/auto"), { provider: "ember", id: "ember" });
   assert.deepEqual(computerChoice(["pool", "ember"], "pool/auto"), { provider: "pool", id: "auto" });
-  assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/free"), { provider: "anthropic", id: "claude-haiku-5-5" });
+  assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/free"), { provider: "pool", id: "free" }, "nothing is taken for Ryoni Free");
 });
 
 // Ryoni 0.5.25 as it was: a chosen provider it does not have is passed over for its usual models, and Ember comes first.
@@ -411,11 +440,11 @@ const before = (connected: string[], override: string) => {
 test("a model on this computer keeps the screen here, also after going back to an older Ryoni", () => {
   const written = () => JSON.parse(readFileSync(join(process.env.RYONI_ENGINE_HOME!, "computer-settings.json"), "utf8")).model as string;
   try {
-    for (const model of ["this-computer/ryoni-local", "this-computer/tiny:Q4", "ollama-account/big:cloud"]) {
+    for (const model of ["this-computer/ryoni-local", "this-computer/tiny:Q4", "ollama-account/big:cloud", "pool/free"]) {
       saveComputerModel(model);
       assert.equal(savedComputerModel(), model);
       assert.equal(before(["ember", "anthropic"], model), "ember", "saved as it is, the older Ryoni would send the screen to Ember");
-      assert.match(before(["ember", "anthropic"], written()), /^ember\/(?:this-computer|ollama-account)\//, "it asks for a model nobody has, and stops");
+      assert.match(before(["ember", "anthropic"], written()), /^ember\/(?:this-computer|ollama-account|pool)\//, "it asks for a model nobody has, and stops");
     }
     writeFileSync(join(process.env.RYONI_ENGINE_HOME!, "computer-settings.json"), JSON.stringify({ model: "pool/local" }));
     saveRenamedComputerModel();
@@ -427,15 +456,15 @@ test("a model on this computer keeps the screen here, also after going back to a
 });
 
 // The owner picks the computer model in Ryoni Settings; RYONI_COMPUTER_MODEL
-// still wins, and a choice whose provider is not connected falls back.
+// still wins, and a choice whose provider is not connected is still the choice.
 test("the computer model the owner chose is tried first, then the usual order", () => {
   saveComputerModel("openai/gpt-6.1-terra");
   try {
     assert.deepEqual(computerChoices(["anthropic", "openai", "ember"]).map(c => `${c.provider}/${c.id}`),
       ["openai/gpt-6.1-terra", "anthropic/claude-haiku-5-5", "ember/ember"]);
-    assert.deepEqual(computerChoice(["anthropic"]), { provider: "anthropic", id: "claude-haiku-5-5" });
+    assert.deepEqual(computerChoice(["anthropic"]), { provider: "openai", id: "gpt-6.1-terra" });
     assert.deepEqual(computerChoice(["openai"], "openai/gpt-6-luna"), { provider: "openai", id: "gpt-6-luna" });
-    assert.deepEqual(computerSettings(["ember"]), { model: "openai/gpt-6.1-terra", automatic: { provider: "ember", id: "ember" }, route: ["ember/ember"] });
+    assert.deepEqual(computerSettings(["ember"]), { model: "openai/gpt-6.1-terra", automatic: { provider: "ember", id: "ember" }, route: ["openai/gpt-6.1-terra", "ember/ember"] });
     assert.throws(() => saveComputerModel("no slash"));
   } finally { saveComputerModel(""); }
   assert.deepEqual(computerChoice(["anthropic", "openai"]), { provider: "anthropic", id: "claude-haiku-5-5" });
