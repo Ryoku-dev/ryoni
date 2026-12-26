@@ -422,6 +422,9 @@ export const connectedProviders = (): string[] => [...new Set([...poolConfigured
 const roomy = <T extends { contextWindow: number }>(target: T): T => target.contextWindow >= 32768 ? target
   : { ...target, contextWindow: target.contextWindow + 4096 - Math.floor(target.contextWindow / 8) };
 
+/** What a pool that failed says to someone who has Ember. */
+export const emberHint = "Ryoku Ember is not part of Ryoni Auto, Free or Paid. Choose it in the model menu to use your plan.";
+
 /** `say` hears what a model on this computer is waiting for, like being loaded. `code` puts an end to its long thinking. */
 export async function selectedModel(choice?: Choice, effort?: string, say?: (text?: string) => void, code = false) {
   const config = readProviders();
@@ -443,7 +446,7 @@ export async function selectedModel(choice?: Choice, effort?: string, say?: (tex
       await modelRuntime.setRuntimeApiKey(id, key).catch(() => undefined);
     const { createAssistantMessageEventStream } = await loadModels();
     modelRuntime.streamSimple = (target, context, options) => target.provider !== "pool" ? stream(target, context, options)
-      : failover({ target, context, options, stream, steps: poolChain(target.id), hint: ember && emberUsable() !== false ? "Ryoku Ember is not part of Ryoni Auto, Free or Paid. Choose it in the model menu to use your plan." : undefined, model: (id: string, modelId: string) => modelRuntime.getModel(id, modelId), create: createAssistantMessageEventStream });
+      : failover({ target, context, options, stream, steps: poolChain(target.id), hint: ember && emberUsable() !== false ? emberHint : undefined, model: (id: string, modelId: string) => modelRuntime.getModel(id, modelId), create: createAssistantMessageEventStream });
   }
   else if (provider === "ember") {
     const stream = modelRuntime.streamSimple.bind(modelRuntime), auto = !!modelRuntime.getModel("pool", "auto");

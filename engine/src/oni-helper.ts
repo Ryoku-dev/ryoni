@@ -16,11 +16,11 @@ import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { downloads } from "./harness/ryoni/catalog";
 import { account, homeless } from "./harness/ryoni/context";
-import { changeProvider, connectedProviders, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
+import { changeProvider, connectedProviders, emberHint, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
 import { runsAtHome } from "./harness/home-model";
 import { thisComputer } from "../../desktop/src/harness/local-api";
-import { poolModels } from "../../desktop/src/harness/pool-api";
+import { poolModels, routeLabel } from "../../desktop/src/harness/pool-api";
 
 class HelperError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
@@ -51,8 +51,8 @@ function providerProblem(error: unknown) {
   if (refusal) return new HelperError(refusal.reason, refusal.message);
   // The pool's own words; the time it gives is the useful part of them.
   if (/could answer this chat\./.test(reason)) {
-    const again = /Try again in ((?:about )?\d+ (?:second|minute)s?)\.$/.exec(reason)?.[1];
-    return new HelperError("limit", `No provider of this model can answer right now. ${again ? `Try again in ${again}, or choose` : "Choose"} another model from the model menu.`);
+    const again = /Try again in ((?:about )?\d+ (?:second|minute)s?)\.(?= Ryoku Ember|$)/.exec(reason)?.[1];
+    return new HelperError("limit", `No provider of this model can answer right now. ${again ? `Try again in ${again}, or choose` : "Choose"} another model from the model menu.${reason.includes(emberHint) ? ` ${emberHint}` : ""}`);
   }
   if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthenticated|unauthorized|not logged in|\b40[13]\b/i.test(reason))
     return new HelperError("signin", "Sign in to the model provider again or choose another provider from the model menu.");
@@ -167,7 +167,7 @@ async function readRequest() {
   let data: Record<string, unknown>;
   try { data = record(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
   catch { throw invalid; }
-  const { model, provider, tools } = data;
+  const { model, provider, tools, names } = data;
   const app = record(tools).kind === "app" ? record(tools) : undefined;
   const studio = tools === undefined || app ? undefined : await cardStudio(tools);
   const harness = oniHelperCapabilities.harnesses.find(id => data.harness === id);
@@ -193,7 +193,7 @@ async function readRequest() {
     if (!text.trim()) throw invalid;
     return { role, content: app ? homeless(text) : text };
   });
-  return { harness, model, provider, tools: studio, app, message: JSON.stringify(conversation), images };
+  return { harness, model, provider, names: names === true, tools: studio, app, message: JSON.stringify(conversation), images };
 }
 
 type Request = Awaited<ReturnType<typeof readRequest>>;
@@ -223,6 +223,14 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
   let wrote = false;
   // some models write only "…" before a call; an app's job waits for a letter or a number
   let held = app ? "" : undefined;
+  let named = "";
+  /** Ryoni Auto, Free and Paid do not say who answers. This does, in the words under a reply in Ryoni's own window. */
+  const sign = (route: unknown) => {
+    const from = typeof route === "string" && request.names ? routeLabel(route) : undefined;
+    if (from && from !== named) emit({ from: named = from });
+  };
+  // Ember stands in for an empty pool, and is known before anything is sent.
+  const opened = (model: { provider: string }) => { if (provider === "pool" && model.provider === "ember") sign("pool:ember/ember"); };
   let failure: HelperError | undefined;
   function receive(frame: Frame) {
     if (job?.over) return;
@@ -235,6 +243,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
     if (frame.type === "message_end" && message.role === "assistant") {
       const stopped = message.stopReason === "error" || message.stopReason === "aborted" || (!tools && message.stopReason === "toolUse");
       failure = stopped ? problem(message.errorMessage) : undefined;
+      sign(message.responseModel);
       if (!streamed && !failure) delta = string(message.content) ?? list(message.content).map(record)
         .map(part => part.type === "text" ? string(part.text) : "").join("");
       streamed = false;
@@ -260,15 +269,18 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
     });
     if (request.images.length && !model.input.includes("image"))
       throw imagesRequired;
+    opened(model);
     const content = [{ type: "text" as const, text: request.message }, ...request.images];
     for await (const event of modelRuntime.streamSimple(model, { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal })) {
       if (event.type === "text_delta" && event.delta && !signal.aborted) { wrote = true; emit({ delta: event.delta }); }
       else if (event.type === "error") failure = problem(event.error.errorMessage);
+      else if (event.type === "done") sign(event.message.responseModel);
     }
   } else if (harness === "omp" || harness === "claude" || harness === "codex" || tools) {
     // OMP has no registry models. Its own state must match before it sees a prompt.
     const model = harness === "omp" ? undefined : await botHarnessModel(harness, provider, request.model, signal);
     if (harness !== "omp" && !model) throw provider === "ember" && harness === "ryoni" ? emberSignin : unavailable;
+    if (model) opened(model);
     const studio = tools && await tools(signal).catch(error => { throw signal.aborted || error instanceof HelperError ? error : toolsFailed; });
     if (app) job = studio as typeof job;
     const instructions = app ? job!.instructions : studio?.instructions ? system + "\n" + studio.instructions : system;

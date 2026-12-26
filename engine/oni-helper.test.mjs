@@ -1460,6 +1460,45 @@ test("every Ember call of one question carries its kind and one id", async () =>
   } finally { server.close(); }
 });
 
+// Ember answers for Ryoni Auto only while the pool has nobody; whoever answers is named to Oni Helper as in Ryoni's own window.
+test("an answer is signed with the model that was really opened", async () => {
+  const seen = [], tired = createServer((_, res) => { res.statusCode = 429; res.end("{}"); });
+  const server = await fakeModel(seen);
+  await once(tired.listen(0, "127.0.0.1"), "listening");
+  const hub = await mkdtemp(join(root, "hub-")), at = one => `http://127.0.0.1:${one.address().port}`;
+  await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1 $2" = "account ember" ] && echo '{"key":"emb_fixture_device_key","model":"ember"}'\n`, { mode: 0o700 });
+  const env = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: at(server) }, plan = { ember: "account" };
+  const here = one => ({ "custom.here": { name: "Here", baseUrl: at(one) + "/v1", models: ["fixture"], contextWindow: 65536 } });
+  const members = { members: { "custom.here": { on: true, models: ["fixture"] } } };
+  const say = (model, providers, pool, more) => ryoni({ harness: "ryoni", provider: "pool", model, names: true, messages: ask("Hello"), ...more }, providers, env, 8_000, pool);
+  const from = ({ frames }) => frames.filter(frame => frame.from).map(frame => frame.from);
+  const app = { messages: ask("use settings_show"), tools: { kind: "app", app: "settings", context: {} } };
+  try {
+    for (const more of [{}, app]) {
+      const done = await say("auto", plan, undefined, more);
+      assert.deepEqual([done.code, done.frames[0]], [0, { from: "Ryoku Ember · your plan" }], "said before the first word: " + JSON.stringify(done.frames));
+      assert.deepEqual(from(done), ["Ryoku Ember · your plan"], "and once");
+      const old = await say("auto", plan, undefined, { ...more, names: undefined });
+      assert.deepEqual([old.code, from(old)], [0, []], "an older Oni Helper refuses a frame it does not know");
+    }
+    for (const more of [{}, app]) {
+      const own = await say("auto", { ...plan, ...here(server) }, members, more);
+      assert.deepEqual([own.code, from(own)], [0, ["Here · fixture · paid key"]], JSON.stringify(own.frames));
+    }
+    assert.deepEqual(from(await ryoni({ harness: "ryoni", provider: "ember", model: "ember", names: true, messages: ask("Hello") }, plan, env)), [], "a model chosen by name keeps that name");
+
+    seen.length = 0;
+    const free = await say("free", plan);
+    assert.deepEqual([free.code, from(free)], [1, []]);
+    const spent = await say("auto", { ...plan, ...here(tired) }, members);
+    assert.deepEqual([spent.code, from(spent)], [1, []]);
+    assert.match(spent.frames.at(-1).error, /^No provider of this model can answer right now\. .*Ryoku Ember is not part of Ryoni Auto, Free or Paid\. Choose it in the model menu to use your plan\.$/);
+    const alone = await say("auto", here(tired), members);
+    assert.doesNotMatch(alone.frames.at(-1).error, /Ember/, "no plan, no word of it");
+    assert.equal(seen.length, 0, "neither asked Ember");
+  } finally { server.close(); tired.close(); }
+});
+
 test("a session holding one tool too many fails before any model call", async () => {
   await writeFile(join(root, "extra-tool"), "");
   const { code, calls, frames } = await run(ompJob).finally(() => rm(join(root, "extra-tool")));

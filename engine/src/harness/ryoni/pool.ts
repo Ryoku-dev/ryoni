@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
-import { poolCatalog, poolModels, type PoolAttempt, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus,
+import { learnedNames, poolCatalog, poolModels, type PoolAttempt, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus,
   type PoolCatalogModel, type PoolModelId, type PoolReply, type PoolRequest, type PoolStatus, type PoolTier } from "../../../../desktop/src/harness/pool-api";
 import { thisComputer } from "../../../../desktop/src/harness/local-api";
 import { useLocal } from "../../local/local";
@@ -30,6 +30,7 @@ const free = new Map(poolCatalog.map(item => [item.id, item]));
 let paid = new Map<string, PoolCatalogProvider>();
 export type PaidMember = { id: string; name: string; subscription: boolean; gateway?: string; keyless?: boolean; models: PoolCatalogModel[] };
 export function setPaid(list: PaidMember[]) {
+  for (const { id, name } of list) learnedNames.set(id, name);
   paid = new Map(list.map(item => [item.id, { id: item.id, name: item.name, tier: "paid" as const, ryoni: item.id, subscription: item.subscription || undefined,
     keyless: item.keyless || undefined, baseUrl: item.gateway ?? "", models: item.models }]));
 }

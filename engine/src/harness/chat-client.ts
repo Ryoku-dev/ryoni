@@ -115,7 +115,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const tally = { input: spent?.input ?? 0, output: spent?.output ?? 0, cacheRead: spent?.cacheRead ?? 0, cacheWrite: spent?.cacheWrite ?? 0 };
     const usage = { ...tally, totalTokens: tally.input + tally.output + tally.cacheRead + tally.cacheWrite, cost: { total: spent?.cost ?? 0 } };
     if (!options.ephemeral || !stopReason || stopReason === "stop")
-      emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks, ...(spent ? { usage } : {}) } });
+      emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks, ...(spent ? { usage } : {}), ...(routed ? { responseModel: routed } : {}) } });
     if (!blocks.length) return;
     heardLast = 0;
     const used = spent, served = routed;
