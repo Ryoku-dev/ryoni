@@ -15,6 +15,7 @@ import { botHarnessModel, harnessAdapter, harnessModels, knownHarnesses, oniHelp
 import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { downloads } from "./harness/ryoni/catalog";
+import { homeless } from "./harness/ryoni/context";
 import { changeProvider, connectedProviders, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
 import { runsAtHome } from "./harness/home-model";
@@ -393,7 +394,8 @@ export async function oniHelper() {
   const timeout = setTimeout(cancel, 300_000).unref();
   try {
     const request = await readRequest();
-    const cwd = await mkdtemp(join(tmpdir(), "ryoni-oni-"));
+    // Pi and OMP tell the model this folder, so it is never one below the person's home
+    const cwd = await mkdtemp(join(homeless(tmpdir()) === tmpdir() ? tmpdir() : "/tmp", "ryoni-oni-"));
     try { await run(request, cwd, stop.signal); }
     finally { await rm(cwd, { recursive: true, force: true }); }
     emit({ done: true });

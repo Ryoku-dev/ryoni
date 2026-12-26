@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
+import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer, request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
@@ -297,6 +298,11 @@ async function run(input, cancel = false, extra = {}, program = cli) {
   const allowed = ["calls", ".local", ".local/state", ".local/state/ryoku", ".local/state/ryoku/ryoni-engine",
     ".local/state/ryoku/ryoni-engine/harness", ".local/state/ryoku/ryoni-engine/harness/pi-tools.mjs"];
   assert.deepEqual(files.filter(file => !allowed.includes(file)), [], "no chat, session or temporary folder remains");
+  // the temporary folder is below this home, and a program that is told its folder tells the model
+  for (const { cwd } of lines(calls).filter(row => row.cwd && row.cwd !== home)) {
+    assert.ok(!cwd.startsWith(home) && cwd.includes("/ryoni-oni-"), "the working folder names the home folder: " + cwd);
+    assert.ok(!existsSync(cwd), "the working folder stays behind");
+  }
   return { code, calls: lines(calls), frames: lines(stdout) };
 }
 
@@ -305,9 +311,8 @@ for (const harness of ["pi", "omp"]) {
     const {code, calls, frames} = await run({...request, harness});
     assert.equal(code, 0);
     assert.deepEqual(frames, [{delta:"Two "}, {delta:"🌱"}, {done:true}]);
-    const [{args, cwd, inherited}] = calls;
+    const [{args, inherited}] = calls;
     assert.equal(inherited, undefined);
-    assert.match(cwd, /home-[^/]+\/.+/);
     for (const option of ["--no-session", "--no-tools", "--no-skills", "--no-context-files", "--no-extensions",
       ...(harness === "pi" ? ["--no-mcp", "--no-prompt-templates"] : ["--no-rules", "--offline"])]) assert.ok(args.includes(option), option);
     assert.doesNotMatch(args.join(" "), /sensitive|First answer|quit|AQID/);
