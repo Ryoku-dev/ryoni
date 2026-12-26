@@ -49,6 +49,16 @@ test("a new draft searches its chosen project for mentions without creating a ch
   assert.deepEqual((await find(join(cwd, "missing"))).mentionOptions, []);
 });
 
+test("a file whose name starts with the typed letters comes before a chat that only contains them", async t => {
+  const cwd = await mkdtemp(join(tmpdir(), "ryoni-mention-order-"));
+  t.after(() => rm(cwd, { recursive: true, force: true }));
+  await writeFile(join(cwd, "zqx-handlers.ts"), "export {};");
+  const workspace = workspaceWithChats();
+  workspace.threads[0].title = "notes on zqx";
+  const rows = (await composerMentions({ op: "mention-search", scope: { cwd }, query: "zqx" }, workspace)).mentionOptions;
+  assert.deepEqual(rows.map(row => row.label), ["zqx-handlers.ts", "notes on zqx"]);
+});
+
 test("bot file mentions follow the selected project and never fall back to a missing one", async t => {
   const cwd = await mkdtemp(join(tmpdir(), "ryoni-bot-project-"));
   t.after(() => rm(cwd, { recursive: true, force: true }));

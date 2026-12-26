@@ -107,7 +107,7 @@ export async function composerMentions(request: ComposerMentionRequest, workspac
   const folderOptions = [option("folder", cwd, "Current workspace"), ...projects(workspace).map(path => option("folder", path, path))];
   const pools = { bot: botOptions(workspace), chat: chats, folder: folderOptions, file: [] as ComposerMentionOption[] };
   for (const entry of [...direct, ...nested, ...tracked]) if (entry.kind === "file" || entry.kind === "folder") pools[entry.kind].push(entry);
-  const matches = new Map<string, ComposerMentionOption>();
+  const matches = new Map<string, { row: ComposerMentionOption; score: number }>();
   for (const type of Object.keys(pools) as ComposerMentionKind[]) {
     if (kind && type !== kind) continue;
     const score = (row: ComposerMentionOption) => {
@@ -121,15 +121,16 @@ export async function composerMentions(request: ComposerMentionRequest, workspac
       .sort((a, b) => a.score - b.score);
     const capacity = kind ? limit : type === "file" ? 4 : 3;
     const seen = new Set<string>();
-    for (const { row } of rows) {
-      const key = `${type}:${row.botId ?? ""}:${row.id}`;
+    for (const match of rows) {
+      const key = `${type}:${match.row.botId ?? ""}:${match.row.id}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      matches.set(key, row);
+      matches.set(key, match);
       if (seen.size >= capacity) break;
     }
   }
-  return { mentionOptions: [...matches.values()] };
+  // Enter takes the first row, so a name that starts with the typed letters leads whatever its kind.
+  return { mentionOptions: [...matches.values()].sort((a, b) => a.score - b.score).map(match => match.row) };
 }
 
 async function snippet(path: string) {
