@@ -97,8 +97,10 @@ const missing = `
   window.calls = [];
   const call = async action => {
     window.calls.push(action.op);
-    if (action.op === "harnesses") return { defaultHarness: "ryoni", harnesses: [{ id: "omp", installed: false, enabled: true, models: [] }] };
+    if (action.op === "harnesses") return { defaultHarness: "ryoni", harnesses: [{ id: "omp", installed: !!window.ompHere, enabled: true, models: [] }] };
   };
+  // Ryoni's own update puts OMP in place. The engine would refuse a "harness-install" for it.
+  window.ryoni = { runtime: async action => { window.calls.push("runtime-" + action); window.ompHere = !window.updateFails; return { omp: window.ompHere ? "18.8.0" : undefined }; } };
   createRoot(document.getElementById("root")).render(<ProviderConnections call={call}/>);
 `;
 
@@ -113,3 +115,19 @@ test("OMP accounts for a missing OMP offer the install and no account buttons or
   assert.equal(result.alert, false, "no load error");
   assert.deepEqual(result.asked, [], "no OMP account lookups");
 });
+
+test("Install for a missing OMP runs Ryoni's own update, never the engine's agent install", async t => {
+  const result = await render(t, missing, `async () => {
+    const until = async check => { for (let i = 0; i < 150; ++i) { const value = check(); if (value) return value; await new Promise(resolve => setTimeout(resolve, 20)); } throw Error("Timed out waiting for " + check); };
+    const install = () => [...document.querySelectorAll("button")].find(button => button.textContent.trim() === "Install");
+    window.updateFails = true;
+    (await until(install)).click();
+    await until(() => document.body.innerText.includes("OMP did not install. Try again."));
+    window.updateFails = false;
+    (await until(() => !install().disabled && install())).click();
+    await until(() => !document.body.innerText.includes("OMP is not installed"));
+    return { calls: window.calls.filter(op => op === "harness-install" || op.startsWith("runtime-")) };
+  }`);
+  assert.deepEqual(result.calls, ["runtime-check", "runtime-check"]);
+});
+
