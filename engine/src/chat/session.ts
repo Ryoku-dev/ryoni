@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { lstat } from "node:fs/promises";
-import { homedir, hostname } from "node:os";
-import { isAbsolute } from "node:path";
+import { lstat, mkdtemp, rm } from "node:fs/promises";
+import { homedir, hostname, tmpdir } from "node:os";
+import { isAbsolute, join } from "node:path";
 import type { OmpChat, OmpChatDetail, OmpChatModel, OmpChatReply, OmpChatRequest, HarnessChatRequest, OmpGoal, OmpHistoryEntry, OmpLiveState, OmpModelRow, OmpSubagent, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
 import type { ComposerMentionRef } from "../../../desktop/src/composer-mentions-api";
 import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../../desktop/src/model";
@@ -922,9 +922,28 @@ async function harnessPicker(harness: HarnessId, query: unknown, chatId?: string
 
 /** One hidden answer from this chat's model: never shown, never saved. OMP has no request for it. */
 export async function composeInChat(chatId: string, prompt: string) {
-  if (harnessOf(chatId) === "omp") throw new OmpError("An OMP chat cannot write this. Ask the agent in the chat.");
-  const { client } = await connect(chatId);
-  return (await client.request<{ text: string }>("compose", { prompt })).text;
+  const session = await connect(chatId);
+  if (harnessOf(chatId) !== "omp") return (await session.client.request<{ text: string }>("compose", { prompt })).text;
+  // OMP has no hidden request, and a side question stays in the chat. A second OMP on the
+  // chat's model, with no session and no tools, answers once and leaves.
+  const model = session.detail.model;
+  if (!model) throw new OmpError("Choose a model for this chat first.");
+  const cwd = await mkdtemp(join(tmpdir(), "ryoni-write-")), stop = AbortSignal.timeout(90_000);
+  let writer: OmpClient | undefined;
+  try {
+    writer = await openOmp(cwd, ["--no-session", "--model", `${model.provider}/${model.id}`, "--system-prompt",
+      "You write short texts for a developer's tools. Answer with the text asked for and nothing else."], "restricted", false, stop);
+    // The model flag also takes near matches. The changes go to the chat's own model or to none.
+    const held = (await writer.request<{ model?: { provider?: string; id?: string } }>("get_state")).model;
+    if (held?.provider !== model.provider || held.id !== model.id) throw new OmpModelUnavailable("OMP could not select this chat’s model. Check its connection in Settings › OMP › Accounts.");
+    return await writer.prompt(prompt, stop);
+  } catch (error) {
+    if (error instanceof OmpError) throw error;
+    throw new OmpError(stop.aborted ? "OMP took too long to write this. Try again." : "OMP could not write this. Try again.");
+  } finally {
+    await writer?.close().catch(() => undefined);
+    await rm(cwd, { recursive: true, force: true });
+  }
 }
 
 export async function ompChatRequest(request: HarnessChatRequest, modelContext = ""): Promise<OmpChatReply> {

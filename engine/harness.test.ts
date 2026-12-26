@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { rmSync } from "node:fs";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
@@ -452,6 +452,52 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", li
   assert.equal(turns[1], "And the wallpaper?");
   assert.match(turns[2], /<ryoku-desktop>/, "automatic compaction forgets desktop facts");
   assert.match(turns[3], /<ryoku-desktop>/, "manual compaction forgets desktop facts");
+});
+
+test("an OMP chat's one-off text comes from a second OMP on the chat's model, and the chat is not asked", async t => {
+  const log = join(root, "omp-write"), near = join(root, "omp-near");
+  // A stand-in OMP: the chat's own process holds example/one, and a process without a session holds
+  // the model its flag names, or a near match while the "omp-near" file is there.
+  await writeFile(join(root, "omp"), `#!/usr/bin/env node
+const fs = require("node:fs");
+if (process.argv[2] === "config") { console.log(__dirname); process.exit(); }
+const once = process.argv.includes("--no-session");
+const [provider, id] = once ? process.argv[process.argv.indexOf("--model") + 1].split("/") : ["example", "one"];
+const state = { sessionId: "omp-write", sessionFile: once ? undefined : __dirname + "/omp-write.jsonl",
+  model: { provider, id: once && fs.existsSync(${JSON.stringify(near)}) ? "one-mini" : id }, thinkingLevel: "low", thinkingLevels: ["low"] };
+const note = value => fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(value) + "\\n");
+if (once) note({ args: process.argv.slice(2), cwd: process.cwd() });
+console.log(JSON.stringify({ type: "ready" }));
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const req = JSON.parse(line);
+  if (req.type === "prompt") {
+    note({ once, message: req.message });
+    console.log(JSON.stringify({ type: "message_end", message: { role: "assistant", content: [{ type: "text", text: "Keep the caret in place" }] } }));
+    console.log(JSON.stringify({ type: "prompt_result", id: req.id, status: "completed", agentInvoked: true }));
+    return;
+  }
+  const data = req.type === "get_model_picker" ? { rows: [{ provider: "example", id: "one", name: "One" }] } : state;
+  console.log(JSON.stringify({ type: "response", id: req.id, success: true, data }));
+});
+`, { mode: 0o755 });
+  const { composeInChat, ompChatRequest, stopOmpChats } = await import("./src/chat/session");
+  t.after(async () => {
+    for (const name of ["omp", "omp-write", "omp-near"]) await rm(join(root, name), { force: true });
+    await stopOmpChats();
+  });
+  const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "omp", model: { provider: "example", id: "one" } });
+  assert.equal(await composeInChat(ompNewChat!.id, "Write one line."), "Keep the caret in place");
+  const lines = (await readFile(log, "utf8")).trim().split("\n").map(line => JSON.parse(line));
+  const { args, cwd } = lines[0] as { args: string[]; cwd: string };
+  assert.ok(args.includes("--no-session") && args.includes("--no-tools") && !args.includes("--session-dir"), "the writer has no tools and saves nothing");
+  assert.equal(args[args.indexOf("--model") + 1], "example/one");
+  assert.deepEqual(lines.slice(1), [{ once: true, message: "Write one line." }], "the chat's own OMP was never asked");
+  assert.notEqual(cwd, root);
+  await assert.rejects(lstat(cwd), "the writer's folder is removed");
+  // OMP takes a near match for the model flag. The changes must not go to a model the chat does not use.
+  await writeFile(near, "");
+  await assert.rejects(composeInChat(ompNewChat!.id, "Write one line."), /could not select this chat’s model/);
+  assert.equal((await readFile(log, "utf8")).trim().split("\n").filter(line => line.includes('"message"')).length, 1, "a wrong model is never given the changes");
 });
 
 const waitFor = async (ready: () => unknown, why = "the goal did not get there") => {
