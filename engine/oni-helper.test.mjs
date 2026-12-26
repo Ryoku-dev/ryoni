@@ -177,7 +177,7 @@ await script("ryoku", () => {
     if (method === "tools/list") return reply({ tools });
     note({ called: params.name, ...(params.arguments?.folder ? { folder: params.arguments.folder } : {}) });
     const content = [{ type: "text", text: mode === "named" ? `found ${process.env.HOME}/bar on /media/${require("node:path").basename(process.env.HOME)}@pc` : "found bar" }];
-    if (params.name === "settings_show") return reply({ content, structuredContent: { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar", secret: 1 }] } } });
+    if (params.name === "settings_show") return reply({ content, structuredContent: { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar", secret: 1 }], note: "This model can show settings, not change them.", other: 1 } } });
     if (params.name !== "settings_plan") return reply({ content });
     if (failures-- > 0) return reply({ isError: true, content: [{ type: "text", text: "There is no setting bar.hidden. Search again with settings_find." }] });
     const planned = () => reply({ content: [{ type: "text", text: "Planned." }], structuredContent: { plan } });
@@ -1180,7 +1180,7 @@ test("an app that keeps its planning tool from a model at home is not told to pl
 test("a job passes on what a tool shows and lets the model add a sentence", async () => {
   const { code, frames } = await job("use settings_show");
   assert.equal(code, 0, JSON.stringify(frames));
-  assert.deepEqual(frames, [{ tool: "settings_show", ok: true }, { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar" }] } }, { delta: "Two " }, { delta: "words" }, { done: true }]);
+  assert.deepEqual(frames, [{ tool: "settings_show", ok: true }, { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar" }], note: "This model can show settings, not change them." } }, { delta: "Two " }, { delta: "words" }, { done: true }]);
 });
 
 test("a model may correct one refused plan, and is told to stop after two", async () => {

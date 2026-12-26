@@ -35,7 +35,7 @@ export interface AppPlan {
   /** What to know before the change is taken back, "" for nothing. A Ryoku from before December 2026 does not say. */
   back?: string;
 }
-export interface AppShow { title: string; items: { label: string; detail: string; target: string }[] }
+export interface AppShow { title: string; items: { label: string; detail: string; target: string }[]; note?: string }
 export interface AppResult { text: string; isError: boolean; plan?: AppPlan; show?: AppShow }
 
 const broken = () => new Error("The app answered with something Oni Helper cannot read.");
@@ -91,7 +91,7 @@ export function readShow(value: unknown): AppShow {
     const target = words(row.target, 1025, 1);
     if (target !== row.target || [...target].length > 1024) throw broken();
     return { label: words(row.label, 200, 1), detail: words(row.detail ?? "", 200), target };
-  }) };
+  }), ...(show.note === undefined ? {} : { note: words(show.note, 200) }) };
 }
 
 const unsure = 'A folder on one of your drives is called like your account or "~", and this version of Ryofiles cannot tell which one is meant. Nothing was changed. Ask about another folder, or try again after the next update of Ryofiles.';
