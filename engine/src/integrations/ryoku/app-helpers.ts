@@ -64,6 +64,11 @@ function rows<T>(value: unknown, most: number, read: (row: Record<string, unknow
   if (!Array.isArray(value) || value.length > most) throw broken();
   return value.map(row => read(record(row)));
 }
+// A long answer ends between two lines, never inside a name, and says that it goes on.
+const firstPart = (text: string) => {
+  const end = text.lastIndexOf("\n", 20_000);
+  return `${text.slice(0, end > 10_000 ? end : 20_000)}\nThe list goes on. This is only its first part.`;
+};
 const planId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 /** Room for all of an app's warnings at once, and for what stays as it is. */
@@ -119,7 +124,8 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
           let args: Record<string, unknown> = input;
           if (older) try { args = record(homeward(input)); if (twoHomes(args)) return refused; } catch { return refused; }
           const result = await server.request("tools/call", { name, arguments: args }, 60_000);
-          const text = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n").slice(0, 20_000);
+          const whole = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n");
+          const text = whole.length > 20_000 ? firstPart(whole) : whole;
           const { plan, show } = record(result.structuredContent);
           if (older && !plan && saysAccount(text, string(input.folder) ?? open)) return refused;
           if (result.isError === true) return { text: text || `${name} failed`, isError: true };
