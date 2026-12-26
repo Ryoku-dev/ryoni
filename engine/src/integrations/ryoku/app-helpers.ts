@@ -28,7 +28,7 @@ export const appHelpers: AppHelper[] = [{
 
 export interface AppPlan {
   id: string; title: string; yes: string; rows: { label: string; from: string; to: string }[];
-  total: number; note: string; drawn: boolean;
+  total: number; note: string; warn: boolean; drawn: boolean;
 }
 export interface AppShow { title: string; items: { label: string; detail: string; target: string }[] }
 export interface AppResult { text: string; isError: boolean; plan?: AppPlan; show?: AppShow }
@@ -58,7 +58,7 @@ export function readPlan(value: unknown): AppPlan {
   const changes = rows(plan.rows ?? [], 50, row => ({ label: words(row.label, 300, 1, 80), from: words(row.from ?? "", 300, 0, 80), to: words(row.to ?? "", 300, 0, 80) }));
   if (!changes.length && !drawn) throw broken();
   const total = Number.isSafeInteger(plan.total) && (plan.total as number) >= changes.length ? plan.total as number : changes.length;
-  return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total, note: words(plan.note ?? "", 300), drawn };
+  return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total, note: words(plan.note ?? "", 300), warn: plan.warn === true, drawn };
 }
 
 export function readShow(value: unknown): AppShow {

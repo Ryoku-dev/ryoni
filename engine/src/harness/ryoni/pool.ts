@@ -85,11 +85,15 @@ function state() {
   return saved;
 }
 let flushTimer: NodeJS.Timeout | undefined;
-const flush = () => { flushTimer ??= setTimeout(() => {
+function saveUsage() {
+  clearTimeout(flushTimer);
   flushTimer = undefined;
   const now = Date.now();
   try { writePrivate(usageFile(), { ...state(), rests: Object.fromEntries([...rests].filter(([, rest]) => rest.until > now)) }); } catch { /* counts are a nicety */ }
-}, 3000); };
+}
+const flush = () => { flushTimer ??= setTimeout(saveUsage, 3000); };
+// a program that ends within those 3 s still leaves its counts and rests behind
+process.once("exit", () => { if (flushTimer) saveUsage(); });
 function usage(id: string) {
   const all = state().usage;
   if (all[id]?.day !== today()) all[id] = { day: today(), requests: 0, input: 0, output: 0, failures: 0, served: 0 };
