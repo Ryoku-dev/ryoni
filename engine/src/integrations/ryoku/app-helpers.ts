@@ -130,8 +130,10 @@ export const askContext = async (app: AppHelper, signal: AbortSignal) => {
   return Object.keys(context).length ? context : undefined;
 };
 
-/** Does a plan the person said yes to, and says what is true after it. Never cut off half way, so it takes no signal. */
-export async function applyPlan(app: AppHelper, id: string) {
-  const { ok, said } = await lastLine(app, ["apply", id], 150_000);
-  return { ok: ok === true, said: typeof said === "string" && said ? words(said, 600) : `${app.name} did not say whether it worked. Look at it before you ask again.` };
+/** Does a plan the person said yes to, or takes one back by its receipt, and says what is true after it. Never cut off half way, so it takes no signal. */
+export async function applyPlan(app: AppHelper, id: string, verb: "apply" | "undo" = "apply") {
+  const { ok, said, undo } = await lastLine(app, [verb, id], 150_000);
+  return { ok: ok === true, said: typeof said === "string" && said ? words(said, 600) : `${app.name} did not say whether it worked. Look at it before you ask again.`,
+    /** the receipt that puts back exactly what was there */
+    undo: planId(undo) ? undo : "" };
 }

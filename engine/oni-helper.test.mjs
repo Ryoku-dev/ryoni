@@ -141,6 +141,7 @@ await script("ryoku", () => {
     process.exit(0);
   }
   if (verb === "apply") { note({ applied: id }); if (require("node:fs").existsSync(process.env.HOME + "/slow")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700); const ok = !require("node:fs").existsSync(process.env.HOME + "/stale"); console.log(JSON.stringify(ok ? { ok, said: "The bar is hidden on DELL.", undo: "r_1" } : { ok, code: "stale", said: "This changed meanwhile. Nothing was changed.", undo: "" })); process.exit(ok ? 0 : 1); }
+  if (verb === "undo") { note({ undone: id }); console.log(JSON.stringify({ ok: true, said: "The bar shows on DELL again.", undo: "" })); process.exit(0); }
   if (verb !== "mcp") { console.error("usage: ryoku agent settings context|mcp|apply <plan>|drop <plan>"); process.exit(1); }
   const context = JSON.parse(process.env.RYOKU_ASK_CONTEXT), mode = context.data?.mode ?? "";
   note({ app: process.pid, context, inherited: process.env.RYONI_TOOLS_TOKEN });
@@ -417,7 +418,7 @@ async function fakeModel(seen, hold = () => undefined) {
       if (/say nothing/.test(JSON.stringify(last.content))) return res.end(chunk({ delta: { role: "assistant" }, finish_reason: "stop" }) + "data: [DONE]\n\n");
       if (tool) {
         if (/dots first/.test(JSON.stringify(last.content))) res.write(chunk({ delta: { role: "assistant", content: "\u2026 " } }));
-        res.write(chunk({ delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_" + seen.length, type: "function", function: { name: tool, arguments: "{}" } }] } }));
+        res.write(chunk({ delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_" + seen.length, type: "function", function: { name: tool, arguments: JSON.stringify({ id: / id=(\w+)/.exec(JSON.stringify(last.content))?.[1] }) } }] } }));
         return res.end(chunk({ delta: {}, finish_reason: "tool_calls" }) + "data: [DONE]\n\n");
       }
       for (const content of ["Two ", "words"]) res.write(chunk({ delta: { content } }));
@@ -857,18 +858,32 @@ test("the Settings bot holds Settings' tools only, and a change waits for a yes 
   const asked = await card();
   assert.deepEqual([asked.target, asked.detail, asked.yes, asked.origin.id], ["Hide the bar on the second screen", "Bar on DELL: On → Off", "Hide", threadId]);
   assert.equal((await readFile(join(home, "settings-open"), "utf8")), "hub open", "a closed Settings is opened first");
-  assert.deepEqual(seen[0].tools.map(tool => tool.function.name), ["settings_find", "settings_plan", "settings_show"], "Settings' own tools and no other");
+  assert.deepEqual(seen[0].tools.map(tool => tool.function.name), ["settings_find", "settings_plan", "settings_show", "settings_undo"], "Settings' own tools and the way back, and no other");
   assert.match(JSON.stringify(seen[0].messages[0]), /Open page: Displays/);
   assert.ok(!(await calls()).some(row => row.applied), "nothing is done before the yes");
   await rpc("conversation-approval", { approvalId: asked.id, allow: true });
   assert.match((await reply()).text, /Two words/);
   assert.deepEqual((await calls()).filter(row => row.applied || row.dropped), [{ applied: "p_1" }]);
-  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /The bar is hidden on DELL\..*Bar on DELL: On → Off/, "the model hears what is true now, and the old value for a put back");
+  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /The bar is hidden on DELL\..*Bar on DELL: On → Off.*settings_undo with id r_1/, "the model hears what is true now, and the receipt for a put back");
+
+  // Put back goes by the receipt, not by a value read off the card: 83% can have been 0.8345.
+  await send("use settings_undo id=r_1");
+  const back = await card();
+  assert.deepEqual([back.target, back.detail, back.yes], ["Put back: Hide the bar on the second screen", "Bar on DELL: Off → On", "Put back"]);
+  assert.ok(!(await calls()).some(row => row.undone), "nothing is put back before the yes");
+  await rpc("conversation-approval", { approvalId: back.id, allow: true });
+  await reply();
+  assert.deepEqual((await calls()).filter(row => row.undone), [{ undone: "r_1" }]);
+  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /The bar shows on DELL again/);
+  await send("use settings_undo id=r_1");
+  await reply();
+  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /can no longer be put back exactly/, "a used receipt says so");
 
   await send("use settings_plan");
   await rpc("conversation-approval", { approvalId: (await card()).id, allow: false });
   await reply();
   assert.deepEqual((await calls()).filter(row => row.applied || row.dropped), [{ applied: "p_1" }, { dropped: "p_1" }], "a no forgets the plan");
+
   assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /declined this action/);
 
   await send("use settings_show");
