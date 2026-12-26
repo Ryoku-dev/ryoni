@@ -144,6 +144,7 @@ await script("ryoku", () => {
   const has = name => require("node:fs").existsSync(process.env.HOME + "/" + name);
   if (verb === "apply" && has("half")) { note({ applied: id }); console.log(JSON.stringify({ ok: false, code: "failed", said: `Changed: Bar. Not changed: Snapshots. /run/media/${require("node:path").basename(process.env.HOME)}: busy`, undo: "r_half" })); process.exit(1); }
   if (verb === "apply") { note({ applied: id }); if (require("node:fs").existsSync(process.env.HOME + "/slow")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700); const ok = !require("node:fs").existsSync(process.env.HOME + "/stale"); console.log(JSON.stringify(ok ? { ok, said: "The bar is hidden on DELL.", undo: "r_1" } : { ok, code: "stale", said: "This changed meanwhile. Nothing was changed.", undo: "" })); process.exit(ok ? 0 : 1); }
+  if (verb === "undo" && has("silent")) process.exit(1);
   if (verb === "undo") { note({ undone: id }); console.log(JSON.stringify({ ok: true, said: "The bar shows on DELL again.", undo: "" })); process.exit(0); }
   if (verb !== "mcp") { console.error("usage: ryoku agent settings context|mcp|apply <plan>|drop <plan>"); process.exit(1); }
   const context = JSON.parse(process.env.RYOKU_ASK_CONTEXT), mode = context.data?.mode ?? "";
@@ -923,6 +924,18 @@ test("the Settings bot holds Settings' tools only, and a change waits for a yes 
   await reply();
   assert.deepEqual((await calls()).filter(row => row.undone).at(-1), { undone: "r_half" });
   await rm(join(home, "half"));
+
+  // A put back that gives no answer can be asked for again.
+  await send("use settings_plan");
+  await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
+  await reply();
+  for (const silent of [true, false]) {
+    await (silent ? writeFile(join(home, "silent"), "") : rm(join(home, "silent")));
+    await send("use settings_undo id=r_1");
+    await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
+    await reply();
+    assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), silent ? /did not say whether it worked.*settings_undo with id r_1/ : /The bar shows on DELL again/);
+  }
 
   // The home folder is in this bot's folder, in a tool's words and in what the person wrote. None of it reaches the model.
   await send(`look at ${home}/Pictures and /run/media/${basename(home)}`);

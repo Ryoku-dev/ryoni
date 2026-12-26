@@ -137,6 +137,6 @@ export const askContext = async (app: AppHelper, signal: AbortSignal) => {
 export async function applyPlan(app: AppHelper, id: string, verb: "apply" | "undo" = "apply") {
   const { ok, said, undo } = await lastLine(app, [verb, id], 150_000);
   return { ok: ok === true, said: typeof said === "string" && said ? words(said, 600) : `${app.name} did not say whether it worked. Look at it before you ask again.`,
-    /** the receipt that puts back exactly what was there */
-    undo: planId(undo) ? undo : "" };
+    /** the receipt that puts back exactly what was there. A put back without an answer keeps its own: the app may still have it */
+    undo: planId(undo) ? undo : verb === "undo" && ok === undefined ? id : "" };
 }
