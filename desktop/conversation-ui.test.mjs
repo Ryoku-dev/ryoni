@@ -1819,6 +1819,14 @@ async function check(capture) {
     assert.equal(seen.name, "reconcile-caret-after-remote-sync.ts");
     assert.ok(seen.at[0] >= seen.row[0] && seen.at[1] <= seen.row[1] + 1, "the file's own name is in view, the folders give way: " + JSON.stringify(seen));
     assert.equal(seen.title, path, "the whole path is still one hover away");
+    // A name that fills the row alone: the folders keep room for their three dots, not a sliver with half a letter in it.
+    await read(path => { window.changed = { added: 1, removed: 0, files: [{ path: path.replace(/[^/]+$/, "reconcile-caret-position-after-remote-sync-and-local-undo.ts"), status: "untracked", added: 1, removed: 0, patch: "@@ -0,0 +1 @@\n+export const x = 1;" }] }; }, path);
+    await read(() => [...document.querySelectorAll(".diff-panel .panel-toolbar button")].find(el => /Refresh/.test(el.ariaLabel ?? el.title ?? "")).click());
+    await until(() => document.querySelector(".diff-path")?.textContent.includes("local-undo"));
+    await wait(300);
+    const folders = await read(() => document.querySelector(".diff-path small").getBoundingClientRect().width);
+    await picture("long-changed-name");
+    assert.ok(folders >= 12, "the folders keep room for their dots: " + folders);
     await read(() => { window.changed = undefined; });
   }
 

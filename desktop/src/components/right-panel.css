@@ -62,6 +62,8 @@ kbd { font: 500 11px/1 var(--font-sans, inherit); color: var(--muted); }
 .diff-path { display: flex; min-width: 0; white-space: nowrap; font-weight: 500; }
 .diff-path > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .diff-path small { flex-shrink: 1000000; color: var(--muted); font-size: inherit; font-weight: 400; }
+/* Room for the three dots, so a name that fills the row alone does not leave half a letter of its folders. */
+.diff-path small:not(:empty) { min-width: 2ch; }
 .diff-commit { display: flex; gap: 6px; flex: none; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); }
 .diff-commit input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--control-radius, 6px); background: var(--paper); color: var(--ink); font-size: 12px; }
 .diff-commit input:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
