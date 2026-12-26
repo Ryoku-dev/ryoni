@@ -24,7 +24,7 @@ export function createGoal(ws: Workspace, brief: TeamBrief) {
   const workers = team.members.filter(m => !m.research && !reporters.some(r => r.botId === m.botId));
   const members = [...reporters, ...workers];
   if (!reporters.length || !workers.length || members.some(m => !takesTasks({ id: m.botId }) || !ws.bots.some(b => b.id === m.botId)))
-    throw new OmpError("Choose a researcher and at least one different worker.");
+    throw new OmpError("Choose a researcher and at least one different worker. Controller, Doctor and Settings take no goals.");
   const terms = limits(brief);
   if (terms.turns < reporters.length * 2 + 3) throw new OmpError(`Allow at least ${reporters.length * 2 + 3} turns for research, planning, work and review.`);
   const goal: TeamGoal = { ...terms, id: crypto.randomUUID(), createdAt: Date.now(), teamId: team.id, members, title, brief: detail,

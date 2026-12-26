@@ -58,7 +58,7 @@ export async function settingsTurn(origin: () => ConversationApproval["origin"],
     throw new OmpError("Update Ryoku to ask Settings for things.");
   });
   const over = new AbortController(), did: string[] = [];
-  let calls = 0, failed = "", link = "", line: Promise<unknown> = Promise.resolve();
+  let calls = 0, failed = "", link = "", line: Promise<unknown> = Promise.resolve(), closing: Promise<void> | undefined;
 
   async function decide(plan: AppPlan, stop: AbortSignal) {
     const rows = lines(plan);
@@ -97,11 +97,11 @@ export async function settingsTurn(origin: () => ConversationApproval["origin"],
   return {
     tools,
     /** A plan still open is dropped and a change on its way gets time to say how it went. */
-    async close() {
+    close: () => closing ??= (async () => {
       over.abort();
       await Promise.race([line, delay(10_000, undefined, { ref: false })]);
       await server.close();
-    },
+    })(),
     instructions: [system, tools.some(tool => app.plans.includes(tool.name)) && app.instructions, server.instructions].filter(Boolean).join("\n"),
     /** For the end of its reply: the way to the last thing it showed, or what went wrong. */
     end: () => [failed, link].filter(Boolean).join("\n\n"),

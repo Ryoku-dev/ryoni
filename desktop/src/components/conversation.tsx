@@ -461,7 +461,7 @@ export function Conversation(props: Props) {
       </div>
     );
     // A reply that was stopped did not fail: it gets a quiet line, with no alarm and no Doctor.
-    const stopped = message.role === "event" && message.failed && !message.run && message.text === "Bot turn stopped.";
+    const stopped = message.role === "event" && message.failed && !message.run && message.text.endsWith("Bot turn stopped.");
     const freeAsks = message.role === "event" && message.failed && !message.run ? freeAsksAnswer(message.text) : undefined, quiet = stopped || !!freeAsks;
     if (message.role === "event") return (
       <div id={`message-${message.id}`}>
@@ -469,7 +469,7 @@ export function Conversation(props: Props) {
         <div className="message-event" data-failed={message.failed && !quiet || undefined} data-stopped={quiet || undefined}>
           {stopped ? <SquareIcon size={14} weight="fill" /> : freeAsks ? <InfoIcon size={14} /> : message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
           {message.failed ? <div>{message.run && <strong>{message.run === "connector" ? "Connector run failed" : message.run === "scheduled" ? "Scheduled run failed" : "Task run failed"}</strong>}
-            <RunFailure text={stopped ? "Reply stopped." : freeAsks ?? message.text} {...(message.id === messages?.at(-1)?.id && !message.run && !freeAsks ? {
+            <RunFailure text={stopped ? message.text.replace(/Bot turn stopped\.$/, "Reply stopped.") : freeAsks ?? message.text} {...(message.id === messages?.at(-1)?.id && !message.run && !freeAsks ? {
               // Only the newest failure of a chat turn gets a way on: an older card, or a timed,
               // connector or task run, would re-send the wrong words or blame a later pause.
               paused: bot.paused, resume: props.resume, doctor: stopped ? undefined : props.doctor,

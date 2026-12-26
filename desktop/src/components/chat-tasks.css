@@ -28,7 +28,7 @@
 .chat-task-question { display: grid; gap: 7px; padding: 3px 5px 6px; }
 .chat-task-question .chat-task-controls { flex-wrap: wrap; }
 .chat-task-question p { font-size: 13px; overflow-wrap: anywhere; white-space: pre-wrap; }
-.run-failure { min-width: 0; overflow-wrap: anywhere; user-select: text; }
+.run-failure { min-width: 0; white-space: pre-line; overflow-wrap: anywhere; user-select: text; }
 .run-failure-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-block-start: 6px; }
 .run-failure details { margin-top: 5px; font-size: 12px; color: var(--muted); }
 .run-failure summary { width: fit-content; cursor: pointer; }
