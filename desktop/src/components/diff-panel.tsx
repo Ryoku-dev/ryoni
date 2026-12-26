@@ -78,6 +78,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, writ
   const [commit, setCommit] = useState<{ message: string; skip: Record<string, boolean> }>();
   const [sending, setSending] = useState(false);
   const [writing, setWriting] = useState(false);
+  const draft = useRef(0);
   const message = useRef<HTMLInputElement>(null);
   // The field is off while the model writes, which drops the caret. It comes back so Enter commits.
   useEffect(() => { if (!writing) message.current?.focus(); }, [writing]);
@@ -140,13 +141,17 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, writ
   const paths = () => chosen.flatMap(file => file.previousPath ? [file.path, file.previousPath] : [file.path]);
   async function write() {
     if (!writer) return;
+    // A second click stops the wait. ponytail: the engine's call runs to its end, and its answer is dropped.
+    if (writing) { draft.current++; setWriting(false); return; }
+    const mine = ++draft.current;
     setWriting(true);
     setRefused("");
     try {
       const reply = await call({ op: "workspace-commit-message", cwd, paths: paths(), chatId: writer });
+      if (mine !== draft.current) return;
       if (reply?.workspaceMessage) setCommit(form => form && { ...form, message: reply.workspaceMessage! });
       else setRefused(reply?.workspaceRefused ?? "Could not write a message.");
-    } finally { setWriting(false); }
+    } finally { if (mine === draft.current) setWriting(false); }
   }
   return <section className="diff-panel" aria-label="Changes">
     <div className="panel-toolbar">
@@ -177,8 +182,8 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, writ
     }}>
       <input ref={message} autoFocus aria-label="Commit message" placeholder={writing ? "Writing a message…" : "Commit message"} maxLength={4000} value={commit.message} disabled={writing}
         onChange={event => setCommit({ ...commit, message: event.target.value })} onKeyDown={event => { if (event.key === "Escape") setCommit(undefined); }} />
-      {writer && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Write the message from these changes" title="Write the message from these changes"
-        disabled={!chosen.length || writing || sending || busy} onClick={() => void write()}>{writing ? <SpinnerGapIcon className="animate-spin" /> : <SparkleIcon />}</Button>}
+      {writer && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label={writing ? "Stop writing the message" : "Write the message from these changes"}
+        title={writing ? "Stop writing the message" : "Write the message from these changes"} disabled={!writing && (!chosen.length || sending || busy)} onClick={() => void write()}>{writing ? <SpinnerGapIcon className="animate-spin" /> : <SparkleIcon />}</Button>}
       <Button type="submit" size="xs" disabled={!commit.message.trim() || !chosen.length || sending || busy || writing}>
         {sending ? "Committing…" : `Commit ${chosen.length} ${chosen.length === 1 ? "file" : "files"}`}</Button>
     </form>}
