@@ -30,6 +30,7 @@ import { botCommand, matchBotCommands, OmpCommands } from "./chat/commands";
 import { threadMarkdown } from "../chat/thread-state";
 import { ShownContext } from "./shown-media";
 import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse, WorkedFor } from "./chat/transcript";
+import { citedSources } from "../lib/answer-sources";
 import { blockedBrowser, browserSummaryRows, splitWork } from "../lib/turn-fold";
 import { AnswerSelection, FindInChat, withQuote } from "./chat-reading";
 import { composerShortcuts, ShortcutList } from "./shortcut-list";
@@ -68,6 +69,13 @@ import "./chat/composer-queue.css";
 
 const TerminalPanel = lazy(() => import("./terminal-panel"));
 const transcriptDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric", year: "numeric" });
+// The pages a saved reply read, once per reply: a new list each draw would redraw every answer on each key.
+const pagesOf = new WeakMap<object, ReturnType<typeof citedSources>>();
+function readPages(rows?: Parameters<typeof citedSources>[0]) {
+  if (!rows?.length) return undefined;
+  if (!pagesOf.has(rows)) pagesOf.set(rows, citedSources(rows));
+  return pagesOf.get(rows)!.length ? pagesOf.get(rows) : undefined;
+}
 
 function TranscriptDate({ at }: { at: number }) {
   return <div className="conversation-date">
@@ -501,7 +509,7 @@ export function Conversation(props: Props) {
             : <OmpActivityGroup items={message.activity} />}
           {bot.id === controllerBotId ? <ControllerAnswer text={message.text} workerIds={message.workerIds} roster={props.roster}
             defaultModel={inheritedModel.model ? modelLabel(inheritedModel.model.provider, inheritedModel.model.id) : modelLabel(props.inherited.provider, props.inherited.model)}
-            open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} />}
+            open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} sources={readPages(message.activity)} anyLink />}
           {learned.lines(message.id)}
           {/* ponytail: asks the same words again as a new message. A question with files or pictures is left to the owner. */}
           {message.text && <ReplyActions id={message.id} discuss={props.discuss} remember={remember} text={message.text} quote={appendToDraft}

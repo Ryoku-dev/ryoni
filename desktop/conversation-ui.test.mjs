@@ -25,6 +25,12 @@ const fixture = String.raw`
       { id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide", sources: [{ url: "https://example.org/keyboard?private=value", title: "Keyboard guide" }] }] },
     { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
   ];
+  if (view === "bot-sources") {
+    // A saved bot reply that read a page and also holds a link a connector added.
+    messages[1].text = "The keyboard guide on example.org says Escape closes a menu.\n\n#32 · [Screenshot 1](https://github.com/user-attachments/assets/abc)";
+    messages[1].activity = [{ id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide",
+      sources: [{ url: "https://example.org/keyboard", title: "Keyboard guide", readAt: new Date(now).toISOString() }] }];
+  }
   if (view === "rich") {
     // The real themes hold relative colours, which Mermaid cannot read as they stand.
     document.documentElement.style.setProperty("--raised", "oklch(from #161514 .24 calc(c*1.2) h)");
@@ -431,7 +437,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "agent-fail-stopped", "schedule-mark", "paused-run"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" || welcome ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "agent-fail-stopped", "schedule-mark", "paused-run", "bot-sources"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" || welcome ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -1906,6 +1912,16 @@ async function check(capture) {
   }
 
   // A bot conversation opens its commands after a slash: a pick runs it, and a path stays a message.
+  // The chips a bot reply showed while it was written stay once it is saved, and its other links stay links.
+  async function botSources() {
+    win.setContentSize(1380, 930);
+    await load("bot-sources");
+    await find(".bot-message .omp-sources .omp-citation");
+    assert.match(await read(() => document.querySelector(".bot-message .omp-sources").textContent), /Sources.*example\.org/);
+    assert.ok(await read(() => [...document.querySelectorAll(".bot-message .omp-inline-source")].some(link => link.textContent.includes("Screenshot 1"))), "a link the turn did not read stays a link");
+    await picture("bot-sources");
+  }
+
   async function botSlash() {
     win.setContentSize(1380, 930);
     await load("speech");
@@ -3114,6 +3130,7 @@ async function check(capture) {
   if (want("steer")) await sendWhileBusy();
   if (want("botbusy")) await botWhileBusy();
   if (want("botslash")) await botSlash();
+  if (want("botsources")) await botSources();
   if (want("pick")) await pickAndSearch();
   if (want("paste")) await pasteChip();
   if (want("rich")) await richAnswer();

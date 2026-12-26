@@ -573,10 +573,12 @@ const linkMade = (files: readonly string[]) => () => (tree: TextNode) => {
   walk(tree);
 };
 
-export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink, sources, made }: { text: string; made?: readonly string[];
+export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, documentLink, sources, made, anyLink }: { text: string; made?: readonly string[];
   image?: Components["img"]; documentLink?: { resolve: (url: string) => string | undefined; open: (path: string) => void };
   /** The pages this turn read. A paragraph that names one of them gets a chip pointing at it. */
-  sources?: readonly OmpSource[] }) {
+  sources?: readonly OmpSource[];
+  /** Keeps links to pages the turn did not read. A saved bot reply holds links a connector added, which no search row lists. */
+  anyLink?: boolean }) {
   const context = useContext(ShownContext);
   const media = !image && !!context;
   if (media) image = ChatMedia;
@@ -610,7 +612,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
       urlTransform={(url, key) => {
         // A link to a page this turn never read or searched is plain text, even when the turn read nothing.
         // Dropped here, not by wrapping `a`: a new link type each render remounts the chips and loses their state.
-        if (key === "href" && sources && !isTurnPage(url, sources)) return "";
+        if (key === "href" && sources && !anyLink && !isTurnPage(url, sources)) return "";
         if (key === "href") return parseRyoniChatLink(url) || ryokuSettingsLink(url) || chatBrowserUrl(url) || documentLink?.resolve(url)
           || context?.project && projectCitation(url, context.project.cwd) ? url : "";
         return media && url.startsWith("/") || ompSourceUrl(url) || documentLink?.resolve(url) ? url : "";

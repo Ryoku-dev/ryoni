@@ -17,6 +17,7 @@ Choose **Start chat** to draft your first message without sending it. Look for *
 - Answers set LaTeX as formulas and draw a `mermaid` code block as a diagram. **Preview** on an `html` or `svg` code block shows the page in place, in a frame with no network access. **Copy table** on a table copies it for a spreadsheet.
 - A command step shows what the command printed: the last 4,000 characters, with secrets masked. It follows the newest line while the command runs.
 - A dot in the chat list marks a chat whose answer arrived while you had another one open. **Ctrl+/** lists the keyboard shortcuts, in bot conversations too.
+- An answer that read web pages closes with **Sources**, the pages it opened, and a paragraph that names one of them carries a numbered chip. A bot's reply keeps them after it is saved.
 - **Ctrl+K** also searches what was said. Type three letters or more to list the chats where the words appear, with the line around them, and open the chat at that message. The search reads the newest chats first for a few seconds, and says so when older ones were left out.
 - The ring in a project chat's header shows how full the model's context is. It turns amber at 75% and red at 90%.
 - **Shift+Enter** on a list line starts the next item, and on an empty item ends the list. Typing a backtick or an asterisk over selected text wraps it. A backtick over several lines makes a code block. Pasting a web address over selected words makes them a link, and **Ctrl+Shift+V** pastes it as plain text instead.

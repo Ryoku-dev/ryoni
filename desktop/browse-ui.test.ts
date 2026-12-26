@@ -229,6 +229,17 @@ test("a turn that read nothing shows every web link as plain text", () => {
   assert.match(html, /it/u);
 });
 
+test("a saved bot reply keeps its chips and every link it holds", () => {
+  const rows: OmpActivity[] = [...found, read("notes", { title: "Release notes", readAt: new Date().toISOString() })];
+  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: citedSources(rows), anyLink: true,
+    text: "The release notes on 93.184.216.34 list the fixes.\n\n#12 · [Screenshot 1](https://github.com/user-attachments/assets/abc)" }));
+  assert.match(html, /omp-citation/u, "the page the turn read is cited");
+  assert.match(html, /class="omp-sources"/u);
+  assert.match(html, /<button[^>]*class="omp-inline-source"[^>]*>Screenshot 1/u, "a link a connector added stays a link");
+  const strict = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: citedSources(rows), text: "See [Screenshot 1](https://github.com/user-attachments/assets/abc) now." }));
+  assert.doesNotMatch(strict, /<button[^>]*class="omp-inline-source"[^>]*>Screenshot 1/u, "without the switch the project chats' rule holds");
+});
+
 test("an answer that already links its facts is left alone", () => {
   assert.equal(linksOwnAnswer("Firefox [145 shipped](https://mozilla.org/releases)."), true, "a markdown link is the model's own");
   assert.equal(linksOwnAnswer("Firefox 145 shipped on December 8, 2026."), false, "plain prose has none");
