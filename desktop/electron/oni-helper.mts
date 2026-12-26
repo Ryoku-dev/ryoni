@@ -1,8 +1,8 @@
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { lstat, readFile } from "node:fs/promises";
+import { lstat, readdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { oniBrowserControls, oniNamedControls, oniNoCommand } from "./oni-browser-controls.mts";
@@ -31,13 +31,16 @@ export type OniShortcut = { keys: string; ready: boolean; available: boolean };
 export type OniExclusion = { kind: "sites" | "apps"; value: string };
 export type OniSetup = "install" | "update" | "start" | "remove";
 export type OniAction = "exclusions" | "include" | "install" | "start" | "remove" | "preferences" | "configure" | "summon" | "integrations" | "repair" | "ember-account" |
-  "browser-install" | "browser-remove" | "browser-open" | "browser-check" | "system-remove" | "system-status";
+  "browser-install" | "browser-remove" | "browser-open" | "browser-check" | "system-remove" | "system-status" | "kept" | "kept-seen";
 // left: the system browsers that still hold the Ryoku policy, from the read after
 // the privileged verb, so a row can offer the one action that finishes it.
 // foreign: a policy file that holds a Ryoku entry Ryoku never wrote. It is left as it
 // is, so the page says who can remove it and offers no button that prompts.
 export type OniStray = { id: string; path: string };
-export type OniReply = { exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; unavailable?: boolean; stopped?: boolean; outdated?: boolean; left?: string[]; foreign?: OniStray[]; needsUpdate?: boolean };
+// Files the installer did not recognise and moved aside: folder is named by the day and time, files
+// are the newest few of them and more counts the others.
+export type OniKept = { folder: string; path: string; files: string[]; more: number };
+export type OniReply = { kept?: OniKept[]; exclusions?: Record<OniExclusion["kind"], string[]>; shortcut?: OniShortcut; browsers?: OniBrowser[]; preferences?: OniPreferences; error?: string; notice?: string; noticeRole?: "attention" | "error"; missing?: boolean; unavailable?: boolean; stopped?: boolean; outdated?: boolean; left?: string[]; foreign?: OniStray[]; needsUpdate?: boolean };
 
 // Ryoni ships Oni Helper built (release/runtime.sh). RYONI_ONI_HELPER names another copy,
 // such as an oni-helper checkout, whose installer builds it.
@@ -135,6 +138,25 @@ function setup(action: OniSetup): Promise<OniReply> {
           : stderr.trim().split("\n").filter(Boolean).at(-1)?.slice(0, 300),
         left: action === "remove" ? oniLeftovers(stderr) : undefined, noticeRole: "attention" } : {});
   }));
+}
+
+const keptRoot = () => join(homedir(), ".local/share/oni-helper-kept");
+const keptName = /^\d{4}-\d\d-\d\d \d\d\.\d\d\.\d\d(-\d+)?$/;
+
+// The folders are the record: whichever version moved something, and however that install
+// ended, the line stays until the person dismisses it.
+async function oniKept(): Promise<OniKept[]> {
+  const folders = (await readdir(keptRoot()).catch(() => [])).filter(name => keptName.test(name)).sort().reverse();
+  const rows = await Promise.all(folders.map(async folder => {
+    const path = join(keptRoot(), folder);
+    if (existsSync(join(path, ".seen"))) return [];
+    const found = (await readdir(path, { recursive: true, withFileTypes: true }).catch(() => [])).filter(entry => entry.isFile());
+    const files = await Promise.all(found.map(async entry => ({ name: entry.name, at: (await lstat(join(entry.parentPath, entry.name)).catch(() => undefined))?.mtimeMs ?? 0 })));
+    // An install that was cut off wrote its files before anybody edited one, so an edited file comes first.
+    files.sort((a, b) => b.at - a.at);
+    return files.length ? [{ folder, path: `~/.local/share/${basename(keptRoot())}/${folder}`, files: files.slice(0, 3).map(file => file.name), more: Math.max(0, files.length - 3) }] : [];
+  }));
+  return rows.flat();
 }
 
 // What this account installed and what Ryoni carries. Asked again on every read, so a
@@ -284,6 +306,11 @@ export async function oniHelper(action: unknown, patch?: unknown): Promise<OniRe
     const values = (list: unknown) => Array.isArray(list) ? [...new Set(list.filter((v): v is string =>
       typeof v === "string" && v.length > 0 && v.length <= 4096 && !/[\x00-\x1f\x7f]/.test(v)))].slice(0, 256) : [];
     return { exclusions: { sites: values(data?.sites), apps: values(data?.apps) } };
+  }
+  if (action === "kept" || action === "kept-seen") {
+    if (action === "kept" ? patch !== undefined : typeof patch !== "string" || !keptName.test(patch)) throw new Error("Invalid Oni Helper request.");
+    if (action === "kept-seen") await writeFile(join(keptRoot(), String(patch), ".seen"), "");
+    return { kept: await oniKept() };
   }
   if (action === "ember-account") {
     if (patch !== undefined) throw new Error("Invalid Oni Helper request.");

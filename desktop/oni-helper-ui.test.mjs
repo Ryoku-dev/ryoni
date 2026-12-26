@@ -291,6 +291,8 @@ const installFixture = `
       if (action === "preferences") return { ...state, needsUpdate: window.__stale };
       if (action === "exclusions") return { exclusions: { sites: [], apps: [] } };
       if (action === "system-status") return { left: window.__left.slice(), foreign: window.__foreign ?? [] };
+      if (action === "kept-seen") window.__kept = window.__kept.filter(row => row.folder !== patch);
+      if (action === "kept" || action === "kept-seen") return { kept: window.__kept ?? [] };
       if (action === "remove") {
         state = { missing: true };
         window.__left = ["firefox", "zen"];
@@ -364,7 +366,10 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         const errorText = errorNote.textContent;
         button().click();
         await el(".oni-setup button[disabled]");
+        // This install moved something aside: told at once, in this and every later state of the page.
+        window.__kept = [{ folder: "2026-12-26 14.05.11", path: "~/.local/share/oni-helper-kept/2026-12-26 14.05.11", files: ["shell.qml", "Answer.qml", "oni-helper"], more: 2 }];
         window.__release();
+        const keptLine = (await el('[aria-label^="Dismiss the line"]')).closest(".settings-row").innerText;
         for (let i = 0; i < 80 && !/Start Oni Helper/.test(document.querySelector(".oni-setup")?.textContent ?? ""); i++) await wait(25);
         const stoppedPage = document.querySelector(".oni-setup")?.innerText ?? "";
         const startButton = [...document.querySelectorAll(".oni-setup button")].find(b => /Start Oni Helper/.test(b.textContent));
@@ -418,7 +423,11 @@ test("install shows progress, runs once, and reports failures and skipped shortc
         await wait(250);
         const stray = { rows: [...document.querySelectorAll(".settings-row[data-tone=danger]")].map(r => r.textContent),
           button: !!document.querySelector('[aria-label="Take the Ryoku extension out of Zen"]') };
-        return { firstPage, busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps, ...emptyRow, leftRows, again, stray };
+        const dismiss = await el('[aria-label^="Dismiss the line"]');
+        dismiss.click();
+        for (let i = 0; i < 80 && document.querySelector('[aria-label^="Dismiss the line"]'); i++) await wait(25);
+        const kept = { line: keptLine, after: !!document.querySelector('[aria-label^="Dismiss the line"]') };
+        return { kept, firstPage, busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps, ...emptyRow, leftRows, again, stray };
       })()\`);
       console.log(JSON.stringify(result));
       app.exit();
@@ -427,8 +436,10 @@ test("install shows progress, runs once, and reports failures and skipped shortc
   const output = execFileSync("xvfb-run", ["-a", "-s", "-screen 0 1280x900x24", electron, "--disable-gpu", "--ozone-platform=x11", join(home, "test.cjs")], {
     timeout: 25_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe",
   });
-  const { firstPage, busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps,
+  const { kept, firstPage, busyText, spinner, calls, errorText, notice, staleRow, removalHeading, removalInk, otherInk, exclusionsLine, keeps,
     emptyText, emptyRole, emptyInk, emptyWeight, leftRows, again, stray } = JSON.parse(output.trim());
+  assert.match(kept.line, /Oni Helper moved 5 files it did not recognise\s+shell\.qml, Answer\.qml, oni-helper and 2 more: now in ~\/\.local\/share\/oni-helper-kept\/2026-12-26 14\.05\.11\. Nothing was deleted\./);
+  assert.equal(kept.after, false, "the line stayed after it was dismissed");
   // Before install the page says what the shortcut is, which browsers work and what Uninstall does.
   assert.match(firstPage, /Super \+ Alt \+ Space/, "the page does not name the shortcut");
   assert.match(firstPage, /Firefox.*Chromium|Chromium.*Firefox/s, "the page does not name the browsers");

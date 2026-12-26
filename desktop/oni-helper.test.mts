@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
@@ -37,6 +37,27 @@ test("inline Oni sends only what was reviewed to the still enabled, unchanged he
   for (const value of [undefined, null, {}, { ...question, question: " " }, { ...question, selection: "x".repeat(8001) },
     { ...question, question: "x".repeat(1001) }, { ...question, selection: ["unexpected"] }])
     assert.equal(oniQuestionBody(value, prefs), undefined);
+});
+
+test("what an install moved aside is told until it is dismissed, the newest file first", async () => {
+  assert.deepEqual(await oniHelper("kept"), { kept: [] });
+  const root = join(home, ".local/share/oni-helper-kept"), day = "2026-12-26 14.05.11", other = "2026-12-26 14.05.11-2";
+  await mkdir(join(root, day, "ui/controls"), { recursive: true });
+  await mkdir(join(root, "notes"), { recursive: true });
+  for (const [index, name] of ["ui/A.qml", "ui/controls/B.qml", "ui/shell.qml", "oni-helper", "ui/C.qml"].entries()) {
+    await writeFile(join(root, day, name), "x");
+    await utimes(join(root, day, name), 1000 + index, name === "ui/shell.qml" ? 9000 : 1000 + index);
+  }
+  await mkdir(join(root, other));
+  const row = { folder: day, path: `~/.local/share/oni-helper-kept/${day}`, files: ["shell.qml", "C.qml", "oni-helper"], more: 2 };
+  assert.deepEqual(await oniHelper("kept"), { kept: [row] }, "an empty folder and one that is not the installer's say nothing");
+  await writeFile(join(root, other, "shell.qml"), "x");
+  assert.deepEqual((await oniHelper("kept")).kept?.map(kept => kept.folder), [other, day]);
+  assert.deepEqual(await oniHelper("kept-seen", other), { kept: [row] });
+  assert.deepEqual(await oniHelper("kept-seen", day), { kept: [] });
+  assert.equal(await readFile(join(root, day, "ui/shell.qml"), "utf8"), "x", "dismissing deletes nothing");
+  for (const bad of ["..", "../../x", "", undefined, day + "/ui"]) await assert.rejects(oniHelper("kept-seen", bad));
+  await rm(root, { recursive: true });
 });
 
 test("Oni settings links open only the exact destination", () => {

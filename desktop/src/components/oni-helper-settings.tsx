@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { oniKeepLeft, type OniLeft } from "./oni-helper-catalog";
 import { OniConnections } from "./oni-connections";
 import { oniNeedsPoll, oniRowSaysIt } from "../../electron/oni-browser-controls.mjs";
-import type { OniAction, OniChange, OniExclusion, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
+import type { OniAction, OniChange, OniExclusion, OniKept, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
 import type { EngineCall } from "../engine-api";
 import { harnessNames } from "../harness/harness-api";
 import { modelLabel } from "../harness/pool-api";
@@ -27,7 +27,26 @@ const systemNames: Record<string, string> = { firefox: "Firefox", zen: "Zen" };
 // one kept text, so this says only that the oldest drop off past 500.
 const KEEPS = "Answers stay in memory, the newest 32, and can wait there until Oni Helper restarts. Text you keep is saved on this computer with its page title and address, the newest 500; older ones are dropped.";
 
-export function OniHelperSettings({ call, navigate }: { call: EngineCall; navigate: (section: string) => void }) {
+type Props = { call: EngineCall; navigate: (section: string) => void };
+
+/** The page, below what an install or update moved aside. That line stands in every state of the page until it is dismissed. */
+export function OniHelperSettings(props: Props) {
+  const [kept, setKept] = useState<OniKept[]>([]);
+  const look = useCallback((seen?: string) => {
+    void window.ryoni?.oniHelper(seen ? "kept-seen" : "kept", seen).then(reply => setKept(reply.kept ?? []), () => undefined);
+  }, []);
+  useEffect(() => look(), [look]);
+  return <>
+    {!!kept.length && <SettingsGroup>{kept.map(({ folder, path, files, more }) => <div key={folder} className="field settings-row oni-exclusion">
+      <span role="status">{`Oni Helper moved ${files.length + more === 1 ? "a file" : `${files.length + more} files`} it did not recognise`}
+        <small>{`${files.join(", ")}${more ? ` and ${more} more` : ""}: now in ${path}. Nothing was deleted.`}</small></span>
+      <Button size="sm" variant="outline" aria-label={`Dismiss the line about ${folder}`} onClick={() => look(folder)}>Dismiss</Button>
+    </div>)}</SettingsGroup>}
+    <OniHelperPage {...props} changed={look} />
+  </>;
+}
+
+function OniHelperPage({ call, navigate, changed }: Props & { changed: () => void }) {
   const [remote] = useState(() => !!window.ryoni?.currentEnvironment());
   const [prefs, setPrefs] = useState<OniPreferences>();
   const [pending, setPending] = useState<"enabled" | "browser" | "model" | "summon" | "include">();
@@ -179,6 +198,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     setNotice(undefined);
     const reply = await window.ryoni?.oniHelper(action).catch(() => undefined);
     setInstalling(false);
+    changed();
     if (reply?.preferences) { setSetup(undefined); setPrefs(reply.preferences); setNotice(reply); retry(); return true; }
     else if (reply?.stopped) { setSetup("stopped"); setError(action === "start" ? reply.error ?? "" : ""); }
     else { setError(reply?.error || "Oni Helper did not start. Try again."); setNotice(reply); }
@@ -202,6 +222,7 @@ export function OniHelperSettings({ call, navigate }: { call: EngineCall; naviga
     const result = await window.ryoni?.oniHelper("remove").catch(() => undefined);
     setRemoving(false);
     setConfirmRemove(false);
+    changed();
     if (result?.missing) {
       setPrefs(undefined);
       setIntegration(undefined);
