@@ -89,8 +89,9 @@
   .workspace-path:has(.workspace-bot) > :is(button, .bot-portrait) { grid-row: 1 / 3; }
   .workspace-path .workspace-bot { grid-column: 4; grid-row: 1; font-size: 11px; }
   .workspace-path .workspace-bot ~ h1 { grid-column: 4; grid-row: 2; font-size: 13px; }
-  .workspace-path .workspace-bot + svg { display: none; }
-  .workspace-run { display: none; }
+  /* Both name the path, so the plain rules further down do not bring the note and its arrow back. */
+  .workspace-path .workspace-bot ~ svg { display: none; }
+  .workspace-path .workspace-run { display: none; }
 }
 .work-bot-select { max-width: min(31vw, 170px); }
 .workspace-path .bot-portrait, .calendar-agenda-open .bot-portrait { --portrait-size: 24px; }

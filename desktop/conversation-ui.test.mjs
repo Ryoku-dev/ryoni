@@ -1767,6 +1767,39 @@ async function check(capture) {
     assert.ok(parts.title[2] <= parts.title[1] + .01 || parts.note[1] < 1, "the title is cut only once the note is gone: " + JSON.stringify(parts));
   }
 
+  async function smallBotHeader() {
+    // Under 616 pixels the bot's name sits over the title, and the note about the run has no row of its own.
+    win.setContentSize(600, 700);
+    await load("speech");
+    await find(".workspace-path .workspace-bot");
+    await wait(300);
+    const seen = await read(() => { const bar = document.querySelector(".workspace-bar").getBoundingClientRect();
+      const shown = [...document.querySelectorAll(".workspace-path > *")].filter(el => el.getBoundingClientRect().width > 0);
+      return { bar: Math.round(bar.height), below: shown.filter(el => el.getBoundingClientRect().bottom > bar.bottom + 1).map(el => el.className.baseVal ?? el.className),
+        note: getComputedStyle(document.querySelector(".workspace-run")).display }; });
+    await picture("small-bot-header");
+    assert.deepEqual(seen.below, [], "nothing of the header hangs under its bar: " + JSON.stringify(seen));
+    assert.equal(seen.note, "none", "the note leaves at this size");
+  }
+
+  async function narrowComposer() {
+    // A 600-wide window while a reply runs: Steer and Stop take their room, and the model's name must not be what pays for it.
+    win.setContentSize(600, 700);
+    await load("folder-project,ryoku-dark");
+    await find(".composer-footer .plan-toggle");
+    assert.ok(await read(() => document.querySelector(".composer-footer .plan-toggle").getBoundingClientRect().width) > 60, "with room to spare the toggle spells its words");
+    await read(() => { window.busyTurn = true; });
+    await find(".omp-queue-send");
+    await wait(300);
+    const seen = await read(() => { const name = document.querySelector(".composer-footer .omp-model-name"); const range = document.createRange(); range.selectNodeContents(name);
+      const plan = document.querySelector(".composer-footer .plan-toggle");
+      return { model: [name.textContent, name.getBoundingClientRect().width, range.getBoundingClientRect().width], plan: [plan.getAttribute("aria-label"), Math.round(plan.getBoundingClientRect().width)] }; });
+    await picture("narrow-composer");
+    assert.ok(seen.model[2] <= seen.model[1] + .01, "the model's name is whole while Plan first still spells its words: " + JSON.stringify(seen));
+    assert.equal(seen.plan[0], "Plan first", "the toggle keeps its name for a screen reader once its words are gone");
+    await read(() => { window.busyTurn = false; });
+  }
+
   async function changesRefusal() {
     win.setContentSize(1380, 930);
     await load("folder-project,ryoku-dark");
@@ -3222,6 +3255,8 @@ async function check(capture) {
   if (want("changes")) await changesRefusal();
   if (want("narrow")) await narrowHeader();
   if (want("narrow")) await narrowBotHeader();
+  if (want("narrow")) await smallBotHeader();
+  if (want("narrow")) await narrowComposer();
   if (want("table")) await tableHeaders();
   if (want("steer")) await sendWhileBusy();
   if (want("botbusy")) await botWhileBusy();

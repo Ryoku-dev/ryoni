@@ -24,9 +24,9 @@ export function AgentLabel({ harness }: { harness: HarnessId }) {
 }
 
 export function PlanToggle({ on, change, disabled }: { on: boolean; change: (on: boolean) => void; disabled?: boolean }) {
-  return <Button type="button" size="xs" variant={on ? "secondary" : "ghost-muted"} className="plan-toggle" aria-pressed={on} disabled={disabled}
+  return <Button type="button" size="xs" variant={on ? "secondary" : "ghost-muted"} className="plan-toggle" aria-label="Plan first" aria-pressed={on} disabled={disabled}
     title="Plan first: Ryoni reads and plans, and changes nothing until you press Start building" onClick={() => change(!on)}>
-    <ListChecksIcon />Plan first
+    <ListChecksIcon /><span>Plan first</span>
   </Button>;
 }
 

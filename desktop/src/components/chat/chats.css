@@ -193,6 +193,10 @@
 @container composer (max-width: 480px) {
   .workspace-bar .chat-usage-badge > span:has(+ .chat-usage-ring), .workspace-bar .omp-workspace-counts { display: none; }
 }
+/* While a reply runs, Steer and Stop need their room. Plan first pays for it with its words before the model's name is cut. */
+@container composer (max-width: 590px) {
+  .composer-footer:has(.omp-queue-send) .plan-toggle span { display: none; }
+}
 @container composer (max-width: 645px) {
   .composer-footer .omp-provider-label { display: none; }
   .composer-footer .composer-tools { gap: 3px; }
