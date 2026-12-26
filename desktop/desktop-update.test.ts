@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { PassThrough } from "node:stream";
 import { followHubUpdate, hubUpdateError } from "./electron/hub-update.mjs";
+import { engineWait } from "./electron/engine-wait.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
@@ -247,4 +248,12 @@ test("a package updated from Ryoku Hub under a running window asks only for a re
   assert.equal(await installedNewerThan(root, "0.3.0"), "0.3.2");
   assert.equal(await installedNewerThan(root, "0.3.2"), undefined);
   assert.equal(await installedNewerThan(root, "0.4.0"), undefined);
+});
+
+test("the window waits for a commit message as long as the engine lets the model write it", () => {
+  // The engine gives the model 90 seconds. At the plain 22 the spark failed on every slow model.
+  for (const op of ["workspace-commit-message", "workspace-commit", "workspace-push"]) assert.ok(engineWait(op) > 120_000, op);
+  assert.equal(engineWait("workspace-diff"), 22_000);
+  assert.equal(engineWait("omp-send"), 34_000);
+  assert.equal(engineWait("forge-list"), 34_000);
 });

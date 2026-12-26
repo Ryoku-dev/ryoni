@@ -1,0 +1,8 @@
+/** How long the window waits for the engine to answer one request, in milliseconds. */
+export function engineWait(op: string) {
+  if (op === "forge-worktree") return 130_000;
+  // A commit hook or a push may run two minutes, and a model may take 90 seconds to write the message.
+  if (op === "workspace-commit" || op === "workspace-commit-message" || op === "workspace-push") return 140_000;
+  if (op === "omp-skill-registry-action") return 60_000;
+  return op === "omp-skill-search" || op === "omp-send" || op === "omp-cancel" || op === "omp-chat-queue" || op === "prowl-overview" || op.startsWith("forge-") || op.startsWith("local") ? 34_000 : 22_000;
+}
