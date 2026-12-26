@@ -100,6 +100,34 @@ func TestScreenshotsAreClean(t *testing.T) {
 	}
 }
 
+func TestPillMakesRoom(t *testing.T) {
+	s := testScene()
+	s.setStatus(statusLine{State: "working", Detail: "Reading"})
+	run(s, .5)
+	s.cursor(cursorLine{Output: "A", X: 640, Y: 690, Action: "click", Box: []int{560, 670, 160, 36}})
+	run(s, 1)
+	p := &s.pill
+	if !p.high || p.in.x < .95 || s.draw()["pill"].at.y != 0 {
+		t.Fatal("the pill still covers what Oni works on")
+	}
+	s.cursor(cursorLine{Output: "A", X: 640, Y: 300, Action: "click"})
+	run(s, 1)
+	if !p.high {
+		t.Error("the pill moved without a reason")
+	}
+	s.cursor(cursorLine{Output: "A", X: 640, Y: 360, Box: []int{400, 0, 480, 600}})
+	run(s, 1)
+	if p.high {
+		t.Error("the pill covers a tall box while the other side is free")
+	}
+	s.cursor(cursorLine{Output: "A", X: 640, Y: 690, Action: "click"})
+	s.pill.over = true
+	run(s, 1)
+	if p.high {
+		t.Error("the pill ran from the owner's pointer")
+	}
+}
+
 func TestWordsKeepClearOfButtons(t *testing.T) {
 	s := testScene()
 	for _, words := range []string{"", "Short", "Your ticket for 9:40 is filled in. Press “Pay €62.00” in Firefox if it looks right.", "نص عربي طويل جدا لا ينتهي أبدا في هذا السطر الواحد من الشاشة"} {

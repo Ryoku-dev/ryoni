@@ -99,7 +99,8 @@ type scene struct {
 	sparks  []spark
 	frame   []float64
 	frameAt float64
-	owner   *pt // the owner's own pointer, when it is known
+	work    []float64 // what the last step was about, on its own output
+	owner   *pt       // the owner's own pointer, when it is known
 	glow    spring
 	esc     bool
 
@@ -182,7 +183,11 @@ func (s *scene) home() pt {
 	if o == nil {
 		return pt{}
 	}
-	return pt{float64(o.X) + float64(o.Width)/2 - s.pill.w/2 + 37, float64(o.Y+o.Height) - 104}
+	at := pt{float64(o.X) + float64(o.Width)/2 - s.pill.w/2 + 37, float64(o.Y+o.Height) - 104}
+	if s.pill.high {
+		at.y = float64(o.Y) + 54
+	}
+	return at
 }
 
 // offset is where the oni floats from the pointer's tip.
@@ -253,9 +258,13 @@ func (s *scene) cursor(e cursorLine) {
 		s.ripples = append(s.ripples, ripple{at: to, born: at, double: true})
 	}
 	s.frame = nil
+	// the pointer, the oni and its label
+	s.work = []float64{to.x - float64(o.X) - 8, to.y - float64(o.Y) - 8, 150 * s.size, 80 * s.size}
 	if len(e.Box) == 4 && e.Box[2] > 0 && e.Box[3] > 0 && float64(e.Box[2]*e.Box[3]) < .35*float64(o.Width*o.Height) {
 		s.frame = []float64{float64(o.X + e.Box[0]), float64(o.Y + e.Box[1]), float64(e.Box[2]), float64(e.Box[3])}
 		s.frameAt = s.now
+		x, y := math.Min(s.work[0], float64(e.Box[0])), math.Min(s.work[1], float64(e.Box[1]))
+		s.work = []float64{x, y, math.Max(s.work[0]+s.work[2], float64(e.Box[0]+e.Box[2])) - x, math.Max(s.work[1]+s.work[3], float64(e.Box[1]+e.Box[3])) - y}
 	}
 }
 
@@ -275,12 +284,11 @@ func (s *scene) setStatus(next statusLine) {
 			s.squash.v -= 7
 		case "failed":
 			s.squash.v += 6
-		case "idle", "":
-			s.label = ""
 		}
 	}
 	if next.State == "working" && (was == "" || was == "idle" || was == "done" || was == "failed") {
-		s.awake, s.label, s.frame, s.action = false, "", nil, ""
+		s.awake, s.label, s.frame, s.action, s.work = false, "", nil, "", nil
+		s.pill.next = false
 	}
 	s.pill.changed = true
 }
@@ -862,10 +870,11 @@ func (s *scene) drawLabel() {
 	c.at = corner
 	ground, edge, ink, _ := s.tone()
 	shape := (&path{}).rounded(x, y, w, h, h/2)
-	c.shadow(shape, 8, 3, rgba{.02, .02, .06, .34 * in})
-	c.fill((&path{}).rounded(x-1, y-1, w+2, h+2, h/2+1), flat(edge.fade(in)))
-	c.fill(shape, flat(ground.fade(in)))
-	c.write(p, pt{x + 10, y + 4}, ink.fade(in))
+	c.shadow(shape, 8, 3, rgba{.02, .02, .06, .34})
+	c.fill((&path{}).rounded(x-1, y-1, w+2, h+2, h/2+1), flat(edge))
+	c.fill(shape, flat(ground))
+	c.write(p, pt{x + 10, y + 4}, ink)
+	c.dim(in)
 	s.put("label", o, c, corner)
 }
 

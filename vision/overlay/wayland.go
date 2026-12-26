@@ -58,6 +58,7 @@ type waylandPill struct {
 	piece
 	role   uint32
 	output string
+	high   bool
 	ready  bool
 	region [4]int
 	blank  *slab
@@ -384,8 +385,8 @@ func (s *waylandStage) drop(p *piece) {
 	p.slabs = nil
 }
 
-func (s *waylandStage) openPill(o *waylandOut, w, h int) {
-	p := &waylandPill{output: o.Name}
+func (s *waylandStage) openPill(o *waylandOut, w, h int, high bool) {
+	p := &waylandPill{output: o.Name, high: high}
 	p.surface, p.port = s.surface(true)
 	p.role = s.c.New(func(op uint16, a *wl.Args) {
 		if op == 1 {
@@ -401,7 +402,11 @@ func (s *waylandStage) openPill(o *waylandOut, w, h int) {
 	})
 	s.c.Send(s.layers, 0, p.role, p.surface, o.id, uint32(3), "ryoni-vision-pill")
 	s.c.Send(p.role, 0, w, h)
-	s.c.Send(p.role, 1, uint32(2))
+	side := uint32(2) // the bottom
+	if high {
+		side = 1
+	}
+	s.c.Send(p.role, 1, side)
 	s.region(p.surface, 0, 0, 0, 0)
 	s.c.Send(p.surface, 6)
 	s.pill = p
@@ -560,11 +565,11 @@ func (s *waylandStage) show(scene *scene, pictures map[string]*picture, after fu
 		}
 	} else if o := s.byName(pill.output); o != nil {
 		w, h := scene.stretched(pill)
-		if s.pill != nil && s.pill.output != pill.output {
+		if s.pill != nil && (s.pill.output != pill.output || s.pill.high != scene.pill.high) {
 			s.closePill()
 		}
 		if s.pill == nil {
-			s.openPill(o, w, h)
+			s.openPill(o, w, h, scene.pill.high)
 		}
 		if p := s.pill; p.ready && (p.rev != pill.rev || p.hidden) && s.upload(&p.piece, pill, w, h) {
 			q := scene.pill.shape

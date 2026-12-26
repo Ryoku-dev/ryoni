@@ -1,6 +1,7 @@
 package overlay
 
 import (
+	"image/draw"
 	"math"
 	"strconv"
 	"strings"
@@ -19,6 +20,8 @@ type button struct {
 type pill struct {
 	scene   *scene
 	output  string
+	high    bool // at the top of the output, not the bottom
+	next    bool // the side it belongs on; it leaves before it comes back there
 	changed bool
 	buttons []button
 	w, h    float64 // of the pill itself; the picture has room around it
@@ -43,7 +46,6 @@ type pill struct {
 
 const (
 	pillPad  = 26.0
-	pillRoom = 48.0 // above it, for the oni
 	pillWide = 580.0
 	pillTall = 300.0
 	pillLeft = 70.0 // where the words start
@@ -106,7 +108,7 @@ func (p *pill) compose() {
 			head = "May I?"
 			b = []button{{id: "no", words: no}, {id: "yes", words: "Yes, go on", main: true}}
 		default:
-			b = []button{{id: "stop", words: "Stop"}, {id: "continue", words: "Continue", main: true}}
+			b = []button{{id: "stop", words: "Stop"}, {id: "answer", words: "Answer", main: true}}
 		}
 	case "done":
 		head = "Done"
@@ -158,6 +160,33 @@ func (p *pill) compose() {
 	p.changes++
 }
 
+// covers says whether the pill, on that side, lies over what Oni works on or has drawn.
+func (p *pill) covers(high bool) bool {
+	s := p.scene
+	o := s.out(p.output)
+	if o == nil {
+		return false
+	}
+	const room = 20
+	wide := math.Max(p.w, 380) + 2*room // one that grew and shrank with its words would change sides with them
+	x, y, h := (float64(o.Width)-wide)/2, 0.0, pillPad+p.h+room
+	if !high {
+		y = float64(o.Height) - h
+	}
+	hit := func(q []float64) bool {
+		return len(q) == 4 && q[0] < x+wide && q[0]+q[2] > x && q[1] < y+h && q[1]+q[3] > y
+	}
+	if hit(s.work) {
+		return true
+	}
+	for _, n := range s.notes {
+		if n.Output == p.output && hit([]float64{float64(n.X), float64(n.Y), float64(n.W), float64(n.H)}) {
+			return true
+		}
+	}
+	return false
+}
+
 func (p *pill) step(dt float64) (moving bool) {
 	s := p.scene
 	if p.changed {
@@ -173,8 +202,17 @@ func (p *pill) step(dt float64) (moving bool) {
 			p.compose()
 		}
 	}
+	if st := s.status.State; (st == "working" || st == "waiting") && !p.over && p.next == p.high && p.covers(p.high) && !p.covers(!p.high) {
+		p.next = !p.high
+	}
+	if p.next != p.high && p.in.x < .01 {
+		p.high = p.next
+		if s.status.State == "waiting" {
+			p.at = s.now
+		}
+	}
 	want := 0.0
-	if p.visible() {
+	if p.visible() && p.next == p.high {
 		want = 1
 	}
 	if p.in.x < .01 {
@@ -193,7 +231,7 @@ func (p *pill) step(dt float64) (moving bool) {
 		seat = 0
 	}
 	p.seat.to(seat, 240, 20, dt)
-	moving = !p.in.rests(want) || math.Abs(p.wide.x-p.w) > .2 || math.Abs(p.tall.x-p.h) > .2 || !p.seat.rests(seat)
+	moving = !p.in.rests(want) || math.Abs(p.wide.x-p.w) > .2 || math.Abs(p.tall.x-p.h) > .2 || !p.seat.rests(seat) || p.next != p.high
 	for i := range p.buttons {
 		on := 0.0
 		if p.over && p.hover == i {
@@ -222,7 +260,10 @@ func (p *pill) draw() {
 	in := clamp(p.in.x, 0, 1)
 	w, h := p.wide.x, p.tall.x
 	x := (pillWide - w) / 2
-	y := pillTall - pillPad - h + (1-p.in.x)*26
+	y, top := pillTall-pillPad-h+(1-p.in.x)*26, float64(o.Height)-pillTall
+	if p.high {
+		y, top = pillPad-(1-p.in.x)*26, 0
+	}
 	p.shape = [4]float64{x, y, w, h}
 	mark := s.art.glow
 	switch s.status.State {
@@ -242,7 +283,7 @@ func (p *pill) draw() {
 	key := [6]float64{float64(p.changes), math.Round(w * 8), math.Round(h * 8), math.Round(p.in.x * 500), math.Round(lit*100)*100 + float64(p.down*10+p.hover), math.Round(p.ready()*20) + 100*o.Scale}
 	if p.kept == nil || key != p.keptKey {
 		p.kept, p.keptKey = newCanvas(pillWide, pillTall, o.Scale), key
-		p.still(p.kept, x, y, w, h, mark, in)
+		p.still(p.kept, x, y, w, h, mark)
 	}
 	c := newCanvas(pillWide, pillTall, o.Scale)
 	copy(c.Pix, p.kept.Pix)
@@ -253,13 +294,14 @@ func (p *pill) draw() {
 		away = 1
 	}
 	if away > .02 {
-		p.mark(c, mid, mark, away*in)
+		p.mark(c, mid, mark, away)
 	}
 	if away < .98 {
 		side := 56.0 * cellSide / (cellSide - 2*cellMargin)
-		s.paintOni(c, mid.add(pt{0, -7}), side*(.6+.4*clamp(p.seat.x, 0, 1.1)), (1-away)*in, s.face())
+		s.paintOni(c, mid.add(pt{0, -7}), side*(.6+.4*clamp(p.seat.x, 0, 1.1)), 1-away, s.face())
 	}
-	s.put("pill", o, c, pt{(float64(o.Width) - pillWide) / 2, float64(o.Height) - pillTall})
+	c.dim(in)
+	s.put("pill", o, c, pt{(float64(o.Width) - pillWide) / 2, top})
 }
 
 // ready is how awake the button is that lets Oni go on: it wakes a moment after the question came.
@@ -271,15 +313,20 @@ func (p *pill) ready() float64 {
 }
 
 // still is all of the pill that keeps its looks between two frames.
-func (p *pill) still(c *canvas, x, y, w, h float64, mark rgba, in float64) {
+func (p *pill) still(c *canvas, x, y, w, h float64, mark rgba) {
 	s := p.scene
 	ground, edge, ink, quiet := s.tone()
 	shape := (&path{}).rounded(x, y, w, h, 22)
-	c.shadow(shape, 20, 7, rgba{.02, .01, .06, .42 * in})
-	c.fill((&path{}).rounded(x-1, y-1, w+2, h+2, 23), flat(edge.fade(in)))
-	c.fill(shape, flat(ground.fade(in)))
+	c.shadow(shape, 20, 7, rgba{.02, .01, .06, .42})
+	c.fill((&path{}).rounded(x-1, y-1, w+2, h+2, 23), flat(edge))
+	c.fill(shape, flat(ground))
 	// a wash of the state's colour from the left
-	c.lay(c.mask(shape, 0), along(pt{x, y}, pt{x + 190, y + 40}, mark.fade(.2), mark.fade(0)), in)
+	c.lay(c.mask(shape, 0), along(pt{x, y}, pt{x + 190, y + 40}, mark.fade(.2), mark.fade(0)), 1)
+	// the words stay inside while the pill grows or shrinks to fit them, and come in as it does
+	under, whole := c, c.mask(shape, 0)
+	c = newCanvas(pillWide, pillTall, c.k)
+	defer func() { draw.DrawMask(under, whole.Rect, c, whole.Rect.Min, whole, whole.Rect.Min, draw.Over) }()
+	fits := clamp(1.25-(math.Abs(w-p.w)+math.Abs(h-p.h))/80, 0, 1)
 	left := x + pillLeft
 	top := y + (h-p.head.leading-p.body.h)/2 - .5
 	if p.stacked {
@@ -292,14 +339,14 @@ func (p *pill) still(c *canvas, x, y, w, h float64, mark rgba, in float64) {
 	if s.status.State == "waiting" || s.status.Answer {
 		body = quiet.mix(ink, .75)
 	}
-	c.write(p.head, pt{left, top}, ink.fade(in))
-	c.write(p.body, pt{left, top + p.head.leading}, body.fade(in))
+	c.write(p.head, pt{left, top}, ink.fade(fits))
+	c.write(p.body, pt{left, top + p.head.leading}, body.fade(fits))
 	// the plan, as a line along the bottom
 	if pr := s.status.Progress; len(pr) == 2 && pr[1] > 1 && s.status.State == "working" {
 		full := w - 44
-		c.fill((&path{}).rounded(x+22, y+h-4.5, full, 2, 1), flat(ink.fade(.12*in)))
+		c.fill((&path{}).rounded(x+22, y+h-4.5, full, 2, 1), flat(ink.fade(.12)))
 		if pr[0] > 0 {
-			c.fill((&path{}).rounded(x+22, y+h-4.5, full*clamp(float64(pr[0])/float64(pr[1]), 0, 1), 2, 1), flat(mark.fade(in)))
+			c.fill((&path{}).rounded(x+22, y+h-4.5, full*clamp(float64(pr[0])/float64(pr[1]), 0, 1), 2, 1), flat(mark))
 		}
 	}
 	right := x + w - 12
@@ -310,11 +357,11 @@ func (p *pill) still(c *canvas, x, y, w, h float64, mark rgba, in float64) {
 			b.y = y + h - b.h - 11
 		}
 		right -= b.w + 8
-		p.paint(c, b, mark, ink, in, p.down == i+1 && p.hover == i)
+		p.paint(c, b, mark, ink, p.down == i+1 && p.hover == i)
 	}
 }
 
-func (p *pill) paint(c *canvas, b *button, mark, ink rgba, in float64, down bool) {
+func (p *pill) paint(c *canvas, b *button, mark, ink rgba, down bool) {
 	x, y, w, h := b.x, b.y, b.w, b.h
 	if down {
 		x, y, w, h = x+1, y+1, w-2, h-2
@@ -325,17 +372,17 @@ func (p *pill) paint(c *canvas, b *button, mark, ink rgba, in float64, down bool
 	ready := 1.0
 	if b.main {
 		ready = p.ready()
-		c.fill(shape, flat(mark.mix(rgba{1, 1, 1, 1}, .16*b.in.x).fade(in*ready)))
+		c.fill(shape, flat(mark.mix(rgba{1, 1, 1, 1}, .16*b.in.x).fade(ready)))
 		fg = onto(mark)
 	} else {
-		c.fill(shape, flat(ink.fade((.09+.1*b.in.x)*in)))
+		c.fill(shape, flat(ink.fade(.09+.1*b.in.x)))
 	}
 	at := pt{x + (w-words.w)/2, y + (h-words.leading)/2}
 	if b.id == "stop" {
 		at.x += 8
-		c.fill((&path{}).rounded(at.x-17, y+h/2-4.5, 9, 9, 2.2), flat(hex("#ff5470").fade(in)))
+		c.fill((&path{}).rounded(at.x-17, y+h/2-4.5, 9, 9, 2.2), flat(hex("#ff5470")))
 	}
-	c.write(words, at, fg.fade(in*ready))
+	c.write(words, at, fg.fade(ready))
 }
 
 // mark is the state as a sign, for when the oni is out working.

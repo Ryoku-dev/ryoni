@@ -94,6 +94,8 @@ export const lastReply = () => last;
 
 /** The settings changed, or the engine just started. */
 export function refreshOverlay() {
+  // apps only tell what their buttons are called when they were asked before they opened
+  if (visionSettings().enabled) spawn(visionProgram(), ["access"], { stdio: "ignore" }).on("error", () => undefined);
   if (child) style(visionSettings());
   settle(child && !busy ? 1000 : undefined);
 }

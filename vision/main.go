@@ -20,6 +20,12 @@ func main() {
 	case "overlay":
 		hands.AdoptSession()
 		os.Exit(overlay.Main())
+	case "access":
+		// an app only publishes its buttons when this was on before it started
+		if err := hands.Access(); err != nil {
+			fmt.Fprintln(os.Stderr, "oni-vision access:", err)
+			os.Exit(1)
+		}
 	case "apps":
 		_ = json.NewEncoder(os.Stdout).Encode(hands.Apps())
 	case "check":
@@ -30,7 +36,7 @@ func main() {
 		desktop, backend := hands.Desktop()
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"desktop": desktop, "backend": backend, "parts": parts})
 	default:
-		fmt.Fprintln(os.Stderr, "usage: oni-vision hands | overlay | check | apps")
+		fmt.Fprintln(os.Stderr, "usage: oni-vision hands | overlay | check | apps | access")
 		os.Exit(2)
 	}
 }

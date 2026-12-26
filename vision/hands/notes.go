@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/draw"
 	"math"
+	"os"
 	"slices"
 	"strconv"
 	"time"
@@ -117,6 +118,12 @@ func (n *agentNote) findOnShot(ctx context.Context, phrase string) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if _, gone := os.Stat(shot.Path); gone != nil {
+		// that look read the controls and needed no picture
+		if err := shoot(ctx, shot); err != nil {
+			return err
+		}
+	}
 	lines, err := sureLines(ctx, shot.Path)
 	if err != nil {
 		return errors.New("cannot search the picture for words. Look with picture first, or give x, y, w and h")

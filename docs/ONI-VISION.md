@@ -18,6 +18,8 @@ Linux desktop, and knows Ryoku's own commands when it runs on Ryoku.
     oni-vision hands      MCP on stdio (engine/src/vision/hands.ts is its client)
     oni-vision overlay    NDJSON on stdin and stdout, and a socket for the hands
     oni-vision check      what works on this desktop, as JSON
+    oni-vision apps       the installed apps, as JSON
+    oni-vision access     asks apps to publish their controls, when the engine starts
 
 ## Modes
 
@@ -52,7 +54,7 @@ Places are logical pixels of the named output.
 
 | Line in | Meaning |
 |---|---|
-| `{"op":"style",mascot,pointer,size,speed,trail,glow,labels,follow,idle,still,dark,accent}` | How it looks. Any time |
+| `{"op":"style",mascot,pointer,size,speed,trail,glow,labels,follow,idle,still,dark}` | How it looks. Any time. It asks the desktop itself for `still` and `dark` |
 | `{"op":"cursor",output,x,y,action,label,box,esc}` | Fly there and do that: click right double move drag scroll key type ask |
 | `{"op":"status",state,title,detail,say,approve,hand,answer,until}` | The pill and the oni's mood |
 | `{"op":"draw",output,kind,x,y,w,h,text,n,size,points,ink}` / `{"op":"erase"}` | Drawings over the screen |
@@ -62,4 +64,4 @@ Places are logical pixels of the named output.
 | Line out | Meaning |
 |---|---|
 | `{"event":"ready","backend","outputs","follow"}` | It draws. `follow` says whether the owner's pointer can be followed here |
-| `{"event":"press","button","question"}` | stop, continue, yes, no, done, copy or close was pressed |
+| `{"event":"press","button","question"}` | stop, continue, yes, no, done, answer, copy or close was pressed |

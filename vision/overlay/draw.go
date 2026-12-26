@@ -250,6 +250,17 @@ func over(d []byte, c rgba, alpha float64) {
 
 func (c *canvas) fill(p *path, col paint) { c.lay(c.mask(p, 0), col, 1) }
 
+// dim fades all that was drawn as one, so light words do not vanish before their ground.
+func (c *canvas) dim(by float64) {
+	if by >= 1 {
+		return
+	}
+	f := uint32(clamp(by, 0, 1) * 256)
+	for i, v := range c.Pix {
+		c.Pix[i] = uint8(uint32(v) * f >> 8)
+	}
+}
+
 // shadow is the path, softened and moved down.
 func (c *canvas) shadow(p *path, blur, down float64, col rgba) {
 	r := int(math.Round(blur * c.k / 2))

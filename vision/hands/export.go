@@ -16,3 +16,6 @@ func AdoptSession() { adoptSessionEnv() }
 
 // Apps is every installed app a person would start.
 func Apps() []desktopApp { return installedApps() }
+
+// Access asks every app to publish its controls.
+func Access() error { return enableAccessibility() }
