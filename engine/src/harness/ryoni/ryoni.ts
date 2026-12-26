@@ -229,7 +229,7 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     session.dispose();
     throw new OmpError("Ryoni could not limit this job to the app's tools.");
   }
-  setupContext(session, model.contextWindow, desktop, () => [pace.line(), options.plan?.() ? planNote : ""].filter(Boolean).join("\n"));
+  setupContext(session, model.contextWindow, desktop, () => [pace.line(), options.plan?.() ? planNote : ""].filter(Boolean).join("\n"), !!options.only);
   const questions = host.some(tool => tool.name === "ryoni_ask_owner");
   const before = session.agent.beforeToolCall;
   session.agent.beforeToolCall = async (context, signal) => {

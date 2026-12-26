@@ -30,6 +30,12 @@ const lines = (plan: AppPlan) => [
   ...plan.total > plan.rows.length ? [`${plan.total - plan.rows.length} more`] : [],
 ].join("\n");
 
+/** What the card of a put back says first: what taking it back turns on again, and what never changed. */
+const wayBack = (plan: AppPlan, done: { ok: boolean; said: string }) => {
+  const warning = plan.back ?? "An old value can let something listen, share or connect again.";
+  return { warn: !!warning, note: [warning, !done.ok && done.said].filter(Boolean).join(" ") };
+};
+
 const system = "You are the Settings bot in Ryoni. You find and change Ryoku settings for the person, in their language, briefly and plainly. "
   + "You have only the tools of Ryoku Settings: for anything else say so in one sentence. A change happens only through settings_plan: the person sees it on a card and decides, "
   + "and its result says what they decided and whether it worked. Never say something was changed before that result. "
@@ -77,13 +83,14 @@ export async function settingsTurn(origin: () => ConversationApproval["origin"],
     const done = await applyPlan(app, receipt || plan.id, receipt ? "undo" : "apply");
     did[row] = done.said;
     if (receipt) receipts.delete(receipt);
-    if (done.undo) receipts.set(done.undo, receipt ? plan : { ...plan, title: "Put this change back", yes: "Put back", note: "", warn: false,
+    if (done.undo) receipts.set(done.undo, receipt ? plan : { ...plan, title: "Put this change back", yes: "Put back", ...wayBack(plan, done),
       rows: plan.rows.map(change => ({ ...change, from: change.to, to: change.from })) });
     if (receipts.size > 50) receipts.delete(receipts.keys().next().value!);
     // what did not work is said in Settings' own words, whatever the model makes of it
     failed = done.ok ? "" : done.said;
     link = "";
-    return done.ok ? `The person said yes and it is done. ${done.said}\n${rows}${done.undo ? `\nTo put it back: settings_undo with id ${done.undo}` : ""}` : `The person said yes, but it did not work. ${done.said}`;
+    return (done.ok ? `The person said yes and it is done. ${done.said}\n${rows}` : `The person said yes, but it did not work, or only in part. ${done.said}`)
+      + (done.undo ? `\nTo put back what did change: settings_undo with id ${done.undo}` : "");
   }
 
   const undo = {

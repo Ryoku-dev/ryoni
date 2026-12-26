@@ -6,7 +6,7 @@ import { createServer, request as httpRequest } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { after, test } from "node:test";
 
 const root = await mkdtemp(join(tmpdir(), "ryoni-oni-test-"));
@@ -140,6 +140,8 @@ await script("ryoku", () => {
     console.log(JSON.stringify({ where: "Displays", data: {} }));
     process.exit(0);
   }
+  const has = name => require("node:fs").existsSync(process.env.HOME + "/" + name);
+  if (verb === "apply" && has("half")) { note({ applied: id }); console.log(JSON.stringify({ ok: false, code: "failed", said: `Changed: Bar. Not changed: Snapshots. /run/media/${require("node:path").basename(process.env.HOME)}: busy`, undo: "r_half" })); process.exit(1); }
   if (verb === "apply") { note({ applied: id }); if (require("node:fs").existsSync(process.env.HOME + "/slow")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700); const ok = !require("node:fs").existsSync(process.env.HOME + "/stale"); console.log(JSON.stringify(ok ? { ok, said: "The bar is hidden on DELL.", undo: "r_1" } : { ok, code: "stale", said: "This changed meanwhile. Nothing was changed.", undo: "" })); process.exit(ok ? 0 : 1); }
   if (verb === "undo") { note({ undone: id }); console.log(JSON.stringify({ ok: true, said: "The bar shows on DELL again.", undo: "" })); process.exit(0); }
   if (verb !== "mcp") { console.error("usage: ryoku agent settings context|mcp|apply <plan>|drop <plan>"); process.exit(1); }
@@ -153,7 +155,7 @@ await script("ryoku", () => {
   if (mode === "prefix") tools.push(tool("files_find"));
   if (mode === "builtin") tools.push(tool("bash"), tool("write"));
   if (mode === "many") for (let i = 0; i < 6; i++) tools.push(tool("settings_more" + i));
-  const plan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off", key: "displays.bar.DP-1" }], total: 1, note: "", drawn: false, extra: 1 };
+  const plan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off", key: "displays.bar.DP-1" }], total: 1, note: "", drawn: false, extra: 1, ...(has("back") ? { back: require("node:fs").readFileSync(process.env.HOME + "/back", "utf8") } : {}) };
   if (mode === "long") Object.assign(plan, { title: "x".repeat(81), note: "\u{1F331}".repeat(301), rows: Array(50).fill({ label: "l".repeat(300) + "x.desktop", from: "a\nb\tc", to: "Off" }), total: 51 });
   if (mode === "control") plan.rows[0].to = "Off\u001b[2J";
   if (mode === "rows") plan.rows = [];
@@ -869,7 +871,8 @@ test("the Settings bot holds Settings' tools only, and a change waits for a yes 
   // Put back goes by the receipt, not by a value read off the card: 83% can have been 0.8345.
   await send("use settings_undo id=r_1");
   const back = await card();
-  assert.deepEqual([back.target, back.detail, back.yes], ["Put this change back", "Bar on DELL: Off → On", "Put back"]);
+  // This Settings does not say what an old value allows, so the card says that it may allow something.
+  assert.deepEqual([back.target, back.detail, back.yes], ["Put this change back", "Careful: An old value can let something listen, share or connect again.\n\nBar on DELL: Off → On", "Put back"]);
   assert.ok(!(await calls()).some(row => row.undone), "nothing is put back before the yes");
   await rpc("conversation-approval", { approvalId: back.id, allow: true });
   await reply();
@@ -888,6 +891,41 @@ test("the Settings bot holds Settings' tools only, and a change waits for a yes 
 
   await send("use settings_show");
   assert.match((await reply()).text, /\[Open Bar\]\(ryoku-setting:displays\/bar\)$/, "the way there stands at the end of its reply");
+
+  // What a change weakens when it is taken back stands on that card, and a harmless one has no warning.
+  for (const [says, detail] of [["The microphone listens without you pressing anything.", "Careful: The microphone listens without you pressing anything.\n\nBar on DELL: Off → On"], ["", "Bar on DELL: Off → On"]]) {
+    await writeFile(join(home, "back"), says);
+    await send("use settings_plan");
+    await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
+    await reply();
+    await send("use settings_undo id=r_1");
+    const card2 = await card();
+    assert.equal(card2.detail, detail);
+    await rpc("conversation-approval", { approvalId: card2.id, allow: false });
+    await reply();
+  }
+
+  // Only half worked: the model hears the receipt too, and the card says what never changed.
+  await writeFile(join(home, "half"), "");
+  await send("use settings_plan");
+  await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
+  await reply();
+  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /only in part\. Changed: Bar\. Not changed: Snapshots\..*settings_undo with id r_half/);
+  await send("use settings_undo id=r_half");
+  const half = await card();
+  assert.match(half.detail, /^Changed: Bar\. Not changed: Snapshots\./);
+  await rpc("conversation-approval", { approvalId: half.id, allow: true });
+  await reply();
+  assert.deepEqual((await calls()).filter(row => row.undone).at(-1), { undone: "r_half" });
+  await rm(join(home, "half"));
+
+  // The home folder is in this bot's folder, in a tool's words and in what the person wrote. None of it reaches the model.
+  await send(`look at ${home}/Pictures and /run/media/${basename(home)}`);
+  await reply();
+  const sent = JSON.stringify(seen);
+  assert.match(sent, /look at ~\/Pictures and \/run\/media\/~/);
+  assert.match(sent, /\/run\/media\/~: busy/);
+  assert.ok(!sent.includes(basename(home)) && !sent.includes("<cwd>"), "the account's name: " + sent.slice(sent.indexOf(basename(home)) - 200, sent.indexOf(basename(home)) + 80));
 
   await writeFile(join(home, "stale"), "");
   await send("use settings_plan");

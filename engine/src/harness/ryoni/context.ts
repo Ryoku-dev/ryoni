@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { basename } from "node:path";
 import type { AgentSession } from "@earendil-works/pi-coding-agent";
 import type { Message } from "@earendil-works/pi-ai";
 import { desktopBlockPattern } from "../../attachment-context";
@@ -151,7 +153,23 @@ function boundSummaryRequest(messages: Message[], window: number): Message[] {
   });
 }
 
-export function setupContext(session: AgentSession, window: number, desktop = false, pace?: () => string) {
+const home = homedir(), account = basename(home);
+/** The home folder is "~", and so is every folder named after the account, as those of plugged-in disks. Settings and Oni Helper read a path the same way. */
+export const homeless = (text: string) => home.length < 2 ? text : text.replaceAll(home, "~")
+  .replace(/\/([^/\s:;,!?|'"`()<>[\]{}]+)/g, (whole, part: string) => part.replace(/[.…]+$/, "") === account ? "/~" + part.slice(account.length) : whole);
+
+/** An app's bot holds no file tool, so its working folder tells the model nothing but the account's name. No other path in what Ryoni sends tells it either. */
+function nameless(messages: Message[]): Message[] {
+  return messages.map(message => {
+    if (message.role === "assistant") return message;
+    const content = typeof message.content === "string" ? homeless(message.content) : message.content.map(part => part.type === "text" ? { ...part, text: homeless(part.text) } : part);
+    const sections = message.role === "system" && message.sections && { sections: Object.fromEntries(Object.entries(message.sections)
+      .filter(([name]) => name !== "cwd").map(([name, text]) => [name, text && homeless(text)])) };
+    return { ...message, ...sections, content } as Message;
+  });
+}
+
+export function setupContext(session: AgentSession, window: number, desktop = false, pace?: () => string, app = false) {
   // Compaction sends its own prompt, so clean at the stream boundary rather than the turn converter.
   // The pace line rides on one request only and is never saved in the chat.
   const stream = session.agent.streamFunction;
@@ -160,7 +178,7 @@ export function setupContext(session: AgentSession, window: number, desktop = fa
   session.agent.streamFunction = (model, context, options) => {
     const line = session.isCompacting ? "" : pace?.() ?? "";
     const kept = desktopContext(context.messages, desktop && !session.isCompacting);
-    const messages = session.isCompacting ? boundSummaryRequest(kept, window) : kept;
+    const bounded = session.isCompacting ? boundSummaryRequest(kept, window) : kept, messages = app ? nameless(bounded) : bounded;
     return stream(model, { ...context, messages: line
       ? [...messages, { role: "user", content: [{ type: "text", text: line }], timestamp: Date.now() }] : messages }, options);
   };
