@@ -601,6 +601,13 @@ export function composeTranscript(rows: TranscriptEntry[], limit = 120): OmpTran
   return result.slice(-limit);
 }
 
+/** OMP leaves a reply that Stop cut before its first word out of the list of a resumed chat. Its saved chat still has it. */
+export function keepStopMark(live: OmpTranscriptMessage[], saved: OmpTranscriptMessage[]) {
+  const last = live.at(-1);
+  if (last && saved.at(-1)?.stopped) last.stopped = true;
+  return live;
+}
+
 export function nativeTranscript(value: unknown, prefix: string) {
   return composeTranscript(items(value).slice(-600).flatMap((item, index) => transcriptEntry(item, prefix, index) ?? []));
 }

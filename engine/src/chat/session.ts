@@ -32,7 +32,7 @@ import { updateStagedOmpChat } from "./staged-chats";
 import { nativeChatUsage, savedChatUsage } from "../harness/omp/usage/usage";
 import { saveChatImages } from "../chat-images";
 import { endSecretTurn } from "../secret-requests";
-import { displayUserText } from "./transcript";
+import { displayUserText, keepStopMark } from "./transcript";
 import { exportChat } from "./export";
 
 type State = { sessionId?: string; sessionFile?: string; sessionName?: string; model?: unknown;
@@ -357,7 +357,7 @@ async function syncMessages(session: Session) {
   if (!session.bound) return;
   if (session.harness === "omp") {
     const output = await session.client.request<{ messages?: unknown }>("get_messages", {}, 6000);
-    session.detail.messages = nativeMessages(output.messages, session.entry.id);
+    session.detail.messages = keepStopMark(nativeMessages(output.messages, session.entry.id), await readOmpMessages(session.entry.path).catch(() => []));
   } else session.detail.messages = await readOmpMessages(session.entry.path);
   session.loaded = true;
 }

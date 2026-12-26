@@ -14,7 +14,7 @@ import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { checkpoint, interruptedChats, onlyTurn, recoveryAction } from "./src/harness/omp/recovery";
 import { cutReply, leftReplying, noteReplying } from "./src/bot-replying";
 import { childSessions, readOmpMessages, searchOmpMessages } from "./src/chat/saved-chats";
-import { applyTranscriptEvent, nativeTranscript, transcriptEntry } from "./src/chat/transcript";
+import { applyTranscriptEvent, keepStopMark, nativeTranscript, transcriptEntry } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
 import { initializeProject } from "./src/projects/projects";
 
@@ -380,6 +380,29 @@ test("a reply that Stop cut stays marked as stopped when the chat is read again"
   assert.deepEqual(marks([user("count"), reply("", "aborted")]), [true], "a reply stopped before any word marks the message it was for");
   assert.deepEqual(marks([user("count"), reply("One two three")]), [false, false], "a finished reply has none");
   assert.deepEqual(marks([reply("", "aborted")]), [], "a mark with nothing to sit on is dropped");
+});
+
+test("OMP's own list of a resumed chat gets the stop mark back from the saved chat", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "ryoni-stopped-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "chat.jsonl");
+  const said = [
+    { role: "user", content: [{ type: "text", text: "inspect it" }], timestamp: 1 },
+    { role: "assistant", content: [{ type: "text", text: "I'll check." }, { type: "toolCall", id: "a", name: "bash", arguments: { command: "sleep 4" } }], stopReason: "toolUse", timestamp: 2 },
+    { role: "toolResult", toolName: "bash", toolCallId: "a", isError: true, content: [{ type: "text", text: "[aborted]" }] },
+    { role: "assistant", content: [], stopReason: "aborted", errorMessage: "Interrupted by user", timestamp: 3 },
+  ];
+  // What a restart of the engine adds after the turn.
+  const rows = [...said.map(message => ({ type: "message", message })), { type: "custom", customType: "session_exit" }, { type: "custom", customType: "session_activation" }]
+    .map((row, at) => ({ ...row, id: "row-" + at, parentId: at ? "row-" + (at - 1) : null }));
+  await writeFile(path, [{ type: "session" }, ...rows].map(row => JSON.stringify(row)).join("\n"));
+  const saved = await readOmpMessages(path);
+  assert.equal(saved.at(-1)?.stopped, true, "the saved chat marks the turn");
+  // OMP leaves the wordless reply out of the list it hands over once the chat is resumed.
+  const live = nativeTranscript(said.slice(0, 3), "fixture");
+  assert.equal(live.at(-1)?.stopped, undefined);
+  assert.equal(keepStopMark(live, saved).at(-1)?.stopped, true);
+  assert.equal(keepStopMark(nativeTranscript(said.slice(0, 1), "fixture"), []).at(-1)?.stopped, undefined, "nothing saved, nothing marked");
 });
 
 test("a command that Stop ended while it ran reads as stopped, not failed, and keeps what it printed", () => {
