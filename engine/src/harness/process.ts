@@ -135,13 +135,18 @@ export const retrying = (name: string, reason?: string) =>
 
 /** The reason a program gives, in words that say what to do. */
 export function readableFailure(name: string, reason = "") {
-  if (/unauthenticated|unauthorized|not logged in|log ?in|invalid api key|api key required|credential|\b401\b|\b403\b/i.test(reason)) return `${name} is not signed in. Sign in from Settings › Other agents, then send again.`;
+  // Ryoni's own harness keeps its keys in Settings › Models, and has other models to turn to.
+  const own = name === "Ryoni";
+  if (/unauthenticated|unauthorized|not logged in|log ?in|invalid api key|incorrect api key|api key required|credential|\b401\b|\b403\b/i.test(reason)) {
+    return own ? "The provider refused the key for this model. Check it in Settings › Models, then send again." : `${name} is not signed in. Sign in from Settings › Other agents, then send again.`;
+  }
   if (atLimit.test(reason)) {
     const end = limitEnds(reason), when = !end ? "later" : clockTime(end).includes(" at ") ? `on ${clockTime(end)}` : `at ${clockTime(end)}`;
-    return `${name} reached its usage limit. Try again ${when}, or carry on in another harness.`;
+    return `${name} reached its usage limit. Try again ${when}, or ${own ? "choose another model" : "carry on in another harness"}.`;
   }
   if (/context (?:window|length|overflow)|too long|maximum context/i.test(reason)) return `This chat is too long for the model in ${name}. Choose one with more context.`;
-  if (/overloaded|connection|timed out|econn|fetch failed|\b50[0-9]\b/i.test(reason)) return `${name} lost its connection to the model. Try sending again.`;
+  // A stream that dies half way says "terminated: other side closed (UND_ERR_SOCKET)", and no network says ENOTFOUND.
+  if (/overloaded|connection|timed out|econn|fetch failed|other side closed|socket|und_err|premature close|network error|enotfound|eai_again|epipe|\b50[0-9]\b/i.test(reason)) return `${name} lost its connection to the model. Try sending again.`;
   const line = reason.split("\n").map(row => row.trim()).find(Boolean);
   return line && line.length < 240 && !/(?:key|token|secret|password)\S*\s*[:=]/i.test(line) ? `${name}: ${line}` : `${name} could not finish this turn. Try again.`;
 }

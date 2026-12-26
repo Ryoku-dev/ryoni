@@ -763,6 +763,13 @@ test("the end of a usage limit is read from what the program says", async () => 
   ] as [string, number | undefined][]) assert.equal(limitEnds(said, now), end, said);
   assert.match(readableFailure("Codex", "Usage limit reached. Try again in 200 minutes."), /^Codex reached its usage limit\. Try again (?:at \d\d:\d\d|on \d+ \w+ at \d\d:\d\d), or carry on/);
   assert.match(readableFailure("Codex", "429"), /Try again later/);
+  // What a provider says when a stream dies half way, or the network is gone, is not shown raw.
+  for (const said of ["terminated: other side closed (UND_ERR_SOCKET)", "getaddrinfo ENOTFOUND api.example.com", "socket hang up", "Premature close"])
+    assert.equal(readableFailure("Ryoni", said), "Ryoni lost its connection to the model. Try sending again.", said);
+  // Ryoni's own harness has no sign-in under Other agents: its keys are in Settings › Models.
+  assert.match(readableFailure("Ryoni", "401 Incorrect API key provided"), /refused the key for this model\. Check it in Settings › Models/);
+  assert.match(readableFailure("Codex", "401 Unauthorized"), /^Codex is not signed in\. Sign in from Settings › Other agents/);
+  assert.match(readableFailure("Ryoni", "429 Rate limit reached for requests"), /^Ryoni reached its usage limit\. Try again later, or choose another model\.$/);
 });
 
 test("a message that meets a limit waits and goes on by itself, and Stop ends the wait", async t => {
