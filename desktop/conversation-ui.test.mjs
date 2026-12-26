@@ -412,9 +412,11 @@ const fixture = String.raw`
       return { ...result, workspace: window.state, automationId: request.automation.id };
     }
     if (request.op === "workspace-files") return { ...result, workspaceFiles: { files: ["src/Menu.tsx"] } };
+    if (request.op === "workspace-diff") return { ...result, workspaceDiff: { repository: true, scope: request.scope, branch: "main", unpushed: 1, added: 0, removed: 0, files: [] } };
+    if (request.op === "workspace-push") return window.pushRefused ? { ...result, workspaceRefused: window.pushRefused } : { ...result, workspacePushed: "origin/main" };
     if ((view === "folder" || view === "folder-project") && request.op === "omp-workspace-status") {
       window.statusCwds = [...(window.statusCwds ?? []), request.cwd];
-      return { ...result, ompWorkspaceStatus: { cwd: request.cwd, hostname: "tester", ports: [] } };
+      return { ...result, ompWorkspaceStatus: { cwd: request.cwd, hostname: "tester", ports: [], ...(view === "folder-project" && { git: { branch: "main" } }) } };
     }
     if (request.op === "shown-text") return { ...result, shownText: view === "report-goal"
       ? "## Open issues\n\n![Menu screenshot](images/menu.png)" : "Local output" };
@@ -1723,6 +1725,27 @@ async function check(capture) {
   // The send control keeps one name, a new chat hands over at once, and a keystroke is not a draft.
   // The "Stopped." note belongs to the stop, not to the chat: the next send clears it.
   const want = name => !process.env.RYONI_ONLY || process.env.RYONI_ONLY.split(",").includes(name);
+
+  // A refused push is the only note in Changes, and the chat can be asked about it.
+  async function changesRefusal() {
+    win.setContentSize(1380, 930);
+    await load("folder-project,ryoku-dark");
+    await click('[aria-label="Side panel"]');
+    await until(() => [...document.querySelectorAll(".panel-launcher button")].some(el => el.querySelector("span")?.textContent === "Diff" && !el.disabled));
+    await read(() => [...document.querySelectorAll(".panel-launcher button")].find(el => el.querySelector("span")?.textContent === "Diff").click());
+    const push = () => read(() => [...document.querySelectorAll(".diff-panel .panel-toolbar button")].find(el => el.textContent.startsWith("Push")).click());
+    await until(() => [...document.querySelectorAll(".diff-panel .panel-toolbar button")].some(el => el.textContent === "Push 1"));
+    await push();
+    await until(() => document.querySelector(".diff-note")?.textContent === "Pushed to origin/main");
+    await read(() => { window.pushRefused = "hint: Updates were rejected because the remote contains work that you do not have."; });
+    await push();
+    await until(() => !!document.querySelector(".diff-refused"));
+    assert.equal(await read(() => document.querySelectorAll(".diff-note").length), 1, "the earlier success leaves when a push is refused");
+    await click(".diff-refused button");
+    await until(() => document.querySelector(".ProseMirror").textContent.includes("Updates were rejected"));
+    assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /Git refused the push/, "the chat is asked with Git's own words");
+    assert.ok(await read(() => !window.actions.some(a => a.op === "omp-send")), "the request waits in the message box and is not sent");
+  }
 
   async function tableHeaders() {
     win.setContentSize(760, 900);
@@ -3143,6 +3166,7 @@ async function check(capture) {
   assert.equal(await read(() => window.actions.find(a => a.op === "init")?.workspace.preferences.sharedModel.model), "saved");
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
+  if (want("changes")) await changesRefusal();
   if (want("table")) await tableHeaders();
   if (want("steer")) await sendWhileBusy();
   if (want("botbusy")) await botWhileBusy();

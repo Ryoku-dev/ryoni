@@ -63,8 +63,10 @@ const FileDiff = memo(function FileDiff({ file, split, mention, revert }: { file
   </div>;
 });
 
-export function DiffPanel({ call, cwd, active, busy, open, mention, review, writer }: {
+export function DiffPanel({ call, cwd, active, busy, open, mention, review, ask, writer }: {
   call: EngineCall; cwd: string; active: boolean; busy: boolean; open: (path: string) => void; mention: (text: string) => void; review: () => void;
+  /** Puts a request in the chat's message box. Git's refusal of a commit or a push goes there. */
+  ask: (text: string) => void;
   /** The chat whose model can write a commit message. Left out where the harness has no hidden request for it. */
   writer?: string;
 }) {
@@ -86,6 +88,8 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, writ
   // The last reverted change can be put back until something else is done here.
   const [undo, setUndo] = useState(false);
   const [refused, setRefused] = useState("");
+  // The refusal the chat can be asked about: only one from a commit or a push, in Git's own words.
+  const [asked, setAsked] = useState<{ text: string; what: "commit" | "push" }>();
   const last = useRef("");
   const load = useCallback(async () => {
     const reply = await call({ op: "workspace-diff", cwd, scope });
@@ -128,10 +132,16 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, writ
   async function run(request: Parameters<EngineCall>[0]) {
     setSending(true);
     setRefused("");
+    // An earlier "Pushed to" under a refusal would read as if it went through.
+    setDone("");
     try {
       const reply = await call(request);
       // A refusal (a hook, a rejected push) stays up in Git's own words, and the form stays for another try.
-      if (!reply || reply.workspaceRefused) { setRefused(reply?.workspaceRefused ?? ""); return; }
+      if (!reply || reply.workspaceRefused) {
+        setRefused(reply?.workspaceRefused ?? "");
+        setAsked(reply?.workspaceRefused ? { text: reply.workspaceRefused, what: request.op === "workspace-push" ? "push" : "commit" } : undefined);
+        return;
+      }
       setDone(reply.workspaceCommitted ? `Committed ${reply.workspaceCommitted}` : `Pushed to ${reply.workspacePushed}`);
       setCommit(undefined);
       setUndo(false);
@@ -187,7 +197,9 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, writ
       <Button type="submit" size="xs" disabled={!commit.message.trim() || !chosen.length || sending || busy || writing}>
         {sending ? "Committing…" : `Commit ${chosen.length} ${chosen.length === 1 ? "file" : "files"}`}</Button>
     </form>}
-    {refused && <p className="diff-note diff-done diff-refused" role="alert">{refused}</p>}
+    {refused && <p className="diff-note diff-done diff-refused" role="alert">{refused}
+      {asked?.text === refused && <button type="button" className="diff-revert" title="Put this in the message box"
+        onClick={() => ask(`Git refused the ${asked.what}:\n\n${refused.trim()}\n\nFix what it names and say when it is ready. Do not force anything.`)}>Ask the chat</button>}</p>}
     {done && <p className="diff-note diff-done" role="status">{done}{undo && <button type="button" className="diff-revert" onClick={() => revert()}>Undo</button>}</p>}
     <div className="panel-scroll" data-wrap={wrap || undefined}>
       {!files.length && <div className="panel-empty"><GitDiffIcon size={22} />

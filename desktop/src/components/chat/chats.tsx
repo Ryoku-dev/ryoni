@@ -1532,7 +1532,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       case "terminal": return <Suspense fallback={null}><TerminalPanel key={tab.ref} call={call} id={tab.ref ?? ""} restart={() => void openTerminal(tab.id)} openLink={url => void browseUrl(url)} /></Suspense>;
       case "files": return <FilesPanel key={cwd} call={call} cwd={cwd} active={active} target={fileTarget?.chat === selected ? fileTarget : undefined} mention={mention} />;
       case "diff": return <DiffPanel key={cwd} call={call} cwd={cwd} active={active} busy={busy} open={openFile} mention={mention} writer={!composing && selected ? selected : undefined}
-        review={() => draftRequest("Review the current Git diff. Flag regressions, missed edge cases and missing tests with file references.")} />;
+        review={() => draftRequest("Review the current Git diff. Flag regressions, missed edge cases and missing tests with file references.")} ask={draftRequest} />;
       case "side": return <SideChat chatId={selected} question={questions.find(question => question.id === tab.ref)} questions={questions} connected={!!detail?.connected} active={active}
         seed={sideSeed?.chat === selected && tab.ref === "new" ? sideSeed.text : undefined} seeded={() => setSideSeed(undefined)}
         pending={asking?.chat === selected && asking.id === tab.ref ? asking.text : undefined} ask={askSide}
