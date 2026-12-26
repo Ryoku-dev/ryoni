@@ -78,6 +78,9 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, writ
   const [commit, setCommit] = useState<{ message: string; skip: Record<string, boolean> }>();
   const [sending, setSending] = useState(false);
   const [writing, setWriting] = useState(false);
+  const message = useRef<HTMLInputElement>(null);
+  // The field is off while the model writes, which drops the caret. It comes back so Enter commits.
+  useEffect(() => { if (!writing) message.current?.focus(); }, [writing]);
   const [done, setDone] = useState("");
   // The last reverted change can be put back until something else is done here.
   const [undo, setUndo] = useState(false);
@@ -172,7 +175,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, writ
       event.preventDefault();
       void run({ op: "workspace-commit", cwd, message: commit.message, paths: paths() });
     }}>
-      <input autoFocus aria-label="Commit message" placeholder={writing ? "Writing a message…" : "Commit message"} maxLength={4000} value={commit.message} disabled={writing}
+      <input ref={message} autoFocus aria-label="Commit message" placeholder={writing ? "Writing a message…" : "Commit message"} maxLength={4000} value={commit.message} disabled={writing}
         onChange={event => setCommit({ ...commit, message: event.target.value })} onKeyDown={event => { if (event.key === "Escape") setCommit(undefined); }} />
       {writer && <Button type="button" size="icon-xs" variant="ghost-muted" aria-label="Write the message from these changes" title="Write the message from these changes"
         disabled={!chosen.length || writing || sending || busy} onClick={() => void write()}>{writing ? <SpinnerGapIcon className="animate-spin" /> : <SparkleIcon />}</Button>}
