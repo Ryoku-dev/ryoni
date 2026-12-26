@@ -364,4 +364,9 @@ test("searching saved chats finds what was said, not what a tool printed, and st
   assert.match(quoted.hits[0].text, /Then she said "falcon two" and left\./);
   assert.deepEqual((await searchOmpMessages("fa", 8000, all)).hits, [], "two letters are not searched");
   assert.deepEqual(await searchOmpMessages("falcon", 0, all), { hits: [], partial: true });
+
+  // Many chats are read in growing batches, several at a time. The order stays newest first across them.
+  const many = await Promise.all(Array.from({ length: 330 }, async (_, at) => ({ ...await save(`many-${at}`, [{ role: "user", content: [3, 45, 150, 329].includes(at) ? "Where is the heron ledger?" : "Nothing here", timestamp: at }]), updated: at })));
+  const spread = await searchOmpMessages("heron ledger", 8000, many);
+  assert.deepEqual(spread, { hits: [329, 150, 45, 3].map(at => ({ chatId: `many-${at}`, title: `Chat many-${at}`, cwd: "/work", prompt: spread.hits.find(hit => hit.chatId === `many-${at}`)?.prompt, text: "Where is the heron ledger?" })) });
 });

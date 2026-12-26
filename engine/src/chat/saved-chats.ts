@@ -340,15 +340,18 @@ export async function searchOmpMessages(query: string, budget = 8000, among?: En
   const deadline = Date.now() + budget, trashed = among ? new Set<string>() : await trashedChatIds();
   const entries = (among ?? await list()).filter(entry => !trashed.has(entry.id)).sort((left, right) => right.updated - left.updated);
   const hits: OmpMessageHit[] = [];
-  for (let offset = 0; offset < entries.length && hits.length < 12; offset += 40) {
+  // Starting grep costs more than reading 40 chats, so each batch is twice the last: recent chats answer
+  // at once, and thousands of old ones take a handful of runs, four at a time.
+  for (let offset = 0, size = 40; offset < entries.length && hits.length < 12; offset += size, size = Math.min(size * 2, 1600)) {
     const left = deadline - Date.now();
     if (left < 200) return { hits, partial: true };
-    const batch = entries.slice(offset, offset + 40);
+    const batch = entries.slice(offset, offset + size), share = Math.max(40, Math.ceil(batch.length / 4));
     // ponytail: a scan with a time limit, and only ASCII letters match in either case. An index is the upgrade.
     let late = false;
-    const found = await exec("grep", ["-l", "-i", "-F", "-e", written, "--", ...batch.map(entry => entry.path)],
-      { timeout: left, maxBuffer: 1 << 20, env: { ...process.env, LC_ALL: "C" } })
-      .then(out => out.stdout, (error: { killed?: boolean; stdout?: string }) => { late = !!error.killed; return String(error.stdout ?? ""); });
+    const found = (await Promise.all(Array.from({ length: Math.ceil(batch.length / share) }, (_, part) =>
+      exec("grep", ["-l", "-i", "-F", "-e", written, "--", ...batch.slice(part * share, (part + 1) * share).map(entry => entry.path)],
+        { timeout: left, maxBuffer: 1 << 22, env: { ...process.env, LC_ALL: "C" } })
+        .then(out => out.stdout, (error: { killed?: boolean; stdout?: string }) => { late ||= !!error.killed; return String(error.stdout ?? ""); })))).join("\n");
     const paths = new Set(found.split("\n"));
     for (const entry of batch) {
       if (hits.length >= 12 || !paths.has(entry.path)) continue;
