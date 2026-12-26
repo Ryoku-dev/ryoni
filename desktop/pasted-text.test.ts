@@ -2,7 +2,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { EditorState, TextSelection } from "prosemirror-state";
-import { composerContent, composerPosition, composerSchema, composerText, newLine, pasteRanges, wrapSelection } from "./src/components/composer-document";
+import { composerContent, composerPosition, composerSchema, composerText, linkSelection, newLine, pasteRanges, wrapSelection } from "./src/components/composer-document";
 import { titleFromPrompt } from "./src/model";
 import { foldsPaste, pasteParts, pasteSummary, typedText, wrapPaste } from "./src/pasted-text";
 
@@ -75,4 +75,16 @@ test("a backtick or a star typed over a selection wraps it", () => {
   assert.equal(wrapSelection(typing("a\nb", 0, 3), "*"), undefined, "a star over several lines types a star");
   assert.equal(wrapSelection(typing("abc"), "`"), undefined, "nothing selected");
   assert.equal(wrapSelection(typing("abc", 0, 3), "x"), undefined);
+});
+
+test("a web address pasted over selected words links them, and anything else pastes as usual", () => {
+  const picked = typing("see the docs first", 8, 12);
+  const linked = picked.apply(linkSelection(picked, " https://example.org/docs?a=1\n")!);
+  assert.equal(composerText(linked.doc), "see the [docs](https://example.org/docs?a=1) first");
+  assert.equal(linkSelection(picked, "not an address"), undefined);
+  assert.equal(linkSelection(picked, "https://example.org and more"), undefined);
+  assert.equal(linkSelection(typing("see the docs first"), "https://example.org"), undefined, "nothing selected");
+  assert.equal(linkSelection(typing("go to http://old.example now", 6, 24), "https://example.org"), undefined, "an address over an address replaces it");
+  assert.equal(linkSelection(typing("an [odd] name", 3, 8), "https://example.org"), undefined, "brackets would break the link");
+  assert.equal(linkSelection(typing("one\ntwo", 0, 7), "https://example.org"), undefined, "several lines");
 });

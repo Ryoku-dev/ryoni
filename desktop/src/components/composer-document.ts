@@ -85,6 +85,18 @@ export function newLine(state: EditorState) {
   return lead ? next.insertText(lead) : next;
 }
 
+/** A web address pasted over selected words makes them a Markdown link. Other pastes replace the selection as usual. */
+export function linkSelection(state: EditorState, pasted: string) {
+  const { from, to } = state.selection, url = pasted.trim();
+  if (from === to || !/^https?:\/\/\S+$/.test(url)) return;
+  let plain = true;
+  state.doc.nodesBetween(from, to, node => { if (node.isInline && !node.isText) plain = false; });
+  const words = state.doc.textBetween(from, to);
+  // An address over an address is a correction, and brackets in the words would break the link.
+  if (!plain || !words.trim() || /^https?:\/\//.test(words.trim()) || /[\[\]]/.test(words)) return;
+  return state.tr.insertText(`](${url})`, to).insertText("[", from);
+}
+
 /** A backtick or a star typed over a selection wraps it. Several lines in backticks become a code block. */
 export function wrapSelection(state: EditorState, typed: string) {
   const { from, to } = state.selection;

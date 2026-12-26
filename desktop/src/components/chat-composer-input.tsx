@@ -10,7 +10,7 @@ import { videoUri } from "../chat-images-api";
 import { VideoPath } from "./chat-images";
 import { Button } from "../ui/button";
 import { Overlay } from "../ui/overlay";
-import { composerContent, composerImages, composerPosition, composerSchema, composerText, newLine, pasteRanges, wrapSelection, type ComposerSelection, type DraftImage } from "./composer-document";
+import { composerContent, composerImages, composerPosition, composerSchema, composerText, newLine, pasteRanges, linkSelection, wrapSelection, type ComposerSelection, type DraftImage } from "./composer-document";
 import { foldsPaste, pasteSummary } from "../pasted-text";
 import "prosemirror-view/style/prosemirror.css";
 import "./chat-composer-input.css";
@@ -205,6 +205,8 @@ export function ChatComposerInput({ ref, ...props }: {
         const { doc, selection } = view.state;
         if (latest.current.onPaste(event, { start: composerText(doc, selection.from).length, end: composerText(doc, selection.to).length })) return true;
         const text = event.clipboardData?.getData("text/plain").replace(/\r\n?/g, "\n");
+        const linked = !plain.current && text ? linkSelection(view.state, text) : undefined;
+        if (linked) { view.dispatch(linked.scrollIntoView()); return true; }
         const fold = !plain.current && !!text && foldsPaste(text);
         plain.current = false;
         if (text) view.dispatch(view.state.tr.replaceWith(selection.from, selection.to, fold
