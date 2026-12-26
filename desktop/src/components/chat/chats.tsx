@@ -1771,7 +1771,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               {/* A goal must have its own contenteditable and native undo stack. */}
               <ChatComposerInput key={intent ? "goal" : "message"} ref={input} readOnly={starting || !!intent && commandPending} identity={intent ? `${selected}:${intent.kind}` : identity} recoveryKey={intent ? undefined : `omp-${identity}`} value={draft} aria={mentions.inputAria}
                 onImages={intent ? undefined : imageDraft.update} label={intent ? "Goal objective" : `Message ${harnessName}`}
-                placeholder={intent ? "What should the finished result look like?" : composing ? chatTab ? "Ask anything, @ for context, / for commands" : "Describe a task, @ for context, / for commands" : chatTab ? "Reply, or type / for commands" : "Ask for changes, or type / for commands"}
+                placeholder={intent ? "What should the finished result look like?" : busy && detail?.connected && !composing
+                  ? queueMode === "steer" ? "Steer this reply, or Alt+Enter to queue for the next turn" : "Queue for the next turn, or Alt+Enter to steer this reply" : composing ? chatTab ? "Ask anything, @ for context, / for commands" : "Describe a task, @ for context, / for commands" : chatTab ? "Reply, or type / for commands" : "Ask for changes, or type / for commands"}
                 onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret}
                 onChange={value => {
                   updateDraft(value); setCommandsOpen(!intent && /^\/[^\s]*(?: [^\s]*)?$/.test(value) && (value.trim() === "/" || matchCommands(detail?.commands ?? [], value, composing, harness === "ryoni").length > 0)); setCursor(0); setModelOpen(false);

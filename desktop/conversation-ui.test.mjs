@@ -1768,6 +1768,7 @@ async function check(capture) {
     await load("paste");
     await read(() => { window.busyTurn = true; });
     await find(".omp-queue-send");
+    await until(() => /Steer this reply/.test(document.querySelector(".omp-composer")?.innerHTML ?? ""));
     await read(() => { document.querySelector(".ProseMirror").focus(); document.execCommand("insertText", false, "use the other file"); });
     await wait(250);
     assert.match(await read(() => document.querySelector(".omp-queue-send button").textContent), /Steer/, "a message sent mid-reply steers it unless the owner chose otherwise");
