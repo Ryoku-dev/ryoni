@@ -51,7 +51,7 @@ import {
   ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, BookmarkSimpleIcon, BrainIcon, BrowserIcon, ChatTeardropTextIcon, CalendarDotsIcon as CalendarClock,
   CheckCircleIcon as CheckCircle2, WarningCircleIcon as CircleAlert,
   CircleNotchIcon, SidebarSimpleIcon, FileTextIcon as FileText, ListPlusIcon as ListPlus, PaperclipIcon as Paperclip, PlayIcon as Play,
-  StethoscopeIcon, HeadphonesIcon, PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
+  StethoscopeIcon, HeadphonesIcon, PencilSimpleIcon, PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
 } from "@phosphor-icons/react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { modelLabel } from "../harness/pool-api";
@@ -363,6 +363,14 @@ export function Conversation(props: Props) {
     }
   }
 
+  /** Takes a queued message back into the composer, after anything already typed there. */
+  async function editQueued(item: { id: string; text: string }) {
+    // ponytail: a message that leaves the queue at this very moment is both sent and put back; check the reply if that is ever seen.
+    if (!await queue("remove", { id: item.id })) return;
+    draft.edit(draft.value.trim() ? `${draft.value}\n${item.text}` : item.text);
+    requestAnimationFrame(() => { composer.current?.focus(); composer.current?.setSelectionRange(Infinity, Infinity); });
+  }
+
   /** Runs a slash command of this conversation. Goal only completes, so its objective can follow. */
   function runCommand(name: string, rest = "") {
     if (name === "goal") {
@@ -605,6 +613,7 @@ export function Conversation(props: Props) {
             {!!thread?.queued?.length && <ul className="bot-queue" aria-label="Queued messages">{thread.queued.map((item, index) => <li key={item.id}>
               <QueueIcon size={14} /><span>{item.text}</span>
               {!index && <Button type="button" size="xs" variant="ghost-muted" disabled={needsModel} title={busy ? "Stop this reply and send this now" : undefined} onClick={() => void queue("send")}>Send now</Button>}
+              <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Edit queued message" title="Edit" onClick={() => void editQueued(item)}><PencilSimpleIcon /></Button>
               <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Remove queued message" title="Remove" onClick={() => void queue("remove", { id: item.id })}><X /></Button>
             </li>)}</ul>}
             {held === threadId && <p className="omp-after-reply" role="status"><span>Sends this message when this reply ends.</span>

@@ -271,11 +271,12 @@ const fixture = String.raw`
       window.resolvePaste = () => resolve({ workspace: window.state, active: [], revision: window.actions.length, pastedFile: "/tmp/draft.txt" });
     });
     if (request.op === "update") window.state = request.workspace;
+    if (request.op === "omp-chat-queue" && request.action === "remove") window.queuedMessages = undefined;
     if (request.op === "omp-chat-draft") window.state = { ...window.state, ompDrafts: { [request.chatId]: request.text } };
     if (request.op === "draft") window.state = { ...window.state, threads: window.state.threads.map(thread =>
       thread.id === request.threadId ? { ...thread, draft: request.text } : thread) };
     const result = { revision: window.actions.length, workspace: window.state, active: window.botBusy ? window.state.threads.map(thread => thread.id) : [], conversationApprovals: requests,
-      ompChats: shown(), ompChat: { ...chat, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length || !!window.busyTurn, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
+      ompChats: shown(), ompChat: { ...chat, queuedMessages: window.queuedMessages, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length || !!window.busyTurn, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (window.failed) result.ompChat.error = window.failed;
     if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) return { ...result, ompChat: { ...result.ompChat, messages: tall(request.chatId) } };
@@ -1802,6 +1803,12 @@ async function check(capture) {
     // A message with a picture cannot go mid-reply. It is held, and Stop takes it back instead of sending it.
     await read(() => { window.busyTurn = true; });
     await find(".omp-queue-send");
+    // A queued message can be taken back into the composer to change it.
+    await read(() => { window.queuedMessages = [{ text: "then fix the typo", type: "followUp" }]; });
+    await click('[aria-label="Edit queued message 1"]');
+    await until(() => window.actions.some(a => a.op === "omp-chat-queue" && a.action === "remove" && a.text === "then fix the typo"));
+    await until(() => document.querySelector(".ProseMirror").textContent.includes("then fix the typo") && !document.querySelector(".omp-queue-list"));
+    await read(() => { const editor = document.querySelector(".ProseMirror"); editor.focus(); document.execCommand("selectAll"); document.execCommand("delete"); });
     await read(() => {
       const png = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="), c => c.charCodeAt(0));
       const clipboardData = new DataTransfer();
@@ -1876,6 +1883,10 @@ async function check(capture) {
     await until(() => !!document.querySelector('[aria-label="Stop response"]') && [...document.querySelectorAll(".bot-queue button")].some(button => button.textContent === "Send now"));
     await read(() => [...document.querySelectorAll(".bot-queue button")].find(button => button.textContent === "Send now").click());
     await until(() => window.actions.some(a => a.op === "bot-queue" && a.action === "send"));
+    // A queued message can be taken back into the composer to change it.
+    await click('.bot-queue [aria-label="Edit queued message"]');
+    await until(() => window.actions.some(a => a.op === "bot-queue" && a.action === "remove" && a.id === "q1"));
+    await until(() => document.querySelector(".composer .ProseMirror").textContent.includes("and then this"));
   }
 
   // A bot conversation opens its commands after a slash: a pick runs it, and a path stays a message.

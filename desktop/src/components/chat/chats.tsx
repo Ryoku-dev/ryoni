@@ -1747,7 +1747,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
               {!!detail?.queuedMessages?.length && <OmpQueueList messages={detail.queuedMessages} pending={queuePending || stopping}
                 force={busy && detail.connected ? () => void queue("force_queue") : undefined}
-                remove={(text, type) => void queue("remove", text, type)} />}
+                remove={(text, type) => void queue("remove", text, type)}
+                edit={(text, type) => void queue("remove", text, type).then(removed => { if (removed) updateDraft(draft.trim() ? `${draft}\n${text}` : text); })} />}
               {afterReply?.chat === selected && <p className="omp-after-reply" role="status">
                 <span>{[afterReply.model && `Switches to ${afterReply.model.name || afterReply.model.id}`, afterReply.send && (afterReply.model ? "sends this message" : "Sends this message")]
                   .filter(Boolean).join(" and ")} when this reply ends.</span>

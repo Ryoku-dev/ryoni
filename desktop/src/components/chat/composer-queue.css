@@ -62,4 +62,5 @@
 }
 .omp-queue-kind svg { flex: none; width: 13px; height: 13px; }
 .omp-queue-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.omp-queue-actions { display: flex; }
 .omp-after-reply { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; padding: 3px 8px 3px 13px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 12px; }

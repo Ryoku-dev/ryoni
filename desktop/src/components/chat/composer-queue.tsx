@@ -1,4 +1,4 @@
-import { ArrowBendUpRightIcon, LightningIcon, CaretDownIcon, CheckIcon, QueueIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowBendUpRightIcon, LightningIcon, CaretDownIcon, CheckIcon, PencilSimpleIcon, QueueIcon, XIcon } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
 import type { OmpChatDetail } from "../../chat/chat-api";
 import { Tooltip } from "../../ui/tooltip";
@@ -42,8 +42,10 @@ export function OmpQueueSend({ mode, change, send, force, canSend, pending, late
   </div>;
 }
 
-export function OmpQueueList({ messages, pending, remove, force }: {
+export function OmpQueueList({ messages, pending, remove, edit, force }: {
   messages: QueuedMessage[]; pending: boolean; remove: (text: string, type: QueuedMessage["type"]) => void; force?: () => void;
+  /** Takes the message out of the queue and back into the composer. */
+  edit: (text: string, type: QueuedMessage["type"]) => void;
 }) {
   return <div className="omp-queue-panel">
     {force && <header><span>Pending messages</span><Button size="xs" type="button" variant="ghost-muted" disabled={pending}
@@ -54,8 +56,12 @@ export function OmpQueueList({ messages, pending, remove, force }: {
       return <li key={`${type}-${index}`}>
         <span className="omp-queue-kind">{steering ? <ArrowBendUpRightIcon /> : <QueueIcon />}{steering ? "Steering" : "Next turn"}</span>
         <Tooltip label={text} target={<span className="omp-queue-text">{text}</span>} />
-        <Button size="icon-xs" type="button" variant="ghost-muted" disabled={pending} aria-label={`Remove queued message ${index + 1}`}
-          onClick={() => remove(text, type)}><XIcon /></Button>
+        <span className="omp-queue-actions">
+          <Button size="icon-xs" type="button" variant="ghost-muted" disabled={pending} aria-label={`Edit queued message ${index + 1}`} title="Edit"
+            onClick={() => edit(text, type)}><PencilSimpleIcon /></Button>
+          <Button size="icon-xs" type="button" variant="ghost-muted" disabled={pending} aria-label={`Remove queued message ${index + 1}`}
+            onClick={() => remove(text, type)}><XIcon /></Button>
+        </span>
       </li>;
     })}
     </ul>
