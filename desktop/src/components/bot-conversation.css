@@ -56,3 +56,6 @@
 .remember-note summary { cursor: pointer; }
 .remember-note pre { max-height: 20vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; background: var(--surface); padding: 12px; border-radius: var(--control-radius); }
 .remember-note :is([data-warning], [role=alert]) { font-size: 13px; color: var(--danger); }
+/* The command menu hangs from a line of no height above the composer, so it keeps the composer's width. */
+.bot-commands { position: relative; height: 0; }
+.bot-commands .omp-command-popup { inset-inline: 0 auto; bottom: 8px; width: min(455px, 100%); }

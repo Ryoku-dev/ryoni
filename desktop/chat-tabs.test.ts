@@ -9,7 +9,7 @@ import { parseLastView } from "./src/chat-recovery";
 import { harnessGroups, missingThere, runningIn, builtInLabel, installedLabel } from "./src/harness/harness-labels";
 import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-start";
 import { ChatWelcome, rememberChoice, savedChoice } from "./src/components/chat/new-chat";
-import { matchCommands } from "./src/components/chat/commands";
+import { botCommand, matchBotCommands, matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
 import { organizedState, pickedChats, threadMarkdown, threadSection, topicsToPutAway, unreadChats } from "./src/chat/thread-state";
 import { settledTodos } from "./src/lib/conversation-details";
@@ -95,6 +95,16 @@ test("the model and effort chosen in a tab stay for its next topic", () => {
   rememberChoice("code", "/work/shop", { ...choice, effort: "high" });
   assert.equal(savedChoice("code", "/work/shop")?.effort, "high");
   assert.equal(savedChoice("chat")?.effort, "low");
+});
+
+test("a bot conversation offers its commands after a slash, and a path or a sentence stays a message", () => {
+  assert.deepEqual(matchBotCommands("/").map(item => item.name), ["goal", "new", "model", "remember", "copy", "hotkeys"]);
+  assert.deepEqual(matchBotCommands("/mo").map(item => item.name), ["model"]);
+  assert.equal(matchBotCommands("/e")[0].name, "new", "a name that holds the letters still matches, after those that start with them");
+  for (const text of ["/home/neuro/notes.md", "/new thing", "hello /new", "", "/x"]) assert.deepEqual(matchBotCommands(text), [], text);
+  assert.deepEqual(botCommand("/remember  likes tea "), { name: "remember", rest: "likes tea" });
+  assert.deepEqual(botCommand(" /copy"), { name: "copy", rest: "" });
+  for (const text of ["/goal ship it", "/new chat about lunch", "/home/neuro", "/unknown", "copy"]) assert.equal(botCommand(text), undefined, text);
 });
 
 test("/compact is offered on Ryoni only", () => {

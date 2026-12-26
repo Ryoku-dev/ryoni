@@ -26,6 +26,8 @@ import type { OmpTranscriptMessage } from "../chat/transcript-api";
 import { SentReferences, useComposerMentions } from "./composer-mentions";
 import { fileDrop } from "../lib/context-drag";
 import { ModelPicker } from "./chat/model-picker";
+import { botCommand, matchBotCommands, OmpCommands } from "./chat/commands";
+import { threadMarkdown } from "../chat/thread-state";
 import { ShownContext } from "./shown-media";
 import { OmpActivityGroup, OmpAnswerBody, OmpLiveResponse, WorkedFor } from "./chat/transcript";
 import { blockedBrowser, browserSummaryRows, splitWork } from "../lib/turn-fold";
@@ -97,6 +99,8 @@ interface Props {
   visualBrowser?: VisualBrowserPreferences;
   approvedGuestView?: ConversationApproval;
   onNew: () => void;
+  /** A fresh conversation with this bot. */
+  onNewHere: () => void;
   createBot: () => void;
   newGoal: () => void;
   /** Lets this bot take work again, for a run that stopped because it was held. */
@@ -285,6 +289,11 @@ export function Conversation(props: Props) {
     } } : undefined,
   }), [call, threadId, browse, panel.show, homePath]);
   const goalCommand = /^\/goal(?:\s+([\s\S]+))?$/i.exec(draft.value.trim());
+  // Escape shuts the command menu for the words typed so far, and the next letter opens it again.
+  const [commandsShut, setCommandsShut] = useState<string>();
+  const [commandCursor, setCommandCursor] = useState(0);
+  const commands = props.sending || draft.value === commandsShut ? [] : matchBotCommands(draft.value);
+  const commandAt = Math.min(commandCursor, commands.length - 1);
   const canQueue = !goalCommand && !tooLong && !!thread && busy && !!draft.value.trim() && !imageDraft.images.length && !thread.files.length && !mentions.selected.length;
   const queue = (action: "add" | "remove" | "send", fields: { id?: string; text?: string } = {}) => thread && call({ op: "bot-queue", botId: bot.id, threadId: thread.id, action, ...fields });
   // A message with files, pictures or mentions cannot be queued. It waits in the composer and goes when the
@@ -354,9 +363,27 @@ export function Conversation(props: Props) {
     }
   }
 
+  /** Runs a slash command of this conversation. Goal only completes, so its objective can follow. */
+  function runCommand(name: string, rest = "") {
+    if (name === "goal") {
+      draft.edit("/goal ");
+      requestAnimationFrame(() => { composer.current?.focus(); composer.current?.setSelectionRange(Infinity, Infinity); });
+      return;
+    }
+    draft.edit("");
+    if (name === "new") props.onNewHere();
+    else if (name === "model") setModelOpen(true);
+    else if (name === "remember") remember(rest);
+    else if (name === "hotkeys") setShortcuts(true);
+    else if (name === "copy" && thread) void window.ryoni?.copyText(threadMarkdown(thread.title, bot.name, thread.messages))
+      .then(copied => props.notice(copied ? "Conversation copied." : "Could not copy the conversation."));
+  }
+
   async function submit(event: { preventDefault: () => void }) {
     event.preventDefault();
     if (replyBox) return;
+    const typed = !props.sending && !thread?.files.length && !imageDraft.images.length && !mentions.selected.length ? botCommand(draft.value) : undefined;
+    if (typed) { runCommand(typed.name, typed.rest); return; }
     if (goalCommand && busy) { props.notice("Wait for this reply to finish or use New goal."); return; }
     if (canQueue) {
       const text = draft.value;
@@ -573,6 +600,7 @@ export function Conversation(props: Props) {
         <BotMovedNotice bot={bot} dismiss={props.dismissMoved} />
         <form className="composer" ref={composerForm} onSubmit={submit}>
           {replyBox}
+          {!!commands.length && !replyBox && <div className="bot-commands"><OmpCommands commands={commands} pick={command => runCommand(command.name)} cursor={commandAt} setCursor={setCommandCursor} /></div>}
           <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
             {!!thread?.queued?.length && <ul className="bot-queue" aria-label="Queued messages">{thread.queued.map((item, index) => <li key={item.id}>
               <QueueIcon size={14} /><span>{item.text}</span>
@@ -595,12 +623,19 @@ export function Conversation(props: Props) {
               {thread.files.map(file => <FileChip key={file.id} file={file} remove={props.sending ? undefined : () => props.onFiles(thread.files.filter(item => item.id !== file.id))} />)}
             </InputGroupAddon>}
             <ChatComposerInput ref={composer} identity={thread?.id ?? ""} recoveryKey={recoveryKey} value={draft.value} aria={mentions.inputAria}
-              placeholder={doctor ? `${doctorStart.ask}…` : busy ? `Queue a message for ${bot.name}'s next turn…` : `Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={draft.edit} onImages={imageDraft.update}
+              placeholder={doctor ? `${doctorStart.ask}…` : busy ? `Queue a message for ${bot.name}'s next turn…` : `Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={value => { draft.edit(value); setCommandCursor(0); }} onImages={imageDraft.update}
               onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret} onPaste={(event, selection) => {
                 return props.sending || imageDraft.paste(event) || mentions.paste(event, selection) || comfort.paste(event);
               }}
               onKeyDown={event => {
-                if (mentions.keys(event) || comfort.keys(event)) return;
+                if (mentions.keys(event) || (!commands.length && comfort.keys(event))) return;
+                if (commands.length && !event.isComposing) {
+                  if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setCommandsShut(draft.value); return; }
+                  if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+                    event.preventDefault(); setCommandCursor(Math.max(0, Math.min(commands.length - 1, commandAt + (event.key === "ArrowDown" ? 1 : -1)))); return;
+                  }
+                  if (event.key === "Tab" || (event.key === "Enter" && !event.shiftKey)) { event.preventDefault(); runCommand(commands[commandAt].name); return; }
+                }
                 if (event.key === "Enter" && !event.shiftKey && !event.isComposing) void submit(event);
               }} />
             <InputGroupAddon align="block-end" className="composer-tools">

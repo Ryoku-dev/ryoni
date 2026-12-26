@@ -1878,6 +1878,36 @@ async function check(capture) {
     await until(() => window.actions.some(a => a.op === "bot-queue" && a.action === "send"));
   }
 
+  // A bot conversation opens its commands after a slash: a pick runs it, and a path stays a message.
+  async function botSlash() {
+    win.setContentSize(1380, 930);
+    await load("speech");
+    await find(".composer .ProseMirror");
+    const typeIn = text => read(text => { const editor = document.querySelector(".composer .ProseMirror"); editor.focus(); document.execCommand("insertText", false, text); }, text);
+    await typeIn("/");
+    await until(() => document.querySelectorAll(".omp-command-popup .omp-popup-option").length === 6);
+    await wait(300);
+    const box = await read(() => { const r = document.querySelector(".omp-command-popup").getBoundingClientRect(), c = document.querySelector(".composer").getBoundingClientRect();
+      return { above: r.bottom <= c.top + 1, inside: r.top >= 0 && r.left >= c.left - 1 && r.right <= c.right + 1,
+        seen: document.elementFromPoint(r.left + 30, r.top + 12)?.closest(".omp-command-popup") != null }; });
+    assert.deepEqual(box, { above: true, inside: true, seen: true }, "the menu sits above the composer, inside its width and on top");
+    await picture("bot-commands");
+    await typeIn("hot");
+    await until(() => document.querySelectorAll(".omp-command-popup .omp-popup-option").length === 1);
+    await key("Enter");
+    await until(() => /Keyboard shortcuts/.test(document.body.innerText) && !document.querySelector(".omp-command-popup"));
+    assert.equal(await read(() => document.querySelector(".composer .ProseMirror").textContent), "", "the command leaves the composer empty");
+    assert.ok(await read(() => !window.actions.some(a => a.op === "send")), "a command is not sent to the bot");
+    await key("Escape");
+    await typeIn("/new");
+    await key("Enter");
+    await until(() => window.state.threads.filter(thread => thread.botId === "scout").length === 2);
+    await until(() => !document.querySelector(".user-bubble"));
+    await typeIn("/home/neuro/notes.md");
+    await wait(300);
+    assert.ok(await read(() => !document.querySelector(".omp-command-popup")), "a path opens no menu");
+  }
+
   async function pickAndSearch() {
     win.setContentSize(1380, 930);
     await load("delete,ryoku-dark");
@@ -3056,6 +3086,7 @@ async function check(capture) {
   if (want("table")) await tableHeaders();
   if (want("steer")) await sendWhileBusy();
   if (want("botbusy")) await botWhileBusy();
+  if (want("botslash")) await botSlash();
   if (want("pick")) await pickAndSearch();
   if (want("paste")) await pasteChip();
   if (want("rich")) await richAnswer();

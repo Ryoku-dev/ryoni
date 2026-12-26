@@ -59,6 +59,30 @@ export function matchCommands(commands: OmpCommand[], text: string, draft = fals
     .sort((a, b) => Number(b.name.startsWith(query)) - Number(a.name.startsWith(query)) || a.name.localeCompare(b.name));
 }
 
+/** What a bot conversation takes after a slash. Each one is something its window already does. */
+export const botCommands = [
+  { name: "goal", description: "Keep this bot working until a goal is done", input: { hint: "[objective]" } },
+  { name: "new", description: "Start a new conversation with this bot" },
+  { name: "model", description: "Choose a model" },
+  { name: "remember", description: "Save a note to this bot’s memory", input: { hint: "[note]" } },
+  { name: "copy", description: "Copy this conversation as Markdown" },
+  { name: "hotkeys", description: "Show Ryoni’s chat shortcuts" },
+] as OmpCommand[];
+
+/** The bot commands a draft could still become: one word after the slash. A path or a sentence gives none. */
+export function matchBotCommands(text: string) {
+  const query = /^\/([a-z]*)$/i.exec(text)?.[1].toLowerCase();
+  if (query === undefined) return [];
+  return botCommands.filter(command => command.name.includes(query)).sort((a, b) => Number(b.name.startsWith(query)) - Number(a.name.startsWith(query)));
+}
+
+/** A bot command typed in full, with the words after it. Goal keeps its own path in the composer, and anything else is a message. */
+export function botCommand(text: string) {
+  const [, name = "", rest = ""] = /^\/([a-z]+)(?:\s+([\s\S]+))?$/i.exec(text.trim()) ?? [];
+  const known = botCommands.find(command => command.name === name.toLowerCase() && command.name !== "goal");
+  return known && (known.input || !rest) ? { name: known.name, rest: rest.trim() } : undefined;
+}
+
 export function OmpCommands({ commands, pick, cursor, setCursor }: {
   commands: OmpCommand[]; pick: (command: OmpCommand) => void; cursor: number; setCursor: (value: number) => void;
 }) {
