@@ -208,7 +208,7 @@ async function engine(request: { op?: string; [key: string]: unknown }, scope?: 
   if (!input || input.length > 12 * 1024 * 1024 || !request?.op || request.op === "stop") {
     throw new Error("Invalid workspace request.");
   }
-  const timeout = engineWait(request.op);
+  const timeout = engineWait(request.op, request.action);
   const socket = remote ? scope?.socket ?? await ssh.socket() : undefined;
   if (environment !== ssh.active || remote && !socket) throw new Error("The workspace changed. Retry in the current environment.");
   const handled = (reply: EngineReply) => {

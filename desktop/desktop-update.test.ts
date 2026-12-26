@@ -255,6 +255,9 @@ test("the window waits for a commit message as long as the engine lets the model
   for (const op of ["workspace-commit-message", "workspace-commit", "workspace-push"]) assert.ok(engineWait(op) > 120_000, op);
   // npm may take five minutes to install an agent. At 22 seconds Settings said it did not install while it still ran.
   assert.ok(engineWait("harness-install") > 300_000);
+  // /compact is one long model call. At 22 seconds the chat said "Ryoni did not respond." and shortened anyway.
+  assert.ok(engineWait("omp-chat-action", "compact") >= 300_000);
+  assert.equal(engineWait("omp-chat-action", "rename"), 22_000);
   assert.equal(engineWait("workspace-diff"), 22_000);
   assert.equal(engineWait("omp-send"), 34_000);
   assert.equal(engineWait("forge-list"), 34_000);
