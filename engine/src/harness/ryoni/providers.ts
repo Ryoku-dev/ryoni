@@ -156,6 +156,7 @@ const emberNotes: Record<string, string> = {
   limit_reached: "This month's Ember allowance is used up.",
   free_asks_used: "This month's free asks are used up.",
   free_asks_paused: "Free asks are used up for everyone right now.",
+  free_apps_only: "Free asks work in Ryoku's apps, such as Settings and Files. For Ember in a chat here, get Ryoku Ember.",
 };
 
 /** Asks at most once a minute. An account over its month keeps Ember as the default: only the reply says so. */
@@ -167,6 +168,8 @@ export async function checkEmber() {
     const reply = await fetch(emberUrl(), { headers: { authorization: `Bearer ${key}`, ...markHeader() }, signal: AbortSignal.timeout(5000) });
     const said = record(await reply.json()), reason = string(said.reason) ?? string(record(said.error).reason);
     if (reply.ok && typeof said.active === "boolean") {
+      // free asks are for questions from an app: a chat here would be refused, so they make Ember no default
+      if (said.plan === "free") return setEmber(false, emberNotes.free_apps_only);
       const renews = reason === "limit_reached" && typeof said.resetsAt === "number" ? ` It renews on ${new Date(said.resetsAt).toISOString().slice(0, 10)}.` : "";
       return setEmber(said.active, reason && (emberNotes[reason] ?? "Ember isn't open for this account yet.") + renews);
     }

@@ -13,7 +13,7 @@ import type { OmpImage } from "../../chat-images-api";
 import type { ComposerMentionRef } from "../../composer-mentions-api";
 import {
   ArrowRightIcon, BrowserIcon, BookOpenIcon, ArrowDownIcon as ArrowDown, ArrowLeftIcon as ArrowLeft, ArrowUpIcon as ArrowUp,
-  CaretDownIcon as ChevronDown, WarningCircleIcon as CircleAlert, FolderIcon as Folder, FolderOpenIcon as FolderOpen,
+  CaretDownIcon as ChevronDown, WarningCircleIcon as CircleAlert, InfoIcon, FolderIcon as Folder, FolderOpenIcon as FolderOpen,
   FolderPlusIcon as FolderPlus,
   GitForkIcon as GitFork, PaperclipIcon as Paperclip, GitDiffIcon, ListChecksIcon, TerminalWindowIcon,
   NotePencilIcon as SquarePen, SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight, SquareIcon as Square,
@@ -30,7 +30,7 @@ import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon } from "../../ui/input-group";
 import { Overlay } from "../../ui/overlay";
 import { composerShortcuts, ShortcutList } from "../shortcut-list";
-import { emberPlanPage, harnessNames, isHarness } from "../../harness/harness-api";
+import { emberPlanPage, freeAsksAnswer, harnessNames, isHarness } from "../../harness/harness-api";
 import { HarnessMark } from "../../ui/harness-mark";
 import type { BotSidebarActions } from "../bot-sidebar-group";
 import { ActiveBotSidebar } from "../active-bot-sidebar";
@@ -1438,7 +1438,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const lastReply = [...messages].reverse().find(message => message.role === "bot" && message.text);
   const askedFirst = lastReply ? messages.slice(0, messages.indexOf(lastReply)).reverse().find(message => message.role === "user") : undefined;
   // Only a turn that broke can go again; "Could not export" and the like are not one.
-  const failedTurn = detail?.error && detail.connected && !busy && !waiting && !historyRows && (!error || error === detail.error) && detail.goal?.status !== "active"
+  const problem = error || detail?.error || "", freeAsks = freeAsksAnswer(problem);
+  const failedTurn = detail?.error && !freeAsks && detail.connected && !busy && !waiting && !historyRows && (!error || error === detail.error) && detail.goal?.status !== "active"
     ? retryTurn(messages, resendable) : undefined;
   const retryFrom = askedFirst && rewindable(askedFirst) ? askedFirst : undefined;
   const queuedUser = !!(detail?.queued || detail?.queuedImages?.length) && !liveOutput?.streamParts?.some(part => part.kind === "prompt");
@@ -1720,8 +1721,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             {nextChat.missingModel ? <Button size="compact" variant="outline" onClick={() => onSettings("providers")}>Add provider</Button>
               : <Button size="compact" variant="outline" onClick={() => onSettings("harnesses")}>Manage agents</Button>}
           </div>}
-          {(error || detail?.error) && <div className="omp-status" role="alert"><CircleAlert size={14} /><span>{error || detail?.error}</span>
-            {/comes with Ryoku Ember/.test(error || detail?.error || "") && <Button variant="outline" size="compact"
+          {problem && <div className="omp-status" role={freeAsks ? "status" : "alert"} data-note={!!freeAsks || undefined}>
+            {freeAsks ? <InfoIcon size={14} /> : <CircleAlert size={14} />}<span>{freeAsks ?? problem}</span>
+            {(freeAsks || /comes with Ryoku Ember/.test(problem)) && <Button variant="outline" size="compact"
               onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>Get Ryoku Ember</Button>}
             {current && !detail?.connected && <Button variant="outline" size="compact" disabled={busy} onClick={async () => {
               setError("");

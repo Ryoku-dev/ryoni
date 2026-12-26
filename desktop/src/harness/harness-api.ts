@@ -16,6 +16,9 @@ export const isRyoniDefault = (provider: string, id: string) => provider === "po
 
 // what the plan behind the Ember provider gives, for people who have no plan yet
 export const emberPlanPage = "https://ai.ryoku.dev/pricing";
+/** The account server's sentence for a chat that asked Ember on free asks. It is an answer, not a fault, and stands as it was sent.
+ * ponytail: known by its first words, as chat errors are plain text; carry the reason with them if a second one needs this. */
+export const freeAsksAnswer = (text = "") => /^(?:Ryoni: )?(Free asks are for asking in Ryoku.s apps\b.*)$/s.exec(text)?.[1];
 export const ryoniProviders: Record<string, string> = {
   pool: "Ryoni", ember: "Ryoku Ember", openai: "OpenAI", anthropic: "Anthropic", google: "Google", openrouter: "OpenRouter",
   mistral: "Mistral", deepseek: "DeepSeek", charm: "Charm Hyper", "openai-codex": "ChatGPT (Codex)", local: "Local server",

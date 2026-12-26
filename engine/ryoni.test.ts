@@ -1512,6 +1512,7 @@ test("a usable Ember plan is the untouched default, and its refusals say what th
   const { workerModels } = await import("./src/worker-models");
   const { stopPool } = await import("./src/harness/ryoni/pool");
   const { ryoniAuto, ryoniDefault } = await import("../desktop/src/model");
+  const { freeAsksAnswer } = await import("../desktop/src/harness/harness-api");
   const path = join(agentDir, "pool.json"), hub = join(root, "ryoku-hub"), saved = join(agentDir, "providers.json");
   const before = await readFile(saved, "utf8").catch(() => "{}");
   await writeFile(saved, "{}");
@@ -1571,6 +1572,18 @@ test("a usable Ember plan is the untouched default, and its refusals say what th
     refuse = [403, { type: "forbidden", message, reason }];
     assert.equal(await chat(`ember-${reason}`), `Ryoni: ${message}`);
   }
+
+  // free asks are for the apps: a chat gets the server's sentence as it is, and Ember is nobody's default
+  await now({ active: true, reason: null, plan: "ember", asks: null });
+  assert.deepEqual(await defaults(), all("ember/ember"));
+  const appsOnly = "Free asks are for asking in Ryoku's apps, such as Settings and Files: to chat in Ryoni, get Ryoku Ember or choose another model.";
+  refuse = [403, { type: "forbidden", message: appsOnly, reason: "free_apps_only" }];
+  asked.length = 0;
+  assert.equal(freeAsksAnswer(await chat("ember-free")), appsOnly);
+  assert.equal(asked.length, 1, "it is not tried again");
+  assert.equal(freeAsksAnswer("Ryoni: Ember isn't available in your country yet."), undefined);
+  await now({ active: true, reason: null, plan: "free", asks: { limit: 20, left: 13 } });
+  assert.deepEqual(await defaults(), all("pool/auto"));
 
   // the server says no before anything is asked
   for (const reason of ["unsupported_country", "not_entitled", "consent_required", "account_on_hold"]) {

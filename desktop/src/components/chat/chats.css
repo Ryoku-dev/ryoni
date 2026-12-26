@@ -79,6 +79,7 @@
 .omp-active-dialog { width: min(100%,784px); max-height: 52%; overflow: auto; margin-inline: auto; padding: 5px 24px; }
 .omp-status { display: flex; align-items: center; gap: 7px; color: var(--danger); }
 .omp-status > svg { flex: none; }
+.omp-status[data-note] { color: var(--ink); }
 .omp-status > button { margin-inline-start: auto; }
 .omp-status-note { color: var(--muted); font-size: 11px; padding: 3px 6px; }
 .omp-attachments { align-self: stretch; display: flex; flex-wrap: wrap; gap: 4px; padding: 6px 7px 0; }

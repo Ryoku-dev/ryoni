@@ -50,12 +50,13 @@ import type { ConversationApproval } from "../conversation-tools-api";
 import { useBotLive } from "../lib/use-bot-live";
 import {
   ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp, BookmarkSimpleIcon, BrainIcon, BrowserIcon, ChatTeardropTextIcon, CalendarDotsIcon as CalendarClock,
-  CheckCircleIcon as CheckCircle2, WarningCircleIcon as CircleAlert,
+  CheckCircleIcon as CheckCircle2, WarningCircleIcon as CircleAlert, InfoIcon,
   CircleNotchIcon, SidebarSimpleIcon, FileTextIcon as FileText, ListPlusIcon as ListPlus, PaperclipIcon as Paperclip, PlayIcon as Play,
   StethoscopeIcon, HeadphonesIcon, PencilSimpleIcon, PlusIcon as Plus, QueueIcon, SquareIcon, XIcon as X,
 } from "@phosphor-icons/react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { modelLabel } from "../harness/pool-api";
+import { freeAsksAnswer } from "../harness/harness-api";
 import { botAccess, chatMessageLimit, controllerBotId, doctorBotId, settingsBotId, takesTasks, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
 import { doctorSaved, doctorStart } from "../integrations/ryoku/doctor-bot";
 import { settingsStart } from "../integrations/ryoku/settings-bot";
@@ -461,13 +462,14 @@ export function Conversation(props: Props) {
     );
     // A reply that was stopped did not fail: it gets a quiet line, with no alarm and no Doctor.
     const stopped = message.role === "event" && message.failed && !message.run && message.text === "Bot turn stopped.";
+    const freeAsks = message.role === "event" && message.failed && !message.run ? freeAsksAnswer(message.text) : undefined, quiet = stopped || !!freeAsks;
     if (message.role === "event") return (
       <div id={`message-${message.id}`}>
         {!!message.activity?.length && <div className="message-event-activity"><OmpActivityGroup items={message.activity} /></div>}
-        <div className="message-event" data-failed={message.failed && !stopped || undefined} data-stopped={stopped || undefined}>
-          {stopped ? <SquareIcon size={14} weight="fill" /> : message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
+        <div className="message-event" data-failed={message.failed && !quiet || undefined} data-stopped={quiet || undefined}>
+          {stopped ? <SquareIcon size={14} weight="fill" /> : freeAsks ? <InfoIcon size={14} /> : message.failed ? <CircleAlert size={14} /> : <CheckCircle2 size={14} />}
           {message.failed ? <div>{message.run && <strong>{message.run === "connector" ? "Connector run failed" : message.run === "scheduled" ? "Scheduled run failed" : "Task run failed"}</strong>}
-            <RunFailure text={stopped ? "Reply stopped." : message.text} {...(message.id === messages?.at(-1)?.id && !message.run ? {
+            <RunFailure text={stopped ? "Reply stopped." : freeAsks ?? message.text} {...(message.id === messages?.at(-1)?.id && !message.run && !freeAsks ? {
               // Only the newest failure of a chat turn gets a way on: an older card, or a timed,
               // connector or task run, would re-send the wrong words or blame a later pause.
               paused: bot.paused, resume: props.resume, doctor: stopped ? undefined : props.doctor,
