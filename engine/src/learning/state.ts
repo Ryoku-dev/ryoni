@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { copyFileSync, mkdirSync, readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { renamedLocal } from "../../../desktop/src/harness/local-api";
 import type { LearnedItem } from "../../../desktop/src/learning-api";
 import { engineHome } from "../paths";
 
@@ -61,7 +62,7 @@ export function load(): State {
     }
   }
   return { on: value.on !== false, since: typeof value.since === "number" ? value.since : undefined, items: Array.isArray(value.items) ? value.items.filter(item => item && typeof item.id === "string") : [],
-    own: object(value.own), chats: object(value.chats), skills: object(value.skills), lastError: typeof value.lastError === "string" ? value.lastError : undefined };
+    own: object(value.own), chats: Object.fromEntries(Object.entries(object<Reviewed>(value.chats)).map(([key, row]) => [key, row.model ? { ...row, model: renamedLocal(row.model) } : row])), skills: object(value.skills), lastError: typeof value.lastError === "string" ? value.lastError : undefined };
 }
 
 export const state = load();

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { parseLaunchLink } from "./electron/chat-links-api.mts";
-import { oniBrowserControls, oniBrowserInstruction, oniDefaultHint, oniHelper, oniNeedsPoll, oniNamedControls, oniQuestionBody, oniSetupFailure, updateOniOnStart } from "./electron/oni-helper.mts";
+import { oniBrowserControls, oniBrowserInstruction, oniDefaultHint, oniHelper, oniNeedsPoll, oniNamedControls, oniQuestionBody, oniSetupFailure, renameOniChoice, updateOniOnStart } from "./electron/oni-helper.mts";
 import { oniChoice, oniEmberRow, oniKeepLeft } from "./src/components/oni-helper-catalog.ts";
 
 const home = await mkdtemp(join(tmpdir(), "ryoni-settings-"));
@@ -319,6 +319,20 @@ test("a failed start update leaves the button that finishes it", async () => {
     await writeFile(receipt, JSON.stringify({ revision: "d".repeat(40) }));
     assert.deepEqual(await updateOniOnStart(), {});
   } finally { delete process.env.RYONI_ONI_HELPER; await rm(receipt); }
+});
+
+test("Oni Helper's own default gets the name for Ryoni Local that 0.5.25 refuses", async () => {
+  const kept = join(home, "oni-choice.json"), saved = async () => JSON.parse(await readFile(kept, "utf8"));
+  await writeFile(helper, `#!${process.execPath}
+const { readFileSync, writeFileSync } = require("node:fs"), at = ${JSON.stringify(kept)};
+if (process.argv[2] === "configure") writeFileSync(at, JSON.stringify({ ...JSON.parse(readFileSync(at)), ...JSON.parse(readFileSync(0)) }));
+console.log(readFileSync(at, "utf8"));
+`, { mode: 0o700 });
+  for (const [before, after] of [[["pool", "local"], ["this-computer", "ryoni-local"]], [["pool", "auto"], ["pool", "auto"]]]) {
+    await writeFile(kept, JSON.stringify({ enabled: true, browser: false, configured: true, harness: "ryoni", provider: before[0], model: before[1] }));
+    await renameOniChoice();
+    assert.deepEqual([(await saved()).provider, (await saved()).model], after);
+  }
 });
 
 // The start-up update used to be remembered and re-attached to every read, so the

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
+import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
@@ -401,6 +401,29 @@ test("the computer model follows Ryoni's connected providers", () => {
   assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/auto"), { provider: "ember", id: "ember" });
   assert.deepEqual(computerChoice(["pool", "ember"], "pool/auto"), { provider: "pool", id: "auto" });
   assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/free"), { provider: "anthropic", id: "claude-haiku-5-5" });
+});
+
+// Ryoni 0.5.25 as it was: a chosen provider it does not have is passed over for its usual models, and Ember comes first.
+const before = (connected: string[], override: string) => {
+  const [provider, id] = override.split(/\/(.*)/s), usual = ["ember", "anthropic", "charm", "openai"].filter(name => connected.includes(name));
+  return provider && id && connected.includes(provider) ? `${provider}/${id}` : usual[0] ?? "ember, from the account";
+};
+test("a model on this computer keeps the screen here, also after going back to an older Ryoni", () => {
+  const written = () => JSON.parse(readFileSync(join(process.env.RYONI_ENGINE_HOME!, "computer-settings.json"), "utf8")).model as string;
+  try {
+    for (const model of ["this-computer/ryoni-local", "this-computer/tiny:Q4", "ollama-account/big:cloud"]) {
+      saveComputerModel(model);
+      assert.equal(savedComputerModel(), model);
+      assert.equal(before(["ember", "anthropic"], model), "ember", "saved as it is, the older Ryoni would send the screen to Ember");
+      assert.match(before(["ember", "anthropic"], written()), /^ember\/(?:this-computer|ollama-account)\//, "it asks for a model nobody has, and stops");
+    }
+    writeFileSync(join(process.env.RYONI_ENGINE_HOME!, "computer-settings.json"), JSON.stringify({ model: "pool/local" }));
+    saveRenamedComputerModel();
+    assert.deepEqual([written(), savedComputerModel()], ["ember/this-computer/ryoni-local", "this-computer/ryoni-local"]);
+  } finally { saveComputerModel(""); }
+  assert.deepEqual(computerChoices(["ember", "anthropic"], "this-computer/ryoni-local", true), [{ provider: "this-computer", id: "ryoni-local" }], "nothing takes over when it fails");
+  assert.deepEqual(computerChoices(["ember"], "this-computer/ryoni-local", true), [{ provider: "this-computer", id: "ryoni-local" }], "nor when the last local model is gone");
+  assert.deepEqual(computerChoices(["ember"], "ollama-account/big:cloud", true), [{ provider: "ollama-account", id: "big:cloud" }]);
 });
 
 // The owner picks the computer model in Ryoni Settings; RYONI_COMPUTER_MODEL

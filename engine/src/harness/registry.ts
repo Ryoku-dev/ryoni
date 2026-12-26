@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { renamedLocal } from "../../../desktop/src/harness/local-api";
 import { emberStandsIn, harnessIds, harnessNames, isHarness, isRyoniDefault, type AcpAgent, type HarnessId, type HarnessModel, type HarnessReply, type HarnessRequest, type HarnessStatus } from "../../../desktop/src/harness/harness-api";
 import { engineHome } from "../paths";
 import type { HarnessAdapter } from "./adapter";
@@ -87,6 +88,8 @@ export async function ryoniOpensWith(signal?: AbortSignal) {
 export async function botHarnessModel(id: HarnessId, provider: string, model: string, signal?: AbortSignal) {
   const opens = id === "ryoni" && isRyoniDefault(provider, model) ? await ryoniOpensWith(signal) : undefined;
   if (opens) return opens;
+  // A window left open since an earlier version still names Ryoni Local the old way.
+  ({ provider, model } = renamedLocal({ provider, model }));
   const all = await readyModels(id, signal), rows = all.filter(row => row.provider === provider);
   return (model ? rows.find(row => row.id === model) : rows.find(row => row.default) ?? rows[0])
     ?? (emberStandsIn(provider, model) ? all.find(row => row.provider === "ember") : undefined);

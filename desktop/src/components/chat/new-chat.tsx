@@ -5,6 +5,7 @@ import type { OmpModelRow } from "../../chat/chat-api";
 import type { EngineCall } from "../../engine-api";
 import { harnessNames, isHarness, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
 import { builtInLabel, canRun, harnessGroups, installedLabel } from "../../harness/harness-labels";
+import { renamedLocal } from "../../harness/local-api";
 import type { ChatKind } from "../../chat/chat-kind";
 import { useHarnesses } from "../../harness/use-harnesses";
 import { environmentStorageKey } from "../../ssh-environment-api";
@@ -25,6 +26,14 @@ function validChoice(choice: Choice | undefined) {
 export function savedChoice(kind: ChatKind = "code", project?: string): Choice | undefined {
   if (kind === "code" && !project) return undefined;
   try { return validChoice(JSON.parse(localStorage.getItem(choiceKey(kind, project)) ?? "null")); } catch { /* Start with the configured default. */ }
+}
+
+/** What an earlier version remembered under Ryoni Local's old name. The older Ryoni reads the same storage. */
+export function renameSavedChoices() {
+  for (const key of Object.keys(localStorage)) if (/^ryoni\.(?:chat|code)-choice\b/.test(key)) try {
+    const choice = JSON.parse(localStorage.getItem(key)!) as Choice, model = choice.model && renamedLocal(choice.model);
+    if (model !== choice.model) localStorage.setItem(key, JSON.stringify({ ...choice, model }));
+  } catch { /* savedChoice drops what it cannot read. */ }
 }
 
 /** Changing the model inside a chat counts too: the next one in that tab, or project, starts where this one was. */

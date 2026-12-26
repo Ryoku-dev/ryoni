@@ -205,6 +205,13 @@ function failStart(error: string): OniReply {
   return { error };
 }
 
+/** Ryoni Local was pool/local up to 0.7.8, which Ryoni 0.5.25 answers with Ember: src/harness/local-api.ts says why. */
+export async function renameOniChoice() {
+  const { preferences } = await oniHelper("preferences");
+  if (preferences?.configured && preferences.harness === "ryoni" && preferences.provider === "pool" && preferences.model === "local")
+    await oniHelper("configure", { harness: "ryoni", provider: "this-computer", model: "ryoni-local" });
+}
+
 const oniHarness = (value: unknown) => value === "ryoni" || value === "pi" || value === "omp";
 
 function validChange(value: unknown) {

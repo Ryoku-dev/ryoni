@@ -1,5 +1,5 @@
 import { Popover } from "@base-ui/react/popover";
-import { poolModels, type PoolModelId } from "../../harness/pool-api";
+import { poolModelOf, poolModels } from "../../harness/pool-api";
 import { ArrowSquareOutIcon, CheckIcon as Check, CaretDownIcon as ChevronDown, GearSixIcon, KeyIcon as KeyRound, MagnifyingGlassIcon as Search } from "@phosphor-icons/react";
 import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { EngineCall } from "../../engine-api";
@@ -24,7 +24,7 @@ const effortLabels: Record<string, string> = {
 const poolOrder = ["auto", "free", "paid", "local"];
 
 /** Auto, Free and Paid choose their own model and effort, so the menu has nothing more to ask. */
-export const isRouter = (row: { provider: string; id: string }) => row.provider === "pool" && row.id !== "local" && Object.hasOwn(poolModels, row.id);
+export const isRouter = (row: { provider: string; id: string }) => row.provider === "pool" && row.id !== "local" && !!poolModelOf(row.provider, row.id);
 
 /** After a pick the menu stays only to set an effort the model really offers. */
 export const staysForEffort = (row: OmpModelRow) => !isRouter(row) && !!row.thinking?.some(level => level !== "off");
@@ -32,7 +32,8 @@ export const staysForEffort = (row: OmpModelRow) => !isRouter(row) && !!row.thin
 /** A new owner sees Ryoni Auto, Free and Paid first. The long list waits behind "All models" or a search. */
 export function pickerRows(rows: OmpModelRow[], harness: HarnessId, query: string, provider: string, all: boolean) {
   if (harness !== "ryoni" || all || query.trim() || provider) return rows;
-  const pool = rows.filter(row => row.provider === "pool" && !row.role).sort((a, b) => poolOrder.indexOf(a.id) - poolOrder.indexOf(b.id));
+  const place = (row: OmpModelRow) => poolOrder.indexOf(poolModelOf(row.provider, row.id) ?? row.id);
+  const pool = rows.filter(row => !row.role && (row.provider === "pool" || poolModelOf(row.provider, row.id))).sort((a, b) => place(a) - place(b));
   return pool.length ? pool : rows;
 }
 
@@ -221,7 +222,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   const selectedThinking = effort ?? modelOptions;
   const currentEffort = selectedThinking?.value ?? modelEffort?.value;
   const modelName = model ? options?.name || model.name
-    || (model.provider === "pool" ? poolModels[model.id as PoolModelId]?.name : undefined) || model.id : undefined;
+    || poolModels[poolModelOf(model.provider, model.id)!]?.name || model.id : undefined;
   const hasEffort = !!selectedThinking?.levels.some(level => level !== "off");
   const effortAvailable = harness === inUse && hasEffort;
   const label = (level: string) => effortLabels[level] ?? level;
@@ -263,7 +264,7 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
             : `Sign in first. Run ${shown.signIn} in a terminal.`) : "No matching available models."}</p>}
         {listed.map((row, index) => {
           const current = harness !== inUse ? false : model ? row.provider === model.provider && row.id === model.id && !row.role : !!chatId && row.current;
-          const pool = row.provider === "pool" && Object.hasOwn(poolModels, row.id) ? poolModels[row.id as PoolModelId] : undefined;
+          const pool = poolModels[poolModelOf(row.provider, row.id)!];
           return <button type="button" id={`${resultId}-option-${index}`} key={`${row.provider}/${row.id}/${row.role ?? ""}`}
             className="omp-popup-option" data-highlight={index === cursor || undefined} onMouseMove={() => setCursor(index)}
             onClick={() => void pick(row)} disabled={loading || changingModel || changingEffort || modelLocked} aria-current={current || undefined}>

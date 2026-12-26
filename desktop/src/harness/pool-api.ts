@@ -1,5 +1,5 @@
 import { isRyoniDefault, ryoniProviders } from "./harness-api";
-import { thisComputer } from "./local-api";
+import { isRyoniLocal, thisComputer } from "./local-api";
 // The model pool: one model in every picker, served by Ryoni's local gateway, which tries the
 // providers below in the owner's order and moves on, unseen, when one fails or runs out.
 
@@ -98,10 +98,15 @@ export function routeLabel(id: string) {
   return parts && [parts.provider, parts.model, parts.cost].filter(Boolean).join(" · ");
 }
 
+/** Ryoni Auto, Free, Paid or Local, when the choice is one of them. */
+export const poolModelOf = (provider: string, id: string): PoolModelId | undefined =>
+  isRyoniLocal(provider, id) ? "local" : provider === "pool" && Object.hasOwn(poolModels, id) ? id as PoolModelId : undefined;
+
 /** Pickers show the chosen pool. A completed reply may also name the actual provider and model. */
 export function modelLabel(provider: string, id: string) {
   if (id.startsWith("pool:")) return routeLabel(id) || id.slice(5);
-  if (provider === "pool" && Object.hasOwn(poolModels, id)) return poolModels[id as PoolModelId].name;
+  const own = poolModelOf(provider, id);
+  if (own) return poolModels[own].name;
   if (provider === "ember" && id === "ember") return "Ryoku Ember";
   if (isRyoniDefault(provider, id)) return "Ryoni default";
   return id;

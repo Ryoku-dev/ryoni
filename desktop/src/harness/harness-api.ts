@@ -143,4 +143,4 @@ export const harnessMissing = (rows: readonly { id: string; installed: boolean }
 
 /** A model saved with no harness is OMP's, except Ryoni's own pool, which only Ryoni serves. */
 export const modelHarness = (model?: { harness?: HarnessId; provider: string }): HarnessId =>
-  model?.harness ?? (model?.provider === "pool" ? "ryoni" : "omp");
+  model?.harness ?? (model && ["pool", "this-computer", "ollama-account"].includes(model.provider) ? "ryoni" : "omp");

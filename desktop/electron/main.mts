@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, nativeImage, BrowserWindow, clipboard, desktopCapturer, dialog, ipcMain, Notification, shell, type WebContents } from "electron";
 import { parseLaunchLink, type RyoniLaunchTarget } from "./chat-links-api.mjs";
 import { ryokuHere } from "./ryoku.mjs";
-import { oniHelper, oniQuestionBody, updateOniOnStart, type OniReply } from "./oni-helper.mjs";
+import { oniHelper, oniQuestionBody, renameOniChoice, updateOniOnStart, type OniReply } from "./oni-helper.mjs";
 import { desktopRecovery } from "./recovery-store.mjs";
 import { editWorkspace, revealFolder, workspaceEditors } from "./file-manager.mjs";
 import { openResultFile } from "./result-file.mjs";
@@ -661,7 +661,8 @@ if (!app.requestSingleInstanceLock()) {
   });
   void app.whenReady().then(() => {
     if (ryokuComputerUse()) app.setAccessibilitySupportEnabled(true);
-    oniUpdate = updateOniOnStart().catch(() => ({ error: "Oni Helper did not update." }));
+    oniUpdate = updateOniOnStart().catch(() => ({ error: "Oni Helper did not update." }))
+      .then(async done => { await renameOniChoice().catch(() => undefined); return done; });
     void oniUpdate.then(({ notice }) => {
       if (notice && Notification.isSupported()) new Notification({ title: "Ryoni", body: notice }).show();
     });

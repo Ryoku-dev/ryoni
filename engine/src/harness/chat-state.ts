@@ -4,6 +4,7 @@ import { lstat, open, readdir, realpath, rename, rmdir, unlink, writeFile } from
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { harnessIds, isHarness, type HarnessId } from "../../../desktop/src/harness/harness-api";
+import { isRyoniLocal, renamedLocal } from "../../../desktop/src/harness/local-api";
 import type { OmpChatModel } from "../../../desktop/src/chat/chat-api";
 import { engineHome } from "../paths";
 import type { ChatGoal } from "./goal";
@@ -41,7 +42,7 @@ function load(): Saved {
     const value = JSON.parse(readFileSync(file, "utf8")) as Saved;
     const chats = Object.fromEntries(Object.entries(value.chats ?? {})
       .filter(([, row]) => isHarness(row?.harness))
-      .map(([id, row]) => [id, { ...row, origin: row.origin === "ryoni" ? "ryoni" as const : undefined }]));
+      .map(([id, row]) => [id, { ...row, ...row.model && { model: renamedLocal(row.model) }, origin: row.origin === "ryoni" ? "ryoni" as const : undefined }]));
     return { default: isHarness(value.default) ? value.default : undefined, off: value.off?.filter(isHarness), chats };
   } catch { return { chats: {} }; }
 }
@@ -74,6 +75,9 @@ function save(discard?: NativeSession, strict = false) {
   writing = task.catch(() => console.warn("Ryoni could not save which harness each chat uses."));
   return strict ? task : writing;
 }
+
+/** At engine start, so that an older Ryoni also finds Ryoni Local under the name it refuses. */
+export const saveRenamedChats = () => Object.values(saved.chats).some(row => isRyoniLocal(row.model?.provider, row.model?.id)) ? save() : undefined;
 
 export const defaultHarness = (): HarnessId => saved.default ?? "ryoni";
 /** What other harnesses keep on disk about a chat. OpenCode has a database instead, which nothing here reads. */

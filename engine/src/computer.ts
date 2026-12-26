@@ -13,6 +13,7 @@ import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { emberKey } from "./account";
 import { changeProvider, checkEmber, connectedProviders, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
+import { ollamaCloud, ryoniLocal, thisComputer } from "../../desktop/src/harness/local-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
@@ -28,16 +29,26 @@ const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { pro
 
 // The model the owner chose in Ryoni Settings › Ryoku, "" for automatic.
 const settingsPath = () => join(engineHome, "computer-settings.json");
+// Ryoni 0.5.25 moves on to its usual models, Ember first, when it does not know the provider chosen here, and
+// sends them pictures of the screen. Behind a provider it does have it finds no such model and stops.
+const behind = new RegExp(`^[^/]+/(?=(?:${thisComputer}|${ollamaCloud})/)`);
 export function savedComputerModel(): string {
   try {
     const model = JSON.parse(readFileSync(settingsPath(), "utf8")).model;
-    return typeof model === "string" ? model : "";
+    return model === "pool/local" ? modelKey(ryoniLocal) : typeof model === "string" ? model.replace(behind, "") : "";
   } catch { return ""; }
 }
 export function saveComputerModel(model: unknown) {
   if (typeof model !== "string" || model.length > 200 || (model && !/^[a-z0-9_-]+\/[\w.:@/-]+$/i.test(model))) throw new Error("Choose a model as provider/id.");
-  writeFileSync(settingsPath(), JSON.stringify({ model }), { mode: 0o600 });
+  const here = behind.test(`-/${model}`), connected = here ? connectedProviders() : [];
+  const saved = here ? `${computerChoices(connected, "")[0]?.provider ?? "ember"}/${model}` : model;
+  writeFileSync(settingsPath(), JSON.stringify({ model: saved }), { mode: 0o600 });
   working = undefined;
+}
+/** At engine start and when a provider comes or goes: what an earlier version saved, behind one that is connected now. */
+export function saveRenamedComputerModel() {
+  const model = savedComputerModel();
+  if (behind.test(`-/${model}`)) saveComputerModel(model);
 }
 export function computerSettings(connected = connectedProviders()) {
   return { model: savedComputerModel(), automatic: computerChoices(connected, "")[0] ?? null, route: nextModels(connected).map(modelKey) };
@@ -54,6 +65,8 @@ export function computerChoice(connected: string[], override = process.env.RYONI
 // key) before the first step hands the job to the next one
 export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel(), ember = emberUsable()) {
   const [provider, id] = override?.split(/\/(.*)/s) ?? [];
+  // a model from Settings › Local models was chosen for where the screen goes: nothing takes over when it fails
+  if (id && behind.test(`-/${override}`)) return [{ provider, id }];
   const pinned = provider && id && connected.includes(provider) ? [{ provider, id }]
     : provider && emberStandsIn(provider, id) && connected.includes("ember") ? [{ provider: "ember", id: "ember" }] : [];
   const usual = ember ? [computerModels.at(-1)!, ...computerModels.slice(0, -1)] : computerModels;

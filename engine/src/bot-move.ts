@@ -2,6 +2,9 @@ import { constants } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { botLevels, botOnRyoni, ryoniDefault, type Bot, type ModelSelection, type MovedFrom, type Workspace } from "../../desktop/src/model";
+import { ryoniLocal } from "../../desktop/src/harness/local-api";
+import { readyModels } from "./harness/registry";
+import { localConfigured } from "./local/local";
 import { engineHome } from "./paths";
 import { OmpError } from "./harness/omp/client";
 
@@ -48,11 +51,20 @@ export function refuseOtherHarness(harness: unknown) {
   if (harness !== undefined && harness !== "ryoni") throw new OmpError(ryoniOnly);
 }
 
+/** "Ryoni default" was Ryoni Local for a bot while nothing else in Ryoni was connected. Left as it is, Ember would answer now. */
+async function keepOnRyoniLocal(workspace: Workspace): Promise<Workspace> {
+  const follows = (choice: ModelSelection) => choice.provider === "pool" && !choice.model;
+  const shared = workspace.preferences.sharedModel, here = { provider: ryoniLocal.provider, model: ryoniLocal.id };
+  if (!localConfigured() || ![shared, ...workspace.bots].some(follows) || (await readyModels("ryoni").catch(() => [])).some(row => row.provider === "pool")) return workspace;
+  return { ...workspace, bots: workspace.bots.map(bot => follows(bot) ? { ...bot, ...here } : bot),
+    preferences: follows(shared) ? { ...workspace.preferences, sharedModel: { ...shared, ...here } } : workspace.preferences };
+}
+
 /** Runs at engine start. The first move keeps a copy of the file it replaces. */
 export async function moveBotsAtStart(store: { write: <T>(change: (state: { workspace: Workspace }) => Promise<{ workspace?: Workspace; result: T }>) => Promise<T> }) {
   const path = join(engineHome, "workspace.json");
   await store.write(async ({ workspace }) => {
-    const moved = moveBotsToRyoni(workspace);
+    const moved = moveBotsToRyoni(await keepOnRyoniLocal(workspace));
     if (moved === workspace) return { result: undefined };
     await copyFile(path, path + ".before-bots-on-ryoni", constants.COPYFILE_EXCL).catch(() => undefined);
     return { workspace: moved, result: undefined };

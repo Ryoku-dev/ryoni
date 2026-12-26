@@ -4,6 +4,7 @@ import { promisify } from "node:util";
 import { link, readFile, lstat, mkdir, readdir, realpath, rename, rm, rmdir, unlink, writeFile } from "node:fs/promises";
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { harnessIds } from "../../../desktop/src/harness/harness-api";
+import { renamedLocal } from "../../../desktop/src/harness/local-api";
 import type { ProjectChatAccess, Workspace } from "../../../desktop/src/model";
 import type { DeletedChat } from "../../../desktop/src/chat/chat-api";
 import { chatTrashDays, type OmpThreadState } from "../../../desktop/src/chat/thread-state";
@@ -449,12 +450,14 @@ export async function recoverTrash(reapply: Reapply) {
   const sessionRoots = await ompSessionRoots().catch(() => undefined);
   for (const id of await trashFolders()) {
     try {
-      const row = await readKept(id);
+      let row = await readKept(id);
       if (!row) {
         const files = await readdir(kept(id), { withFileTypes: true });
         if (files.every(file => file.isFile() && isTemp(file.name))) await removeRestored(id);
       } else {
         await removeTemps(id);
+        // Undo in an older Ryoni must also bring Ryoni Local back under the name that version refuses.
+        if (row.record?.model && renamedLocal(row.record.model) !== row.record.model) await writeKept(row = { ...row, record: { ...row.record, model: renamedLocal(row.record.model) } });
         if (sessionRoots && (row.phase === "moving" || row.phase === "restoring")) await returnChat(row, sessionRoots, reapply, true);
       }
     } catch { /* Keep the entry visible for manual recovery. */ }

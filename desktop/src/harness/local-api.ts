@@ -3,6 +3,15 @@
 
 /** The provider id chats use for a model Ryoni runs itself. "local" is a server the person runs. */
 export const thisComputer = "this-computer";
+/** Ryoni Local. It was saved as pool/local up to 0.7.8. Ryoni 0.5.25 lets Ember answer for every pool model it does not
+ *  know, so going back to it sent such a chat to Ember, earlier words included. A provider it does not know it refuses. */
+export const ryoniLocal = { provider: thisComputer, id: "ryoni-local" };
+export const isRyoniLocal = (provider?: string, id?: string) => provider === thisComputer && id === ryoniLocal.id || provider === "pool" && id === "local";
+/** A model choice as an earlier Ryoni saved it, under today's name. */
+export function renamedLocal<T extends { provider: string; id?: string; model?: unknown }>(choice: T): T {
+  const field = typeof choice.model === "string" ? "model" : "id";
+  return choice.provider === "pool" && choice[field] === "local" ? { ...choice, provider: ryoniLocal.provider, [field]: ryoniLocal.id } : choice;
+}
 /** Models Ollama runs on its own servers for the signed-in account. Kept apart, because nothing about them is local. */
 export const ollamaCloud = "ollama-account";
 

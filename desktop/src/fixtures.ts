@@ -2,6 +2,7 @@ import { readCharacter } from "./bot-characters";
 import { controllerDocuments } from "./controller-documents";
 import { chatMessageLimit, controllerBotId, defaultPreferences, isAlertMode, newBot, sharedModel, permissionLabels, type Bot, type ModelSelection, type Workspace } from "./model";
 import { isHarness } from "./harness/harness-api";
+import { renamedLocal } from "./harness/local-api";
 import { normalizeOmpThreadStates } from "./chat/thread-state";
 import { browserViewports, defaultVisualBrowser } from "./visual-browser-api";
 import { followsDesktop } from "./integrations/ryoku/ryoku-native-api";
@@ -35,12 +36,12 @@ const workerTitles: Record<string, string> = {
 
 function modelSelection(value?: Partial<Omit<ModelSelection, "harness">> & { harness?: string }): ModelSelection {
   const harness = isHarness(value?.harness) && value.harness !== "omp" && value.provider !== "auto" ? value.harness : undefined;
-  return {
+  return renamedLocal({
     ...(harness ? { harness } : {}),
     provider: typeof value?.provider === "string" && /^[a-z0-9][a-z0-9._-]{0,63}$/i.test(value.provider) ? value.provider : sharedModel.provider,
     model: typeof value?.model === "string" ? value.model.trim().slice(0, 240) : "",
     thinkingLevel: typeof value?.thinkingLevel === "string" && /^[a-z][a-z0-9-]{0,23}$/.test(value.thinkingLevel) ? value.thinkingLevel : undefined,
-  };
+  });
 }
 
 function movedFrom(value: unknown, key = "movedFrom") {

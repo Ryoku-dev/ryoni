@@ -6,7 +6,7 @@ import { oniNeedsPoll, oniRowSaysIt } from "../../electron/oni-browser-controls.
 import type { OniAction, OniChange, OniExclusion, OniKept, OniPreferences, OniReply } from "../../electron/oni-helper.mjs";
 import type { EngineCall } from "../engine-api";
 import { harnessNames } from "../harness/harness-api";
-import { modelLabel } from "../harness/pool-api";
+import { modelLabel, poolModelOf } from "../harness/pool-api";
 import { providerName } from "../model";
 import { Button } from "../ui/button";
 import { HarnessMark } from "../ui/harness-mark";
@@ -385,7 +385,7 @@ function OniHelperPage({ call, navigate, changed }: Props & { changed: () => voi
               <strong>{harnessNames[id]}</strong>
               {id === "ryoni" && <span className="harness-facts">Recommended</span>}
               {selected && <span className="oni-current"><CheckIcon size={13} weight="bold" />Default</span>}
-              {model && <p>{id === "ryoni" && ember ? `Ryoku Ember · ${ember.text}` : model.provider === "pool" ? modelLabel(model.provider, model.id) : `${providerName(model.provider)} · ${model.id}`}</p>}
+              {model && <p>{id === "ryoni" && ember ? `Ryoku Ember · ${ember.text}` : poolModelOf(model.provider, model.id) ? modelLabel(model.provider, model.id) : `${providerName(model.provider)} · ${model.id}`}</p>}
               {(problem || missing) && <p role="status">{problem || "This model is unavailable. Choose another."}</p>}
             </div>
             <div className="harness-actions">

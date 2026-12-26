@@ -1,5 +1,6 @@
 import type { OmpAnswer, OmpChatDetail, OmpCommand, OmpDialog, OmpQuestion, OmpQuestionTurn } from "../../../desktop/src/chat/chat-api";
 import { OmpError, type OmpFrame } from "../harness/omp/client";
+import { renamedLocal } from "../../../desktop/src/harness/local-api";
 import type { OmpOutputPart } from "../../../desktop/src/chat/transcript-api";
 import { maskSecrets } from "../secret-mask";
 import { applyTranscriptEvent, nativeTranscript, transcriptEntry } from "./transcript";
@@ -98,7 +99,7 @@ function streamMessage(detail: OmpChatDetail, frame: OmpFrame) {
 export function nativeModel(value: unknown) {
   const row = record(value);
   const provider = copy(row.provider, 100), id = copy(row.id, 250);
-  if (provider && id) return { provider, id, name: copy(row.name) };
+  if (provider && id) return { ...renamedLocal({ provider, id }), name: copy(row.name) };
 }
 
 export function nativeCommands(value: unknown): OmpCommand[] {

@@ -1,7 +1,7 @@
 import { ArrowDownIcon, ArrowSquareOutIcon, ArrowUpIcon, CaretDownIcon, CheckIcon, CopyIcon, DotsSixVerticalIcon, LightningIcon, XIcon } from "@phosphor-icons/react";
 import { Fragment, useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import type { EngineCall } from "../engine-api";
-import { learnedNames, poolCatalog, poolModels, type PoolCatalogModel, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus, type PoolModelId, type PoolReply, type PoolStatus, type PoolTier } from "../harness/pool-api";
+import { learnedNames, poolCatalog, poolModelOf, poolModels, type PoolCatalogModel, type PoolCatalogProvider, type PoolLogEntry, type PoolMemberStatus, type PoolModelId, type PoolReply, type PoolStatus, type PoolTier } from "../harness/pool-api";
 import { Button } from "../ui/button";
 import { Switch } from "../ui/switch";
 import { SettingsDialog } from "../ui/settings-dialog";
@@ -145,7 +145,7 @@ export function ModelPool({ call, openLocal }: { call: EngineCall; openLocal?: (
       <SettingsGroup>
         {(["auto", "free", "paid", "local"] as const).map(id => {
           const item = poolModels[id];
-          const ready = id === "local" ? !!ryoni?.models.some(row => row.provider === "pool" && row.id === id) : item.tiers.some(tier => live.some(member => member.tier === tier));
+          const ready = id === "local" ? !!ryoni?.models.some(row => poolModelOf(row.provider, row.id) === id) : item.tiers.some(tier => live.some(member => member.tier === tier));
           const result = tests[`pool:${id}`];
           return <div key={id} className="field settings-row" data-setting={id === "auto" ? "ryoni-auto" : undefined}>
             <span>{item.name}<small>{ready ? item.blurb : poolMissing[id]}</small></span>

@@ -1,7 +1,7 @@
 import { poolRequest } from "./harness/ryoni/pool";
 import { localRequest, onLocalChange, startLocal, stopLocal } from "./local/local";
 import { obscuraVersion } from "./harness/ryoni/obscura";
-import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, watchComputer } from "./computer";
+import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, saveRenamedComputerModel, watchComputer } from "./computer";
 import { checkEmber, connectedProviders } from "./harness/ryoni/providers";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -31,7 +31,7 @@ async function touchedByChat(path: string) {
   return files;
 }
 import { chatGoal, flowFailed, isFlow } from "../../desktop/src/task-flow-api";
-import { chatHarness, harnessOf, harnessOff, sweepChatWorkdirs } from "./harness/chat-state";
+import { chatHarness, harnessOf, harnessOff, saveRenamedChats, sweepChatWorkdirs } from "./harness/chat-state";
 import { skillFolders } from "./harness/open-chat";
 import { opencodePort } from "./harness/opencode/opencode";
 import { teamTool } from "./worker-teams";
@@ -112,6 +112,8 @@ process.umask(0o077);
 clearSecretFiles();
 const store = await openStore();
 await moveBotsAtStart(store);
+await saveRenamedChats();
+saveRenamedComputerModel();
 await recoverChatTrash(store).catch(() => console.error("Could not check Recently deleted for interrupted changes."));
 const active = new Set<string>();
 const activeRoutines = new Set<string>();
@@ -1169,7 +1171,11 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
     case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-import": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
     case "harnesses": case "harness-catalog": case "harness-fetch-models": case "acp-agents": case "acp-add": case "acp-remove": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install":
-    case "harness-signin": case "harness-signin-status": case "harness-signin-code": case "harness-signout": case "harness-setup": return result(await harnessRequest(request));
+    case "harness-signin": case "harness-signin-status": case "harness-signin-code": case "harness-signout": case "harness-setup": {
+      const reply = await harnessRequest(request);
+      if (request.op === "harness-connect" || request.op === "harness-disconnect") saveRenamedComputerModel();
+      return result(reply);
+    }
     case "pool": case "pool-set": case "pool-order": case "pool-test": {
       const reply = await poolRequest(request);
       // the pool's models come and go with its keys, so the picker hears of it

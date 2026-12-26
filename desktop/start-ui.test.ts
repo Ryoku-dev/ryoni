@@ -4,7 +4,7 @@ import test from "node:test";
 import { readFileSync } from "node:fs";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { markWelcomed, NewChatArt, welcomed } from "./src/components/chat/new-chat";
+import { markWelcomed, NewChatArt, renameSavedChoices, welcomed } from "./src/components/chat/new-chat";
 import { isRouter, offersEmberSignIn, pickerRows, staysForEffort } from "./src/components/chat/model-picker";
 import type { HarnessStatus } from "./src/harness/harness-api";
 import { poolReadiness } from "./src/components/model-pool";
@@ -57,6 +57,7 @@ const catalog = [...["paid", "free", "auto"].map(id => row("pool", id)), ...Arra
 test("the Ryoni picker opens on Auto, Free and Paid, and All models or a search shows the rest", () => {
   const first = pickerRows(catalog, "ryoni", "", "", false);
   assert.deepEqual(first.map(item => item.id), ["auto", "free", "paid"], "three rows, Auto first");
+  assert.deepEqual(pickerRows([row("this-computer", "tiny:Q4"), row("this-computer", "ryoni-local"), ...catalog], "ryoni", "", "", false).map(item => item.id), ["auto", "free", "paid", "ryoni-local"], "Ryoni Local stands with them, the model behind it does not");
   assert.equal(pickerRows(catalog, "ryoni", "", "", true).length, 43, "All models lists everything");
   assert.equal(pickerRows(catalog, "ryoni", "model-7", "", false).length, 43, "a search is never narrowed");
   assert.equal(pickerRows(catalog, "ryoni", "", "groq", false).length, 43, "a provider filter is never narrowed");
@@ -80,6 +81,19 @@ test("Settings > Models says Ryoni needs nothing when a free member is live, and
   const none = poolReadiness([member("a", "free", "off"), member("b", "paid", "ready")]);
   assert.equal(none.ready, false, "a live paid member does not make the free line true");
   assert.match(none.text, /No free model is answering/u);
+});
+
+test("a choice this window remembered for Ryoni Local gets the name that 0.5.25 refuses", () => {
+  const kept = new Map([["ryoni.chat-choice", { harness: "ryoni", model: row("pool", "local"), effort: "low" }], ["ryoni.code-choice./work", { harness: "ryoni", model: row("pool", "auto") }], ["ryoni.chat-choice.server", { harness: "ryoni" }]]
+    .map(([key, value]) => [key, JSON.stringify(value)] as [string, string]));
+  kept.set("ryoni.code-choice.broken", "{");
+  const store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } };
+  const before = globalThis.localStorage;
+  Object.defineProperty(globalThis, "localStorage", { configurable: true, value: new Proxy(store, { ownKeys: () => [...kept.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) }) });
+  try { renameSavedChoices(); } finally { Object.defineProperty(globalThis, "localStorage", { configurable: true, value: before }); }
+  const read = (key: string) => JSON.parse(kept.get(key)!);
+  assert.deepEqual([read("ryoni.chat-choice").model.provider, read("ryoni.chat-choice").model.id, read("ryoni.chat-choice").effort], ["this-computer", "ryoni-local", "low"]);
+  assert.deepEqual([read("ryoni.code-choice./work").model.id, read("ryoni.chat-choice.server"), kept.get("ryoni.code-choice.broken")], ["auto", { harness: "ryoni" }, "{"]);
 });
 
 test("a new bot follows the chat default, and the Auto button sits in its own sentence", () => {
@@ -131,7 +145,7 @@ test("picking Auto, Free or Paid closes the menu, and only a model with efforts 
   assert.equal(staysForEffort(row("anthropic", "sonnet", ["low", "high"])), true);
   assert.equal(staysForEffort(row("anthropic", "haiku", ["off"])), false, "no effort to set, so nothing to wait for");
   assert.equal(staysForEffort(row("anthropic", "plain")), false);
-  assert.equal(staysForEffort(row("pool", "local", ["low", "high"])), true, "Ryoni Local is one model, so its effort can be set");
+  for (const [provider, id] of [["this-computer", "ryoni-local"], ["pool", "local"]]) assert.equal(staysForEffort(row(provider, id, ["low", "high"])), true, "Ryoni Local is one model, so its effort can be set");
   assert.equal(isRouter(row("pool", "auto")) && !isRouter(row("anthropic", "auto")), true);
   const picker = readFileSync("src/components/chat/model-picker.tsx", "utf8");
   assert.match(picker, /!effortAvailable && !isRouter\(model\)/u, "a router never says its effort is fixed");

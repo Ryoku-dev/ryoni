@@ -458,18 +458,20 @@ test("Ryoni Local is one name for the model here, in chats and at the gateway, a
   const url = await startPool(), ask = (body: object) => fetch(`${url}/chat/completions`, { method: "POST", headers: { authorization: `Bearer ${readPool().token}` }, body: JSON.stringify({ model: "local", messages: [{ role: "user", content: "Hello." }], ...body }) });
   t.after(async () => { stopPool(); await status({ op: "local-set", patch: { pick: "" } }); });
 
-  const seen = await probe(), row = seen.models!.find(item => item.provider === "pool")!;
-  assert.deepEqual([row.id, row.name, row.default, seen.connections![0]], ["local", "Ryoni Local", true, "pool"], "with nothing else connected it opens new chats");
+  const seen = await probe(), row = seen.models![0], chosen = { provider: "this-computer", id: "ryoni-local" };
+  assert.deepEqual([row.provider, row.id, row.name, row.default], ["this-computer", "ryoni-local", "Ryoni Local", true], "with nothing else connected it opens new chats");
+  // 0.5.25 answers for a pool model it does not know with Ember, so whoever goes back to it would send a private chat there
+  assert.deepEqual(seen.models!.filter(item => item.provider === "pool"), [], "no model on this computer is saved as one of the pool");
   assert.ok(row.efforts!.length > 1, "it thinks as the model behind it does");
   assert.equal((await status()).pick, id);
 
-  const { modelRuntime, model } = await selectedModel({ provider: "pool", id: "local" });
+  const { modelRuntime, model } = await selectedModel(chosen);
   let said = "", last: { model?: string; responseModel?: string } = {};
   for await (const event of modelRuntime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] }, { maxRetries: 0 })) {
     if (event.type === "text_delta") said += event.delta;
     if (event.type === "done") last = event.message;
   }
-  assert.deepEqual([said, last.model, routeLabel(last.responseModel!)], ["at home, thinking false", "local", "This computer · Tiny 9B · free"]);
+  assert.deepEqual([said, last.model, routeLabel(last.responseModel!)], ["at home, thinking false", "ryoni-local", "This computer · Tiny 9B · free"]);
 
   const whole = await ask({}), stream = await ask({ stream: true });
   assert.equal((await whole.json()).choices[0].message.content, "Hello from here.");
@@ -481,15 +483,15 @@ test("Ryoni Local is one name for the model here, in chats and at the gateway, a
   // off, it says so: a chat meant to stay here is not handed to a provider or a plan
   const refused = await ask({});
   assert.deepEqual([refused.status, /No model on this computer is turned on/.test((await refused.json()).error.message)], [503, true]);
-  await assert.rejects(selectedModel({ provider: "pool", id: "local" }), /No model on this computer is turned on/);
+  for (const choice of [chosen, { provider: "pool", id: "local" }]) await assert.rejects(selectedModel(choice), /No model on this computer is turned on/);
   assert.deepEqual([emberStandsIn("pool", "local"), emberStandsIn("pool", "auto")], [false, true]);
-  assert.ok(!(await probe()).models?.some(item => item.id === "local"));
+  assert.ok(!(await probe()).models?.some(item => item.id === "ryoni-local"));
 
-  const before = providerRevision({ provider: "pool", id: "local" }), auto = providerRevision({ provider: "pool", id: "auto" });
+  const before = providerRevision(chosen), auto = providerRevision({ provider: "pool", id: "auto" });
   await status({ op: "local-model", id, action: "on" });
   await until(async () => (await status()).models.find(item => item.id === id)!.state === "loaded", "the load");
   assert.equal((await status({ op: "local-set", patch: { pick: id } })).settings.pick, id);
-  assert.ok(providerRevision({ provider: "pool", id: "local" }) > before, "an open chat takes up the new choice");
+  assert.ok(providerRevision(chosen) > before, "an open chat takes up the new choice");
   assert.equal(providerRevision({ provider: "pool", id: "auto" }), auto);
   await assert.rejects(localRequest({ op: "local-set", patch: { pick: "nobody/nothing:Q4" } }), /Choose a model on this computer/);
 });
