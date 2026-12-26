@@ -12,7 +12,7 @@ import { rememberSecret } from "../../secret-mask";
 import { record, string, list, type Choice, type HarnessProbe } from "../adapter";
 import { OmpError } from "../omp/client";
 import { poolChain, poolConfigured, poolModelsFor, poolRevision, readPool, setDirectTester, setPaid, setupPool, startPool } from "./pool";
-import { extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
+import { downloads, extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
 import { poolModels } from "../../../../desktop/src/harness/pool-api";
 import { failover } from "./pool-direct";
 import { thinkingLimit } from "./thinking";
@@ -224,7 +224,7 @@ setDirectTester(async (provider, id) => {
 // pi's catalog refreshes from pi.dev at most every four hours; the copy is kept beside the keys
 let catalogAt = 0;
 const fresh = (models: { refresh(options: { allowNetwork: boolean }): Promise<unknown> }) => {
-  if (Date.now() - catalogAt < 4 * 3600_000) return;
+  if (!downloads.lists || Date.now() - catalogAt < 4 * 3600_000) return;
   catalogAt = Date.now();
   void models.refresh({ allowNetwork: true }).catch(() => { catalogAt = 0; });
 };

@@ -15,6 +15,7 @@ import { harnessOff } from "./harness/chat-state";
 import { botHarnessModel, harnessAdapter, harnessModels, knownHarnesses, oniHelperCapabilities, readyModels } from "./harness/registry";
 import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
+import { downloads } from "./harness/ryoni/catalog";
 import { agentDir, changeProvider, connectedProviders, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
 import { privateAddress } from "./harness/ryoni/web";
@@ -399,6 +400,7 @@ export async function oniHelper() {
     process.stdout.write(JSON.stringify(rows) + "\n", () => process.exit(0));
     return;
   }
+  downloads.lists = false;
   const stop = new AbortController();
   const cancel = () => { stop.abort(); process.stdin.destroy(); };
   process.once("SIGINT", cancel);

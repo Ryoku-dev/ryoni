@@ -909,6 +909,17 @@ test("the pool saves its counts as the process ends, and the process does not wa
   } finally { server.close(); }
 });
 
+// a module loaded first writes down every connection that is not to this computer
+test("a question to a model at home opens no connection off this computer", async () => {
+  const log = join(root, "away"), watch = join(root, "watch.mjs");
+  await writeFile(log, "");
+  await writeFile(watch, `import net from "node:net";import {appendFileSync} from "node:fs";const real=net.Socket.prototype.connect;
+net.Socket.prototype.connect=function(...a){const o=(Array.isArray(a[0])?a[0][0]:a[0])||{};if(o.host&&!/^(127\\.|localhost$|::1$)/.test(o.host))appendFileSync(${JSON.stringify(log)},o.host+"\\n");return real.apply(this,a);};`);
+  const { code, frames } = await job("use settings_show", {}, { NODE_OPTIONS: "--import=" + watch });
+  assert.equal(code, 0, JSON.stringify(frames));
+  assert.equal(await readFile(log, "utf8"), "");
+});
+
 test("a model that writes only dots before its call says nothing", async () => {
   const { frames } = await job("dots first, use settings_find", { mode: "careful" });
   assert.ok(!frames.some(frame => /^[^\p{L}\p{N}]*$/u.test(frame.delta ?? "x")), JSON.stringify(frames));

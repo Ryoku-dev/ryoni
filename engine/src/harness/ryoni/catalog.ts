@@ -59,10 +59,13 @@ export function trimModelsDev(data: unknown, skip: Set<string>): ExtraProvider[]
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** Off in a one-shot helper: the app keeps these lists fresh, and a question to a model at home then opens no other connection. */
+export const downloads = { lists: true };
+
 /** The models.dev providers pi lacks, read from the copy saved today; an older copy is replaced in the background. */
 export function extraProviders(piIds: Set<string>): ExtraProvider[] {
   if (!cached) try { cached = JSON.parse(readFileSync(file(), "utf8")); } catch { cached = { at: 0, providers: [] }; }
-  if (Date.now() - cached!.at > day && !fetching && dir) fetching = refresh(piIds).finally(() => { fetching = undefined; });
+  if (downloads.lists && Date.now() - cached!.at > day && !fetching && dir) fetching = refresh(piIds).finally(() => { fetching = undefined; });
   return cached!.providers.filter(item => !piIds.has(item.id));
 }
 export const modelsDevReady = () => fetching ?? Promise.resolve();
