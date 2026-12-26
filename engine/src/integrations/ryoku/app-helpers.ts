@@ -2,14 +2,14 @@ import { execFile } from "node:child_process";
 import type { BotCharacter } from "../../../../desktop/src/bot-characters";
 import { list, record, string } from "../../harness/adapter";
 import { shellEnvironment } from "../../harness/omp/environment";
-import { accountFolder, homeless, homeward, unnamed } from "../../harness/ryoni/context";
+import { homeward, saysAccount, twoPlaces } from "../../harness/ryoni/context";
 import { mcpServer } from "./mcp-server";
 
 export interface AppHelper {
   id: string; name: string; oni: BotCharacter; window: string; command: string[];
   /** Its command has no `context` verb yet, so the key in its window must not run it. */
   noContext?: boolean;
-  /** Its tools take paths and name folders, so a cleaned path gets the account's name back on the way in and loses it again on the way out. */
+  /** Its tools take paths, and the model only knows cleaned ones. An app that says so itself reads them as they are; for an older one Ryoni turns back what is certain. */
   paths?: boolean;
   /** The kind of job Ember counts. */
   kind: string;
@@ -89,6 +89,7 @@ export function readShow(value: unknown): AppShow {
   }) };
 }
 
+const unsure = "This folder is called like your account, and this version of Ryofiles cannot tell it from another one. Nothing was changed. Ask about another folder, or try again after the next update of Ryofiles.";
 const appEnvironment = () => ({ ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR });
 
 /** Starts an app's tool server for one question, told whether the model is a small one, and refuses it unless every tool is read-only and the app's own. */
@@ -104,20 +105,25 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
     const mine = new RegExp(`^${app.id}_[a-z0-9_]{1,40}$`);
     if (!listed.length || listed.length > 8 || listed.some(tool => typeof tool.name !== "string" || !mine.test(tool.name) || record(tool.annotations).readOnlyHint !== true))
       throw new Error("Unexpected tools.");
-    // Ryofiles says "NAME/Trip" for /mnt/NAME/Trip, and "NAME" alone in what follows. Below "~/" a folder may be called that
-    const open = app.paths ? /Open folder: ("[^~"][^"]*")/.exec(server.instructions)?.[1] ?? "" : "";
-    const here = /^"(.*\/~)(?=["/])/.exec(homeless(unnamed(open, "/mnt/~")))?.[1] ?? "";
+    const older = !!app.paths && !server.places, at = older ? server.instructions.search(/Open folder: "/) : -1;
+    const open = at < 0 ? "" : server.instructions.slice(at + "Open folder: ".length), lost = older && (twoPlaces(open) || saysAccount(open));
+    const refused = { text: `No plan was made and nothing will change. Say this to the person and add nothing: ${unsure}`, isError: true };
     const tools = listed.map(tool => {
       const name = String(tool.name), schema = record(tool.inputSchema);
       return {
         name, label: string(tool.title) ?? name, description: string(tool.description) ?? name,
         parameters: { ...schema, type: "object", properties: record(schema.properties) },
         async call(input: Record<string, unknown>): Promise<AppResult> {
-          const result = await server.request("tools/call", { name, arguments: app.paths ? homeward(input) : input }, 60_000);
-          const said = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n").slice(0, 20_000);
-          const text = app.paths ? unnamed(said, accountFolder(input) || here) : said;
-          if (result.isError === true) return { text: text || `${name} failed`, isError: true };
+          let args: unknown = input;
+          try {
+            if (lost) throw new Error("Two places.");
+            if (older) args = homeward(input);
+          } catch { return refused; }
+          const result = await server.request("tools/call", { name, arguments: args }, 60_000);
+          const text = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n").slice(0, 20_000);
+          if (result.isError === true) return older && saysAccount(text) ? refused : { text: text || `${name} failed`, isError: true };
           const { plan, show } = record(result.structuredContent);
+          if (older && !plan && saysAccount(text)) return refused;
           try {
             return { text, isError: false, ...(plan === undefined ? {} : { plan: readPlan(plan) }), ...(show === undefined ? {} : { show: readShow(show) }) };
           } catch (error) {
@@ -128,7 +134,7 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
         },
       };
     });
-    return { tools, instructions: unnamed(server.instructions ?? "", here), close: server.close };
+    return { tools, instructions: lost ? server.instructions.replace(/Open folder: "[^]*/, "") + unsure : server.instructions, close: server.close };
   } catch (error) {
     await server.close();
     throw error;
