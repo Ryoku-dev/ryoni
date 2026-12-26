@@ -72,6 +72,7 @@ import { installed } from "./commands";
 import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { busySkip, freshThread, nextOccurrence, runOrigin, runnableTask, syncSchedule, unattended } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
+import { cutReply, leftReplying, noteReplying } from "./bot-replying";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
 import { chatMessageLimit, controllerBotId, desktopBot, doctorBotId, settingsBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
 import { doctorStart } from "../../desktop/src/integrations/ryoku/doctor-bot";
@@ -428,7 +429,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
   if (handed) direct = true;
   // Only the owner's own chat takes a message into a running reply. A routine or a handed task is not theirs to redirect from here.
   const handedOver: QueuedMessage[] = [];
-  if (ownerChat) steerable.set(origin.id, handedOver);
+  if (ownerChat) { steerable.set(origin.id, handedOver); noteReplying(steerable.keys()); }
   let recorded: Promise<unknown> = Promise.resolve();
   /** A queued message the bot has read moves from the queue into the conversation, where it was read. */
   const heard = (frame: OmpFrame) => {
@@ -563,7 +564,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     if (saved && !skipped) alerts.send({ kind: "bot", botId: bot.id, id: origin.id }, question ? "attention" : reply ? "finished" : "failed");
   })().catch(() => console.error("Ryoni could not save a turn.")).finally(() => {
     active.delete(origin.id);
-    if (steerable.get(origin.id) === handedOver) steerable.delete(origin.id);
+    if (steerable.get(origin.id) === handedOver) { steerable.delete(origin.id); noteReplying(steerable.keys()); }
     if (work?.routine) activeRoutines.delete(work.routine.id);
     live.finish();
     if (handed) flows.ended(work.task.id);
@@ -612,6 +613,17 @@ const sendAfterStop = new Set<string>();
 type QueuedMessage = NonNullable<Thread["queued"]>[number];
 /** Conversations where the owner's own reply is running, with the queued messages already handed to it. */
 const steerable = new Map<string, QueuedMessage[]>();
+
+/** Bot chats the last engine left in the middle of a reply say so, which brings Try again with it. */
+async function reportCutReplies() {
+  const ids = leftReplying();
+  if (!ids.length) return;
+  await store.write(({ workspace }) => ({ result: undefined, workspace: ids.reduce((next, id) => {
+    const thread = next.threads.find(item => item.id === id), cut = thread && cutReply(thread);
+    return cut ? updateThread(next, cut, false) : next;
+  }, workspace) })).catch(() => console.error("Ryoni could not mark the replies it cut."));
+  noteReplying(steerable.keys());
+}
 
 /** Hands queued messages to the running reply, which reads them at its next step. One it cannot take waits for the reply to end, as before. */
 async function steerQueued(threadId: string) {
@@ -1329,7 +1341,7 @@ if (ryoku) await store.write(async ({ workspace }) => ({ workspace: await ryoku.
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 // a finished download is a new model in the menu, whoever is looking
 onLocalChange(() => void harnessRequest({ op: "harnesses", refresh: true }).catch(() => undefined));
-server.listen(socketPath, () => { recoverOmpChats(); void harnesses(); void sweepChatWorkdirs(); void startLocal().catch(error => console.error("Local models did not start.", error)); });
+server.listen(socketPath, () => { recoverOmpChats(); void reportCutReplies(); void harnesses(); void sweepChatWorkdirs(); void startLocal().catch(error => console.error("Local models did not start.", error)); });
 const stopLearning = startLearning({
   bots: () => store.read().workspace,
   skillFolders,

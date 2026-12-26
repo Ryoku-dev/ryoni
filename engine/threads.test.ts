@@ -12,6 +12,7 @@ import { shortTitle } from "./src/chat/saved-chats";
 import { titleFromPrompt } from "../desktop/src/model";
 import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { checkpoint, interruptedChats, onlyTurn, recoveryAction } from "./src/harness/omp/recovery";
+import { cutReply, leftReplying, noteReplying } from "./src/bot-replying";
 import { childSessions, readOmpMessages, searchOmpMessages } from "./src/chat/saved-chats";
 import { applyTranscriptEvent, nativeTranscript, transcriptEntry } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
@@ -409,4 +410,19 @@ test("a plain turn the engine did not finish is remembered, and is not one to st
     { role: "toolResult", toolName: "bash", toolCallId: "a", isError: true, content: [{ type: "text", text: "Previous OMP process exited before this tool returned; its outcome is unknown." }] },
   ], "fixture");
   assert.equal(reply.activity?.[0].error, "Ryoni restarted while this ran, so its result is not known.", "the step that was running says so in the owner's words");
+});
+
+test("a bot chat whose reply the engine cut gets a line under the message nothing answered", () => {
+  assert.deepEqual(leftReplying(), [], "a new profile left nothing");
+  noteReplying(["thread-a", "thread-b"]);
+  assert.deepEqual(leftReplying(), ["thread-a", "thread-b"], "the note outlives the engine");
+  noteReplying([]);
+  assert.deepEqual(leftReplying(), []);
+  const asked = { id: "u", role: "user" as const, text: "ship it", at: 1 };
+  const cut = cutReply({ id: "thread-a", messages: [asked] }, 5);
+  assert.deepEqual(cut?.messages.map(message => [message.role, message.failed, message.text, message.at]),
+    [["user", undefined, "ship it", 1], ["event", true, "Ryoni restarted before this was answered.", 5]]);
+  assert.equal(cutReply({ messages: [asked, { id: "s", role: "event" as const, failed: true, text: "Bot turn stopped.", at: 2 }] }), undefined, "a reply that was stopped already says so");
+  assert.equal(cutReply({ messages: [asked, { id: "b", role: "bot" as const, text: "Done.", at: 2 }] }), undefined, "an answered message gets nothing");
+  assert.equal(cutReply({ messages: [] }), undefined);
 });
