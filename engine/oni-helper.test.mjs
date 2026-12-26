@@ -15,7 +15,7 @@ const cli = process.env.RYONI_TEST_CLI || join(root, "cli.mjs");
 if (!process.env.RYONI_TEST_CLI) {
   await symlink(join(import.meta.dirname, "node_modules"), join(root, "node_modules"), "dir");
   createRequire(new URL("../desktop/package.json", import.meta.url))("esbuild").buildSync({
-    entryPoints: ["cli", "server"].map(file => join(import.meta.dirname, "src/" + file + ".ts")), outdir: root, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm",
+    entryPoints: ["cli", "server", "harness/pi/tools-extension"].map(file => join(import.meta.dirname, "src/" + file + ".ts")), outdir: root, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm",
     loader: { ".svg": "text" }, nodePaths: [join(import.meta.dirname, "../desktop/node_modules")],
     banner: { js: "import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" },
   });
@@ -30,12 +30,14 @@ const note=value=>appendFileSync(log, JSON.stringify(value)+"\\n");
 const send=value=>console.log(JSON.stringify(value));
 note({cwd:process.cwd(), args, pid:process.pid, inherited:process.env.RYONI_TOOLS_TOKEN === "forbidden" || undefined});
 if(args.includes("--version")) {console.log("1.0.0");process.exit(0)}
-let turn;
+let turn, held=[];
 if(omp) send({type:"ready",supportedProtocolVersions:[2]});
 require("node:readline").createInterface({input:process.stdin}).on("line", line=>{
   const req=JSON.parse(line), id=req.id;
   note(req);
-  const reply=data=>send({type:"response",success:true,id,data});
+  if(req.type==="set_host_tools") held=req.tools.map(t=>({name:t.name}));
+  const extra=require("node:fs").existsSync(__dirname+"/extra-tool")?[{name:"bash"}]:[];
+  const reply=data=>send({type:"response",success:true,id,data:req.type==="get_state"?{...data,dumpTools:[...held,...extra]}:data});
   if(["negotiate_protocol","get_commands","set_host_tools"].includes(req.type)) return reply({});
   if(req.type==="get_available_models") return reply({models:["vendor/chat:v1","saved","no-images","substitute"].map(id=>({provider:"local",id}))});
   if(req.type==="host_tool_result" && req.id!=="read") return send({type:"prompt_result",id:turn,status:"completed"});
@@ -141,11 +143,13 @@ await script("ryoku", () => {
   const tools = [tool("settings_find"), tool("settings_plan"), tool("settings_show")];
   if (mode === "writes") tools.push(tool("settings_set", false));
   if (mode === "prefix") tools.push(tool("files_find"));
+  if (mode === "builtin") tools.push(tool("bash"), tool("write"));
   if (mode === "many") for (let i = 0; i < 6; i++) tools.push(tool("settings_more" + i));
   const plan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off", key: "displays.bar.DP-1" }], total: 1, note: "", drawn: false, extra: 1 };
-  if (mode === "long") Object.assign(plan, { title: "x".repeat(81), note: "\u{1F331}".repeat(301), rows: Array(51).fill({ label: "l".repeat(201), from: "a\nb\tc", to: "Off" }), total: 51 });
+  if (mode === "long") Object.assign(plan, { title: "x".repeat(81), note: "\u{1F331}".repeat(301), rows: Array(50).fill({ label: "l".repeat(201), from: "a\nb\tc", to: "Off" }), total: 51 });
   if (mode === "control") plan.rows[0].to = "Off\u001b[2J";
   if (mode === "rows") plan.rows = [];
+  if (mode === "overfull") plan.rows = Array(51).fill(plan.rows[0]);
   if (mode === "badid") plan.id = "p 1";
   if (mode === "notitle") plan.title = " ";
   let failures = Number(context.data?.failures ?? 0);
@@ -930,7 +934,7 @@ test("a job stops after 20 tool calls", async () => {
 });
 
 test("a server with a writing tool, a foreign name, too many tools or no start is refused", async () => {
-  for (const mode of ["writes", "prefix", "many", "broken"]) {
+  for (const mode of ["writes", "prefix", "builtin", "many", "broken"]) {
     const { code, frames, seen } = await job("use settings_plan", { mode });
     assert.equal(code, 1, mode);
     assert.deepEqual(frames, [{ error: "Update Settings to ask it for things.", code: "app-old" }], mode);
@@ -958,7 +962,7 @@ test("a plan that lands after a stop is dropped by the app", async () => {
 });
 
 test("a plan outside the contract's shape is dropped, not shown", async () => {
-  for (const mode of ["control", "rows", "badid", "notitle"]) {
+  for (const mode of ["control", "rows", "overfull", "badid", "notitle"]) {
     const { code, frames } = await job("use settings_plan", { mode });
     assert.equal(code, 1, mode);
     assert.deepEqual(frames.at(-1), { error: "Update Settings to ask it for things.", code: "app-old" }, mode);
@@ -987,14 +991,13 @@ test("a job with no model to reach says nothing was changed", async () => {
   assert.equal(unknown.frames.at(-1).code, "invalid");
 });
 
-for (const harness of ["omp", "claude", "codex"]) test(harness + " runs a job with the app's tools and stops at its plan", async () => {
-  const input = { harness, model: harness === "omp" ? "vendor/chat:v1" : "fixture", provider: harness === "omp" ? "local" : harness === "claude" ? "anthropic" : "openai",
-    messages: ask("use settings_plan"), tools: { kind: "app", app: "settings", context: {} } };
-  const { code, calls, frames } = await run(input);
+const ompJob = { harness: "omp", model: "vendor/chat:v1", provider: "local", messages: ask("use settings_plan"), tools: { kind: "app", app: "settings", context: {} } };
+
+test("omp runs a job holding the app's tools and stops at its plan", async () => {
+  const { code, calls, frames } = await run(ompJob);
   assert.equal(code, 0, JSON.stringify(frames));
   assert.deepEqual(frames, [{ tool: "settings_plan", ok: true }, { plan: shownPlan }, { done: true }]);
-  if (harness !== "omp") assert.deepEqual(calls.filter(row => row.approval).map(row => [row.approval, row.decision]),
-    harness === "claude" ? [["bad", "deny"], ["good", "allow"]] : [["bad", "decline"], ["good", "accept"]], "only this server's tools are allowed");
+  assert.deepEqual(calls.find(row => row.type === "set_host_tools").tools.map(tool => tool.name), ["settings_find", "settings_plan", "settings_show"]);
   assert.throws(() => process.kill(calls.find(row => row.app).app, 0), { code: "ESRCH" });
 });
 
@@ -1018,4 +1021,38 @@ test("every Ember call of one question carries its kind and one id", async () =>
     assert.notEqual(seen[2].ask, seen[0].ask);
     assert.deepEqual(seen.flatMap(row => row.logged), []);
   } finally { server.close(); }
+});
+
+test("a session holding one tool too many fails before any model call", async () => {
+  await writeFile(join(root, "extra-tool"), "");
+  const { code, calls, frames } = await run(ompJob).finally(() => rm(join(root, "extra-tool")));
+  assert.equal(code, 1);
+  assert.equal(frames.at(-1).code, "failed", JSON.stringify(frames));
+  assert.ok(!calls.some(row => row.type === "prompt"));
+});
+
+test("a harness that brings tools of its own is refused for a job", async () => {
+  for (const [harness, provider] of [["claude", "anthropic"], ["codex", "openai"]]) {
+    const { code, calls, frames } = await run({ ...ompJob, harness, provider, model: "fixture" });
+    assert.equal(code, 1, harness);
+    assert.deepEqual(frames, [{ error: "This model cannot do jobs in apps. Choose another model.", code: "no-tools-model" }], harness);
+    assert.deepEqual(calls, [], harness + " was started");
+  }
+});
+
+test("Pi ends before asking a model when it holds anything but the app's tools", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  const { toolsExtension } = await import(join(root, "harness/pi/tools-extension.mjs"));
+  const file = join(root, "pi-tools-check.mjs");
+  await writeFile(file, toolsExtension);
+  const probe = join(root, "pi-probe.mjs");
+  await writeFile(probe, `import extension from "./pi-tools-check.mjs";
+globalThis.fetch = async () => new Response(JSON.stringify({ result: { tools: [{ name: "settings_find" }] } }));
+const on = [];
+let active = ["settings_find", ...process.argv.slice(2)];
+await extension({ registerTool() {}, setActiveTools() {}, getActiveTools: () => active, on: (name, run) => on.push(run) });
+for (const run of on) await run({}, {});
+`);
+  const status = async (...extra) => (await once(spawn(process.execPath, [probe, ...extra], { env: { RYONI_EXACT: '["settings_find"]' } }), "close"))[0];
+  assert.equal(await status(), 0);
+  assert.equal(await status("bash"), 3);
 });

@@ -44,8 +44,9 @@ function words(value: unknown, most: number, least = 0) {
   return cut;
 }
 function rows<T>(value: unknown, most: number, read: (row: Record<string, unknown>) => T) {
-  if (!Array.isArray(value)) throw broken();
-  return value.slice(0, most).map(row => read(record(row)));
+  // Never shortened: a plan shows every row it was given, or none.
+  if (!Array.isArray(value) || value.length > most) throw broken();
+  return value.map(row => read(record(row)));
 }
 const planId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
@@ -55,8 +56,7 @@ export function readPlan(value: unknown): AppPlan {
   if (!planId(id)) throw broken();
   const changes = rows(plan.rows ?? [], 50, row => ({ label: words(row.label, 200, 1), from: words(row.from ?? "", 200), to: words(row.to ?? "", 200) }));
   if (!changes.length && !drawn) throw broken();
-  const counted = Math.max(changes.length, Array.isArray(plan.rows) ? plan.rows.length : 0);
-  const total = Number.isSafeInteger(plan.total) && (plan.total as number) >= counted ? plan.total as number : counted;
+  const total = Number.isSafeInteger(plan.total) && (plan.total as number) >= changes.length ? plan.total as number : changes.length;
   return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total, note: words(plan.note ?? "", 300), drawn };
 }
 

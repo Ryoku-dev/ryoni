@@ -6,7 +6,7 @@ import type { ResourceLoader, ToolDefinition } from "@earendil-works/pi-coding-a
 import type { ChatImageBlock } from "../../chat-images";
 import { maskSecrets, parseMasked } from "../../secret-mask";
 import { desktop as findDesktop } from "../../desktop";
-import { list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent } from "../adapter";
+import { exactly, list, record, text, type HarnessAdapter, type HarnessEvents, type HarnessRun, type HarnessStart, type ToolContent } from "../adapter";
 import { chatWorkdirs, harnessOff } from "../chat-state";
 import { OmpError } from "../omp/client";
 import { shellEnvironment } from "../omp/environment";
@@ -225,6 +225,10 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
   });
 
   if (deferred.length || hasPanel) session.setActiveToolsByName(initial);
+  if (options.only && !exactly(session.getActiveToolNames(), options.only)) {
+    session.dispose();
+    throw new OmpError("Ryoni could not limit this job to the app's tools.");
+  }
   setupContext(session, model.contextWindow, desktop, () => [pace.line(), options.plan?.() ? planNote : ""].filter(Boolean).join("\n"));
   const questions = host.some(tool => tool.name === "ryoni_ask_owner");
   const before = session.agent.beforeToolCall;

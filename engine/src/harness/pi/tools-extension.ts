@@ -26,6 +26,12 @@ export default async function (pi) {
   });
   // little-coder brings tools of its own, which a bot without file access does not get.
   if (process.env.RYONI_ONLY) pi.on("before_agent_start", () => { pi.setActiveTools(tools.map(tool => tool.name)); });
+  // An app's job holds the app's tools and nothing else, or Pi ends before it asks a model.
+  const only = JSON.parse(process.env.RYONI_EXACT || "null");
+  if (only) pi.on("before_agent_start", () => {
+    const held = pi.getActiveTools();
+    if (held.length !== only.length || !only.every(name => held.includes(name))) process.exit(3);
+  });
   if (access !== "ask") return;
   const allowed = new Set();
   pi.on("tool_call", async (event, ctx) => {

@@ -8,6 +8,8 @@ export type ToolContent = { type: "text"; text: string } | ChatImageBlock;
 export interface ToolResult { content: ToolContent[]; isError?: boolean; details?: Record<string, unknown> }
 export type Choice = { provider: string; id: string };
 
+export const exactly = (held: string[], only: string[]) => held.length === only.length && only.every(name => held.includes(name));
+
 export interface HarnessStart {
   cwd: string;
   /** The program's own session to continue. */
@@ -21,6 +23,8 @@ export interface HarnessStart {
   instructions: string;
   /** "none" leaves only Ryoni's tools, for bots and side questions. "web" adds a web search, where the program has one. */
   builtins: "all" | "web" | "none";
+  /** The session must hold exactly these tools, or it does not start. Ryoni and Pi check it. */
+  only?: string[];
   /** Replaces the program's own system prompt. Bots have one of their own. */
   persona?: boolean;
   /** Chat is the general assistant with no project; Code keeps the coding rules. Only Ryoni's own harness reads it. */

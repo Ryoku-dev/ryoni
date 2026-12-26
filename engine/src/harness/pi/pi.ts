@@ -96,7 +96,7 @@ export function piAdapter({ id, command, install, environment = {}, flags = [], 
       else observe(frame);
     }
 
-    const client = connect(options.cwd, args, { RYONI_TOOLS_URL: options.tools.url, RYONI_TOOLS_TOKEN: options.tools.token, RYONI_ACCESS: options.access ?? "", ...(bare ? { RYONI_ONLY: "1" } : {}) }, receive, events.closed, options.signal);
+    const client = connect(options.cwd, args, { RYONI_TOOLS_URL: options.tools.url, RYONI_TOOLS_TOKEN: options.tools.token, RYONI_ACCESS: options.access ?? "", ...(bare ? { RYONI_ONLY: "1" } : {}), ...(options.only ? { RYONI_EXACT: JSON.stringify(options.only) } : {}) }, receive, events.closed, options.signal);
     let textOnly = false;
     try {
       const state = await client.request("get_state", {}, 45_000);

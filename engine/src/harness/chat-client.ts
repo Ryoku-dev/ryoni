@@ -25,6 +25,7 @@ export interface ChatClientOptions {
   workdir?: string;
   instructions: string;
   builtins?: HarnessStart["builtins"];
+  only?: string[];
   persona?: boolean;
   kind?: HarnessStart["kind"];
   plan?: HarnessStart["plan"];
@@ -337,7 +338,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   };
 
   const launch = (resume?: string, spent?: number) => adapter.start({ cwd: options.workdir ?? chat.cwd, resume, spent, model, effort, access: options.access, instructions: options.instructions,
-    builtins: options.builtins ?? "all", persona: options.persona, kind: options.kind, plan: options.plan, goal: () => goals.active, assigned: options.assigned, ephemeral: options.ephemeral, strict: options.ephemeral, signal: options.signal, tools: toolServer, skills: options.skills ?? [] }, events);
+    builtins: options.builtins ?? "all", only: options.only, persona: options.persona, kind: options.kind, plan: options.plan, goal: () => goals.active, assigned: options.assigned, ephemeral: options.ephemeral, strict: options.ephemeral, signal: options.signal, tools: toolServer, skills: options.skills ?? [] }, events);
 
   /** Starts the harness, or resumes its own session for this chat, and works out what it has not seen yet. */
   async function ready() {

@@ -253,6 +253,21 @@ test("Ryoni streams from a local model, honours approvals and resumes without a 
   } finally { await restricted.close(); }
 });
 
+test("an app's job holds the tools it was given and nothing else, or asks no model", { timeout: 30_000 }, async t => {
+  const { requests, model } = await localModel(t, ["answer", "answer"]);
+  for (const offered of [["settings_find"], ["settings_find", "bash"]]) {
+    const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: `job-${offered.length}`, path: join(root, `job-${offered.length}.jsonl`), cwd: root },
+      model, instructions: "Answer only.", builtins: "none", only: ["settings_find"], persona: true, ephemeral: true, models: () => [model], remember() {} });
+    try {
+      await client.request("set_host_tools", { tools: offered.map(name => ({ name, label: name, description: name, parameters: { type: "object", properties: {} } })) });
+      if (offered.length === 1) await client.prompt("Hello.");
+      else await assert.rejects(client.prompt("Hello."));
+    } finally { await client.close(); }
+  }
+  assert.equal(requests.length, 1, "the session with a tool too many asked a model");
+  assert.deepEqual(requests[0].tools!.map(tool => tool.function.name), ["settings_find"]);
+});
+
 test("a search-only bot gets the search but no tool that fetches a page", { timeout: 30_000 }, async t => {
   const { requests, model } = await localModel(t, ["answer", "answer"], 131_072);
   const adapter = harnessAdapter("ryoni");
