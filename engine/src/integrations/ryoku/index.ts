@@ -5,7 +5,7 @@ import type { RyokuAgentReply, RyokuAgentRequest } from "../../../../desktop/src
 import type { RyokuPreferences, RyoportReply, RyoportRequest } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import type { HostTool } from "../../chat/host-tools";
 import type { ScreenUse } from "../../bot-kit";
-import { appHelpers, openAppHelper } from "./app-helpers";
+import { appHelpers, dropPlan, openAppHelper } from "./app-helpers";
 import { cardStudioTools, isStudioRequest, studioChatReadTools, studioStamp } from "./card-studio-tools";
 import { doctorContext, doctorFindings, doctorRequest, doctorTool, refreshDoctor, withDoctor } from "./doctor";
 import { forgetRyokuDesktopTurn, ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentSummary, ryokuAgentTool,
@@ -95,5 +95,5 @@ export const ryoku = {
     return true;
   },
   studio: { isRequest: isStudioRequest, tools: cardStudioTools, reads: studioChatReadTools },
-  apps: { list: appHelpers, open: openAppHelper },
+  apps: { list: appHelpers, open: openAppHelper, drop: dropPlan },
 };

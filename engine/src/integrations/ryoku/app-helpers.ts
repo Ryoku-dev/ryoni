@@ -6,6 +6,8 @@ import { mcpServer } from "./mcp-server";
 
 export interface AppHelper {
   id: string; name: string; oni: BotCharacter; window: string; command: string[];
+  /** Its command has no `context` verb yet, so the key in its window must not run it. */
+  noContext?: boolean;
   /** The kind of job Ember counts. */
   kind: string;
   /** Its tools that propose a change. A model gets one more try after one of them refuses. */
@@ -18,6 +20,10 @@ export const appHelpers: AppHelper[] = [{
   id: "settings", name: "Settings", oni: "lightbulb", window: "ryoku-hub", command: ["ryoku", "agent", "settings"],
   kind: "settings", plans: ["settings_plan"],
   instructions: "You change Ryoku Settings for the person. Find the setting with settings_find, then call settings_plan once with every change. Use settings_show when they only ask where something is. Never guess a setting's id.",
+}, {
+  id: "files", name: "Ryofiles", oni: "cat", window: "ryofiles", command: ["ryofiles", "--ask"], noContext: true,
+  kind: "file", plans: ["files_rename", "files_sort", "files_smaller", "files_trash"],
+  instructions: "You work on the person's files in the folder open in Ryofiles. To answer a question, use files_look (what is in a folder), files_find (a file they describe) or files_space (what takes the room). To change something, look or find first if you need the names, then call exactly one of files_rename (new names), files_sort (into folders), files_smaller (smaller copies to send) or files_trash (to the Trash). Never guess a file's name.",
 }];
 
 export interface AppPlan {
@@ -28,29 +34,40 @@ export interface AppShow { title: string; items: { label: string; detail: string
 export interface AppResult { text: string; isError: boolean; plan?: AppPlan; show?: AppShow }
 
 const broken = () => new Error("The app answered with something Oni Helper cannot read.");
-/** A string the person will read: bounded, one line, no control characters. */
+/** A string the person will read: one line, no control characters, cut to its limit in whole characters. */
 function words(value: unknown, most: number, least = 0) {
-  if (typeof value !== "string" || [...value].length > most || value.trim().length < least || /[\p{Cc}\u2028\u2029]/u.test(value)) throw broken();
-  return value;
+  if (typeof value !== "string") throw broken();
+  const line = value.replace(/[\n\t\u2028\u2029]/g, " ");
+  if (/\p{Cc}/u.test(line)) throw broken();
+  const cut = [...line].slice(0, most).join("");
+  if (cut.trim().length < least) throw broken();
+  return cut;
 }
 function rows<T>(value: unknown, most: number, read: (row: Record<string, unknown>) => T) {
-  if (!Array.isArray(value) || value.length > most) throw broken();
-  return value.map(row => read(record(row)));
+  if (!Array.isArray(value)) throw broken();
+  return value.slice(0, most).map(row => read(record(row)));
 }
+const planId = (id: unknown): id is string => typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id);
 
 // Contract section 3. Only the named keys are passed on.
 export function readPlan(value: unknown): AppPlan {
-  const plan = record(value), id = plan.id;
-  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw broken();
-  const changes = rows(plan.rows, 50, row => ({ label: words(row.label, 200, 1), from: words(row.from ?? "", 200), to: words(row.to ?? "", 200) }));
-  const total = plan.total ?? changes.length;
-  if (!Number.isSafeInteger(total) || (total as number) < changes.length) throw broken();
-  return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total: total as number, note: words(plan.note ?? "", 300), drawn: plan.drawn === true };
+  const plan = record(value), id = plan.id, drawn = plan.drawn === true;
+  if (!planId(id)) throw broken();
+  const changes = rows(plan.rows ?? [], 50, row => ({ label: words(row.label, 200, 1), from: words(row.from ?? "", 200), to: words(row.to ?? "", 200) }));
+  if (!changes.length && !drawn) throw broken();
+  const counted = Math.max(changes.length, Array.isArray(plan.rows) ? plan.rows.length : 0);
+  const total = Number.isSafeInteger(plan.total) && (plan.total as number) >= counted ? plan.total as number : counted;
+  return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total, note: words(plan.note ?? "", 300), drawn };
 }
 
 export function readShow(value: unknown): AppShow {
   const show = record(value);
-  return { title: words(show.title, 80), items: rows(show.items, 20, row => ({ label: words(row.label, 200, 1), detail: words(row.detail ?? "", 200), target: words(row.target, 1024, 1) })) };
+  return { title: words(show.title ?? "", 80), items: rows(show.items, 20, row => {
+    // A target goes back to the app as it came, so a cut one would open something else.
+    const target = words(row.target, 1025, 1);
+    if (target !== row.target || [...target].length > 1024) throw broken();
+    return { label: words(row.label, 200, 1), detail: words(row.detail ?? "", 200), target };
+  }) };
 }
 
 /** Starts an app's tool server for one question, and refuses it unless every tool is read-only and the app's own. */
@@ -76,7 +93,7 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
             return { text, isError: false, ...(plan === undefined ? {} : { plan: readPlan(plan) }), ...(show === undefined ? {} : { show: readShow(show) }) };
           } catch (error) {
             const id = record(plan).id;
-            if (typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)) await dropPlan(app, id);
+            if (planId(id)) await dropPlan(app, id);
             throw error;
           }
         },

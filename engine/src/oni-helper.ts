@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { emberKey } from "./account";
 import { desktop } from "./desktop";
 import { installHostTools, type HostTool } from "./chat/host-tools";
@@ -98,12 +99,18 @@ async function appJob(id: unknown, context: unknown, signal: AbortSignal) {
     over: false, planned: false, shown: false, problem: undefined as HelperError | undefined,
     instructions: [appSystem, app.instructions, server.instructions].filter(Boolean).join("\n"),
     tools: [] as HostTool[],
-    async close() { clearTimeout(timer); await server.close(); },
+    async close() {
+      clearTimeout(timer);
+      job.over = true;
+      // a call still on its way may answer with a plan
+      await Promise.race([flight, delay(3_000, undefined, { ref: false })]);
+      await server.close();
+    },
   };
   const end = (problem?: HelperError) => { job.over = true; job.problem = problem; settle(); };
   const timer = setTimeout(end, jobBounds.time, tooLong).unref();
   const never = new Promise<never>(() => {});
-  let calls = 0, refused = 0, line: Promise<unknown> = Promise.resolve();
+  let calls = 0, refused = 0, line: Promise<unknown> = Promise.resolve(), flight: Promise<unknown> = line;
   job.tools = server.tools.map(({ call, ...tool }) => ({ ...tool, run(input) {
     if (!job.over && ++calls > jobBounds.calls) end(tooLong);
     // One at a time: a second plan must not be made while the first is on its way.
@@ -111,14 +118,17 @@ async function appJob(id: unknown, context: unknown, signal: AbortSignal) {
       if (job.over) return never;
       const plans = app.plans.includes(tool.name);
       if (plans && refused > 1) throw new OmpError("Do not plan again. Tell the person in one sentence why this cannot be done.");
-      const result = await call(input).catch(error => {
+      const asked = call(input);
+      // A plan that lands after the time limit or a stop is never shown, so the app must forget it.
+      flight = asked.then(result => result.plan && (job.over || signal.aborted) ? apps.drop(app, result.plan.id) : undefined, () => {});
+      const result = await asked.catch(error => {
         emit({ tool: tool.name, ok: false });
         // An answer outside the contract is the app's fault, and the model cannot correct it.
         if (error instanceof OmpError) throw error;
         end(appOld(app.name));
         return never;
       });
-      if (job.over) return never;
+      if (job.over || signal.aborted) return never;
       emit({ tool: tool.name, ok: !result.isError });
       if (result.isError) {
         if (plans) refused++;
@@ -337,7 +347,7 @@ async function models() {
 export async function oniHelper() {
   if (process.argv[3] === "apps") {
     const apps = (await desktop())?.apps.list ?? [];
-    process.stdout.write(JSON.stringify(apps.map(({ id, name, oni, window, command }) => ({ id, name, oni, window, command }))) + "\n");
+    process.stdout.write(JSON.stringify(apps.map(({ id, name, oni, window, command, noContext }) => ({ id, name, oni, window, command, noContext }))) + "\n");
     return;
   }
   if (process.argv[3] === "models") {

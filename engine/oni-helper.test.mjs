@@ -143,9 +143,11 @@ await script("ryoku", () => {
   if (mode === "prefix") tools.push(tool("files_find"));
   if (mode === "many") for (let i = 0; i < 6; i++) tools.push(tool("settings_more" + i));
   const plan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off", key: "displays.bar.DP-1" }], total: 1, note: "", drawn: false, extra: 1 };
-  if (mode === "long") plan.title = "x".repeat(81);
-  if (mode === "control") plan.rows[0].to = "Off\nrm";
-  if (mode === "rows") plan.rows = Array(51).fill(plan.rows[0]);
+  if (mode === "long") Object.assign(plan, { title: "x".repeat(81), note: "\u{1F331}".repeat(301), rows: Array(51).fill({ label: "l".repeat(201), from: "a\nb\tc", to: "Off" }), total: 51 });
+  if (mode === "control") plan.rows[0].to = "Off\u001b[2J";
+  if (mode === "rows") plan.rows = [];
+  if (mode === "badid") plan.id = "p 1";
+  if (mode === "notitle") plan.title = " ";
   let failures = Number(context.data?.failures ?? 0);
   require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
     const { id, method, params } = JSON.parse(line);
@@ -158,7 +160,8 @@ await script("ryoku", () => {
     if (params.name === "settings_show") return reply({ content, structuredContent: { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar", secret: 1 }] } } });
     if (params.name !== "settings_plan") return reply({ content });
     if (failures-- > 0) return reply({ isError: true, content: [{ type: "text", text: "There is no setting bar.hidden. Search again with settings_find." }] });
-    reply({ content: [{ type: "text", text: "Planned." }], structuredContent: { plan } });
+    const planned = () => reply({ content: [{ type: "text", text: "Planned." }], structuredContent: { plan } });
+    mode === "late" ? setTimeout(planned, 600) : planned();
   });
 });
 
@@ -888,7 +891,8 @@ test("oni-helper apps prints the table without opening anything", async () => {
   let stdout = "";
   proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
   await once(proc, "close");
-  assert.deepEqual(JSON.parse(stdout), [{ id: "settings", name: "Settings", oni: "lightbulb", window: "ryoku-hub", command: ["ryoku", "agent", "settings"] }]);
+  assert.deepEqual(JSON.parse(stdout), [{ id: "settings", name: "Settings", oni: "lightbulb", window: "ryoku-hub", command: ["ryoku", "agent", "settings"] },
+    { id: "files", name: "Ryofiles", oni: "cat", window: "ryofiles", command: ["ryofiles", "--ask"], noContext: true }]);
 });
 
 test("a job reads, plans, and the plan ends the turn", async () => {
@@ -932,8 +936,27 @@ test("a server with a writing tool, a foreign name, too many tools or no start i
   }
 });
 
+test("long texts in a plan are cut to whole characters, not refused", async () => {
+  const { code, frames } = await job("use settings_plan", { mode: "long" });
+  assert.equal(code, 0, JSON.stringify(frames));
+  const { plan } = frames.find(frame => frame.plan);
+  assert.equal(plan.title, "x".repeat(80));
+  assert.equal(plan.note, "\u{1F331}".repeat(300));
+  assert.deepEqual([plan.rows.length, plan.total, plan.rows[0].label.length, plan.rows[0].from], [50, 51, 200, "a b c"]);
+});
+
+test("a plan that lands after a stop is dropped by the app", async () => {
+  const input = { harness: "omp", model: "vendor/chat:v1", provider: "local", messages: ask("use settings_plan"),
+    tools: { kind: "app", app: "settings", context: { data: { mode: "late" } } } };
+  const { calls, frames } = await run(input, async home => {
+    while (!(await readFile(join(home, "calls"), "utf8").catch(() => "")).includes('"called"')) await delay(20);
+  });
+  assert.ok(!frames.some(frame => frame.plan), JSON.stringify(frames));
+  assert.deepEqual(calls.filter(row => row.dropped), [{ dropped: "p_1" }]);
+});
+
 test("a plan outside the contract's shape is dropped, not shown", async () => {
-  for (const mode of ["long", "control", "rows"]) {
+  for (const mode of ["control", "rows", "badid", "notitle"]) {
     const { code, frames } = await job("use settings_plan", { mode });
     assert.equal(code, 1, mode);
     assert.deepEqual(frames.at(-1), { error: "Update Settings to ask it for things.", code: "app-old" }, mode);
