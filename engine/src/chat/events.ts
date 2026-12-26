@@ -10,9 +10,12 @@ const items = (value: unknown) => Array.isArray(value) ? value as unknown[] : []
 
 type LiveBlock = { kind: "text" | "thinking"; content: string };
 const liveBlocks = new WeakMap<OmpChatDetail, Map<string, Map<number, LiveBlock>>>();
+/** The message whose stream broke, until the answer is written anew. */
+const broken = new WeakMap<OmpChatDetail, string>();
 
 export function clearOmpLiveOutput(detail: OmpChatDetail) {
   liveBlocks.delete(detail);
+  broken.delete(detail);
   detail.stream = undefined;
   detail.streamThinking = undefined;
   detail.streamActivity = undefined;
@@ -57,6 +60,15 @@ function streamMessage(detail: OmpChatDetail, frame: OmpFrame) {
   const blocks = messages.get(id) ?? new Map<number, LiveBlock>();
   messages.set(id, blocks);
   if (messages.size > 24) messages.delete(messages.keys().next().value!);
+  // OMP writes an answer anew after its stream broke, without a word about it. The dead try's
+  // words stay until the new try starts, so a turn that fails for good still shows them.
+  const dead = broken.get(detail);
+  if (dead && dead !== id) {
+    broken.delete(detail);
+    messages.delete(dead);
+    detail.streamParts = detail.streamParts?.filter(part => !part.id.startsWith(`assistant:${dead}:`));
+  }
+  if (frame.type === "message_end" && message.stopReason === "error") broken.set(detail, id);
   if (frame.type === "message_end") {
     if (!Array.isArray(message.content)) return;
     blocks.clear();

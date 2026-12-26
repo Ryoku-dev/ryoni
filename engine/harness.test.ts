@@ -915,6 +915,23 @@ test("an answer that is started again after a broken stream keeps only the try t
   await client.close();
 });
 
+test("OMP's dead try stays on screen until the new try starts, then only the new one shows", async () => {
+  const { applyOmpEvent } = await import("./src/chat/events");
+  const detail = { messages: [] } as unknown as Parameters<typeof applyOmpEvent>[0];
+  const say = (messageId: string, type: string, more: object = {}) => applyOmpEvent(detail, { type: "message_update", messageId, message: { role: "assistant" }, assistantMessageEvent: { type, contentIndex: 0, ...more } }, () => {});
+  say("msg-2", "text_start"); say("msg-2", "text_delta", { delta: "One two three" });
+  // The stream broke: OMP ends the message with an error, and starts the turn again without a word about it.
+  applyOmpEvent(detail, { type: "message_end", messageId: "msg-2", message: { role: "assistant", stopReason: "error", errorMessage: "ECONNRESET", content: [{ type: "text", text: "One two three" }] } }, () => {});
+  assert.equal(detail.stream, "One two three", "nothing vanishes before a new try is there");
+  say("msg-3", "text_start"); say("msg-3", "text_delta", { delta: "One two three four five." });
+  assert.equal(detail.stream, "One two three four five.");
+  assert.deepEqual(detail.streamParts?.map(part => part.id), ["assistant:msg-3:0"]);
+  // An answer that ended well stays when the next step writes.
+  applyOmpEvent(detail, { type: "message_end", messageId: "msg-3", message: { role: "assistant", stopReason: "toolUse", content: [{ type: "text", text: "One two three four five." }] } }, () => {});
+  say("msg-4", "text_start"); say("msg-4", "text_delta", { delta: "Done." });
+  assert.equal(detail.stream, "One two three four five.\n\nDone.");
+});
+
 test("a message is never lost when the answer cannot start, and the next turn reads it", async () => {
   const { openChatClient } = await import("./src/harness/chat-client");
   const { readChat } = await import("./src/harness/chat-file");
