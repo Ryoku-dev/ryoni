@@ -57,7 +57,8 @@ export function useComposerMentions({ value, change, identity, scope, input, cal
   const query = candidate?.[2] ?? "";
   const key = candidate ? `${identity}:${scopeId}:${caret}:${query}` : "";
   const open = !!key && dismissed !== key;
-  const options = lookup?.key === key ? lookup.rows : [];
+  // The chat you are in cannot be its own context: picking it took the typed words and added nothing.
+  const options = lookup?.key === key ? lookup.rows.filter(row => row.kind !== "chat" || !identity.endsWith(row.id)) : [];
   const selected = drafts[identity] ?? [];
 
   useEffect(() => {

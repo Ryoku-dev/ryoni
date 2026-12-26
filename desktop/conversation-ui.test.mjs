@@ -412,6 +412,7 @@ const fixture = String.raw`
       window.state = { ...window.state, routines: [...window.state.routines, request.automation] };
       return { ...result, workspace: window.state, automationId: request.automation.id };
     }
+    if (request.op === "mention-search") return { ...result, mentionOptions: window.mentions ?? [] };
     if (request.op === "workspace-files") return { ...result, workspaceFiles: { files: ["src/Menu.tsx"] } };
     if (request.op === "workspace-diff") return { ...result, workspaceDiff: { repository: true, scope: request.scope, branch: "main", unpushed: 1, added: 0, removed: 0, files: [], ...window.changed } };
     if (request.op === "workspace-push") return window.pushRefused ? { ...result, workspaceRefused: window.pushRefused } : { ...result, workspacePushed: "origin/main" };
@@ -1798,6 +1799,23 @@ async function check(capture) {
     assert.ok(seen.model[2] <= seen.model[1] + .01, "the model's name is whole while Plan first still spells its words: " + JSON.stringify(seen));
     assert.equal(seen.plan[0], "Plan first", "the toggle keeps its name for a screen reader once its words are gone");
     await read(() => { window.busyTurn = false; });
+  }
+
+  async function ownChatMention() {
+    // The @ menu leaves out the chat it is typed in: that row did nothing but take the typed words.
+    win.setContentSize(1380, 930);
+    await load("folder-project,ryoku-dark");
+    await find(".ProseMirror");
+    await read(() => {
+      window.mentions = [...[...document.querySelectorAll("[data-chat-id]")].map(row => ({ kind: "chat", id: row.dataset.chatId, label: "This chat", detail: "garden" })),
+        { kind: "file", id: "/home/tester/Work/garden/notes.txt", label: "notes.txt", detail: "notes.txt" }];
+      document.querySelector(".ProseMirror").focus();
+      document.execCommand("insertText", false, "see @");
+    });
+    await until(() => !!document.querySelector(".composer-mentions [role=option]"));
+    assert.deepEqual(await read(() => [...document.querySelectorAll(".composer-mentions [role=option] strong")].map(row => row.innerText)), ["notes.txt"]);
+    await picture("own-chat-mention");
+    await read(() => { window.mentions = undefined; });
   }
 
   async function longChangedPath() {
@@ -3284,6 +3302,7 @@ async function check(capture) {
 
   if (want("changes")) await changesRefusal();
   if (want("changes")) await longChangedPath();
+  if (want("mention")) await ownChatMention();
   if (want("narrow")) await narrowHeader();
   if (want("narrow")) await narrowBotHeader();
   if (want("narrow")) await smallBotHeader();
