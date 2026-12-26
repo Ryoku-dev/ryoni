@@ -10,6 +10,7 @@ import { cardStudioTools, isStudioRequest, studioChatReadTools, studioStamp } fr
 import { doctorContext, doctorFindings, doctorRequest, doctorTool, refreshDoctor, withDoctor } from "./doctor";
 import { forgetRyokuDesktopTurn, ryokuAgentAvailable, ryokuAgentContext, ryokuAgentInfo, ryokuAgentReference, ryokuAgentSummary, ryokuAgentTool,
   ryokuDesktopNote, ryokuDesktopState, ryokuDesktopTurn, ryokuSettingsContext, toolLadder } from "./ryoku-agent";
+import { settingsTurn, withSettingsBot } from "./settings-bot";
 import { ryokuHands } from "./computer";
 import { watchRyoku } from "./ryoku-native";
 import { installed, openDesktopApp } from "../../commands";
@@ -87,7 +88,7 @@ export const ryoku = {
   },
   turn: ryokuDesktopTurn, forget: forgetRyokuDesktopTurn,
   ladder: toolLadder, guide: ryokuAgentContext, summary: ryokuAgentSummary,
-  doctorRequest, withDoctor, refreshDoctor,
+  doctorRequest, withDoctor, refreshDoctor, withSettingsBot, settingsTurn,
   /** Opens a file, or shows its folder, in the app Ryoku gives that role. False when this Ryoku has no roles yet. */
   async openFile(path: string, action: "files" | "editor") {
     if (!await installed("ryoku-app")) return false;

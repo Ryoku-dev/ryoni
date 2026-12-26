@@ -117,3 +117,21 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
 export const dropPlan = (app: AppHelper, id: string) => new Promise<void>(done => {
   execFile(app.command[0], [...app.command.slice(1), "drop", id], { env: appEnvironment(), timeout: 5_000 }, () => done());
 });
+
+const lastLine = (app: AppHelper, args: string[], timeout: number, signal?: AbortSignal) => new Promise<Record<string, unknown>>(done => {
+  execFile(app.command[0], [...app.command.slice(1), ...args], { env: appEnvironment(), timeout, signal }, (_error, stdout) => {
+    try { done(record(JSON.parse(stdout.trim().split("\n").at(-1)!))); } catch { done({}); }
+  });
+});
+
+/** Where the person is in the app now, or undefined when it is not open. */
+export const askContext = async (app: AppHelper, signal: AbortSignal) => {
+  const context = await lastLine(app, ["context"], 5_000, signal);
+  return Object.keys(context).length ? context : undefined;
+};
+
+/** Does a plan the person said yes to, and says what is true after it. Never cut off half way, so it takes no signal. */
+export async function applyPlan(app: AppHelper, id: string) {
+  const { ok, said } = await lastLine(app, ["apply", id], 150_000);
+  return { ok: ok === true, said: typeof said === "string" && said ? words(said, 600) : `${app.name} did not say whether it worked. Look at it before you ask again.` };
+}

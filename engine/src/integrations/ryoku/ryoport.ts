@@ -318,7 +318,7 @@ export async function ryoportAvailable() {
 export async function ryoportRequest(request: RyoportRequest, enabled: boolean, source?: string): Promise<RyoportReply> {
   if (request.op === "ryoku-native") return { ryokuNative: await ryokuNative(request.look === true) };
   if (request.op === "ryoku-settings") {
-    await openRyokuSettings(request.page);
+    await openRyokuSettings(request.page, true);
     return {};
   }
   if (!enabled || !await ryoportAvailable()) throw new OmpError("Enable Ryoport in Ryoni Settings › Ryoku on a Ryoku desktop with Ryoport installed.");

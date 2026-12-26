@@ -174,10 +174,16 @@ export function ryokuSettingsLink(url?: string) {
   const page = url?.startsWith("ryoku-settings:") ? url.slice(15) : undefined;
   return isRyokuPage(page) ? page : undefined;
 }
+/** Any page of Ryoku Settings, or one row of it ("page/row"). Only the Settings bot's replies link to these, with the name Settings gave them. */
+export const isRyokuTarget = (value: unknown): value is string => typeof value === "string" && /^[a-z][a-z0-9-]*(?:\/[A-Za-z0-9][\w.-]*)?$/.test(value);
+export function ryokuTargetLink(url?: string) {
+  const target = url?.startsWith("ryoku-setting:") ? url.slice(14) : undefined;
+  return isRyokuTarget(target) ? target : undefined;
+}
 
 export type RyoportRequest =
   | { op: "ryoku-native"; look?: boolean }
-  | { op: "ryoku-settings"; page: RyokuPage }
+  | { op: "ryoku-settings"; page: string }
   | { op: "ryoport-fleet" }
   | { op: "ryoport-inventory" }
   | { op: "ryoport-preview"; action: RyoportTargetAction; name?: string }

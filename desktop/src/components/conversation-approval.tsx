@@ -19,7 +19,7 @@ const actions: Record<ConversationApproval["action"], string> = {
   ryoport: "Approve a Ryoport action?",
   "ryoport-view": "Open the guest view?",
   "ryoku-desktop": "Approve a desktop action?",
-  doctor: "Repair this?",
+  doctor: "Repair this?", settings: "Change this in Settings?",
   remember: "Save this note to bot memory?", show: "Show this file?", secret: "A secret is needed",
 };
 
@@ -109,7 +109,7 @@ function ApprovalNotice({ approval, count, inline, call, onApproved }: NoticePro
       </> : null}
       {error && <p role="alert">{error}</p>}
     </div>
-    <footer><Button type="button" size="compact" variant="ghost-muted" disabled={pending} onClick={event => void decide(false, event)}>{memory ? "Skip" : "Deny"}</Button>
-      <Button type="button" size="compact" disabled={pending || memory && !note.trim()} onClick={event => void decide(true, event)}>{memory ? "Save note" : approval.action.startsWith("ryoport") || approval.action === "ryoku-desktop" ? "Approve once" : "Allow once"}</Button></footer>
+    <footer><Button type="button" size="compact" variant="ghost-muted" disabled={pending} onClick={event => void decide(false, event)}>{memory ? "Skip" : approval.action === "settings" ? "No" : "Deny"}</Button>
+      <Button type="button" size="compact" disabled={pending || memory && !note.trim()} onClick={event => void decide(true, event)}>{memory ? "Save note" : approval.yes ?? (approval.action.startsWith("ryoport") || approval.action === "ryoku-desktop" ? "Approve once" : "Allow once")}</Button></footer>
   </section>;
 }

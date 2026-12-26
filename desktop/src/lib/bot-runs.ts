@@ -1,6 +1,6 @@
 import { botSchedules, type BotTimers } from "./bot-groups";
 import { toolPhrase } from "./tool-phrase";
-import { botAccess, controllerBotId, type Bot, type Permission, type Thread, type Workspace } from "../model";
+import { botAccess, controllerBotId, settingsBotId, type Bot, type Permission, type Thread, type Workspace } from "../model";
 
 export interface RunAccess { shell: boolean; web: boolean; screen: "off" | "read" | "ask"; asks: boolean }
 
@@ -50,6 +50,11 @@ export function routineWords(permission: Permission) {
  */
 export const controllerUse = "plans the steps and hands them to the team";
 export const controllerWords = () => `Controller: ${controllerUse}.`;
+/** The Settings bot's run is `app` in bot-kit: the tools of Ryoku Settings and nothing else. */
+export const settingsUse = "asks before each change";
+/** Bots whose tools no permission changes, in owner words. */
+const fixedUse = (bot: Bot) => bot.id === controllerBotId ? { use: controllerUse, words: controllerWords() }
+  : bot.id === settingsBotId ? { use: settingsUse, words: `Finds settings and ${settingsUse}.` } : undefined;
 
 /** The engine builds a direct chat's kit from the chat's own permission when it has one. */
 const chatPermission = (bot: Bot, chat?: Thread): Permission => chat?.permission ?? botAccess(bot);
@@ -67,7 +72,8 @@ const dated = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric
 export const nextWords = (at: number, now = Date.now()) => `next ${(at - now < week ? soon : dated).format(at)}`;
 
 export function runWords(bot: Bot, run: "chat" | "routine", desktop = false) {
-  if (bot.id === controllerBotId) return controllerWords();
+  const fixed = fixedUse(bot);
+  if (fixed) return fixed.words;
   const permission = botAccess(bot);
   return run === "routine" ? routineWords(permission) : chatWords(permission, desktop);
 }
@@ -77,7 +83,7 @@ export function runWords(bot: Bot, run: "chat" | "routine", desktop = false) {
  * its own. `title` carries the full sentence for both run types and the same schedule tail.
  */
 export function runNote(ws: Workspace, bot: Bot, chat?: Thread, timers: BotTimers = {}) {
-  const manager = bot.id === controllerBotId;
+  const fixed = fixedUse(bot);
   // One set for both halves: the routines the scheduler is allowed to start. Timers, goal work and
   // taken-back tasks are something else, and Controller runs none of them.
   const rows = botSchedules(ws, timers).filter(row => row.kind === "routine" && row.botId === bot.id);
@@ -90,9 +96,9 @@ export function runNote(ws: Workspace, bot: Bot, chat?: Thread, timers: BotTimer
   const access = chatPermission(bot, chat);
   const desktop = desktopOn(ws);
   // A routine is not this chat: it keeps the permission saved on the bot.
-  const words = manager ? controllerWords() : `${chatWords(access, desktop)} ${routineWords(botAccess(bot))}`;
+  const words = fixed ? fixed.words : `${chatWords(access, desktop)} ${routineWords(botAccess(bot))}`;
   return {
-    use: manager ? controllerUse : can(chatAccess(access, desktop)),
+    use: fixed ? fixed.use : can(chatAccess(access, desktop)),
     note,
     title: `${words}${note ? ` ${note}.` : ""}`,
   };

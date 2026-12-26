@@ -10,7 +10,7 @@ import { refuseOtherHarness } from "../bot-move";
 import { botHarnessModel, harnessAdapter, harnessModels } from "./registry";
 
 /** Opens the newest chat in a bot's folder, the one OMP would open, so a bot keeps its memory when its harness changes. */
-export async function openBotChat(choice: ModelSelection, directory: string, cwd: string, options: Pick<ChatClientOptions, "instructions" | "builtins" | "access" | "ownerText" | "assigned">) {
+export async function openBotChat(choice: ModelSelection, directory: string, cwd: string, options: Pick<ChatClientOptions, "instructions" | "builtins" | "only" | "access" | "ownerText" | "assigned">) {
   const harness = "ryoni" as const;
   refuseOtherHarness(choice.harness);
   const model = await botHarnessModel(harness, choice.provider, choice.model);

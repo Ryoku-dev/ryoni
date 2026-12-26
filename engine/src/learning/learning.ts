@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { isChatChat } from "../../../desktop/src/chat/chat-kind";
 import type { OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { LearnedItem, LearningReply, LearningRequest } from "../../../desktop/src/learning-api";
-import { doctorBotId, type Bot, type Thread } from "../../../desktop/src/model";
+import { desktopBot, type Bot, type Thread } from "../../../desktop/src/model";
 import { usesBotMemory } from "../bot-prompt";
 import { findOmpChat } from "../chat/saved-chats";
 import { composeTranscript, transcriptEntry } from "../chat/transcript";
@@ -55,7 +55,7 @@ async function subject(key: string, typed?: string): Promise<Subject | undefined
   const [kind, id, threadId] = key.split("|"), row = state.chats[key];
   if (kind === "bot") {
     const { bots, threads } = host!.bots(), bot = bots.find(item => item.id === id), thread = threads.find(item => item.id === threadId && item.botId === id);
-    if (!bot || !thread || bot.id === doctorBotId || !usesBotMemory(bot, "chat", true)) return;
+    if (!bot || !thread || desktopBot(bot) || !usesBotMemory(bot, "chat", true)) return;
     return { source: { botId: id, threadId }, choice: row?.model, places: [{ store: "bot", bot }, { store: "you" }], scopes: [],
       turns: turnsOf(plus(thread.messages, typed), message => !message.source && !message.taskId).filter(turn => turn.at >= (state.since ?? 0)), failed: !!thread.messages.at(-1)?.failed };
   }

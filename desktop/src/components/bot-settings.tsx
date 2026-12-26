@@ -4,7 +4,7 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useState, type FormEvent } from "react";
 import type { EngineCall } from "../engine-api";
-import { botAccess, controllerBotId, capabilityLabels, icons, permissionLabels, routineLabel, type Bot, type Capability, type ModelSelection, type Routine, type Task } from "../model";
+import { botAccess, controllerBotId, settingsBotId, capabilityLabels, icons, permissionLabels, routineLabel, type Bot, type Capability, type ModelSelection, type Routine, type Task } from "../model";
 import { iconSet } from "../ui/avatar";
 import { Button } from "../ui/button";
 import type { BotDocumentName } from "../bot-files-api";
@@ -39,6 +39,9 @@ const sections: SettingsDestination[] = [
   { id: "connectors", label: "Connectors", icon: PlugIcon, group: "Agent", keywords: "webhook slack linear github events" },
   { id: "automations", label: "Automations", icon: CalendarDotsIcon, group: "Agent", heading: "Automations", keywords: "schedule calendar cron timer" },
 ];
+
+/** The Settings bot holds one app's tools and keeps nothing, so these would do nothing. */
+const notForSettings = ["memory", "access", "connectors", "automations"];
 
 export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "profile", close, save, duplicate, remove, call, openThread, automations, inherited, workspaceConnectors }: {
   bot: Bot;
@@ -104,7 +107,7 @@ export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "p
   }
 
   return (
-    <SettingsPage title="Bot settings" bot scope={tab === "profile" ? undefined : bot.name} sections={sections} selected={tab} change={setTab} close={close} beforeClose={() => canLeave(close)} formId="bot-settings-form" submit={submit} actions={
+    <SettingsPage title="Bot settings" bot scope={tab === "profile" ? undefined : bot.name} sections={bot.id === settingsBotId ? sections.filter(row => !notForSettings.includes(row.id)) : sections} selected={tab} change={setTab} close={close} beforeClose={() => canLeave(close)} formId="bot-settings-form" submit={submit} actions={
         dirty && (pendingDoc ? <Button size="sm" variant="outline" onClick={() => setTab(pendingDoc)}>
           Finish editing {sections.find(section => section.id === pendingDoc)?.label}
         </Button> : <Button type="submit" form="bot-settings-form" size="sm">Save changes</Button>)
@@ -128,10 +131,10 @@ export function BotSettingsPanel({ bot, memoryUse, changeMemory, initialTab = "p
           <Textarea rows={3} maxLength={600} aria-label="Purpose" value={draft.purpose}
             onChange={event => update({ purpose: event.target.value })} />
         </label>
-        {bot.id !== controllerBotId && <BotFolder project={draft.project} change={project => update({ project })} />}
+        {bot.id !== controllerBotId && bot.id !== settingsBotId && <BotFolder project={draft.project} change={project => update({ project })} />}
         <div className="settings-row profile-controls">
-          <Button type="button" variant="outline" size="sm" onClick={() => setTab("access")}><ShieldCheck />{permissionLabels[botAccess(draft)]}</Button>
-          <Button type="button" variant="outline" size="sm" title="Copy settings and instructions with an empty memory" onClick={() => leave(duplicate)}><Copy /> Duplicate bot</Button>
+          {bot.id !== settingsBotId && <><Button type="button" variant="outline" size="sm" onClick={() => setTab("access")}><ShieldCheck />{permissionLabels[botAccess(draft)]}</Button>
+          <Button type="button" variant="outline" size="sm" title="Copy settings and instructions with an empty memory" onClick={() => leave(duplicate)}><Copy /> Duplicate bot</Button></>}
           {bot.id !== controllerBotId && <ConfirmBotRemoval remove={remove} />}
         </div>
       </TabsContent>

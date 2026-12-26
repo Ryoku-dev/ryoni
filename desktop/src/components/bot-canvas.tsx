@@ -83,7 +83,7 @@ function DeskCard({ desk, selected, dim, select, drop, call, actions, style }: {
       {job ? <button type="button" className="desk-job" {...lift(job)} onClick={() => actions.openTask(job)}>{job.title}</button>
         : approval && <span className="desk-job">{approval.origin.title}</span>}
       {approval ? <code>{askedFor(approval)}</code> : <p>{desk.live?.text ? plain(desk.live.text).slice(-160) : desk.line}</p>}
-      {desk.size === "ask" && <footer>{approval?.action === "remember" || approval?.secret
+      {desk.size === "ask" && <footer>{approval?.action === "remember" || approval?.action === "settings" || approval?.secret
         ? <Button size="compact" variant="outline" onClick={() => job ? actions.openTask(job) : actions.openThread(approval.origin.id)}>
           {approval.action === "remember" ? "Review note" : "Answer"}</Button> : approval ? <>
         <Button size="compact" variant="ghost-muted" disabled={pending} onClick={event => void answer(false, event)}>Deny</Button>

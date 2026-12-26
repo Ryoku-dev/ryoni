@@ -2,7 +2,7 @@ import type { Bot } from "../../desktop/src/model";
 
 export type ScreenUse = "allow" | "ask" | "off";
 
-type BotRun = "chat" | "asked" | "unattended" | "connector" | "team" | "controller";
+type BotRun = "chat" | "asked" | "unattended" | "connector" | "team" | "controller" | "app";
 type Kit = {
   approvalUi: boolean;
   builtins: "all" | "web" | "none"; access: "full" | "ask"; web: boolean; shell: boolean; screen: ScreenUse; changes: boolean;
@@ -14,6 +14,7 @@ export function botRun(manager: boolean, inbound: boolean, direct: boolean, team
   return manager ? "controller" : team ? "team" : inbound ? "connector" : direct ? "chat" : asked ? "asked" : "unattended";
 }
 
+/** "app" is a bot that holds one app's own tools and nothing else. */
 export function botKit(run: BotRun, permission: Bot["permission"],
   { direct = false, interactiveHost = false, teamWeb = false } = {}): Kit {
   const full = permission === "full";

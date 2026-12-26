@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { isIP } from "node:net";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { emberKey } from "./account";
@@ -16,9 +15,9 @@ import { botHarnessModel, harnessAdapter, harnessModels, knownHarnesses, oniHelp
 import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { downloads } from "./harness/ryoni/catalog";
-import { agentDir, changeProvider, connectedProviders, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
+import { changeProvider, connectedProviders, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
-import { privateAddress } from "./harness/ryoni/web";
+import { runsAtHome } from "./harness/home-model";
 import { thisComputer } from "../../desktop/src/harness/local-api";
 import { poolModels } from "../../desktop/src/harness/pool-api";
 
@@ -153,23 +152,6 @@ async function appJob(id: unknown, context: unknown, small: boolean, signal: Abo
     return done;
   } }));
   return job;
-}
-
-const homeProvider = /^(?:local|ollama|lm-?studio|llama[._-]?cpp|llamafile|vllm|strata|jan|koboldcpp)$/i;
-
-/**
- * A model on this computer or on the home network. Those are mostly small, and a small one plans the wrong
- * setting (3 of 40 tries with a 9B, none with Ember), so the app is told and may keep its planning tool back.
- * ponytail: every such model counts as small; go by its size once a big one is measured.
- */
-async function runsAtHome(harness: string, provider: string, model: string) {
-  if (provider === thisComputer || provider === "pool" && model === "local" || homeProvider.test(provider)) return true;
-  const read = async (path: string) => record(JSON.parse(await readFile(path, "utf8").catch(() => "{}")));
-  // OMP keeps its addresses in YAML, so there only the provider's name tells.
-  const saved = harness === "ryoni" ? record((await read(join(agentDir, "providers.json")))[provider])
-    : harness === "pi" ? record(record((await read(join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"), "models.json"))).providers)[provider]) : {};
-  const host = URL.parse(string(saved.baseUrl) ?? "")?.hostname.replace(/^\[|\]$/g, "");
-  return !!host && (!/[.:]/.test(host) || /\.(?:localhost|local|lan|internal|home\.arpa|ts\.net)$/i.test(host) || isIP(host) > 0 && privateAddress(host));
 }
 
 async function readRequest() {

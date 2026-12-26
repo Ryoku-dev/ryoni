@@ -81,6 +81,8 @@ In a project chat, type `/skill:ponytail` for a small, focused change, `/skill:r
 
 **Doctor** · On a Ryoku desktop, Ryoni comes with Doctor, a bot that repairs it. **Ask Doctor** under **System check in Ryoku Settings**, or `ryoku doctor --ask`, opens a chat with what is wrong. Doctor uses the model you chose for bots. It asks before each repair, and your password goes straight to the repair, never to the model. Delete Doctor and it stays gone until you ask for it again.
 
+**Settings** · Once Ryoku Settings can be asked, Ryoni comes with the Settings bot. Say what should be different and it finds the setting. You see each change on a card and it is made only after you allow it. The bot has the tools of Ryoku Settings and nothing else, whatever access you give your other bots. Delete it and it stays gone.
+
 New workspaces start with Controller. The chat above, [example teams](docs/teams.png) and dashboard below use sample data. No accounts, conversations or usage history come with the app.
 
 ![Ryoni dashboard with sample usage enabled](docs/dashboard.png)

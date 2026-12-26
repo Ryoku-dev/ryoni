@@ -35,7 +35,7 @@ import { chatHarness, harnessOf, harnessOff, sweepChatWorkdirs } from "./harness
 import { skillFolders } from "./harness/open-chat";
 import { opencodePort } from "./harness/opencode/opencode";
 import { teamTool } from "./worker-teams";
-import { agentReply } from "./agent";
+import { agentReply, botModel } from "./agent";
 import { denialStop } from "./bot-tool-approval";
 import { botKit, botRun } from "./bot-kit";
 import { runningBotClient, stopBotClients, watchBotClients } from "./bot-session";
@@ -73,8 +73,10 @@ import { beginRun, changeBotWork, releaseRuns, settleRun } from "./task-runs";
 import { busySkip, freshThread, nextOccurrence, runOrigin, runnableTask, syncSchedule, unattended } from "./schedule";
 import { engineHome, runHome, socketPath } from "./paths";
 import { normalizeWorkspace } from "../../desktop/src/fixtures";
-import { chatMessageLimit, controllerBotId, doctorBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
+import { chatMessageLimit, controllerBotId, desktopBot, doctorBotId, settingsBotId, newTask, newThread, permissionLabels, titleFromPrompt, replaceById, type Attachment, type Bot, type Message, type Routine, type Run, type Task, type Thread, type Workspace } from "../../desktop/src/model";
 import { doctorStart } from "../../desktop/src/integrations/ryoku/doctor-bot";
+import { settingsStart } from "../../desktop/src/integrations/ryoku/settings-bot";
+import { runsAtHome } from "./harness/home-model";
 import type { EngineRequest, EngineResponse } from "../../desktop/src/engine-api";
 import { connectorProviders, githubWatchFor } from "../../desktop/src/bot-connectors-api";
 import type { ComposerMentionRef, ComposerMentionScope } from "../../desktop/src/composer-mentions-api";
@@ -385,10 +387,28 @@ function normalizeForWrite(input: unknown, prior: Workspace, moving = false) {
   }
   // Handed-over tasks move only through their own requests, so an older copy in a window cannot rewind one.
   const handed = prior.tasks.filter(t => t.flow && workspace.bots.some(b => b.id === t.botId));
-  const next = { ...workspace, teams: prior.teams, archivedRooms: prior.archivedRooms, goals: prior.goals, doctorAdded: prior.doctorAdded, deletedWork: prior.deletedWork,
+  const next = { ...workspace, teams: prior.teams, archivedRooms: prior.archivedRooms, goals: prior.goals, doctorAdded: prior.doctorAdded, settingsBotAdded: prior.settingsBotAdded, deletedWork: prior.deletedWork,
     tasks: [...workspace.tasks.filter(t => !t.assignment && !t.flow && !assigned.has(t.id) && !prior.tasks.some(p => p.flow && p.id === t.id)), ...handed, ...prior.tasks.filter(t => t.assignment)],
     routines: [...workspace.routines.filter(r => !r.goalId && !managed.has(r.id) && !assigned.has(r.taskId)), ...prior.routines.filter(r => r.goalId)] };
   return { ...next, routines: syncSchedule(next, prior) };
+}
+
+/** A message to the Settings bot. It gets Settings' own tools, whatever else a bot of this workspace may use. */
+async function settingsReply(bot: Bot, shared: Workspace["preferences"]["sharedModel"], thread: Thread, text: string, ownerChat: boolean, modelContext: string | undefined,
+  turn: NonNullable<Parameters<typeof agentReply>[7]>, images?: ChatImageBlock[]) {
+  // Nobody could answer its cards in a run without its chat open.
+  if (!ownerChat) throw new OmpError("Settings only answers in its own chat.");
+  const ryoku = await desktop();
+  if (!ryoku) throw new OmpError(settingsStart.away);
+  turn.phase("Opening Settings");
+  const { provider, model } = await botModel(bot, shared);
+  const job = await ryoku.settingsTurn(() => ({ kind: "bot", id: thread.id, title: `${bot.name} › ${thread.title}` }),
+    await runsAtHome("ryoni", provider, model).catch(() => false), turn.signal);
+  try {
+    const reply = await agentReply(bot, shared, thread, text, false, () => job.tools, modelContext, turn, false, true, images,
+      { app: job.instructions, context: "", interactiveHost: false, desktop: false, ownerChat, ownerText: text, keep: true });
+    return { ...reply, text: [reply.text, job.end()].filter(Boolean).join("\n\n") };
+  } finally { await job.close(); }
 }
 
 function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; routine?: Routine; timed?: boolean; inbound?: boolean; githubItems?: Record<string, unknown> }, modelContext?: string, direct = false, images?: ChatImageBlock[]) {
@@ -432,7 +452,9 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     const halt = work ? denialStop() : undefined;
     const turn = { ...live, frame: heard, signal: pause || halt ? AbortSignal.any([live.signal, ...[pause, halt].flatMap(item => item ? [item.signal] : [])]) : live.signal };
     const workers = new Set<string>();
-    try {
+    if (bot.id === settingsBotId) try { reply = await settingsReply(bot, initial.workspace.preferences.sharedModel, origin, text, ownerChat, modelContext, turn, images); }
+    catch (cause) { error = cause instanceof OmpError ? cause.message : "Ryoni could not complete this turn. Try again."; }
+    else try {
       const manager = bot.id === controllerBotId;
       const codeIntelligence = !manager && (!work || handed) && bot.capabilities.includes("knowledge") && await prowlOffered(store.read().workspace.preferences);
       const profile = direct && origin.permission ? { ...bot, permission: origin.permission } : bot;
@@ -610,6 +632,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
   if (typeof request.text !== "string" || !id.test(request.botId)) throw new Error("Invalid message.");
   if (request.text.length > chatMessageLimit) throw new OmpError("A message can be at most 24,000 characters.");
   if (request.op === "send" && request.botId === doctorBotId && !await desktop()) throw new OmpError(doctorStart.away);
+  if (request.op === "send" && request.botId === settingsBotId && !await desktop()) throw new OmpError(settingsStart.away);
   const text = request.text;
   const files = attachments(request.files);
   const sending = request.op === "send";
@@ -650,7 +673,7 @@ async function createTurn(request: Extract<EngineRequest, { op: "send" | "draft"
     const here = ryoniChatLink({ kind: "bot", botId: setup.bot.id, id: setup.thread.id });
     const linked = focus ? taskContext(store.read().workspace, here) : undefined;
     if (focus) await heardAboutWork(here, !!linked);
-    const context = [found, extraContext, linked, focus && setup.bot.id !== doctorBotId && productContext(text, { persona: true, ryoku: !!await desktop() })].filter(Boolean).join("\n\n") || undefined;
+    const context = [found, extraContext, linked, focus && !desktopBot(setup.bot) && productContext(text, { persona: true, ryoku: !!await desktop() })].filter(Boolean).join("\n\n") || undefined;
     if (focus) heard(botKey(setup.bot.id, setup.thread.id), text);
     return startTurn(setup.bot, setup.thread, text.trim(), undefined, context, focus, images.map(({ block }) => block));
   } catch (error) {
@@ -1297,6 +1320,7 @@ await store.write(({ workspace }) => ({ workspace: releaseRuns(workspace), resul
 const ryoku = await desktop();
 if (ryoku) await store.write(({ workspace }) => ({ workspace: ryoku.withDoctor(workspace), result: undefined }));
 if (ryoku) await store.write(async ({ workspace }) => ({ workspace: await ryoku.refreshDoctor(workspace), result: undefined }));
+if (ryoku) await store.write(async ({ workspace }) => ({ workspace: await ryoku.withSettingsBot(workspace), result: undefined }));
 const serverClosed = new Promise<void>(resolve => server.once("close", resolve));
 // a finished download is a new model in the menu, whoever is looking
 onLocalChange(() => void harnessRequest({ op: "harnesses", refresh: true }).catch(() => undefined));

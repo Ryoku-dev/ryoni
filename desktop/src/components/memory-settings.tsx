@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import type { EngineCall } from "../engine-api";
 import { markGone, type LearnedItem, type LearningReply, type LearningState } from "../learning-api";
 import { ago } from "../lib/relative-time";
-import { doctorBotId, type Bot } from "../model";
+import { desktopBot, type Bot } from "../model";
 import { changedMeanwhile, sharedMemoryLimit, type SharedNotes } from "../shared-memory-api";
 import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
@@ -123,7 +123,7 @@ export function MemorySettings({ call, project, projects = [], bots, openBot }: 
   const cwd = picked ?? known[0];
   const skills = learning?.skills.filter(row => !row.archived) ?? [], put = learning?.skills.filter(row => row.archived) ?? [];
   const items = markGone(learning?.items ?? [], name => !!learning?.skills.some(saved => saved.name === name), item => item.store === "bot" || !others ? undefined
-    : textOf(item.store as Store, item.store === "project" || item.store === "journal" ? item.cwd : undefined)), team = bots.filter(bot => bot.id !== doctorBotId);
+    : textOf(item.store as Store, item.store === "project" || item.store === "journal" ? item.cwd : undefined)), team = bots.filter(bot => !desktopBot(bot));
   const whereOf = (item: LearnedItem) => item.store === "bot" || item.botId ? bots.find(bot => bot.id === item.botId)?.name ?? "A bot" : item.store === "chat" ? "Chat"
     : item.store === "you" ? "About you" : item.cwd ? nameOf(item.cwd) : "Chat";
   const turn = async (on: boolean) => {

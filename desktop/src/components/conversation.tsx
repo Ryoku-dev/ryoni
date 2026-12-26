@@ -56,8 +56,9 @@ import {
 } from "@phosphor-icons/react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { modelLabel } from "../harness/pool-api";
-import { botAccess, chatMessageLimit, controllerBotId, doctorBotId, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
+import { botAccess, chatMessageLimit, controllerBotId, doctorBotId, settingsBotId, takesTasks, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
 import { doctorSaved, doctorStart } from "../integrations/ryoku/doctor-bot";
+import { settingsStart } from "../integrations/ryoku/settings-bot";
 import { ControllerAnswer } from "./controller-answer";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { RouteLabel } from "../ui/route-label";
@@ -168,8 +169,10 @@ export function Conversation(props: Props) {
   const { bot, thread, tasks, target } = props;
   const host = useRyokuHost();
   const doctor = bot.id === doctorBotId;
+  // The Settings bot holds Settings' tools only, so it has no access to choose, no browser and no tasks.
+  const settings = bot.id === settingsBotId, start = doctor ? doctorStart : settings ? settingsStart : undefined;
   // It stays in the list after its owner leaves Ryoku, with the chats they had.
-  const doctorAway = doctor && host.status?.shell === false;
+  const away = !!start && host.status?.shell === false;
   // Doctor leads with the check it already has. Reading it is a file read; nothing runs here.
   const [lastCheck, setLastCheck] = useState("");
   useEffect(() => {
@@ -482,9 +485,9 @@ export function Conversation(props: Props) {
           {!!message.files?.length && <div className="file-row">{message.files.map(file => <FileChip key={file.id} file={file} />)}</div>}
         </div>
         <PromptActions remember={remember} at={message.at} text={message.text} reuse={appendToDraft} reference={thread ? { kind: "bot", botId: bot.id, id: thread.id, prompt: message.id } : undefined}>
-          {bot.id !== controllerBotId && message.text && !madeTask && <Button size="icon-micro" variant="ghost-muted"
+          {takesTasks(bot) && message.text && !madeTask && <Button size="icon-micro" variant="ghost-muted"
             aria-label="Create task from message" title="Create task from message" onClick={() => props.onCreateTask(message)}><ListPlus /></Button>}
-          {bot.id !== controllerBotId && message.text.trim() && !message.source && !message.preview && <Button size="icon-xs" variant="ghost-muted"
+          {takesTasks(bot) && message.text.trim() && !message.source && !message.preview && <Button size="icon-xs" variant="ghost-muted"
             aria-label="Schedule this prompt" title="Schedule this prompt" onClick={() => props.schedulePrompt(message.text)}><CalendarClock /></Button>}
         </PromptActions>
       </div>
@@ -567,16 +570,16 @@ export function Conversation(props: Props) {
               <BotPortrait character={character} animate />
               <h2>{bot.id === controllerBotId && bot.name === "Controller" ? "What would you like to get done?" : bot.name}</h2>
               {bot.id === controllerBotId ? <p>Describe an outcome and Ryoni will find the right bot, follow its work and bring the result back here.</p>
-                : doctor ? <p>{doctorAway ? doctorStart.away : doctorStart.line}</p> : bot.purpose && <p>{bot.purpose}</p>}
+                : start ? <p>{away ? start.away : start.line}</p> : bot.purpose && <p>{bot.purpose}</p>}
               {doctor && lastCheck && <p className="doctor-last">{lastCheck}</p>}
               {!thread ? <Button variant="outline" onClick={props.onNew}><Plus /> New conversation</Button> :
                 <div className="bot-starter-actions">
-                  {doctor && !doctorAway && <Button size="sm" variant="outline" disabled={!sendReady} onClick={() => void props.onSend(doctorStart.text, [], [], false)}>
+                  {doctor && !away && <Button size="sm" variant="outline" disabled={!sendReady} onClick={() => void props.onSend(doctorStart.text, [], [], false)}>
                     <StethoscopeIcon /> {doctorStart.check}</Button>}
-                  {!doctor && (bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
+                  {!start && (bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
                     : <Button size="sm" variant="outline" onClick={() => remember("")}><BrainIcon /> Add a preference</Button>)}
-                  {!doctor && !hasDraft && <Button size="sm" variant="outline" onClick={props.newGoal}><ChatTeardropTextIcon /> Start a goal</Button>}
-                  {!doctor && bot.id !== controllerBotId && <Button size="sm" variant="outline" onClick={() => panel.show("browser")}><BrowserIcon /> Open browser</Button>}
+                  {!start && !hasDraft && <Button size="sm" variant="outline" onClick={props.newGoal}><ChatTeardropTextIcon /> Start a goal</Button>}
+                  {!start && bot.id !== controllerBotId && <Button size="sm" variant="outline" onClick={() => panel.show("browser")}><BrowserIcon /> Open browser</Button>}
                 </div>}
             </div>
           )}
@@ -647,7 +650,7 @@ export function Conversation(props: Props) {
               {thread.files.map(file => <FileChip key={file.id} file={file} remove={props.sending ? undefined : () => props.onFiles(thread.files.filter(item => item.id !== file.id))} />)}
             </InputGroupAddon>}
             <ChatComposerInput ref={composer} identity={thread?.id ?? ""} recoveryKey={recoveryKey} value={draft.value} aria={mentions.inputAria}
-              placeholder={doctor ? `${doctorStart.ask}…` : busy ? `Message ${bot.name} while it works…` : `Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={value => { draft.edit(value); setCommandCursor(0); }} onImages={imageDraft.update}
+              placeholder={start ? `${start.ask}…` : busy ? `Message ${bot.name} while it works…` : `Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={value => { draft.edit(value); setCommandCursor(0); }} onImages={imageDraft.update}
               onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret} onPaste={(event, selection) => {
                 return props.sending || imageDraft.paste(event) || mentions.paste(event, selection) || comfort.paste(event);
               }}
@@ -682,10 +685,10 @@ export function Conversation(props: Props) {
                   return true;
                 } }} ryoniProviders={props.providers} open={modelOpen} setOpen={setModelOpen}
                 modelLocked={props.sending} afterReply={busy} useDefault={bot.provider === "auto" ? undefined : () => props.onModel()} />
-              <ChatAccessMenu value={thread?.permission} inherited={botAccess(bot)} manager={bot.id === controllerBotId}
+              {!settings && <ChatAccessMenu value={thread?.permission} inherited={botAccess(bot)} manager={bot.id === controllerBotId}
                 disabled={!thread || busy || props.sending || changingAccess} configure={() => props.configureWorker(bot)}
                 privacy={props.privacy}
-                change={permission => void changeAccess(permission)} />
+                change={permission => void changeAccess(permission)} />}
               <span className="ml-auto" />
               {thread && speech.available && !spoken && !dictating &&
                 <Button type="button" size="icon-sm" variant="ghost-muted" aria-label="Speak new replies" title="Read new replies aloud in this chat"

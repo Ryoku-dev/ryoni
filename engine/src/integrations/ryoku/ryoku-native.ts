@@ -1,4 +1,4 @@
-import { isRyokuPage, nativePollMs, type RyokuNativeStatus } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
+import { isRyokuPage, isRyokuTarget, nativePollMs, type RyokuNativeStatus } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import { installed, localCommand, openDesktopApp } from "../../commands";
 import { OmpError } from "../../harness/omp/client";
 import { ryokuColours, onRyokuColours } from "./ryoku-colours";
@@ -57,8 +57,8 @@ export function createRyokuWatch(pollMs = nativePollMs) {
 
 export const watchRyoku = createRyokuWatch();
 
-export async function openRyokuSettings(page: unknown) {
-  if (!isRyokuPage(page)) throw new OmpError("Choose a Ryoku Settings page.");
+export async function openRyokuSettings(page: unknown, row = false) {
+  if (!isRyokuTarget(page) || !row && !isRyokuPage(page)) throw new OmpError("Choose a Ryoku Settings page.");
   if (!await ryokuHere()) throw new OmpError("Ryoku Settings is unavailable here.");
   if (page === "ryostore") { await openDesktopApp("ryostore-app", []); return; }
   // Hub open exits 0 with no session to show it in, so the chip looked dead. Say so up front.

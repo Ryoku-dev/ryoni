@@ -135,7 +135,13 @@ await script("ryoku", () => {
   const note = value => require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify(value) + "\n");
   if (agent !== "agent" || settings !== "settings") process.exit(1);
   if (verb === "drop") { note({ dropped: id }); process.exit(0); }
-  if (verb !== "mcp") process.exit(1);
+  if (verb === "context") {
+    if (!require("node:fs").existsSync(process.env.HOME + "/settings-open")) process.exit(1);
+    console.log(JSON.stringify({ where: "Displays", data: {} }));
+    process.exit(0);
+  }
+  if (verb === "apply") { note({ applied: id }); const ok = !require("node:fs").existsSync(process.env.HOME + "/stale"); console.log(JSON.stringify(ok ? { ok, said: "The bar is hidden on DELL.", undo: "r_1" } : { ok, code: "stale", said: "This changed meanwhile. Nothing was changed.", undo: "" })); process.exit(ok ? 0 : 1); }
+  if (verb !== "mcp") { console.error("usage: ryoku agent settings context|mcp|apply <plan>|drop <plan>"); process.exit(1); }
   const context = JSON.parse(process.env.RYOKU_ASK_CONTEXT), mode = context.data?.mode ?? "";
   note({ app: process.pid, context, inherited: process.env.RYONI_TOOLS_TOKEN });
   if (mode === "broken") process.exit(1);
@@ -811,6 +817,81 @@ test("the engine advertises Oni capabilities and gates live Studio tools with de
 });
 
 // Oni Helper's model menu reads this list. It starts no engine and needs no question.
+test("the Settings bot holds Settings' tools only, and a change waits for a yes on its card", { skip: !!process.env.RYONI_TEST_CLI, timeout: 120_000 }, async t => {
+  const home = await mkdtemp(join(root, "settings-bot-")), socketPath = join(home, "engine.sock");
+  const seen = [], model = await fakeModel(seen);
+  await symlink(join(root, "ryoku"), join(home, "ryoku"));
+  await writeFile(join(home, "ryoku-shell"), `#!${process.execPath}\nrequire("node:fs").appendFileSync(process.env.HOME + "/settings-open", process.argv.slice(2).join(" "));`, { mode: 0o700 });
+  const env = { HOME: home, TMPDIR: home, PATH: home, RYONI_ENGINE_HOME: home, RYONI_TUNNEL_SOCKET: socketPath };
+  const engine = spawn(process.execPath, [join(root, "server.mjs")], { env, cwd: home, timeout: 100_000 });
+  const stopped = once(engine, "close");
+  t.after(async () => { model.close(); engine.kill(); await stopped; });
+  const rpc = (op, data = {}) => new Promise((resolve, reject) => {
+    const req = httpRequest({ socketPath, method: "POST", path: "/rpc" }, res => {
+      let body = "";
+      res.on("data", chunk => { body += chunk; }).on("end", () => res.statusCode === 200 ? resolve(JSON.parse(body)) : reject(new Error(body)));
+    });
+    req.on("error", reject);
+    req.end(JSON.stringify({ op, ...data }));
+  });
+  for (let i = 0; i < 200 && !(await readdir(home)).includes("engine.sock"); i++) await delay(20);
+  await rpc("harness-connect", { id: "ryoni", provider: "local", baseUrl: "http://127.0.0.1:" + model.address().port + "/v1", model: "fixture", contextWindow: 65536 });
+  let state = await rpc("get");
+  const bot = state.workspace.bots.find(row => row.id === "settings");
+  assert.equal(bot?.name, "Settings", "it is in the list once Settings can be asked");
+  // Full access and every capability change nothing for this bot.
+  Object.assign(bot, { harness: "ryoni", provider: "local", model: "fixture", permission: "full", capabilities: ["system", "storage", "packages", "knowledge"] });
+  await rpc("update", { workspace: state.workspace, revision: state.revision });
+  const calls = async () => (await readFile(join(home, "calls"), "utf8").catch(() => "")).split("\n").filter(Boolean).map(JSON.parse);
+  let threadId;
+  const send = async text => { ({ threadId } = await rpc("send", { botId: "settings", threadId, text })); };
+  const until = async (ready, what) => {
+    for (let i = 0; i < 1000; i++) { state = await rpc("get"); const found = ready(state); if (found) return found; await delay(20); }
+    assert.fail(what + JSON.stringify(state.workspace.threads.find(row => row.id === threadId)?.messages.at(-1)));
+  };
+  const card = () => until(now => now.conversationApprovals.find(row => row.action === "settings"), "no card ");
+  const reply = () => until(now => !now.active.includes(threadId) && now.workspace.threads.find(row => row.id === threadId)?.messages.at(-1), "no reply ");
+
+  await send("use settings_plan");
+  const asked = await card();
+  assert.deepEqual([asked.target, asked.detail, asked.yes, asked.origin.id], ["Hide the bar on the second screen", "Bar on DELL: On → Off", "Hide", threadId]);
+  assert.equal((await readFile(join(home, "settings-open"), "utf8")), "hub open", "a closed Settings is opened first");
+  assert.deepEqual(seen[0].tools.map(tool => tool.function.name), ["settings_find", "settings_plan", "settings_show"], "Settings' own tools and no other");
+  assert.match(JSON.stringify(seen[0].messages[0]), /Open page: Displays/);
+  assert.ok(!(await calls()).some(row => row.applied), "nothing is done before the yes");
+  await rpc("conversation-approval", { approvalId: asked.id, allow: true });
+  assert.match((await reply()).text, /Two words/);
+  assert.deepEqual((await calls()).filter(row => row.applied || row.dropped), [{ applied: "p_1" }]);
+  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /The bar is hidden on DELL\..*Bar on DELL: On → Off/, "the model hears what is true now, and the old value for a put back");
+
+  await send("use settings_plan");
+  await rpc("conversation-approval", { approvalId: (await card()).id, allow: false });
+  await reply();
+  assert.deepEqual((await calls()).filter(row => row.applied || row.dropped), [{ applied: "p_1" }, { dropped: "p_1" }], "a no forgets the plan");
+  assert.match(JSON.stringify(seen.at(-1).messages.at(-1)), /declined this action/);
+
+  await send("use settings_show");
+  assert.match((await reply()).text, /\[Open Bar\]\(ryoku-setting:displays\/bar\)$/, "the way there stands at the end of its reply");
+
+  await writeFile(join(home, "stale"), "");
+  await send("use settings_plan");
+  await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
+  assert.match((await reply()).text, /This changed meanwhile\. Nothing was changed\.$/, "what did not work is said in Settings' own words");
+
+  // Stop while the card is open: the plan goes too.
+  await send("use settings_plan");
+  await card();
+  await rpc("bot-cancel", { threadId });
+  await reply();
+  assert.deepEqual((await calls()).filter(row => row.applied || row.dropped).at(-1), { dropped: "p_1" });
+  assert.equal((await rpc("get")).conversationApprovals.length, 0);
+
+  // Deleted, it stays gone.
+  state = await rpc("get");
+  await rpc("update", { workspace: { ...state.workspace, bots: state.workspace.bots.filter(row => row.id !== "settings"), threads: state.workspace.threads.filter(row => row.botId !== "settings") }, revision: state.revision });
+  assert.equal((await rpc("get")).workspace.settingsBotAdded, true);
+});
+
 async function helperModels(seed = {}, path = root) {
   const home = await mkdtemp(join(root, "models-"));
   if (seed.status) await writeFile(join(home, "harness-status.json"), JSON.stringify(seed.status));

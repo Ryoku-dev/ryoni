@@ -19,6 +19,7 @@ const tools: Record<string, Phrase> = {
   web_images: ["Finding pictures", "Found pictures"], show_image: ["Showing a picture", "Showed a picture"],
   web_read: ["Reading a page", "Read a page"], web_browse: ["Browsing a page", "Browsed a page"],
   load: ["Loading context", "Loaded context"], ryoni_browser: ["Using the browser", "Used the browser"], browser: ["Using the browser", "Used the browser"],
+  settings_find: ["Looking in Settings", "Looked in Settings"], settings_plan: ["Planning a change", "Planned a change"], settings_show: ["Finding the page", "Found the page"],
   review_downloads_storage: ["Reviewing Downloads", "Reviewed Downloads"],
   ls: ["Running ls", "Ran ls"], bash: ["Running a command", "Ran a command"], read: ["Reading a file", "Read a file"],
   edit: ["Editing a file", "Edited a file"], write: ["Writing a file", "Wrote a file"],

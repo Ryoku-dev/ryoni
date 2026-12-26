@@ -12,7 +12,7 @@ import gfm from "remark-gfm";
 import math from "remark-math";
 import { mathMarks } from "../../lib/math-marks";
 import { parseRyoniChatLink } from "../../chat-links-api";
-import { ryokuSettingsLink } from "../../integrations/ryoku/ryoku-native-api";
+import { ryokuSettingsLink, ryokuTargetLink } from "../../integrations/ryoku/ryoku-native-api";
 import { CopyControl, Formula, MessageCode } from "./message-code";
 import { InlineCode, MessageLink, SourceLink } from "./message-link";
 import { ReadingContext } from "../chat-reading";
@@ -613,7 +613,7 @@ export const OmpAnswerBody = memo(function OmpAnswerBody({ text, image, document
         // A link to a page this turn never read or searched is plain text, even when the turn read nothing.
         // Dropped here, not by wrapping `a`: a new link type each render remounts the chips and loses their state.
         if (key === "href" && sources && !anyLink && !isTurnPage(url, sources)) return "";
-        if (key === "href") return parseRyoniChatLink(url) || ryokuSettingsLink(url) || chatBrowserUrl(url) || documentLink?.resolve(url)
+        if (key === "href") return parseRyoniChatLink(url) || ryokuSettingsLink(url) || ryokuTargetLink(url) || chatBrowserUrl(url) || documentLink?.resolve(url)
           || context?.project && projectCitation(url, context.project.cwd) ? url : "";
         return media && url.startsWith("/") || ompSourceUrl(url) || documentLink?.resolve(url) ? url : "";
       }}>{mathMarks(text)}</Markdown>

@@ -87,8 +87,11 @@ export const defaultPreferences: Preferences = {
 
 export const controllerBotId = "controller";
 export const doctorBotId = "doctor";
-/** Controller hands work out and Doctor only repairs the desktop, so neither is given a goal or a task. */
-export const takesTasks = (bot: { id: string }) => bot.id !== controllerBotId && bot.id !== doctorBotId;
+export const settingsBotId = "settings";
+/** Bots that look after the desktop, not after the owner's work: no memory of the owner, no voice, no tasks. */
+export const desktopBot = (bot: { id: string }) => bot.id === doctorBotId || bot.id === settingsBotId;
+/** Controller hands work out and the desktop's own bots only answer, so none of them is given a goal or a task. */
+export const takesTasks = (bot: { id: string }) => bot.id !== controllerBotId && !desktopBot(bot);
 
 // Earlier versions stored read-only on Controller but prompted for every management action.
 export const botAccess = (bot: Bot) => bot.id === controllerBotId && bot.permission === "read-only" ? "ask" : bot.permission;
@@ -257,6 +260,8 @@ export interface Workspace {
   deletedWork?: { taskId: string; title: string; sourceChat: string; lifted?: boolean }[];
   /** Ryoni gave this Ryoku desktop its Doctor. Only the engine changes this. */
   doctorAdded?: boolean;
+  /** The same for its Settings bot, once Settings can be asked. */
+  settingsBotAdded?: boolean;
   /** Ryoni moved this workspace to the companion look default. Top level: an older build keeps it. */
   ryokuDefaults?: number;
   /** The owner answered the one-time Ryoku integration card either way. It is never shown again. */

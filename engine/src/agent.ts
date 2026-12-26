@@ -27,24 +27,31 @@ const storageTool = {
   parameters: { type: "object", properties: {}, additionalProperties: false },
 };
 
+/** The model a bot answers with now. */
+export async function botModel(bot: Bot, shared: ModelSelection) {
+  const choice = { ...botModelSelection(bot, shared), harness: "ryoni" as const };
+  // Named here, so a bot kept warm on Ember opens again when the default moves back to Ryoni Auto.
+  const opens = isRyoniDefault(choice.provider, choice.model) ? await ryoniOpensWith() : undefined;
+  return opens ? { ...choice, provider: opens.provider, model: opens.id } : choice;
+}
+
 export async function agentReply(bot: Bot, shared: ModelSelection, thread: Thread, text: string, requireStorage: boolean,
   toolsForHome?: (home: string) => HostTool[], modelContext?: string,
   live?: { signal: AbortSignal; phase: (status: string) => void; frame: (frame: OmpFrame) => void }, inbound = false, direct = false, images?: ChatImageBlock[],
   visual?: { context: string; project?: string; interactiveHost: boolean; desktop: boolean; automation?: boolean; ownerChat?: boolean; asked?: boolean; keep?: boolean; ownerText?: string; denied?: (tool: string) => void;
+    /** Instructions of a bot that holds one app's tools. It gets those and nothing else, and the harness refuses to start with more. */
+    app?: string;
     team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
   const manager = bot.id === controllerBotId;
-  const allowStorage = !manager && !visual?.team && !inbound && bot.capabilities.includes("storage");
-  const asked = botModelSelection(bot, shared);
-  const choice = { ...asked, harness: "ryoni" as const };
-  // Named here, so a bot kept warm on Ember opens again when the default moves back to Ryoni Auto.
-  const opens = isRyoniDefault(choice.provider, choice.model) ? await ryoniOpensWith() : undefined;
-  if (opens) Object.assign(choice, { provider: opens.provider, model: opens.id });
+  const allowStorage = !manager && !visual?.app && !visual?.team && !inbound && bot.capabilities.includes("storage");
+  const choice = await botModel(bot, shared);
   // An assigned worker may have interactive tools. Only a direct user message opts in to personal chat notes.
   const conversational = toolsForHome && !visual?.automation;
   const mode = inbound ? "connector" : (conversational ? "chat" : "automation");
   const documents = await readBotDocuments(bot, !visual?.team && usesBotMemory(bot, mode, !!visual?.ownerChat));
-  const context = botSystemPrompt(bot, documents, mode, direct, !!visual?.ownerChat);
-  const run = botRun(manager, inbound, direct, !!visual?.team, !!visual?.asked);
+  const context = visual?.app ? [visual.app, documents["SYSTEM.md"], documents["SOUL.md"]].filter(Boolean).join("\n\n")
+    : botSystemPrompt(bot, documents, mode, direct, !!visual?.ownerChat);
+  const run = visual?.app ? "app" : botRun(manager, inbound, direct, !!visual?.team, !!visual?.asked);
   const kit = botKit(run, bot.permission, { direct, interactiveHost: visual?.interactiveHost, teamWeb: visual?.team?.web });
   const home = await openBotHome(bot.id);
   const project = direct && !inbound && !manager ? visual?.project ?? bot.project : undefined;
@@ -60,7 +67,7 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
   const warm = await acquireBotClient(thread.id, { harness, provider: choice.provider, model: choice.model, thinkingLevel: choice.thinkingLevel,
     cwd, directory, prompt, permission: bot.permission, builtins: kit.builtins, access: kit.access, approvalUi: kit.approvalUi, web: kit.web }, !!visual?.keep, async () => {
     live?.phase(`Connecting to ${harnessNames[harness]}`);
-    const other = await openBotChat(choice, directory, cwd, { instructions: prompt, access: kit.access, builtins: kit.builtins, ownerText: () => owner.text, assigned: run === "unattended" || run === "team" || run === "asked" });
+    const other = await openBotChat(choice, directory, cwd, { instructions: prompt, access: kit.access, builtins: kit.builtins, only: visual?.app ? tools.map(tool => tool.name) : undefined, ownerText: () => owner.text, assigned: run === "unattended" || run === "team" || run === "asked" });
     return { client: other.client, other, owner };
   });
   const { client, other } = warm;

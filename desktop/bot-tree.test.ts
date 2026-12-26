@@ -10,7 +10,7 @@ import { routineLimit, chatWords, pausedRunWords, routineWords, runResult, runNo
 import { goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
-import { controllerBotId, newRoutine, newTask, type Bot, type Permission, type Task } from "./src/model";
+import { controllerBotId, settingsBotId, newRoutine, newTask, type Bot, type Permission, type Task } from "./src/model";
 import { saveTeam } from "../engine/src/worker-teams";
 
 const views = [{ width: 486, height: 420 }, { width: 1126, height: 626 }, { width: 1854, height: 1016 }];
@@ -280,6 +280,10 @@ test("The controller line matches the controller kit: no shell, no web, no scree
       assert.ok(!/command|shell|web|screen/i.test(said), said);
     }
   }
+  // The same for the Settings bot, which holds one app's tools and no shell or web.
+  const settingsKit = botKit("app", "full");
+  assert.deepEqual([settingsKit.builtins, settingsKit.shell, settingsKit.web], ["none", false, false]);
+  assert.doesNotMatch(runWords({ id: settingsBotId, permission: "full" } as Bot, "chat"), /commands|web|files/);
   const head = runNote({ ...initialWorkspace(), selectedBot: controllerBotId }, { id: controllerBotId, permission: "full" } as Bot);
   assert.match(head.use, /plans the steps/);
   assert.ok(!/commands|searches the web|screen/i.test(head.title), head.title);

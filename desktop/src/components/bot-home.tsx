@@ -7,7 +7,7 @@ import {
   BooksIcon, PauseIcon, PlayIcon, PlusIcon, WarningCircleIcon,
 } from "@phosphor-icons/react";
 import { useState } from "react";
-import { botAccess, controllerBotId, permissionLabels, providerName, formatTime, type ModelSelection, type Bot, type Routine, type Run, type Task, type Thread } from "../model";
+import { botAccess, controllerBotId, settingsBotId, permissionLabels, providerName, formatTime, type ModelSelection, type Bot, type Routine, type Run, type Task, type Thread } from "../model";
 import { runResult } from "../lib/bot-runs";
 import { routineRowWords, routineState, workTasks } from "../lib/bot-routines";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
@@ -63,6 +63,8 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
   });
   const [panel, setPanel] = useState<"home" | "library" | "connectors" | "files">("home");
   const manager = bot.id === controllerBotId;
+  // It holds one app's tools and only answers in its chat, so there is no access, connector or schedule to set.
+  const settings = bot.id === settingsBotId;
   const chosen = bot.provider === "auto" ? inherited : bot;
   const opens = useResolvedBotModel(call, chosen, undefined, bot.id, isRyoniDefault(chosen.provider, chosen.model)).model;
   const model = opens ? { provider: opens.provider, model: opens.id } : chosen;
@@ -72,7 +74,7 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
     <nav className="bot-home-tabs" aria-label="Bot workspace">
       <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "home" ? "page" : undefined} onClick={() => setPanel("home")}><HouseIcon /> Home</Button>
       <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "library" ? "page" : undefined} onClick={() => setPanel("library")}><BooksIcon /> Library</Button>
-      <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "connectors" ? "page" : undefined} onClick={() => setPanel("connectors")}><PlugIcon /> Connectors</Button>
+      {!settings && <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "connectors" ? "page" : undefined} onClick={() => setPanel("connectors")}><PlugIcon /> Connectors</Button>}
       <Button variant="ghost-muted" size="xs" type="button" aria-current={panel === "files" ? "page" : undefined} onClick={() => setPanel("files")}><FolderOpen /> Files</Button>
     </nav>
     {panel === "library" ? <BotLibrary botId={bot.id} threads={threads} open={openThread} /> :
@@ -85,10 +87,10 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
         {bot.purpose && <p>{bot.purpose}</p>}
         <div className="home-profile">
           <button type="button" onClick={() => configure("model")}><CpuIcon /><span>Model</span><small>{modelLabel(model.provider, model.model) || providerName(model.provider)}</small><ChevronRight /></button>
-          <button type="button" onClick={() => configure("access")}><ShieldCheckIcon /><span>Default access</span><small>{permissionLabels[botAccess(bot)]}</small><ChevronRight /></button>
+          {!settings && <button type="button" onClick={() => configure("access")}><ShieldCheckIcon /><span>Default access</span><small>{permissionLabels[botAccess(bot)]}</small><ChevronRight /></button>}
         </div>
         <div className="home-quick-actions">
-          {view === "chats" ? <Button size="xs" variant="outline" onClick={() => configure("memory")}><BrainIcon /> Remember something</Button>
+          {settings ? null : view === "chats" ? <Button size="xs" variant="outline" onClick={() => configure("memory")}><BrainIcon /> Remember something</Button>
             : <Button size="xs" type="button" onClick={openChats}><ChatTeardropTextIcon /> Give it a task</Button>}
           <Button variant="outline" size="xs" aria-label="Bot settings" onClick={() => configure()}><SlidersHorizontal /> Settings</Button>
           {!manager && canPause(bot, tasks, routines) && <Button variant="outline" size="xs" aria-pressed={!!bot.paused} title={bot.paused ? "Let this bot take work again" : "Hold scheduled and assigned work"} onClick={togglePause}>
@@ -103,7 +105,7 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
           </button>)}
         </BotPanelSection>
       )}
-      {view !== "routines" && (
+      {view !== "routines" && !settings && (
         <BotPanelSection title="Automations" summary={routines.length + (timer ? 1 : 0) || undefined} fold={fold("routines")} className="home-section"
           actionsShown actions={<Button size="icon-xs" variant="ghost-muted" aria-label="New automation" title="New automation" onClick={addAutomation}><PlusIcon /></Button>}>
           {timer && <BotTimerRow timer={timer} pending={timerPending} change={changeTimer} />}

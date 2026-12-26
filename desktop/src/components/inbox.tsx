@@ -109,7 +109,7 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
   function row(item: InboxItem) {
     if (item.kind === "approval") {
       const { approval } = item;
-      if (approval.action === "remember") return <li key={item.id} className="inbox-row inbox-secret">
+      if (approval.action === "remember" || approval.action === "settings") return <li key={item.id} className="inbox-row inbox-secret">
         <ConversationApprovalNotice approval={approval} inline count={1} call={call} onApproved={approved} />
       </li>;
       if (approval.secret) return <li key={item.id} className="inbox-row inbox-secret"><SecretCard approval={approval} count={1} placement="inbox" call={call} /></li>;

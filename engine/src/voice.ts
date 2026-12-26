@@ -1,4 +1,4 @@
-import { controllerBotId, doctorBotId, newThread, type Thread, type Workspace } from "../../desktop/src/model";
+import { controllerBotId, desktopBot, newThread, type Thread, type Workspace } from "../../desktop/src/model";
 import { OmpError } from "./harness/omp/client";
 
 export const voiceTitle = "Voice requests";
@@ -7,8 +7,8 @@ export const voiceContext = "The owner spoke this request to Ryoku by voice. Ans
 
 /** The bot the owner last chose answers, so voice uses the provider and model they already set up. */
 export function voiceThread(workspace: Workspace): Thread {
-  const usable = (id: string) => workspace.bots.find(bot => bot.id === id && bot.id !== doctorBotId && !bot.paused);
-  const bot = usable(workspace.selectedBot) ?? usable(controllerBotId) ?? workspace.bots.find(bot => bot.id !== doctorBotId && !bot.paused);
+  const usable = (id: string) => workspace.bots.find(bot => bot.id === id && !desktopBot(bot) && !bot.paused);
+  const bot = usable(workspace.selectedBot) ?? usable(controllerBotId) ?? workspace.bots.find(bot => !desktopBot(bot) && !bot.paused);
   if (!bot) throw new OmpError("Add a bot in Ryoni to ask it by voice.");
   return workspace.threads.find(row => row.botId === bot.id && row.title === voiceTitle) ?? { ...newThread(bot.id), title: voiceTitle };
 }
