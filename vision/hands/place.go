@@ -78,13 +78,15 @@ func findTiles(pixels []byte, width, height, w, h int) [][2]int {
 	}
 	// running counts of pixels that differ from their left and upper neighbour
 	left, up := make([]int32, width*height), make([]int32, width*height)
-	differ := func(a, b int) int32 {
-		sum := 0
+	apart := func(a, b int) (sum int) {
 		for c := range 3 {
 			d := int(pixels[a*3+c]) - int(pixels[b*3+c])
 			sum += max(d, -d)
 		}
-		if sum >= 6 {
+		return sum
+	}
+	differ := func(a, b int) int32 {
+		if apart(a, b) >= 6 {
 			return 1
 		}
 		return 0
@@ -119,8 +121,26 @@ func findTiles(pixels []byte, width, height, w, h int) [][2]int {
 		return float64(up[y*width+x+w-corner]-up[y*width+x+corner]) / float64(w-2*corner)
 	}
 	type spot struct {
-		x, y  int
-		score float64
+		x, y        int
+		full, sharp int
+	}
+	// sharp is how much the picture changes across the four sides
+	sharp := func(x, y int) (sum int) {
+		for i := corner; i < h-corner; i += 4 {
+			for _, at := range []int{x, x + w} {
+				if at > 0 && at < width {
+					sum += apart((y+i)*width+at, (y+i)*width+at-1)
+				}
+			}
+		}
+		for i := corner; i < w-corner; i += 4 {
+			for _, at := range []int{y, y + h} {
+				if at > 0 && at < height {
+					sum += apart(at*width+x+i, (at-1)*width+x+i)
+				}
+			}
+		}
+		return sum
 	}
 	var found []spot
 	for x := 0; x+w <= width; x++ {
@@ -129,12 +149,14 @@ func findTiles(pixels []byte, width, height, w, h int) [][2]int {
 			if score < 0.9 {
 				continue
 			}
-			// a soft edge matches a pixel to either side too: keep the best
-			near := slices.IndexFunc(found, func(s spot) bool { return max(s.x-x, x-s.x, s.y-y, y-s.y) <= 4 })
+			// tiles never overlap. A soft edge matches a pixel to either side too, and a
+			// ring round the window nearly does: keep the fullest, then the sharpest
+			this := spot{x, y, int(score * 50), sharp(x, y)}
+			near := slices.IndexFunc(found, func(s spot) bool { return max(s.x-x, x-s.x) < w && max(s.y-y, y-s.y) < h })
 			if near < 0 {
-				found = append(found, spot{x, y, score})
-			} else if score > found[near].score {
-				found[near] = spot{x, y, score}
+				found = append(found, this)
+			} else if was := found[near]; this.full > was.full || this.full == was.full && this.sharp > was.sharp {
+				found[near] = this
 			}
 		}
 	}

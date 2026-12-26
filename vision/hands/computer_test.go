@@ -83,10 +83,14 @@ func TestWaylandString(t *testing.T) {
 // GTK 4 on Wayland reports every screen position as 0,0; window-relative
 // extents plus the compositor's window origin are what land on the button.
 func TestBoxMapperUsesWindowOrigin(t *testing.T) {
-	window := Window{X: 490, Y: 264, Output: "eDP-1", Placed: true}
+	window := Window{X: 490, Y: 264, Width: 280, Height: 260, Output: "eDP-1", Placed: true}
 	shot := capture{Output: "eDP-1", X: 0, Y: 0, Scale: 0.5, ImageWidth: 960, ImageHeight: 600}
 	if got := boxMapper(window, shot, true)([]int{132, 190, 120, 46}); !slices.Equal(got, []int{311, 227, 60, 23}) {
 		t.Errorf("OK button box = %v", got)
+	}
+	// 400 wide and 60 down from the top, of which 280 and 30 show
+	if got := boxMapper(window, shot, true)([]int{0, 230, 400, 60}); !slices.Equal(got, []int{245, 247, 140, 15}) {
+		t.Errorf("a button half out of its window got box %v", got)
 	}
 	tiled := window
 	tiled.Placed = false
@@ -136,9 +140,9 @@ func TestCursorAnnouncements(t *testing.T) {
 	showAtCursor("key", "ctrl+s")
 	want := []cursorEvent{
 		{Output: "DP-1", X: 812, Y: 440, Action: "click", Label: "Post", Box: []int{800, 430, 24, 20}},
-		{Output: "DP-1", X: 3, Y: 3, Action: "type", Label: "e5", Box: []int{0, 0, 5, 5}},
-		{Output: "DP-1", X: 3, Y: 3, Action: "type", Label: "a long sentence typed into th…", Box: []int{0, 0, 5, 5}},
-		{Output: "DP-1", X: 3, Y: 3, Action: "key", Label: "ctrl+s"},
+		{Output: "DP-1", X: 2, Y: 2, Action: "type", Label: "e5", Box: []int{0, 0, 5, 5}},
+		{Output: "DP-1", X: 2, Y: 2, Action: "type", Label: "a long sentence typed into th…", Box: []int{0, 0, 5, 5}},
+		{Output: "DP-1", X: 2, Y: 2, Action: "key", Label: "ctrl+s"},
 	}
 	if !reflect.DeepEqual(seen, want) {
 		t.Errorf("announced %+v\nwant %+v", seen, want)

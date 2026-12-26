@@ -117,6 +117,19 @@ type uiRef struct {
 	Path dbus.ObjectPath `json:"path"`
 	Name string          `json:"name,omitempty"`
 	Box  []int           `json:"box,omitempty"`
+	// At is the box on its output in logical pixels. A picture of a big screen is
+	// scaled down, and an outline drawn from its pixels was a pixel or two off.
+	At []int `json:"at,omitempty"`
+}
+
+// spot is where the control is on its output.
+func (r uiRef) spot(shot capture) []int {
+	if len(r.At) == 4 || len(r.Box) != 4 {
+		return r.At
+	}
+	left, top := shot.logical(r.Box[0], r.Box[1])
+	right, bottom := shot.logical(r.Box[0]+r.Box[2], r.Box[1]+r.Box[3])
+	return []int{left, top, right - left, bottom - top}
 }
 
 type uiSnapshot struct {
@@ -401,10 +414,13 @@ func readWindow(ctx context.Context, window Window) (uiSnapshot, error) {
 	snap.cut = tree.read(ctx)
 	dx, dy := shadowInset(tree.box, window)
 	placed := true // a menu's window does not say where it is
-	var walk func(n *uiNode, depth, ox, oy int)
-	walk = func(n *uiNode, depth, ox, oy int) {
+	var walk func(n *uiNode, depth, ox, oy int, pixels float64)
+	walk = func(n *uiNode, depth, ox, oy int, pixels float64) {
 		if depth > 0 && !n.states[stateShowing] {
 			return
+		}
+		if n.pixels > 1 {
+			pixels = n.pixels
 		}
 		if n.listed() {
 			el := uiElement{Ref: "e" + strconv.Itoa(len(snap.Elements)+1), Role: n.role, Name: n.name, Value: n.value, Depth: depth}
@@ -423,24 +439,33 @@ func readWindow(ctx context.Context, window Window) (uiSnapshot, error) {
 			if depth > 0 && (n.role == "dialog" || n.role == "alert") {
 				ox, oy = dialogOrigin(n.box, func(node a11yNode) []int { box, _ := node.extents(ctx, coordScreen); return box }, n.node, frame)
 			}
+			if pixels != 1 && n.box != nil {
+				at := func(v int) int { return int(math.Round(float64(v) / pixels)) }
+				x, y := at(n.box[0]), at(n.box[1])
+				n.box = []int{x, y, at(n.box[0]+n.box[2]) - x, at(n.box[1]+n.box[3]) - y}
+			}
+			var at []int
 			if n.box != nil && placed {
 				n.box[0], n.box[1] = n.box[0]-dx+ox, n.box[1]-dy+oy
-				el.Box = toShot(n.box)
+				if el.Box = toShot(n.box); el.Box != nil {
+					at = within(n.box, window)
+					at[0], at[1] = at[0]+window.X-shot.X, at[1]+window.Y-shot.Y
+				}
 				el.Off = el.Box == nil && window.Placed && shotErr == nil && window.Output == shot.Output
 			}
 			snap.Elements = append(snap.Elements, el)
-			snap.Refs[el.Ref] = uiRef{Bus: n.node.bus, Path: n.node.path, Name: el.Name, Box: el.Box}
+			snap.Refs[el.Ref] = uiRef{Bus: n.node.bus, Path: n.node.path, Name: el.Name, Box: el.Box, At: at}
 		}
 		for _, kid := range n.kids {
-			walk(kid, depth+1, ox, oy)
+			walk(kid, depth+1, ox, oy, pixels)
 		}
 	}
-	walk(tree, 0, 0, 0)
+	walk(tree, 0, 0, 0, 1)
 	placed = false
 	for _, f := range openMenus(ctx, app, frame) {
 		menu := &uiNode{node: f}
 		snap.cut = menu.read(ctx) || snap.cut
-		walk(menu, 0, 0, 0)
+		walk(menu, 0, 0, 0, 1)
 	}
 	snap.dropRepeats()
 	snap.shorten()
@@ -459,13 +484,14 @@ func readWindow(ctx context.Context, window Window) (uiSnapshot, error) {
 
 // uiNode is one widget of a window and everything a reading says about it.
 type uiNode struct {
-	node       a11yNode
+	node, in   a11yNode
 	states     map[int]bool
 	role, name string
 	value      string
 	box        []int
 	kids       []*uiNode
-	prose      bool // name is the words it shows
+	prose      bool    // name is the words it shows
+	pixels     float64 // see pagePixels; 0 as in the widget it is in
 }
 
 func (n *uiNode) listed() bool {
@@ -506,16 +532,40 @@ func dialogOrigin(box []int, onScreen func(a11yNode) []int, dialog, frame a11yNo
 
 // shadowInset is how far an app's own coordinates start outside the window.
 // Chromium counts the shadow it draws, so every box was ten pixels low and
-// right and a click on a small link missed it.
+// right and a click on a small link missed it. Firefox leaves the shadow out
+// of its size but starts its frame after it: "To" got the click for "From".
 func shadowInset(frame []int, window Window) (int, int) {
 	if len(frame) != 4 || window.Width <= 0 || window.Height <= 0 {
 		return 0, 0
 	}
 	dx, dy := (frame[2]-window.Width)/2, (frame[3]-window.Height)/2
+	if frame[2] == window.Width && frame[3] == window.Height {
+		dx, dy = frame[0], frame[1]
+	} else if a, b := -2*dx, window.Height-frame[3]; a >= 0 && a <= 16 && b >= 20 && b <= 60 {
+		// Qt draws its own title bar on some desktops and measures from under it
+		return -a / 2, a/2 - b
+	} else if dy > dx {
+		// Chromium's shadow falls down: over the window is only its resize edge
+		dy = min(dx, 10)
+	}
 	if dx < 0 || dy < 0 || dx > 80 || dy > 80 {
 		return 0, 0 // not a shadow: the window is mid-resize or the app is wrong
 	}
 	return dx, dy
+}
+
+// pagePixels is how many of a page's units make one of the window's. Chromium
+// measures its own buttons in the screen's units and what is in a page in
+// pixels: at 150% every box in a page was half as far again from the corner.
+func pagePixels(page, view []int) float64 {
+	if len(page) != 4 || len(view) != 4 || view[2] < 60 || view[3] < 60 {
+		return 1
+	}
+	wide, high := float64(page[2])/float64(view[2]), float64(page[3])/float64(view[3])
+	if wide < 1.05 || math.Abs(wide-high) > .02 {
+		return 1
+	}
+	return math.Round(wide*120) / 120 // the steps a screen's scale comes in
 }
 
 // fill asks the app about one widget and names its children.
@@ -538,8 +588,13 @@ func (n *uiNode) fill(ctx context.Context, top bool) {
 		}
 		n.box, _ = n.node.extents(ctx, coordWindow)
 	}
+	if strings.HasPrefix(n.role, "document") && !top {
+		page, _ := n.node.extents(ctx, coordWindow)
+		view, _ := n.in.extents(ctx, coordWindow)
+		n.pixels = pagePixels(page, view)
+	}
 	for _, kid := range n.node.children(ctx) {
-		n.kids = append(n.kids, &uiNode{node: kid})
+		n.kids = append(n.kids, &uiNode{node: kid, in: n.node})
 	}
 }
 
@@ -627,6 +682,17 @@ func (s *uiSnapshot) dropRepeats() {
 	s.Elements = kept
 }
 
+// within is the part of a box that shows inside its window. The middle of a
+// button half scrolled out was a click on the window beside it.
+func within(box []int, window Window) []int {
+	left, top := max(box[0], 0), max(box[1], 0)
+	right, bottom := min(box[0]+box[2], window.Width), min(box[1]+box[3], window.Height)
+	if right <= left || bottom <= top {
+		return nil
+	}
+	return []int{left, top, right - left, bottom - top}
+}
+
 // boxMapper turns window-relative extents into screenshot pixels. Wayland
 // toolkits only know positions inside their own window, so the compositor's
 // window origin is added; a box is left out when it does not say where that is.
@@ -635,6 +701,9 @@ func boxMapper(window Window, shot capture, haveShot bool) func([]int) []int {
 		return func([]int) []int { return nil }
 	}
 	return func(box []int) []int {
+		if box = within(box, window); box == nil {
+			return nil
+		}
 		x, y := box[0]+window.X-shot.X, box[1]+window.Y-shot.Y
 		scaled := []int{
 			int(math.Round(float64(x) * shot.Scale)), int(math.Round(float64(y) * shot.Scale)),
@@ -909,12 +978,12 @@ func (n a11yNode) still(ctx context.Context, ref string, read uiRef) error {
 func showRef(verb, ref string, target uiRef) {
 	action := map[string]string{"click": "click", "focus": "move", "set": "type", "show": "ask"}[verb]
 	shot, err := lastCapture()
-	if action == "" || len(target.Box) != 4 || err != nil {
+	at := target.spot(shot)
+	if action == "" || at == nil || err != nil {
 		return
 	}
-	x, y := shot.logical(target.Box[0]+target.Box[2]/2, target.Box[1]+target.Box[3]/2)
-	e := cursorEvent{Output: shot.Output, X: x, Y: y, Action: action, Label: cmp.Or(target.Name, ref)}
-	e.place(shot, target.Box)
+	x, y := at[0]+at[2]/2, at[1]+at[3]/2
+	e := cursorEvent{Output: shot.Output, X: x, Y: y, Action: action, Label: cmp.Or(target.Name, ref), Box: at}
 	showCursor(e)
 }
 
@@ -925,7 +994,7 @@ func clickBox(ctx context.Context, ref string, target uiRef) (string, error) {
 		return "", err
 	}
 	defer session.close()
-	session.label, session.box = cmp.Or(target.Name, ref), target.Box
+	session.label, session.box = cmp.Or(target.Name, ref), target.spot(session.shot)
 	return "clicked the middle of " + ref, session.click(target.Box[0]+target.Box[2]/2, target.Box[1]+target.Box[3]/2, "left", 1, nil)
 }
 
@@ -973,7 +1042,7 @@ func pointAtElement(ctx context.Context, verb, ref, button string, count int) (s
 		return "", err
 	}
 	defer session.close()
-	session.label, session.box = cmp.Or(target.Name, ref), target.Box
+	session.label, session.box = cmp.Or(target.Name, ref), target.spot(session.shot)
 	x, y := target.Box[0]+target.Box[2]/2, target.Box[1]+target.Box[3]/2
 	if verb == "hover" {
 		return "pointing at " + ref, session.hover(x, y)

@@ -24,16 +24,6 @@ type cursorEvent struct {
 	Esc bool `json:"esc,omitempty"`
 }
 
-// place puts an event on a control's box, given in the picture's pixels.
-func (e *cursorEvent) place(shot capture, box []int) {
-	if len(box) != 4 {
-		return
-	}
-	left, top := shot.logical(box[0], box[1])
-	right, bottom := shot.logical(box[0]+box[2], box[1]+box[3])
-	e.Box = []int{left, top, right - left, bottom - top}
-}
-
 func clip(s string, n int) string {
 	if utf8.RuneCountInString(s) <= n {
 		return s

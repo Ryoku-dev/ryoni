@@ -133,8 +133,7 @@ func (p *pointerSession) held() error {
 // show puts the shell's agent cursor on an image point.
 func (p *pointerSession) show(x, y int, action, label string) {
 	lx, ly := p.shot.logical(x, y)
-	e := cursorEvent{Output: p.shot.Output, X: lx, Y: ly, Action: action, Label: cmp.Or(p.label, label)}
-	e.place(p.shot, p.box)
+	e := cursorEvent{Output: p.shot.Output, X: lx, Y: ly, Action: action, Label: cmp.Or(p.label, label), Box: p.box}
 	showCursor(e)
 }
 

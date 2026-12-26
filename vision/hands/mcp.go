@@ -393,6 +393,7 @@ func mcpTools() []mcpTool {
 						return nil, errors.New(ref + " is out of view. Scroll to it and read the screen again")
 					}
 					note.X, note.Y, note.W, note.H = target.Box[0], target.Box[1], target.Box[2], target.Box[3]
+					note.at = target.At
 				} else if find := strings.TrimSpace(str(args, "find")); find != "" {
 					if err := note.findOnShot(ctx, find); err != nil {
 						return nil, err

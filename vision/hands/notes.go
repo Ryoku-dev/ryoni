@@ -30,6 +30,7 @@ type agentNote struct {
 	Points [][2]int `json:"points,omitempty"`
 	Ink    string   `json:"ink,omitempty"`
 	Edge   string   `json:"edge,omitempty"`
+	at     []int    // a listed control's exact place on its output
 }
 
 // drawNote and eraseNotes are how the overlay is told; tests swap them.
@@ -99,6 +100,9 @@ func drawOnShot(note agentNote) (string, error) {
 		x, y := shot.logical(note.X, note.Y)
 		right, bottom := shot.logical(note.X+note.W, note.Y+note.H)
 		note.X, note.Y, note.W, note.H = x, y, right-x, bottom-y
+	}
+	if note.at != nil && note.Kind != "write" {
+		note.X, note.Y, note.W, note.H = note.at[0], note.at[1], note.at[2], note.at[3]
 	}
 	if note.Size > 0 {
 		note.Size = max(1, int(math.Round(float64(note.Size)/shot.Scale)))

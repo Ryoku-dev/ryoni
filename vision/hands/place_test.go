@@ -66,3 +66,24 @@ func TestPicturesThatAreNotPictures(t *testing.T) {
 		}
 	}
 }
+
+// At 150% the picture's pixel before an edge holds a little of both sides.
+func TestASoftEdgeIsPlacedOnItsSharpSide(t *testing.T) {
+	const width, height = 400, 300
+	pixels := make([]byte, 0, width*height*3)
+	for y := range height {
+		for x := range width {
+			v := byte(20)
+			if x >= 15 && x < 215 && y >= 15 && y < 215 {
+				v = 60
+			}
+			if x >= 16 && x < 216 && y >= 16 && y < 216 {
+				v = 240
+			}
+			pixels = append(pixels, v, v, v)
+		}
+	}
+	if spots := findTiles(pixels, width, height, 200, 200); !slices.Equal(spots, [][2]int{{16, 16}}) {
+		t.Errorf("tile at %v", spots)
+	}
+}

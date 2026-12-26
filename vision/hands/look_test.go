@@ -82,9 +82,21 @@ func TestShadowInset(t *testing.T) {
 	for _, c := range []struct {
 		frame  []int
 		dx, dy int
-	}{{[]int{0, 0, 644, 720}, 10, 10}, {[]int{0, 0, 624, 700}, 0, 0}, {[]int{0, 0, 300, 200}, 0, 0}, {nil, 0, 0}} {
+	}{{[]int{0, 0, 644, 720}, 10, 10}, {[]int{0, 0, 624, 700}, 0, 0}, {[]int{20, 20, 624, 700}, 20, 20}, {[]int{0, 0, 656, 742}, 16, 10}, {[]int{0, 0, 618, 667}, -3, -30}, {[]int{0, 0, 300, 200}, 0, 0}, {nil, 0, 0}} {
 		if dx, dy := shadowInset(c.frame, window); dx != c.dx || dy != c.dy {
 			t.Errorf("shadowInset(%v) = %d, %d", c.frame, dx, dy)
+		}
+	}
+}
+
+func TestPagePixels(t *testing.T) {
+	view := []int{16, 97, 500, 414}
+	for _, c := range []struct {
+		page []int
+		want float64
+	}{{[]int{24, 145, 750, 621}, 1.5}, {[]int{16, 97, 500, 414}, 1}, {[]int{16, 97, 500, 2400}, 1}, {nil, 1}} {
+		if got := pagePixels(c.page, view); got != c.want {
+			t.Errorf("pagePixels(%v) = %v, want %v", c.page, got, c.want)
 		}
 	}
 }
