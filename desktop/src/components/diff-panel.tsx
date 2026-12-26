@@ -213,7 +213,7 @@ export function DiffPanel({ call, cwd, active, busy, open, mention, review, ask,
               onChange={event => setCommit({ ...commit, skip: { ...commit.skip, [file.path]: !event.target.checked } })} />}
             <button type="button" aria-expanded={!closed} onClick={() => setFolded({ ...folded, [file.path]: !closed })} title={file.previousPath ? `${file.previousPath} → ${file.path}` : file.path}>
               <CaretRightIcon size={12} /><b data-status={file.status} title={names[file.status]}>{marks[file.status]}</b>
-              <span className="diff-path"><small>{file.path.slice(0, cut)}</small>{file.path.slice(cut)}</span>
+              <span className="diff-path"><small>{file.path.slice(0, cut)}</small><span>{file.path.slice(cut)}</span></span>
             </button>
             {file.binary ? <small>Binary</small> : <DiffNumbers {...file} />}
             {canRevert(file) && <Button size="icon-micro" variant="ghost-muted" aria-label={whole(file) ? `${whole(file)}: ${file.path}` : `Revert all changes in ${file.path}`}

@@ -1800,6 +1800,28 @@ async function check(capture) {
     await read(() => { window.busyTurn = false; });
   }
 
+  async function longChangedPath() {
+    // A file deep in the tree: its own name is what tells the files apart, so the folders are what gets cut.
+    win.setContentSize(1380, 930);
+    await load("folder-project,ryoku-dark");
+    const path = "src/components/editor/very-long-folder-name-for-the-collaborative-editing-surface/internal-helpers/reconcile-caret-after-remote-sync.ts";
+    await read(path => { window.changed = { added: 1, removed: 0, files: [{ path, status: "untracked", added: 1, removed: 0, patch: "@@ -0,0 +1 @@\n+export const x = 1;" }] }; }, path);
+    await click('[aria-label="Side panel"]');
+    await until(() => [...document.querySelectorAll(".panel-launcher button")].some(el => el.querySelector("span")?.textContent === "Diff" && !el.disabled));
+    await read(() => [...document.querySelectorAll(".panel-launcher button")].find(el => el.querySelector("span")?.textContent === "Diff").click());
+    await find(".diff-path");
+    await wait(300);
+    const seen = await read(() => { const box = document.querySelector(".diff-path"), row = box.getBoundingClientRect();
+      const words = document.createTreeWalker(box, NodeFilter.SHOW_TEXT); let last; while (words.nextNode()) last = words.currentNode;
+      const range = document.createRange(); range.selectNodeContents(last); const name = range.getBoundingClientRect();
+      return { name: last.textContent, row: [Math.round(row.left), Math.round(row.right)], at: [Math.round(name.left), Math.round(name.right)], title: box.closest("button").title }; });
+    await picture("long-changed-path");
+    assert.equal(seen.name, "reconcile-caret-after-remote-sync.ts");
+    assert.ok(seen.at[0] >= seen.row[0] && seen.at[1] <= seen.row[1] + 1, "the file's own name is in view, the folders give way: " + JSON.stringify(seen));
+    assert.equal(seen.title, path, "the whole path is still one hover away");
+    await read(() => { window.changed = undefined; });
+  }
+
   async function changesRefusal() {
     win.setContentSize(1380, 930);
     await load("folder-project,ryoku-dark");
@@ -3253,6 +3275,7 @@ async function check(capture) {
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
   if (want("changes")) await changesRefusal();
+  if (want("changes")) await longChangedPath();
   if (want("narrow")) await narrowHeader();
   if (want("narrow")) await narrowBotHeader();
   if (want("narrow")) await smallBotHeader();

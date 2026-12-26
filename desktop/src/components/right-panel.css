@@ -58,8 +58,10 @@ kbd { font: 500 11px/1 var(--font-sans, inherit); color: var(--muted); }
 .diff-file b:is([data-status=added], [data-status=untracked]) { color: var(--success); }
 .diff-file b[data-status=deleted] { color: var(--danger); }
 .diff-file b[data-status=modified] { color: var(--warning); }
-.diff-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
-.diff-path small { color: var(--muted); font-size: inherit; font-weight: 400; }
+/* A long path loses its folders first: the file's own name is what tells the rows apart. The factor is that large so the name loses not even a part of a pixel. */
+.diff-path { display: flex; min-width: 0; white-space: nowrap; font-weight: 500; }
+.diff-path > * { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.diff-path small { flex-shrink: 1000000; color: var(--muted); font-size: inherit; font-weight: 400; }
 .diff-commit { display: flex; gap: 6px; flex: none; padding: 6px 8px 6px 10px; border-bottom: 1px solid var(--line); }
 .diff-commit input { flex: 1; min-width: 0; height: 26px; padding: 0 8px; border: 1px solid var(--edge); border-radius: var(--control-radius, 6px); background: var(--paper); color: var(--ink); font-size: 12px; }
 .diff-commit input:focus-visible { outline: 2px solid var(--focus); outline-offset: -1px; }
