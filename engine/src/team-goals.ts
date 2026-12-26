@@ -1,5 +1,5 @@
 import { dayKey, weekday } from "../../desktop/src/lib/calendar";
-import { controllerBotId, newRoutine, newTask, replaceById, type Routine, type Task, type Workspace } from "../../desktop/src/model";
+import { newRoutine, newTask, replaceById, takesTasks, type Routine, type Task, type Workspace } from "../../desktop/src/model";
 import { activeGoal, goalTasks, type TeamBrief, type TeamGoal, type TeamGoalLimits, type TeamRequest } from "../../desktop/src/team-api";
 import { OmpError } from "./harness/omp/client";
 import { clean, teamPost } from "./worker-teams";
@@ -23,7 +23,7 @@ export function createGoal(ws: Workspace, brief: TeamBrief) {
   const reporters = research.members.filter(m => m.research || research.id !== team.id).map(m => ({ ...m, research: true }));
   const workers = team.members.filter(m => !m.research && !reporters.some(r => r.botId === m.botId));
   const members = [...reporters, ...workers];
-  if (!reporters.length || !workers.length || members.some(m => m.botId === controllerBotId || !ws.bots.some(b => b.id === m.botId)))
+  if (!reporters.length || !workers.length || members.some(m => !takesTasks({ id: m.botId }) || !ws.bots.some(b => b.id === m.botId)))
     throw new OmpError("Choose a researcher and at least one different worker.");
   const terms = limits(brief);
   if (terms.turns < reporters.length * 2 + 3) throw new OmpError(`Allow at least ${reporters.length * 2 + 3} turns for research, planning, work and review.`);

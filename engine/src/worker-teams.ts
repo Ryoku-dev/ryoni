@@ -22,8 +22,8 @@ export function saveTeam(ws: Workspace, input: TeamSave, managerTurn?: string) {
   if (!name || ws.teams?.some(t => t.id !== prior?.id && t.name.toLowerCase() === name.toLowerCase())) throw new OmpError("Choose a unique team name.");
   const members = input.members;
   if (!Array.isArray(members) || members.length < 2 || members.length > 24 || members.some(m => !m || typeof m.research !== "boolean"
-      || m.botId === controllerBotId || !ws.bots.some(bot => bot.id === m.botId)) || new Set(members.map(m => m.botId)).size !== members.length) {
-    throw new OmpError("Choose 2 to 24 different workers. Controller already manages every team.");
+      || !takesTasks({ id: m.botId }) || !ws.bots.some(bot => bot.id === m.botId)) || new Set(members.map(m => m.botId)).size !== members.length) {
+    throw new OmpError("Choose 2 to 24 different workers. Controller, Doctor and Settings do not join teams.");
   }
   const cleanupMinutes = cleanupDelay(input.cleanupMinutes ?? (prior ? prior.cleanupMinutes ?? 0 : defaultCleanupMinutes));
   const last = prior && ws.goals?.find(g => g.teamId === prior.id || g.researchTeamId === prior.id);

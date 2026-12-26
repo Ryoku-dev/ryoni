@@ -120,6 +120,13 @@ function desktop(thread: Thread, kit: { screen: "ask" | "off"; changes: boolean 
   return () => [ryokuAgentTool(() => ({ kind: "bot", id: thread.id, title: thread.title }), () => true, () => !kit.changes || kit.screen === "off", options)];
 }
 
+test("the Settings bot never runs as a bot with the usual tools, whoever asks", timeout, async t => {
+  const { requests, selection } = await localModel(t, ["answer"]);
+  for (const kind of ["chat", "asked", "unattended", "connector", "team"] as const)
+    await assert.rejects(turn({ ...botFor("full"), id: "settings" }, selection, { kind }), /only answers in its own chat/);
+  assert.equal(requests.length, 0);
+});
+
 for (const [kind, permission] of cases) {
   test(`Ryoni ${kind}/${permission} sends only the available tools and guidance`, timeout, async t => {
     const { requests, selection } = await localModel(t, ["answer"]);

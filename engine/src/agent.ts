@@ -1,6 +1,6 @@
 import { readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { controllerBotId, type Bot, type ModelSelection, type Thread } from "../../desktop/src/model";
+import { controllerBotId, settingsBotId, type Bot, type ModelSelection, type Thread } from "../../desktop/src/model";
 import { harnessNames, isRyoniDefault } from "../../desktop/src/harness/harness-api";
 import { nativeFiles } from "./harness/chat-state";
 import { openBotChat } from "./harness/open-bot";
@@ -42,6 +42,8 @@ export async function agentReply(bot: Bot, shared: ModelSelection, thread: Threa
     /** Instructions of a bot that holds one app's tools. It gets those and nothing else, and the harness refuses to start with more. */
     app?: string;
     team?: { web: boolean; beforePrompt: (provider: string) => Promise<void> } }) {
+  // Whatever road leads here, this bot never runs with a bot's usual tools.
+  if (bot.id === settingsBotId && !visual?.app) throw new OmpError("Settings only answers in its own chat.");
   const manager = bot.id === controllerBotId;
   const allowStorage = !manager && !visual?.app && !visual?.team && !inbound && bot.capabilities.includes("storage");
   const choice = await botModel(bot, shared);

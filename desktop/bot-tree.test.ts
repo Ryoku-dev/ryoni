@@ -10,7 +10,7 @@ import { routineLimit, chatWords, pausedRunWords, routineWords, runResult, runNo
 import { goalProgress } from "./src/team-api";
 import { botKit, botRun } from "../engine/src/bot-kit";
 import { controllerWidth, deskKey, layoutCanvas, routePath, type DeskSize, type Point } from "./src/lib/canvas-layout";
-import { controllerBotId, settingsBotId, newRoutine, newTask, type Bot, type Permission, type Task } from "./src/model";
+import { controllerBotId, doctorBotId, settingsBotId, newBot, newRoutine, newTask, type Bot, type Permission, type Task } from "./src/model";
 import { saveTeam } from "../engine/src/worker-teams";
 
 const views = [{ width: 486, height: 420 }, { width: 1126, height: 626 }, { width: 1854, height: 1016 }];
@@ -102,6 +102,8 @@ test("Every bot has one place: its teams, or the group for the rest", () => {
   assert.deepEqual(schedules.map(s => s.title), ["Focus", "Check memory", "Check space", "Check memory", "Update"]);
   const ops = saveTeam(ws, { op: "team-save", name: "Ops", members: ["demo:focus", "demo:memory"].map(botId => ({ botId, research: false })) }).workspace;
   const shared = saveTeam(ops, { op: "team-save", name: "QA", members: ["demo:focus", "demo:updates"].map(botId => ({ botId, research: false })) }).workspace;
+  for (const id of [controllerBotId, doctorBotId, settingsBotId]) assert.throws(() => saveTeam({ ...ws, bots: [...ws.bots, { ...newBot(), id }] },
+    { op: "team-save", name: "Odd", members: ["demo:focus", id].map(botId => ({ botId, research: false })) }), /do not join teams/);
   const [first, second, rest] = botTeams(shared);
   assert.deepEqual([first.title, second.title, rest.title], ["Ops", "QA", "On their own"]);
   assert.ok(first.botIds.includes("demo:focus") && second.botIds.includes("demo:focus") && !rest.botIds.includes("demo:focus"));

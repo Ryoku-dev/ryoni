@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import type { ConversationApproval } from "../../../../desktop/src/conversation-tools-api";
 import { isRyokuTarget } from "../../../../desktop/src/integrations/ryoku/ryoku-native-api";
 import { newSettingsBot } from "../../../../desktop/src/integrations/ryoku/settings-bot";
@@ -12,12 +13,12 @@ import { appHelpers, applyPlan, askContext, dropPlan, openAppHelper, type AppPla
 const app = appHelpers.find(row => row.id === "settings")!;
 const most = 20;
 
+// a Ryoku that knows the verb answers with its usage
+const canAsk = async () => /context\|mcp\|apply/.test(await localCommand(app.command[0], [...app.command.slice(1), "help"], 5_000).catch((error: Error) => error.message));
+
 /** Added once, on a Ryoku whose Settings can be asked. Deleting it keeps it gone. */
 export async function withSettingsBot(workspace: Workspace): Promise<Workspace | undefined> {
-  if (workspace.settingsBotAdded) return;
-  // a Ryoku that knows the verb answers with its usage
-  const known = await localCommand(app.command[0], [...app.command.slice(1), "help"], 5_000).catch((error: Error) => error.message);
-  if (!/context\|mcp\|apply/.test(known)) return;
+  if (workspace.settingsBotAdded || !await canAsk()) return;
   return { ...workspace, settingsBotAdded: true, bots: workspace.bots.some(bot => bot.id === settingsBotId) ? workspace.bots : [...workspace.bots, newSettingsBot()] };
 }
 
@@ -35,12 +36,13 @@ const system = "You are the Settings bot in Ryoni. You find and change Ryoku set
 async function openContext(signal: AbortSignal) {
   const open = await askContext(app, signal);
   if (open) return open;
+  if (!await canAsk()) throw new OmpError("Update Ryoku to ask Settings for things.");
   await localCommand("ryoku-shell", ["hub", "open"], 10_000, { signal }).catch(() => undefined);
   for (let left = 50; left; left--) {
     signal.throwIfAborted();
     const context = await askContext(app, signal);
     if (context) return context;
-    await new Promise(done => setTimeout(done, 200));
+    await delay(200);
   }
   throw new OmpError("Ryoku Settings did not open. Open it, then ask again.");
 }
@@ -55,41 +57,55 @@ export async function settingsTurn(origin: () => ConversationApproval["origin"],
     if (signal.aborted) throw error;
     throw new OmpError("Update Ryoku to ask Settings for things.");
   });
-  let calls = 0, end = "", line: Promise<unknown> = Promise.resolve();
+  const over = new AbortController(), did: string[] = [];
+  let calls = 0, failed = "", link = "", line: Promise<unknown> = Promise.resolve();
 
   async function decide(plan: AppPlan, stop: AbortSignal) {
     const rows = lines(plan);
     const yes = await askOwner({ action: "settings", origin: origin(), target: plan.title, yes: plan.yes,
-      detail: [rows, plan.note && `${plan.warn ? "Careful: " : ""}${plan.note}`].filter(Boolean).join("\n\n") }, stop).catch(() => undefined);
+      // the note first: a long card scrolls
+      detail: [plan.note && `${plan.warn ? "Careful: " : ""}${plan.note}`, rows].filter(Boolean).join("\n\n") }, stop).catch(() => undefined);
     if (!yes) {
       await dropPlan(app, plan.id);
       stop.throwIfAborted();
       throw new OmpError(yes === false ? DECLINED_ACTION : "Nobody answered this request in time. Nothing was changed.");
     }
+    const row = did.push(`${plan.title}: this had started. Look in Settings whether it worked.`) - 1;
     const done = await applyPlan(app, plan.id);
+    did[row] = done.said;
     // what did not work is said in Settings' own words, whatever the model makes of it
-    end = done.ok ? "" : done.said;
+    failed = done.ok ? "" : done.said;
+    link = "";
     return done.ok ? `The person said yes and it is done. ${done.said}\n${rows}` : `The person said yes, but it did not work. ${done.said}`;
   }
 
-  const tools = server.tools.map(({ call, ...tool }): HostTool => ({ ...tool, loadMode: "essential", run(input, stop) {
+  const tools = server.tools.map(({ call, ...tool }): HostTool => ({ ...tool, loadMode: "essential", run(input, asked) {
+    const stop = AbortSignal.any([signal, asked, over.signal]);
     const done = line.then(async () => {
       stop.throwIfAborted();
       if (++calls > most) throw new OmpError("Stop here and answer with what you found.");
       const result = await call(input).catch(() => { throw new OmpError("Ryoku Settings did not answer. Tell the person to try again."); });
       if (result.isError) throw new OmpError(result.text);
-      if (result.plan) return decide(result.plan, AbortSignal.any([signal, stop]));
+      if (result.plan) return decide(result.plan, stop);
       const shown = result.show?.items[0];
-      if (shown && isRyokuTarget(shown.target)) end = `[Open ${shown.label.replace(/[[\]\\]/g, "")}](ryoku-setting:${shown.target})`;
+      if (shown && isRyokuTarget(shown.target)) link = `[Open ${shown.label.replace(/[[\]\\]/g, "")}](ryoku-setting:${shown.target})`;
       return result.text;
     });
     line = done.catch(() => {});
     return done;
   } }));
   return {
-    tools, close: server.close,
+    tools,
+    /** A plan still open is dropped and a change on its way gets time to say how it went. */
+    async close() {
+      over.abort();
+      await Promise.race([line, delay(10_000, undefined, { ref: false })]);
+      await server.close();
+    },
     instructions: [system, tools.some(tool => app.plans.includes(tool.name)) && app.instructions, server.instructions].filter(Boolean).join("\n"),
     /** For the end of its reply: the way to the last thing it showed, or what went wrong. */
-    end: () => end,
+    end: () => [failed, link].filter(Boolean).join("\n\n"),
+    /** What a yes already did, for a turn that broke or was stopped after it. */
+    did: () => did.join("\n\n"),
   };
 }

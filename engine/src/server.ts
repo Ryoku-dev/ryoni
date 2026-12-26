@@ -408,6 +408,11 @@ async function settingsReply(bot: Bot, shared: Workspace["preferences"]["sharedM
     const reply = await agentReply(bot, shared, thread, text, false, () => job.tools, modelContext, turn, false, true, images,
       { app: job.instructions, context: "", interactiveHost: false, desktop: false, ownerChat, ownerText: text, keep: true });
     return { ...reply, text: [reply.text, job.end()].filter(Boolean).join("\n\n") };
+  } catch (cause) {
+    await job.close();
+    const did = job.did();
+    if (!did) throw cause;
+    throw new OmpError(`${did}\n\n${cause instanceof OmpError ? cause.message : "Ryoni could not finish its reply."}`);
   } finally { await job.close(); }
 }
 

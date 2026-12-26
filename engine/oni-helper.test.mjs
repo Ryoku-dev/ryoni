@@ -140,7 +140,7 @@ await script("ryoku", () => {
     console.log(JSON.stringify({ where: "Displays", data: {} }));
     process.exit(0);
   }
-  if (verb === "apply") { note({ applied: id }); const ok = !require("node:fs").existsSync(process.env.HOME + "/stale"); console.log(JSON.stringify(ok ? { ok, said: "The bar is hidden on DELL.", undo: "r_1" } : { ok, code: "stale", said: "This changed meanwhile. Nothing was changed.", undo: "" })); process.exit(ok ? 0 : 1); }
+  if (verb === "apply") { note({ applied: id }); if (require("node:fs").existsSync(process.env.HOME + "/slow")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 700); const ok = !require("node:fs").existsSync(process.env.HOME + "/stale"); console.log(JSON.stringify(ok ? { ok, said: "The bar is hidden on DELL.", undo: "r_1" } : { ok, code: "stale", said: "This changed meanwhile. Nothing was changed.", undo: "" })); process.exit(ok ? 0 : 1); }
   if (verb !== "mcp") { console.error("usage: ryoku agent settings context|mcp|apply <plan>|drop <plan>"); process.exit(1); }
   const context = JSON.parse(process.env.RYOKU_ASK_CONTEXT), mode = context.data?.mode ?? "";
   note({ app: process.pid, context, inherited: process.env.RYONI_TOOLS_TOKEN });
@@ -413,6 +413,7 @@ async function fakeModel(seen, hold = () => undefined) {
       const last = asked.messages.at(-1), again = /again (settings_\w+)/.exec(JSON.stringify(asked.messages.filter(row => row.role === "user")))?.[1];
       const tool = again ?? (last.role === "user" && /use ((?:studio|settings)_\w+)/.exec(JSON.stringify(last.content))?.[1]);
       if (/thumbs/.test(JSON.stringify(last.content))) return res.end(chunk({ delta: { content: "👍" } }) + chunk({ delta: {}, finish_reason: "stop" }) + "data: [DONE]\n\n");
+      if (last.role === "tool" && /then break off/.test(JSON.stringify(asked.messages.findLast(row => row.role === "user")))) return res.end();
       if (/say nothing/.test(JSON.stringify(last.content))) return res.end(chunk({ delta: { role: "assistant" }, finish_reason: "stop" }) + "data: [DONE]\n\n");
       if (tool) {
         if (/dots first/.test(JSON.stringify(last.content))) res.write(chunk({ delta: { role: "assistant", content: "\u2026 " } }));
@@ -877,6 +878,23 @@ test("the Settings bot holds Settings' tools only, and a change waits for a yes 
   await send("use settings_plan");
   await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
   assert.match((await reply()).text, /This changed meanwhile\. Nothing was changed\.$/, "what did not work is said in Settings' own words");
+
+  await rm(join(home, "stale"));
+
+  // A change that was made is said, also when the reply broke or was stopped after the yes.
+  await send("use settings_plan then break off");
+  await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
+  const broken = await reply();
+  assert.equal(broken.failed, true);
+  assert.match(broken.text, /^The bar is hidden on DELL\.\n\n./);
+  await writeFile(join(home, "slow"), "");
+  await send("use settings_plan");
+  const before = (await calls()).filter(row => row.applied).length;
+  await rpc("conversation-approval", { approvalId: (await card()).id, allow: true });
+  for (let i = 0; i < 200 && (await calls()).filter(row => row.applied).length === before; i++) await delay(10);
+  await rpc("bot-cancel", { threadId });
+  assert.match((await reply()).text, /^The bar is hidden on DELL\.\n\n./);
+  await rm(join(home, "slow"));
 
   // Stop while the card is open: the plan goes too.
   await send("use settings_plan");
