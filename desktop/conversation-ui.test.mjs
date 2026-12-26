@@ -272,6 +272,7 @@ const fixture = String.raw`
     if (request.op === "omp-cancel") { dialogs.splice(0); if (window.goal) window.goal = { ...window.goal, status: "paused" }; }
     if (request.op === "task-delete") window.state = { ...window.state, tasks: window.state.tasks.filter(row => row.id !== request.taskId) };
     window.actions.push(request);
+    if (window.refuse === request.op) { window.refuse = undefined; throw new Error("The bot has already read this message."); }
     if (request.op === "shown-code") return { workspace: window.state, active: [], revision: window.actions.length, shown: { id: "0".repeat(64) + ".html", kind: "html", title: request.title, size: request.html.length } };
     if (request.op === "paste-file") return new Promise(resolve => {
       window.resolvePaste = () => resolve({ workspace: window.state, active: [], revision: window.actions.length, pastedFile: "/tmp/draft.txt" });
@@ -1909,6 +1910,22 @@ async function check(capture) {
     await read(() => document.querySelector(".composer .ProseMirror").focus());
     await key("Escape");
     await until(count => window.actions.filter(a => a.op === "bot-cancel").length === count + 1, stops);
+
+    // The reason for a refused action stays to be read. The next engine answer used to wipe it within a second.
+    await read(() => {
+      window.state = { ...window.state, threads: window.state.threads.map(thread => ({ ...thread, queued: [{ id: "q2", text: "one more" }] })) };
+      window.refuse = "bot-queue";
+    });
+    await turn(true);
+    await click('.bot-queue [aria-label="Remove queued message"]');
+    await until(() => document.querySelector(".status-announcement").textContent.includes("The bot has already read this message."));
+    const answered = await read(() => window.actions.length);
+    await turn(true);
+    await until(count => window.actions.length > count, answered);
+    await wait(1200);
+    assert.ok(await read(() => document.querySelector(".status-announcement").textContent.includes("The bot has already read this message.")),
+      "the reason outlives the next engine answer");
+    await picture("action-refused");
   }
 
   // A bot conversation opens its commands after a slash: a pick runs it, and a path stays a message.

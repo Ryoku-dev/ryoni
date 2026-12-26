@@ -44,7 +44,7 @@ export function useWorkspace() {
       setStartNotice(response.startNotice);
       setBotLearned(response.botLearned);
       render();
-      setError("");
+      if (Date.now() >= keep) setError("");
       return response;
     }
 
@@ -55,7 +55,11 @@ export function useWorkspace() {
         .then(receive).finally(() => { connecting = undefined; });
     }
 
-    function report(cause: unknown) {
+    // Something in the window reads the engine every second or so. Without this a failed action's
+    // reason was wiped before it could be read, and the action looked like it had done nothing.
+    let keep = 0;
+    function report(cause: unknown, action = false) {
+      if (action) keep = Date.now() + 6000;
       setError(cause instanceof Error ? cause.message.replace(/^Error invoking remote method '[^']+': Error: /, "") : "Ryoni is unavailable.");
     }
 
@@ -82,7 +86,7 @@ export function useWorkspace() {
               if (value === base.workspace) return;
               const next = await request({ op: "update", revision: base.revision, workspace: value });
               if (!confirmed || next.revision >= confirmed.revision) confirmed = next;
-              if (!next.conflict) { setError(""); return; }
+              if (!next.conflict) { if (Date.now() >= keep) setError(""); return; }
               base = next;
             }
             throw new Error("The workspace changed while this edit was saving. Try again.");
@@ -92,11 +96,11 @@ export function useWorkspace() {
       },
       call: (action: EngineRequest) => {
         if (action.op === "mention-search" || action.op === "ryoku-agent-reference" || action.op === "bot-model-preview" || action.op === "bot-files" || action.op.startsWith("bot-file-") || action.op === "bot-effective-prompt" || action.op === "bot-timer" || action.op === "bot-apps-list" || action.op === "bot-apps-tools" || action.op.startsWith("usage-") || action.op.startsWith("harness") || action.op.startsWith("local") || action.op.startsWith("shared-memory") || action.op.startsWith("prowl-") || action.op.startsWith("forge-") || action.op.startsWith("terminal-") || action.op.startsWith("workspace-") || action.op.startsWith("shown-") || (action.op.startsWith("omp-") && action.op !== "omp-project-add" && action.op !== "omp-project-remove" && action.op !== "omp-chat-organize" && action.op !== "omp-chat-delete" && action.op !== "omp-chat-restore" && action.op !== "omp-chat-draft" && action.op !== "omp-chat-access" && action.op !== "omp-chat-new" && action.op !== "omp-chat-goal")) {
-          return request(action).catch(cause => { report(cause); return undefined; });
+          return request(action).catch(cause => { report(cause, true); return undefined; });
         }
         return queue(async () => {
         try { await connect(); return receive(await request(action)); }
-        catch (cause) { report(cause); return undefined; }
+        catch (cause) { report(cause, true); return undefined; }
         });
       },
     };
