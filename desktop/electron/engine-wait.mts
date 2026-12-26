@@ -1,5 +1,7 @@
 /** How long the window waits for the engine to answer one request, in milliseconds. */
 export function engineWait(op: string) {
+  // The engine gives npm five minutes to install another agent.
+  if (op === "harness-install") return 330_000;
   if (op === "forge-worktree") return 130_000;
   // A commit hook or a push may run two minutes, and a model may take 90 seconds to write the message.
   if (op === "workspace-commit" || op === "workspace-commit-message" || op === "workspace-push") return 140_000;

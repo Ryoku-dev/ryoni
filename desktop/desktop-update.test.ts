@@ -253,6 +253,8 @@ test("a package updated from Ryoku Hub under a running window asks only for a re
 test("the window waits for a commit message as long as the engine lets the model write it", () => {
   // The engine gives the model 90 seconds. At the plain 22 the spark failed on every slow model.
   for (const op of ["workspace-commit-message", "workspace-commit", "workspace-push"]) assert.ok(engineWait(op) > 120_000, op);
+  // npm may take five minutes to install an agent. At 22 seconds Settings said it did not install while it still ran.
+  assert.ok(engineWait("harness-install") > 300_000);
   assert.equal(engineWait("workspace-diff"), 22_000);
   assert.equal(engineWait("omp-send"), 34_000);
   assert.equal(engineWait("forge-list"), 34_000);
