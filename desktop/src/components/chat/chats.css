@@ -185,6 +185,14 @@
 .conversation { container: composer / inline-size; }
 .composer-footer .omp-model-trigger { flex-shrink: 1; }
 .composer-footer .omp-composer-end { flex: none; }
+/* A narrow pane keeps the chat's name readable: the harness label goes down to its mark first, then the cost and the change counts go. */
+@container composer (max-width: 600px) {
+  .workspace-bar .agent-label span { display: none; }
+  .workspace-bar .agent-label { padding-inline: 5px; }
+}
+@container composer (max-width: 480px) {
+  .workspace-bar .chat-usage-badge > span:has(+ .chat-usage-ring), .workspace-bar .omp-workspace-counts { display: none; }
+}
 @container composer (max-width: 645px) {
   .composer-footer .omp-provider-label { display: none; }
   .composer-footer .composer-tools { gap: 3px; }

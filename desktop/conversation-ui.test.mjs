@@ -286,6 +286,7 @@ const fixture = String.raw`
       ompChats: shown(), ompChat: { ...chat, queuedMessages: window.queuedMessages, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length || !!window.busyTurn, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (window.failed) result.ompChat.error = window.failed;
+    if (window.elsewhere) Object.assign(result.ompChat, window.elsewhere);
     if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) return { ...result, ompChat: { ...result.ompChat, messages: tall(request.chatId) } };
     if (request.op === "omp-chat-search") return { ...result, ompMessageHits: [{ chatId: chat.id, title: chat.title, cwd: chat.cwd,
       text: "…rotate the falcon key before Friday", prompt: "a".repeat(32) }], ompSearchPartial: true };
@@ -412,7 +413,7 @@ const fixture = String.raw`
       return { ...result, workspace: window.state, automationId: request.automation.id };
     }
     if (request.op === "workspace-files") return { ...result, workspaceFiles: { files: ["src/Menu.tsx"] } };
-    if (request.op === "workspace-diff") return { ...result, workspaceDiff: { repository: true, scope: request.scope, branch: "main", unpushed: 1, added: 0, removed: 0, files: [] } };
+    if (request.op === "workspace-diff") return { ...result, workspaceDiff: { repository: true, scope: request.scope, branch: "main", unpushed: 1, added: 0, removed: 0, files: [], ...window.changed } };
     if (request.op === "workspace-push") return window.pushRefused ? { ...result, workspaceRefused: window.pushRefused } : { ...result, workspacePushed: "origin/main" };
     if ((view === "folder" || view === "folder-project") && request.op === "omp-workspace-status") {
       window.statusCwds = [...(window.statusCwds ?? []), request.cwd];
@@ -1727,6 +1728,29 @@ async function check(capture) {
   const want = name => !process.env.RYONI_ONLY || process.env.RYONI_ONLY.split(",").includes(name);
 
   // A refused push is the only note in Changes, and the chat can be asked about it.
+  async function narrowHeader() {
+    // Half of a tiled screen with the side panel open leaves the chat about 380 pixels.
+    win.setContentSize(760, 620);
+    await load("folder-project,ryoku-dark");
+    await read(() => { window.elsewhere = { harness: "omp", usage: { totals: { cost: 0.36 }, contextTokens: 9000, contextLimit: 100000 } }; });
+    await click('[aria-label="Side panel"]');
+    await until(() => document.querySelector(".workspace-bar .agent-label") && document.querySelector(".workspace-bar .chat-usage-badge") && document.querySelector(".panel-launcher, .diff-panel"));
+    await wait(400);
+    const boxes = await read(() => Object.fromEntries([["title", ".workspace-bar h1"], ["label", ".workspace-bar .agent-label"], ["usage", ".workspace-bar .chat-usage-badge"], ["actions", ".omp-session-actions"]]
+      .map(([name, selector]) => { const box = document.querySelector(selector).getBoundingClientRect(); return [name, [Math.round(box.left), Math.round(box.right)]]; })));
+    await picture("narrow-header");
+    assert.ok(boxes.title[1] <= boxes.label[0] && boxes.label[1] <= boxes.usage[0] && boxes.usage[1] <= boxes.actions[0], "nothing in the header is drawn over its neighbour: " + JSON.stringify(boxes));
+    assert.ok(boxes.title[1] - boxes.title[0] >= 60, "the title keeps room to be read: " + JSON.stringify(boxes));
+    await read(() => { window.changed = { added: 16, removed: 7, files: [{ path: "notes.txt", status: "modified", added: 16, removed: 7, patch: "@@ -1 +1 @@\n-note 2\n+note two" }] }; });
+    await read(() => [...document.querySelectorAll(".panel-launcher button")].find(el => el.querySelector("span")?.textContent === "Diff").click());
+    await until(() => document.querySelector(".diff-panel .panel-toolbar")?.textContent.includes("Commit"));
+    await wait(300);
+    const scope = await read(() => { const el = document.querySelector(".diff-panel .panel-toolbar .choice-select"); return [el.textContent, Math.round(el.getBoundingClientRect().width)]; });
+    await picture("narrow-diff");
+    assert.ok(scope[1] >= 90, "the Changes panel still says which changes it shows: " + JSON.stringify(scope));
+    await read(() => { window.elsewhere = undefined; window.changed = undefined; });
+  }
+
   async function changesRefusal() {
     win.setContentSize(1380, 930);
     await load("folder-project,ryoku-dark");
@@ -3180,6 +3204,7 @@ async function check(capture) {
   await read(() => localStorage.removeItem("ryoni.workspace.v1"));
 
   if (want("changes")) await changesRefusal();
+  if (want("narrow")) await narrowHeader();
   if (want("table")) await tableHeaders();
   if (want("steer")) await sendWhileBusy();
   if (want("botbusy")) await botWhileBusy();

@@ -151,3 +151,9 @@ button.diff-number:is(:hover, :focus-visible) { color: var(--ink); text-decorati
 
 .right-panel .omp-child-panel { position: static; width: auto; border: 0; box-shadow: none; animation: none; }
 .panel-toolbar .omp-workspace-counts { font-size: 12px; }
+/* In a narrow panel the scope keeps its name: the counts go, as the status bar has them, and the buttons take a second row when they must. */
+@container browser-panel (max-width: 424px) {
+  .diff-panel .panel-toolbar :is(.panel-count, .omp-workspace-counts) { display: none; }
+  .diff-panel .panel-toolbar { flex-wrap: wrap; row-gap: 4px; }
+  .diff-panel .panel-toolbar .choice-select { flex: none; }
+}
