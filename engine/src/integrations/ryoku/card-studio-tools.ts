@@ -5,7 +5,7 @@ import type { HostTool } from "../../chat/host-tools";
 import { list, record, string, type ToolContent } from "../../harness/adapter";
 import { OmpError } from "../../harness/omp/client";
 import { shellEnvironment } from "../../harness/omp/environment";
-import { jsonProcess, pendingReplies } from "../../harness/process";
+import { mcpServer } from "./mcp-server";
 
 interface StudioRequest {
   kind: "card-studio";
@@ -31,30 +31,6 @@ export function studioStamp() {
   return "";
 }
 
-// `ryoku-hub studio mcp` answers MCP over stdio, one call at a time. Every Oni Helper reply starts one,
-// so it is spoken here rather than through the SDK's client, which a packaged Ryoni would unpack first.
-async function studioServer(args: string[], env: NodeJS.ProcessEnv, signal: AbortSignal) {
-  signal.throwIfAborted();
-  const replies = pendingReplies("Card Studio");
-  let over = false;
-  const child = jsonProcess("ryoku-hub", args, { cwd: process.cwd(), env, name: "Card Studio", signal }, message => {
-    if (message.method === undefined) replies.settle(message.id, record(message.result), message.error ? string(record(message.error).message) ?? "" : undefined);
-  }, reason => { over = true; replies.fail(reason ?? "Card Studio closed."); });
-  const request = (method: string, params: unknown, timeout = 10_000) => {
-    const id = replies.id(), answer = replies.wait(id, timeout);
-    child.send({ jsonrpc: "2.0", id, method, params });
-    return answer;
-  };
-  try {
-    const hello = await request("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ryoni", version: "1.0.0" } });
-    child.send({ jsonrpc: "2.0", method: "notifications/initialized" });
-    return { request, instructions: string(hello.instructions) ?? "", close: child.close, get over() { return over; } };
-  } catch (error) {
-    await child.close();
-    throw error;
-  }
-}
-
 export const studioReadTools = ["studio_guide", "studio_schema", "studio_library", "studio_get"];
 // The Hub behind a project chat lists four more reads. They are exempt from the harness approval only:
 // adding them to studioReadTools would hand the private Oni Helper session a way to reach every project.
@@ -70,12 +46,13 @@ export async function cardStudioTools(request: StudioRequest | undefined, signal
   // A private session gets a plain environment, plus a dev shell's RYOKU_SHELL_DIR: without it the Hub
   // checks edits against the installed Studio library. A project chat's renders need the session's QML paths.
   const env = request ? { ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR } : process.env;
-  let live = studioServer(args, env, signal);
+  const start = () => mcpServer("Card Studio", ["ryoku-hub", ...args], env, signal);
+  let live = start();
   // A server that ended is started again on the next call, until the chat lets go of these tools.
   const open = async () => {
     const current = live, server = await current.catch(() => undefined);
     if (server && !server.over) return server;
-    if (live === current) live = studioServer(args, env, signal);
+    if (live === current) live = start();
     return live;
   };
   const close = async () => { await (await live.catch(() => undefined))?.close(); };

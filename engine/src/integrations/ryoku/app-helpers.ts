@@ -1,0 +1,95 @@
+import { execFile } from "node:child_process";
+import type { BotCharacter } from "../../../../desktop/src/bot-characters";
+import { list, record, string } from "../../harness/adapter";
+import { shellEnvironment } from "../../harness/omp/environment";
+import { mcpServer } from "./mcp-server";
+
+export interface AppHelper {
+  id: string; name: string; oni: BotCharacter; window: string; command: string[];
+  /** The kind of job Ember counts. */
+  kind: string;
+  /** Its tools that propose a change. A model gets one more try after one of them refuses. */
+  plans: string[];
+  instructions: string;
+}
+
+/** Every app that can be asked. Oni Helper reads this list from `oni-helper apps` and keeps none of its own. */
+export const appHelpers: AppHelper[] = [{
+  id: "settings", name: "Settings", oni: "lightbulb", window: "ryoku-hub", command: ["ryoku", "agent", "settings"],
+  kind: "settings", plans: ["settings_plan"],
+  instructions: "You change Ryoku Settings for the person. Find the setting with settings_find, then call settings_plan once with every change. Use settings_show when they only ask where something is. Never guess a setting's id.",
+}];
+
+export interface AppPlan {
+  id: string; title: string; yes: string; rows: { label: string; from: string; to: string }[];
+  total: number; note: string; drawn: boolean;
+}
+export interface AppShow { title: string; items: { label: string; detail: string; target: string }[] }
+export interface AppResult { text: string; isError: boolean; plan?: AppPlan; show?: AppShow }
+
+const broken = () => new Error("The app answered with something Oni Helper cannot read.");
+/** A string the person will read: bounded, one line, no control characters. */
+function words(value: unknown, most: number, least = 0) {
+  if (typeof value !== "string" || [...value].length > most || value.trim().length < least || /[\p{Cc}\u2028\u2029]/u.test(value)) throw broken();
+  return value;
+}
+function rows<T>(value: unknown, most: number, read: (row: Record<string, unknown>) => T) {
+  if (!Array.isArray(value) || value.length > most) throw broken();
+  return value.map(row => read(record(row)));
+}
+
+// Contract section 3. Only the named keys are passed on.
+export function readPlan(value: unknown): AppPlan {
+  const plan = record(value), id = plan.id;
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw broken();
+  const changes = rows(plan.rows, 50, row => ({ label: words(row.label, 200, 1), from: words(row.from ?? "", 200), to: words(row.to ?? "", 200) }));
+  const total = plan.total ?? changes.length;
+  if (!Number.isSafeInteger(total) || (total as number) < changes.length) throw broken();
+  return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total: total as number, note: words(plan.note ?? "", 300), drawn: plan.drawn === true };
+}
+
+export function readShow(value: unknown): AppShow {
+  const show = record(value);
+  return { title: words(show.title, 80), items: rows(show.items, 20, row => ({ label: words(row.label, 200, 1), detail: words(row.detail ?? "", 200), target: words(row.target, 1024, 1) })) };
+}
+
+/** Starts an app's tool server for one question, and refuses it unless every tool is read-only and the app's own. */
+export async function openAppHelper(app: AppHelper, context: Record<string, unknown>, signal: AbortSignal) {
+  const env = { ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR, RYOKU_ASK_CONTEXT: JSON.stringify(context) };
+  const server = await mcpServer(app.name, [...app.command, "mcp"], env, signal);
+  try {
+    const listed = list((await server.request("tools/list", {})).tools).map(record);
+    const mine = new RegExp(`^${app.id}_[a-z0-9_]{1,40}$`);
+    if (!listed.length || listed.length > 8 || listed.some(tool => typeof tool.name !== "string" || !mine.test(tool.name) || record(tool.annotations).readOnlyHint !== true))
+      throw new Error("Unexpected tools.");
+    const tools = listed.map(tool => {
+      const name = String(tool.name), schema = record(tool.inputSchema);
+      return {
+        name, label: string(tool.title) ?? name, description: string(tool.description) ?? name,
+        parameters: { ...schema, type: "object", properties: record(schema.properties) },
+        async call(input: Record<string, unknown>): Promise<AppResult> {
+          const result = await server.request("tools/call", { name, arguments: input }, 60_000);
+          const text = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n").slice(0, 20_000);
+          if (result.isError === true) return { text: text || `${name} failed`, isError: true };
+          const { plan, show } = record(result.structuredContent);
+          try {
+            return { text, isError: false, ...(plan === undefined ? {} : { plan: readPlan(plan) }), ...(show === undefined ? {} : { show: readShow(show) }) };
+          } catch (error) {
+            const id = record(plan).id;
+            if (typeof id === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(id)) await dropPlan(app, id);
+            throw error;
+          }
+        },
+      };
+    });
+    return { tools, instructions: server.instructions, close: server.close };
+  } catch (error) {
+    await server.close();
+    throw error;
+  }
+}
+
+/** Forgets a plan nobody will be shown, so a preview the app drew goes away. */
+export const dropPlan = (app: AppHelper, id: string) => new Promise<void>(done => {
+  execFile(app.command[0], [...app.command.slice(1), "drop", id], { env: shellEnvironment(process.cwd()), timeout: 5_000 }, () => done());
+});

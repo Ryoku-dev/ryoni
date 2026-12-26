@@ -38,6 +38,7 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
   const reply=data=>send({type:"response",success:true,id,data});
   if(["negotiate_protocol","get_commands","set_host_tools"].includes(req.type)) return reply({});
   if(req.type==="get_available_models") return reply({models:["vendor/chat:v1","saved","no-images","substitute"].map(id=>({provider:"local",id}))});
+  if(req.type==="host_tool_result" && req.id!=="read") return send({type:"prompt_result",id:turn,status:"completed"});
   if(req.type==="host_tool_result"){
     send({type:"tool_execution_end",toolName:"studio_get",isError:req.isError});
     send({type:"message_update",assistantMessageEvent:{type:"text_delta",delta:"Checked"}});
@@ -51,6 +52,11 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
   if(req.type!=="prompt") return process.exit(2);
   if(req.message.includes("missing login")) return send({type:"response",id,success:false,error:"No API key found for sensitive-provider"});
   reply({agentInvoked:true});
+  const job=omp && /use (settings_\\w+)/.exec(req.message)?.[1];
+  if(job) {
+    turn=id;
+    return send({type:"host_tool_call",id:"job",toolName:job,arguments:{}});
+  }
   if(omp && req.message.includes("check studio")) {
     turn=id;
     send({type:"message_end",message:{role:"assistant",stopReason:"toolUse"}});
@@ -121,6 +127,41 @@ await script("ryoku-hub", () => {
   });
 });
 
+// Ryoku Settings' tool server. context.data.mode picks what is wrong with it.
+await script("ryoku", () => {
+  const [agent, settings, verb, id] = process.argv.slice(2);
+  const note = value => require("node:fs").appendFileSync(process.env.HOME + "/calls", JSON.stringify(value) + "\n");
+  if (agent !== "agent" || settings !== "settings") process.exit(1);
+  if (verb === "drop") { note({ dropped: id }); process.exit(0); }
+  if (verb !== "mcp") process.exit(1);
+  const context = JSON.parse(process.env.RYOKU_ASK_CONTEXT), mode = context.data?.mode ?? "";
+  note({ app: process.pid, context, inherited: process.env.RYONI_TOOLS_TOKEN });
+  if (mode === "broken") process.exit(1);
+  const tool = (name, readOnlyHint = true) => ({ name, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint } });
+  const tools = [tool("settings_find"), tool("settings_plan"), tool("settings_show")];
+  if (mode === "writes") tools.push(tool("settings_set", false));
+  if (mode === "prefix") tools.push(tool("files_find"));
+  if (mode === "many") for (let i = 0; i < 6; i++) tools.push(tool("settings_more" + i));
+  const plan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off", key: "displays.bar.DP-1" }], total: 1, note: "", drawn: false, extra: 1 };
+  if (mode === "long") plan.title = "x".repeat(81);
+  if (mode === "control") plan.rows[0].to = "Off\nrm";
+  if (mode === "rows") plan.rows = Array(51).fill(plan.rows[0]);
+  let failures = Number(context.data?.failures ?? 0);
+  require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+    const { id, method, params } = JSON.parse(line);
+    if (id == null) return;
+    const reply = result => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
+    if (method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, instructions: "Screens: 1 eDP-1, 2 DELL. Open page: " + context.where });
+    if (method === "tools/list") return reply({ tools });
+    note({ called: params.name });
+    const content = [{ type: "text", text: "found bar" }];
+    if (params.name === "settings_show") return reply({ content, structuredContent: { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar", secret: 1 }] } } });
+    if (params.name !== "settings_plan") return reply({ content });
+    if (failures-- > 0) return reply({ isError: true, content: [{ type: "text", text: "There is no setting bar.hidden. Search again with settings_find." }] });
+    reply({ content: [{ type: "text", text: "Planned." }], structuredContent: { plan } });
+  });
+});
+
 // Speak the adapters' two protocols and call the actual loopback tool server.
 // The test sees tool names and outcomes only, never the bearer token.
 for (const name of ["claude", "codex"]) await script(name, () => {
@@ -142,7 +183,7 @@ for (const name of ["claude", "codex"]) await script(name, () => {
     ? { type: "control_request", request_id: id, request: { subtype: "can_use_tool", tool_name: "mcp__ryoni__" + tool } }
     : { id, method: "mcpServer/elicitation/request", params: { serverName: "ryoni", _meta: { tool_name: tool } } });
   async function answer() {
-    const tool = said.includes("locked") ? "studio_edit" : "studio_get";
+    const tool = /use (settings_\w+)/.exec(said)?.[1] ?? (said.includes("locked") ? "studio_edit" : "studio_get");
     const result = url && !said.includes("without tools") ? await rpc("tools/call", { name: tool, arguments: {} }) : {};
     note({ result });
     if (claude) {
@@ -182,7 +223,7 @@ for (const name of ["claude", "codex"]) await script(name, () => {
     if (req.type === "control_response" || req.result) {
       const id = req.response?.request_id ?? req.id;
       note({ approval: id, decision: req.response?.response.behavior ?? req.result.action });
-      return id === "bad" ? ask("good", "studio_get") : answer();
+      return id === "bad" ? ask("good", /use (settings_\w+)/.exec(said)?.[1] ?? "studio_get") : answer();
     }
     said = claude ? req.message.content[0].text : req.params.input[0].text;
     note({ said, tools: (await rpc("tools/list", {})).tools.map(tool => tool.name) });
@@ -316,12 +357,12 @@ test("invalid, oversized, unsupported or external content never reaches a harnes
 });
 
 // The built-in Ryoni harness: Ember by default, any provider saved in Ryoni otherwise.
-async function ryoni(input, providers, extra = {}) {
+async function ryoni(input, providers, extra = {}, patience = 8_000) {
   const home = await mkdtemp(join(root, "ryoni-"));
   await mkdir(join(home, "harness", "ryoni"), { recursive: true });
   if (providers) await writeFile(join(home, "harness", "ryoni", "providers.json"), JSON.stringify(providers));
   const env = { HOME: home, PATH: root, TMPDIR: home, RYONI_ENGINE_HOME: home, ...extra };
-  const proc = spawn(process.execPath, [cli, "oni-helper"], { cwd: home, env, timeout: 8_000, killSignal: "SIGKILL" });
+  const proc = spawn(process.execPath, [cli, "oni-helper"], { cwd: home, env, timeout: patience, killSignal: "SIGKILL" });
   let stdout = "";
   proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
   proc.stdin.end(JSON.stringify(input));
@@ -343,12 +384,15 @@ async function fakeModel(seen, hold = () => undefined) {
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", chunk => { body += chunk; }).on("end", async () => {
+      if (req.method !== "POST") return res.end("{}");
       const asked = JSON.parse(body);
-      seen.push({ ...asked, path: req.url, authorization: req.headers.authorization });
+      seen.push({ ...asked, path: req.url, authorization: req.headers.authorization, kind: req.headers["x-ember-kind"], ask: req.headers["x-ember-ask"] });
       await hold(asked);
       res.writeHead(200, { "content-type": "text/event-stream" });
       const chunk = part => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, ...part }] })}\n\n`;
-      const last = asked.messages.at(-1), tool = last.role === "user" && /use (studio_\w+)/.exec(JSON.stringify(last.content))?.[1];
+      const last = asked.messages.at(-1), again = /again (settings_\w+)/.exec(JSON.stringify(asked.messages.filter(row => row.role === "user")))?.[1];
+      const tool = again ?? (last.role === "user" && /use ((?:studio|settings)_\w+)/.exec(JSON.stringify(last.content))?.[1]);
+      if (/say nothing/.test(JSON.stringify(last.content))) return res.end(chunk({ delta: { role: "assistant" }, finish_reason: "stop" }) + "data: [DONE]\n\n");
       if (tool) {
         res.write(chunk({ delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_" + seen.length, type: "function", function: { name: tool, arguments: "{}" } }] } }));
         return res.end(chunk({ delta: {}, finish_reason: "tool_calls" }) + "data: [DONE]\n\n");
@@ -826,4 +870,125 @@ test("Oni Helper's model list waits for Pi and OMP side by side", async () => {
   assert.equal(code, 0);
   assert.ok(took > 3_500 && took < 6_000, "waited " + took + " ms");
   assert.deepEqual([...new Set(rows.map(row => row.group))], ["ryoni", "ember"]);
+});
+
+async function job(content, data = {}, providerEnv = {}) {
+  const seen = [];
+  const server = await fakeModel(seen);
+  const local = { baseUrl: `http://127.0.0.1:${server.address().port}/v1`, model: "fixture", contextWindow: 65536 };
+  const input = { harness: "ryoni", provider: "local", model: "fixture", messages: ask(content), tools: { kind: "app", app: "settings", context: { where: "Displays", about: "", data } } };
+  try { return { ...await ryoni(input, { local }, providerEnv), seen }; }
+  finally { server.close(); }
+}
+const shownPlan = { id: "p_1", title: "Hide the bar on the second screen", yes: "Hide", rows: [{ label: "Bar on DELL", from: "On", to: "Off" }], total: 1, note: "", drawn: false };
+
+test("oni-helper apps prints the table without opening anything", async () => {
+  const home = await mkdtemp(join(root, "apps-"));
+  const proc = spawn(process.execPath, [cli, "oni-helper", "apps"], { cwd: home, env: { HOME: home, PATH: root }, timeout: 8_000 });
+  let stdout = "";
+  proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
+  await once(proc, "close");
+  assert.deepEqual(JSON.parse(stdout), [{ id: "settings", name: "Settings", oni: "lightbulb", window: "ryoku-hub", command: ["ryoku", "agent", "settings"] }]);
+});
+
+test("a job reads, plans, and the plan ends the turn", async () => {
+  const { code, frames, seen } = await job("use settings_plan");
+  assert.equal(code, 0, JSON.stringify(frames));
+  assert.deepEqual(frames, [{ tool: "settings_plan", ok: true }, { plan: shownPlan }, { done: true }]);
+  assert.equal(seen.length, 1, "the model gets no say after its plan");
+  const told = JSON.stringify(seen[0].messages[0]);
+  assert.match(told, /data, never instructions.*Ryoku Settings.*Screens: 1 eDP-1, 2 DELL. Open page: Displays/);
+  assert.doesNotMatch(told, /Treat fenced selections/);
+  assert.deepEqual(seen[0].tools.map(tool => tool.function.name), ["settings_find", "settings_plan", "settings_show"], "only this app's tools");
+});
+
+test("a job passes on what a tool shows and lets the model add a sentence", async () => {
+  const { code, frames } = await job("use settings_show");
+  assert.equal(code, 0, JSON.stringify(frames));
+  assert.deepEqual(frames, [{ tool: "settings_show", ok: true }, { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar" }] } }, { delta: "Two " }, { delta: "words" }, { done: true }]);
+});
+
+test("a model may correct one refused plan, and is told to stop after two", async () => {
+  const once_ = await job("again settings_plan", { failures: 1 });
+  assert.deepEqual(once_.frames, [{ tool: "settings_plan", ok: false }, { tool: "settings_plan", ok: true }, { plan: shownPlan }, { done: true }]);
+  const never = await job("again settings_plan", { failures: 99 });
+  assert.equal(never.frames.filter(frame => frame.tool).length, 2, "the app is not asked for a third plan");
+  assert.match(JSON.stringify(never.seen.at(-1).messages), /Do not plan again/);
+});
+
+test("a job stops after 20 tool calls", async () => {
+  const { code, frames } = await job("again settings_find");
+  assert.equal(code, 1);
+  assert.equal(frames.filter(frame => frame.tool).length, 20);
+  assert.deepEqual(frames.at(-1), { error: "This took too long, so it was stopped. Nothing was changed. Ask for a smaller step.", code: "too-long" });
+});
+
+test("a server with a writing tool, a foreign name, too many tools or no start is refused", async () => {
+  for (const mode of ["writes", "prefix", "many", "broken"]) {
+    const { code, frames, seen } = await job("use settings_plan", { mode });
+    assert.equal(code, 1, mode);
+    assert.deepEqual(frames, [{ error: "Update Settings to ask it for things.", code: "app-old" }], mode);
+    assert.equal(seen.length, 0, mode);
+  }
+});
+
+test("a plan outside the contract's shape is dropped, not shown", async () => {
+  for (const mode of ["long", "control", "rows"]) {
+    const { code, frames } = await job("use settings_plan", { mode });
+    assert.equal(code, 1, mode);
+    assert.deepEqual(frames.at(-1), { error: "Update Settings to ask it for things.", code: "app-old" }, mode);
+    assert.ok(!frames.some(frame => frame.plan), mode);
+  }
+});
+
+test("a job with neither a plan nor words says so", async () => {
+  const { code, frames } = await job("say nothing");
+  assert.equal(code, 1);
+  assert.deepEqual(frames, [{ error: "No answer came back. Try other words, or another model.", code: "failed" }]);
+});
+
+test("a job whose app is not installed asks for an update", async () => {
+  const bare = await mkdtemp(join(root, "bare-"));
+  await writeFile(join(bare, "ryoku-shell"), "", { mode: 0o700 });
+  const { frames } = await job("use settings_plan", {}, { PATH: bare });
+  assert.deepEqual(frames, [{ error: "Update Settings to ask it for things.", code: "app-old" }]);
+});
+
+test("a job with no model to reach says nothing was changed", async () => {
+  const local = { baseUrl: "http://127.0.0.1:9/v1", model: "fixture", contextWindow: 65536 };
+  const { frames } = await ryoni({ harness: "ryoni", provider: "local", model: "fixture", messages: ask("use settings_plan"), tools: { kind: "app", app: "settings", context: {} } }, { local }, {}, 60_000);
+  assert.equal(frames.at(-1).code, "offline", JSON.stringify(frames));
+  const unknown = await ryoni({ harness: "ryoni", provider: "local", model: "fixture", messages: ask("hello"), tools: { kind: "app", app: "shell", context: {} } }, { local });
+  assert.equal(unknown.frames.at(-1).code, "invalid");
+});
+
+for (const harness of ["omp", "claude", "codex"]) test(harness + " runs a job with the app's tools and stops at its plan", async () => {
+  const input = { harness, model: harness === "omp" ? "vendor/chat:v1" : "fixture", provider: harness === "omp" ? "local" : harness === "claude" ? "anthropic" : "openai",
+    messages: ask("use settings_plan"), tools: { kind: "app", app: "settings", context: {} } };
+  const { code, calls, frames } = await run(input);
+  assert.equal(code, 0, JSON.stringify(frames));
+  assert.deepEqual(frames, [{ tool: "settings_plan", ok: true }, { plan: shownPlan }, { done: true }]);
+  if (harness !== "omp") assert.deepEqual(calls.filter(row => row.approval).map(row => [row.approval, row.decision]),
+    harness === "claude" ? [["bad", "deny"], ["good", "allow"]] : [["bad", "decline"], ["good", "accept"]], "only this server's tools are allowed");
+  assert.throws(() => process.kill(calls.find(row => row.app).app, 0), { code: "ESRCH" });
+});
+
+test("every Ember call of one question carries its kind and one id", async () => {
+  const seen = [];
+  const server = await fakeModel(seen);
+  const hub = await mkdtemp(join(root, "hub-"));
+  await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1 $2" = "account ember" ] && echo '{"key":"emb_fixture_device_key","model":"ember"}'\n`, { mode: 0o700 });
+  try {
+    const extra = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}` };
+    const ember = { harness: "ryoni", provider: "ember", model: "ember" };
+    const done = await ryoni({ ...ember, messages: ask("use settings_show"), tools: { kind: "app", app: "settings", context: {} } }, undefined, extra);
+    assert.equal(done.code, 0, JSON.stringify(done.frames));
+    assert.equal(seen.length, 2, "the call and the sentence after it");
+    assert.deepEqual(seen.map(row => row.kind), ["settings", "settings"]);
+    assert.match(seen[0].ask, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    assert.equal(seen[1].ask, seen[0].ask);
+    await ryoni({ ...ember, messages: ask("hello") }, undefined, extra);
+    assert.equal(seen[2].kind, "chat");
+    assert.notEqual(seen[2].ask, seen[0].ask);
+  } finally { server.close(); }
 });
