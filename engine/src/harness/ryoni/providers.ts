@@ -6,7 +6,7 @@ import { sdkModule } from "./sdk";
 import { fileCredentials } from "./signin-store";
 import { importPiSignIns } from "./signin";
 import { homedir } from "node:os";
-import { emberKey } from "../../account";
+import { emberKey, emberMark } from "../../account";
 import { engineHome } from "../../paths";
 import { rememberSecret } from "../../secret-mask";
 import { record, string, list, type Choice, type HarnessProbe } from "../adapter";
@@ -154,6 +154,8 @@ const emberNotes: Record<string, string> = {
   account_on_hold: "This account is on hold. Write to contact@ryoku.dev.",
   consent_required: "Accept the current Account terms at ai.ryoku.dev/account first.",
   limit_reached: "This month's Ember allowance is used up.",
+  free_asks_used: "This month's free asks are used up.",
+  free_asks_paused: "Free asks are used up for everyone right now.",
 };
 
 /** Asks at most once a minute. An account over its month keeps Ember as the default: only the reply says so. */
@@ -162,7 +164,7 @@ export async function checkEmber() {
   const key = readProviders().ember && await accountKey();
   if (!key) return setEmber(false);
   try {
-    const reply = await fetch(emberUrl(), { headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(5000) });
+    const reply = await fetch(emberUrl(), { headers: { authorization: `Bearer ${key}`, ...markHeader() }, signal: AbortSignal.timeout(5000) });
     const said = record(await reply.json()), reason = string(said.reason) ?? string(record(said.error).reason);
     if (reply.ok && typeof said.active === "boolean") {
       const renews = reason === "limit_reached" && typeof said.resetsAt === "number" ? ` It renews on ${new Date(said.resetsAt).toISOString().slice(0, 10)}.` : "";
@@ -177,6 +179,7 @@ export async function checkEmber() {
 export const emberJob: Record<string, string> = {};
 /** Off until the privacy page names the kind of job and the ask's id. The page has to be true on the day they are first sent. */
 const sendEmberJob = process.env.RYONI_EMBER_JOB_HEADERS === "1";
+const markHeader = (): Record<string, string> => sendEmberJob && emberMark ? { "X-Ember-Computer-Key": emberMark } : {};
 
 // The account server explains a refusal in words meant for the person. pi keeps the raw body, and
 // would retry a used-up month as if it were a busy moment. "busy" stays as it is, to be retried.
@@ -444,7 +447,7 @@ export async function selectedModel(choice?: Choice, effort?: string, say?: (tex
     const { createAssistantMessageEventStream } = await loadModels();
     modelRuntime.streamSimple = (target, context, options) => {
       if (target.provider !== "ember") return stream(target, context, options);
-      const events = stream(target, context, { ...options, headers: { ...options?.headers, ...(sendEmberJob ? emberJob : {}) } });
+      const events = stream(target, context, { ...options, headers: { ...options?.headers, ...(sendEmberJob ? emberJob : {}), ...markHeader() } });
       const out = createAssistantMessageEventStream();
       void (async () => {
         for await (const event of events) out.push(event.type === "error" ? { ...event, error: { ...event.error, errorMessage: emberProblem(event.error.errorMessage, auto) } } : event);

@@ -397,7 +397,7 @@ async function fakeModel(seen, hold = () => undefined) {
     req.on("data", chunk => { body += chunk; }).on("end", async () => {
       if (req.method !== "POST") return res.end("{}");
       const asked = JSON.parse(body);
-      seen.push({ ...asked, path: req.url, authorization: req.headers.authorization, kind: req.headers["x-ember-kind-key"], ask: req.headers["x-ember-ask-key"],
+      seen.push({ ...asked, path: req.url, authorization: req.headers.authorization, kind: req.headers["x-ember-kind-key"], computer: req.headers["x-ember-computer-key"], ask: req.headers["x-ember-ask-key"],
         named: Object.keys(req.headers).filter(name => name.startsWith("x-ember-")),
         // Cloudflare logs the value of a header whose name does not say it is a key
         logged: Object.keys(req.headers).filter(name => name.startsWith("x-ember-") && !name.endsWith("-key")) });
@@ -1035,8 +1035,8 @@ test("omp runs a job holding the app's tools and stops at its plan", async () =>
 test("every Ember call of one question carries its kind and one id", async () => {
   const seen = [];
   const server = await fakeModel(seen);
-  const hub = await mkdtemp(join(root, "hub-"));
-  await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1 $2" = "account ember" ] && echo '{"key":"emb_fixture_device_key","model":"ember"}'\n`, { mode: 0o700 });
+  const hub = await mkdtemp(join(root, "hub-")), mark = "d5".repeat(32);
+  await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1 $2" = "account ember" ] && echo '{"key":"emb_fixture_device_key","model":"ember","computer":"${mark}"}'\n`, { mode: 0o700 });
   try {
     const off = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}` }, extra = { ...off, RYONI_EMBER_JOB_HEADERS: "1" };
     const ember = { harness: "ryoni", provider: "ember", model: "ember" };
@@ -1048,6 +1048,7 @@ test("every Ember call of one question carries its kind and one id", async () =>
     assert.deepEqual(seen.map(row => row.kind), ["settings", "settings"]);
     assert.match(seen[0].ask, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     assert.equal(seen[1].ask, seen[0].ask);
+    assert.deepEqual(seen.map(row => row.computer), [mark, mark]);
     assert.deepEqual(seen.flatMap(row => row.logged), []);
     await ryoni({ ...ember, messages: ask("hello") }, undefined, extra);
     assert.equal(seen[2].kind, "chat");
