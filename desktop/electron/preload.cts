@@ -57,6 +57,7 @@ contextBridge.exposeInMainWorld("ryoni", {
   saveBrowserShot: (data: string): Promise<string | undefined> => ipcRenderer.invoke("ryoni:save-browser-shot", data),
   revealBrowserShot: (path: string): Promise<boolean> => ipcRenderer.invoke("ryoni:reveal-browser-shot", path),
   copyText: (text: string): Promise<boolean> => ipcRenderer.invoke("ryoni:copy-text", text),
+  saveText: (name: string, text: string): Promise<boolean> => ipcRenderer.invoke("ryoni:save-text", name, text),
   readClipboardImage: (): Promise<Uint8Array | undefined> => ipcRenderer.invoke("ryoni:clipboard-image"),
   filePath: (file: File) => webUtils.getPathForFile(file),
   videoFrames: async (file: File | string | null) => {

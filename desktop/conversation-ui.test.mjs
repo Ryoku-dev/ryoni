@@ -466,7 +466,7 @@ const fixture = String.raw`
       respond({ visualBrowser: { ...browser } });
       return () => { window.browserPage = undefined; };
     },
-    copyText: async text => { window.copied = text; return true; }, engine,
+    copyText: async text => { window.copied = text; return true; }, saveText: async (name, text) => { window.saved = { name, text }; return true; }, engine,
   }, { get: (obj, id) => obj[id] ?? (/^(watch|on)/.test(id) ? () => () => {} : async () => ({})) });
   void import("./src/main");
 `;
@@ -552,6 +552,9 @@ async function check(capture) {
     assert.equal(await read(() => document.querySelector(".message-timeline-ticks > i").title), "Turn 1 of 1", "a tick carries a hover title");
     assert.match(await read(() => document.querySelector(".message-timeline-ticks > i").getAttribute("aria-label")), /^Turn 1 of 1: /);
     await picture("edge-fade");
+    // A long block can be saved as a file, named after its language.
+    await click(block + ' [aria-label="Save code as a file"]');
+    assert.deepEqual(await read(() => ({ name: window.saved.name, whole: window.saved.text === window.sampleCode + "\n" })), { name: "code.js", whole: true });
     await click(block + ' [aria-label="Expand code"]');
     await find(".omp-code-block[data-expanded][data-wrap]");
     await picture("code-viewer");

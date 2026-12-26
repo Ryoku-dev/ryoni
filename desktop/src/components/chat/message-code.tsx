@@ -1,9 +1,9 @@
-import { ArrowElbowDownLeftIcon, ArrowsOutSimpleIcon, CheckIcon, CopyIcon, EyeIcon, LinkSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
+import { ArrowElbowDownLeftIcon, ArrowsOutSimpleIcon, CheckIcon, CopyIcon, DownloadSimpleIcon, EyeIcon, LinkSimpleIcon, WarningCircleIcon } from "@phosphor-icons/react";
 import { useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useHighlighter } from "../../lib/use-highlight";
 import { Overlay } from "../../ui/overlay";
 import { ReadingContext } from "../chat-reading";
-import { foundPath } from "../../lib/found-path";
+import { codeFileName, foundPath } from "../../lib/found-path";
 import { FileResultActions } from "./file-result-actions";
 import { ShownContext, ShownView } from "../shown-media";
 import type { ShownMedia } from "../../shown-media-api";
@@ -61,6 +61,7 @@ export function MessageCode({ text, language }: { text: string; language?: strin
   const { wrapCode } = useContext(ReadingContext);
   const [wrap, setWrap] = useState<boolean>();
   const [open, setOpen] = useState(false);
+  const [saved, setSaved] = useState(false);
   const wrapped = wrap ?? !!wrapCode;
   const highlighter = useHighlighter();
   const source = text.replace(/\n$/, "");
@@ -94,6 +95,10 @@ export function MessageCode({ text, language }: { text: string; language?: strin
       </button>}
       {large && !expanded && <button type="button" title="Expand code" aria-label="Expand code" onClick={() => setOpen(true)}>
         <ArrowsOutSimpleIcon size={15} />
+      </button>}
+      {large && <button type="button" title={saved ? "Saved" : "Save as a file"} aria-label="Save code as a file" onClick={() => void window.ryoni?.saveText(codeFileName(language), text)
+        .then(done => { if (!done) return; setSaved(true); window.setTimeout(() => setSaved(false), 1800); }, () => undefined)}>
+        {saved ? <CheckIcon size={15} /> : <DownloadSimpleIcon size={15} />}
       </button>}
       <button type="button" title="Wrap lines" aria-label="Wrap lines" aria-pressed={wrapped} onClick={() => setWrap(!wrapped)}>
         <ArrowElbowDownLeftIcon size={15} />

@@ -9,7 +9,7 @@ Choose **Start chat** to draft your first message without sending it. Look for *
 ## Read, review and follow up
 
 - Expand the work summary to see the steps behind an answer. For a proposed edit, review the file and changes before choosing whether to allow it. Open **Changes** after the edit to examine the diff. Select a line number to bring that location into the draft.
-- Use the controls on a code block to wrap, expand or copy it. **Settings → Chat** has a live preview of text size, spacing, code wrapping and completed work.
+- Use the controls on a code block to wrap, expand or copy it. A long block can also be saved as a file: Ryoni asks where, and suggests a name from the block's language. **Settings → Chat** has a live preview of text size, spacing, code wrapping and completed work.
 - **Reuse prompt** brings a previous request back to the composer. Select part of an answer to quote just that passage. **Discuss with a bot** opens a draft with the excerpt. Check the recipient and text before sending.
 - A long paste, over 1,500 characters or 15 lines, folds into a chip that shows its first line and size. The model still reads all of it. Select the chip to read it, remove it or turn it back into text. **Ctrl+Shift+V** pastes in place instead. A paste that would take the draft over 24,000 characters is attached as a file.
 - A sent request shows its pastes as chips too, and a long typed request folds to its first lines with **Show more**.

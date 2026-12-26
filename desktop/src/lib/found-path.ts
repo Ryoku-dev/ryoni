@@ -8,3 +8,12 @@ export function foundPath(text: string): string | undefined {
   if (!/^(?:\/|\.\.?\/|[\w.-]+\/)/.test(path) && !(/^[\w-]+(?:\.[\w-]+)+$/.test(path) && fileEnding.test(path))) return;
   return /(?:^|\/)[^/]+\.[A-Za-z0-9]{1,12}$/.test(path) ? path : undefined;
 }
+
+const extensions: Record<string, string> = { javascript: "js", typescript: "ts", python: "py", bash: "sh", shell: "sh", zsh: "sh", console: "sh", markdown: "md", rust: "rs", golang: "go",
+  "c++": "cpp", kotlin: "kt", ruby: "rb", yml: "yaml", text: "txt", plaintext: "txt", patch: "diff", htm: "html", csharp: "cs", "c#": "cs", powershell: "ps1", latex: "tex" };
+/** The name a code block gets when it is saved as a file, from the language its fence names. */
+export function codeFileName(language?: string) {
+  const name = (language ?? "").trim().toLowerCase();
+  if (name === "dockerfile" || name === "makefile") return name[0]!.toUpperCase() + name.slice(1);
+  return `code.${extensions[name] ?? (/^[a-z0-9]{1,8}$/.test(name) ? name : "txt")}`;
+}

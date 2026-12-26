@@ -478,6 +478,17 @@ if (!app.requestSingleInstanceLock()) {
     return true;
   });
 
+  // A code block from a reply, saved where the owner says. The dialog asks before it replaces a file.
+  ipcMain.handle("ryoni:save-text", async (event, name: unknown, text: unknown) => {
+    const owner = BrowserWindow.fromWebContents(event.sender);
+    if (event.senderFrame?.url !== rendererUrl || !owner || typeof name !== "string" || typeof text !== "string" || text.length > 8_000_000) return false;
+    const file = basename(name).replace(/[\\/:*?"<>|\p{Cc}]+/gu, " ").replace(/^[.\s]+/, "").trim().slice(0, 100) || "code.txt";
+    const result = await dialog.showSaveDialog(owner, { title: "Save code", defaultPath: join(app.getPath("downloads"), file) });
+    if (result.canceled || !result.filePath) return false;
+    await writeFile(result.filePath, text);
+    return true;
+  });
+
   ipcMain.handle("ryoni:copy-text", (event, text: unknown) => {
     if (event.senderFrame?.url !== rendererUrl || typeof text !== "string" || text.length > 100_000) return false;
     clipboard.writeText(text);

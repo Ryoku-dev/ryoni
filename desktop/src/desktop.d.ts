@@ -49,6 +49,8 @@ declare global {
       saveBrowserShot(data: string): Promise<string | undefined>;
       revealBrowserShot(path: string): Promise<boolean>;
       copyText(text: string): Promise<boolean>;
+      /** Asks where to save this text, with the name as the suggestion. False when the owner cancels. */
+      saveText(name: string, text: string): Promise<boolean>;
       readClipboardImage(): Promise<Uint8Array | undefined>;
       filePath(file: File): string;
       videoFrames(file: File | string | null): Promise<import("../electron/video-frames.mjs").VideoPreview | undefined>;

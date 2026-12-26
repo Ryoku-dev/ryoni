@@ -1,7 +1,7 @@
 // A code block with one file path in it gets Show in Files and Open; other code does not.
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { foundPath } from "./src/lib/found-path";
+import { codeFileName, foundPath } from "./src/lib/found-path";
 
 test("one file path is a found path", () => {
   assert.equal(foundPath("/var/tmp/p/scratch-scripts/scripts/inside.sh\n"), "/var/tmp/p/scratch-scripts/scripts/inside.sh");
@@ -14,5 +14,12 @@ test("one file path is a found path", () => {
 test("code, commands, URLs and folders are not", () => {
   for (const text of ["npm run test", "const a = b / c;", "https://example.com/a.html", "/var/tmp/folder", "two/lines.sh\nand more", "a b/c.txt", "Math.floor", "console.log(x)", "process.env.HOME", "array.map", ""]) {
     assert.equal(foundPath(text), undefined, text);
+  }
+});
+
+test("a saved code block is named after its language", () => {
+  for (const [language, name] of [["python", "code.py"], ["TypeScript", "code.ts"], ["html", "code.html"], ["bash", "code.sh"], ["c++", "code.cpp"], ["dockerfile", "Dockerfile"],
+    ["qml", "code.qml"], [undefined, "code.txt"], ["", "code.txt"], ["../../etc", "code.txt"], ["a very long language name", "code.txt"]] as const) {
+    assert.equal(codeFileName(language), name, String(language));
   }
 });
