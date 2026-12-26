@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -86,6 +87,10 @@ func configure(c config) error {
 	settings.Unlock()
 	return nil
 }
+
+// viewing is set while a tool runs that only changes what is in view. Whoever
+// shows the owner how may scroll there and bring a window forward.
+var viewing atomic.Bool
 
 func background() bool { return current().Mode == "background" }
 
@@ -199,7 +204,7 @@ func inputBlocked() error {
 	if err := inputStopped(); err != nil {
 		return err
 	}
-	if mode := current().Mode; mode == "guide" || mode == "dry" {
+	if mode := current().Mode; mode == "guide" && !viewing.Load() || mode == "dry" {
 		return errPointsOnly
 	}
 	// an app's own controls leave the owner's mouse alone

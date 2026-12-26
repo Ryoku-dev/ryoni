@@ -380,9 +380,12 @@ func sureLines(ctx context.Context, path string) ([]screenLine, error) {
 			lines = append(lines, line)
 		}
 	}
+	half := func(b []int) []int { return []int{b[0] / 2, b[1] / 2, (b[2] + 1) / 2, (b[3] + 1) / 2} }
 	for i, line := range lines {
-		b := line.box
-		lines[i].box = []int{b[0] / 2, b[1] / 2, (b[2] + 1) / 2, (b[3] + 1) / 2}
+		lines[i].box = half(line.box)
+		for j, word := range line.words {
+			line.words[j].box = half(word.box)
+		}
 	}
 	return lines, nil
 }

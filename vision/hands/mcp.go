@@ -358,15 +358,16 @@ func mcpTools() []mcpTool {
 				return text(result), nil
 			}},
 		{Name: "annotate", Title: "Draw on the screen", Annotations: hints(true, false),
-			Description: "Show the user something instead of doing it. Numbered step labels with arrows are the way to explain a screen: one step per part, n counting up from 1, text saying what it is. write puts a margin note in handwriting at x,y (w wraps it), moved to the nearest clear space if x,y is on text, and the result says where; box outlines a part with a label under it; circle, arrow and underline point at a box; pen draws a freehand stroke through points; note is a short typed note. Coordinates are pixels of the newest screenshot. To mark a listed control, give its ref instead of x,y,w,h: the drawing lands exactly on it, and box suits a field or a wide button best. The drawings belong to no app: never click them. kind clear removes them all.",
+			Description: "Show the user something instead of doing it. Numbered step labels with arrows are the way to explain a screen: one step per part, n counting up from 1, text saying what it is. write puts a margin note in handwriting at x,y (w wraps it), moved to the nearest clear space if x,y is on text, and the result says where; box outlines a part with a label under it; circle, arrow and underline point at a box; pen draws a freehand stroke through points; note is a short typed note. Coordinates are pixels of the newest screenshot. To mark a listed control, give its ref instead of x,y,w,h: the drawing lands exactly on it, and box suits a field or a wide button best. To mark words, give them in find exactly as they stand on screen: a guess from the picture often lands a line off. The drawings belong to no app: never click them. kind clear removes them all.",
 			InputSchema: schema([]string{"kind"}, map[string]any{"kind": enumProp("What to draw", "step", "write", "box", "circle", "arrow", "underline", "pen", "note", "clear"),
 				"x": prop("integer", "Left"), "y": prop("integer", "Top"), "w": prop("integer", "Width; for write the wrap width, 0 for none"), "h": prop("integer", "Height"),
 				"text":   prop("string", "The words: a step's label, what write writes, a box's label or a note"),
 				"ref":    prop("string", "The control to mark, such as e12, in place of x,y,w,h"),
+				"find":   prop("string", "Words on the newest picture to mark, copied exactly, in place of x,y,w,h"),
 				"n":      prop("integer", "The step's number, 1 to 99"),
 				"size":   prop("integer", "Letter height for write, in screenshot pixels. Default about 26 on screen"),
 				"points": map[string]any{"type": "array", "minItems": 2, "maxItems": 400, "items": map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "minItems": 2, "maxItems": 2}, "description": "The pen's stroke, [[x, y], ...]"}}),
-			run: func(_ context.Context, args map[string]any) ([]map[string]any, error) {
+			run: func(ctx context.Context, args map[string]any) ([]map[string]any, error) {
 				if str(args, "kind") == "clear" {
 					result, err := clearNotes()
 					return text(result), err
@@ -392,6 +393,10 @@ func mcpTools() []mcpTool {
 						return nil, errors.New(ref + " is out of view. Scroll to it and read the screen again")
 					}
 					note.X, note.Y, note.W, note.H = target.Box[0], target.Box[1], target.Box[2], target.Box[3]
+				} else if find := strings.TrimSpace(str(args, "find")); find != "" {
+					if err := note.findOnShot(ctx, find); err != nil {
+						return nil, err
+					}
 				}
 				result, err := drawOnShot(note)
 				if err != nil {
@@ -633,6 +638,7 @@ func serveTools(in io.Reader, out io.Writer, info map[string]any, instructions s
 			err = errComputerOff
 		}
 		if err == nil {
+			viewing.Store(slices.Contains([]string{"scroll", "move", "focus"}, tool.Name) || tool.Name == "ui_act" && str(args, "do") == "hover")
 			content, err = tool.run(ctx, args)
 		}
 		if err != nil {

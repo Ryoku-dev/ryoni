@@ -30,12 +30,39 @@ func TestScreenLinesGroupsWhatCanBeClicked(t *testing.T) {
 	}, "\n")
 	got := screenLines([]byte(tsv))
 	want := []screenLine{
-		{"Now Playing", []int{10, 10, 108, 20}},
-		{"Pause", []int{300, 10, 50, 20}},
-		{"Library", []int{10, 90, 70, 20}},
+		{"Now Playing", []int{10, 10, 108, 20}, []screenWord{{"Now", []int{10, 10, 40, 20}}, {"Playing", []int{58, 12, 60, 18}}}},
+		{"Pause", []int{300, 10, 50, 20}, []screenWord{{"Pause", []int{300, 10, 50, 20}}}},
+		{"Library", []int{10, 90, 70, 20}, []screenWord{{"Library", []int{10, 90, 70, 20}}}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %+v\nwant %+v", got, want)
+	}
+}
+
+// A phrase is boxed by its own words, not the whole line, and one that stands
+// twice is not guessed at.
+func TestPlaceOfAPhrase(t *testing.T) {
+	line := func(y int, words ...string) screenLine {
+		var l screenLine
+		for i, word := range words {
+			l.words = append(l.words, screenWord{word, []int{10 + i*50, y, 40, 20}})
+		}
+		return l
+	}
+	lines := []screenLine{line(10, "In", "(1991)", "Linus", "wrote"), line(40, "a", "kernel.", "Linus", "left")}
+	for _, c := range []struct {
+		phrase string
+		box    []int
+		places int
+	}{
+		{"1991", []int{60, 10, 40, 20}, 1},
+		{"Linus wrote a kernel", []int{10, 10, 190, 50}, 1},
+		{"linus", []int{110, 10, 40, 20}, 2},
+		{"penguin", nil, 0}, {" . ", nil, 0},
+	} {
+		if box, places := placeOf(lines, c.phrase); !reflect.DeepEqual(box, c.box) || places != c.places {
+			t.Errorf("%q: got %v in %d places", c.phrase, box, places)
+		}
 	}
 }
 

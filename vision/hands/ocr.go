@@ -9,12 +9,19 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
 )
 
 type screenLine struct {
+	text  string
+	box   []int
+	words []screenWord
+}
+
+type screenWord struct {
 	text string
 	box  []int
 }
@@ -44,11 +51,12 @@ func screenLines(tsv []byte) []screenLine {
 				x0, y0 := min(prev[0], box[0]), min(prev[1], box[1])
 				lines[n-1].box = []int{x0, y0, max(prev[0]+prev[2], box[0]+box[2]) - x0, max(prev[1]+prev[3], box[1]+box[3]) - y0}
 				lines[n-1].text += " " + word
+				lines[n-1].words = append(lines[n-1].words, screenWord{word, box})
 				continue
 			}
 		}
 		last = key
-		lines = append(lines, screenLine{text: word, box: box})
+		lines = append(lines, screenLine{text: word, box: box, words: []screenWord{{word, box}}})
 	}
 	return lines
 }
@@ -78,4 +86,36 @@ func doubled(from, to string) error {
 		}
 	}
 	return os.WriteFile(to, out, 0o600)
+}
+
+func bareWord(word string) string {
+	return strings.ToLower(strings.TrimFunc(word, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }))
+}
+
+// placeOf is the box around a phrase as it stands on screen, also where it
+// wraps to the next line, and how many places say it.
+func placeOf(lines []screenLine, phrase string) (box []int, places int) {
+	var want []string
+	for _, word := range strings.Fields(phrase) {
+		if word = bareWord(word); word != "" {
+			want = append(want, word)
+		}
+	}
+	var all []screenWord
+	for _, line := range lines {
+		all = append(all, line.words...)
+	}
+	for i := 0; len(want) > 0 && i+len(want) <= len(all); i++ {
+		if slices.EqualFunc(all[i:i+len(want)], want, func(have screenWord, word string) bool { return bareWord(have.text) == word }) {
+			if places++; places > 1 {
+				continue
+			}
+			area := image.Rectangle{}
+			for _, word := range all[i : i+len(want)] {
+				area = area.Union(image.Rect(word.box[0], word.box[1], word.box[0]+word.box[2], word.box[1]+word.box[3]))
+			}
+			box = []int{area.Min.X, area.Min.Y, area.Dx(), area.Dy()}
+		}
+	}
+	return box, places
 }

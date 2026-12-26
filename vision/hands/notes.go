@@ -2,13 +2,16 @@ package hands
 
 import (
 	"cmp"
+	"context"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"math"
 	"slices"
 	"strconv"
+	"time"
 )
 
 // Drawings over the screen: they show the owner something and never click.
@@ -101,6 +104,33 @@ func drawOnShot(note agentNote) (string, error) {
 	}
 	note.Output = shot.Output
 	return drew, drawNote(note)
+}
+
+// findOnShot puts a note around words that stand on the newest picture.
+func (n *agentNote) findOnShot(ctx context.Context, phrase string) error {
+	if err := allowComputer(false); err != nil {
+		return err
+	}
+	shot, err := lastCapture()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	lines, err := sureLines(ctx, shot.Path)
+	if err != nil {
+		return errors.New("cannot search the picture for words. Look with picture first, or give x, y, w and h")
+	}
+	lines = slices.DeleteFunc(lines, func(line screenLine) bool { return outside(line.box, shot.Window) })
+	box, places := placeOf(lines, phrase)
+	switch {
+	case places == 0:
+		return fmt.Errorf("the words %q do not stand on the newest picture. Copy them exactly as shown, or give x, y, w and h", phrase)
+	case places > 1:
+		return fmt.Errorf("%q stands in %d places. Give more of the words around the one you mean, or x, y, w and h", phrase, places)
+	}
+	n.X, n.Y, n.W, n.H = box[0], box[1], box[2], box[3]
+	return nil
 }
 
 func clearNotes() (string, error) {

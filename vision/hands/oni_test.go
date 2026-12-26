@@ -177,7 +177,15 @@ func TestFailuresNameTheirReason(t *testing.T) {
 		if got := call(t, "point", map[string]any{"x": 10, "y": 10}); got.failed {
 			t.Errorf("%s mode cannot point: %+v", mode, got)
 		}
+		// showing how needs the right part in view; a dry run leaves even that alone
+		if got := call(t, "scroll", map[string]any{"direction": "down"}); (got.reason == "off") != (mode == "dry") {
+			t.Errorf("%s mode scrolled: %+v", mode, got)
+		}
+		if got := call(t, "key", map[string]any{"keys": "a"}); got.reason != "off" {
+			t.Errorf("%s mode typed after a scroll: %+v", mode, got)
+		}
 	}
+	spy.did = slices.DeleteFunc(spy.did, func(did string) bool { return did == "move" || strings.HasPrefix(did, "scroll") })
 	if len(spy.did) != 0 {
 		t.Errorf("pressed %v", spy.did)
 	}

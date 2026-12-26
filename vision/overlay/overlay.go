@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"ryoni-vision/hands"
 )
 
 // stage is a window system the scene can be shown on.
@@ -104,6 +106,7 @@ func Main() int {
 	if stop := listen(in); stop != nil {
 		defer stop()
 	}
+	go looks(in)
 	// fonts for other scripts load beside the first frames
 	go faceOf(regular).readSystem()
 	go faceOf(strong).readSystem()
@@ -142,6 +145,21 @@ func Main() int {
 		}
 		timer.Reset(max(0, time.Until(o.next)))
 	}
+}
+
+// Check says whether Oni can draw here, and whether it can follow the owner's pointer.
+func Check() []hands.Part {
+	o, nothing := &overlay{}, func() {}
+	if err := o.open(stageHears{outputs: nothing, redraw: nothing, drawn: nothing, leave: nothing,
+		point: func(_, _ float64) bool { return false }, press: func(bool) {}}); err != nil {
+		return []hands.Part{{ID: "overlay", Why: err.Error()}, {ID: "follow", Why: "Oni cannot draw here."}}
+	}
+	defer o.stage.close()
+	follow := hands.Part{ID: "follow", Why: "this desktop does not say where your pointer is"}
+	if o.follower() != nil {
+		follow = hands.Part{ID: "follow", OK: true}
+	}
+	return []hands.Part{{ID: "overlay", OK: true, How: o.stage.name()}, follow}
 }
 
 func (o *overlay) open(hear stageHears) error {

@@ -22,7 +22,9 @@ func main() {
 	case "check":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		_ = json.NewEncoder(os.Stdout).Encode(hands.Check(ctx))
+		parts := append(hands.Check(ctx), overlay.Check()...)
+		desktop, backend := hands.Desktop()
+		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"desktop": desktop, "backend": backend, "parts": parts})
 	default:
 		fmt.Fprintln(os.Stderr, "usage: oni-vision hands | overlay | check")
 		os.Exit(2)
