@@ -43,6 +43,17 @@ fi
 cp -a "$stage/oni"/{install.sh,uninstall.sh,LICENSE,packaging,ui} "$out/oni-helper/"
 cp -a "$stage/oni/browser"/{register.py,manifest.chromium.json,manifest.firefox.json,src,packages} "$out/oni-helper/browser/"
 rm -rf -- "$out/oni-helper/ui/tests"
+# Oni Vision's hands and overlay, and the licences of what they link.
+CGO_ENABLED=0 go -C vision build -buildvcs=false -mod=readonly -trimpath -ldflags "-s -w" -o "$out/oni-vision" .
+{
+  printf 'Go\n\n'
+  cat "$(go env GOROOT)/LICENSE"
+  go -C vision list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . | sort -u |
+    while read -r module version folder; do
+      printf '\n\n%s %s\n\n' "$module" "$version"
+      cat "$folder"/LICENSE*
+    done
+} > "$out/oni-vision-LICENSES.txt"
 curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 \
   https://github.com/rtk-ai/rtk/releases/download/v1.3.0/rtk-oss-x86_64-unknown-linux-musl.tar.gz -o "$stage/rtk.tar.gz"
 echo "e24a74d05cc66fe7e4eaa31421198314bbb68ad434570141808c58ee2bf4035a  $stage/rtk.tar.gz" | sha256sum -c -

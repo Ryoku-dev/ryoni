@@ -6,7 +6,7 @@ arch=('x86_64')
 url='https://github.com/Ryoku-dev/ryoni'
 license=('GPL-3.0-only')
 depends=('bash' 'coreutils' 'curl' 'openssl' 'ca-certificates' 'git' 'ffmpeg' 'glib2' 'gtk3' 'nss' 'alsa-lib' 'libxss' 'libxkbcommon' 'mesa' 'util-linux' 'xdg-utils' 'libnotify' 'libcups')
-optdepends=('openssh: remote environments' 'github-cli: GitHub tasks' 'librsvg: SVG project icons' 'chromium: local visual browsing')
+optdepends=('openssh: remote environments' 'github-cli: GitHub tasks' 'librsvg: SVG project icons' 'chromium: local visual browsing' 'tesseract-data-eng: Oni Vision reads words in pictures')
 options=('!strip' '!debug' '!purge')
 package() {
     install -d "$pkgdir/opt" "$pkgdir/usr/bin"

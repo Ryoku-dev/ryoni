@@ -5,6 +5,7 @@ package overlay
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -163,6 +164,9 @@ func Check() []hands.Part {
 }
 
 func (o *overlay) open(hear stageHears) error {
+	if !waylandHere() && os.Getenv("DISPLAY") == "" {
+		return errors.New("no desktop is running here")
+	}
 	var first error
 	if waylandHere() {
 		s, err := openWayland(hear)

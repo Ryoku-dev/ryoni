@@ -18,7 +18,7 @@ jobs:
         with:
           node-version: '24'
           package-manager-cache: false
-      # release/runtime.sh builds Oni Helper.
+      # release/runtime.sh builds Oni Helper and Oni Vision.
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: '1.26'
@@ -34,6 +34,8 @@ jobs:
           node --test release/version.test.mjs release/launchers.test.mjs
           # Run 1 was a compatibility check that failed before publishing.
           node release/version.mjs "$((GITHUB_RUN_NUMBER - 1))"
+          go -C vision vet ./...
+          go -C vision test ./...
           bash release/runtime.sh
           PATH="$PWD/out/runtime:$PATH" npm test --prefix desktop
           npm run build --prefix desktop
