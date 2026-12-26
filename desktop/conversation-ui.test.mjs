@@ -1751,6 +1751,22 @@ async function check(capture) {
     await read(() => { window.elsewhere = undefined; window.changed = undefined; });
   }
 
+  async function narrowBotHeader() {
+    // Beside the open bot list, half of a tiled screen leaves a bot conversation under 500 pixels.
+    win.setContentSize(820, 620);
+    await load("speech");
+    await find(".workspace-path .workspace-bot");
+    await wait(300);
+    const parts = await read(() => Object.fromEntries([["name", ".workspace-bot"], ["note", ".workspace-run > span"], ["title", ".workspace-path h1"]]
+      .map(([name, selector]) => { const el = document.querySelector(selector); if (!el) return [name, null]; const range = document.createRange(); range.selectNodeContents(el);
+        return [name, [el.textContent.slice(0, 24), el.getBoundingClientRect().width, range.getBoundingClientRect().width]]; })));
+    await picture("narrow-bot-header");
+    assert.ok(parts.note, "the header carries the note about what this run can use");
+    // A name short of its room by a part of a pixel is already cut, so the sizes keep their fractions.
+    assert.ok(parts.name[2] <= parts.name[1] + .01, "the bot's name is whole before the note beside it takes room: " + JSON.stringify(parts));
+    assert.ok(parts.title[2] <= parts.title[1] + .01 || parts.note[1] < 1, "the title is cut only once the note is gone: " + JSON.stringify(parts));
+  }
+
   async function changesRefusal() {
     win.setContentSize(1380, 930);
     await load("folder-project,ryoku-dark");
@@ -3205,6 +3221,7 @@ async function check(capture) {
 
   if (want("changes")) await changesRefusal();
   if (want("narrow")) await narrowHeader();
+  if (want("narrow")) await narrowBotHeader();
   if (want("table")) await tableHeaders();
   if (want("steer")) await sendWhileBusy();
   if (want("botbusy")) await botWhileBusy();

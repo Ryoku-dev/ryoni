@@ -97,7 +97,8 @@
 .chat-bot-choice .bot-portrait { --portrait-size: 36px; }
 .workspace-bot { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 160px; color: var(--muted); }
 /* One compact row: the run words give way, the routine tail does not. */
-.workspace-run { display: flex; align-items: baseline; gap: 5px; min-width: 0; max-width: 340px; font-size: 11px; color: var(--subtle); }
+/* The note gives way before the bot's name and the conversation's title do. The factor is that large so the two lose not even a part of a pixel, which would already cut them. */
+.workspace-run { display: flex; flex-shrink: 1000000; align-items: baseline; gap: 5px; min-width: 0; max-width: 340px; font-size: 11px; color: var(--subtle); }
 .workspace-run > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .workspace-run em { font-style: normal; flex: none; color: var(--muted); }
 .workspace-path > svg { color: var(--subtle); flex: none; }
