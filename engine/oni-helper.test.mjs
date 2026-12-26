@@ -59,7 +59,9 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
   const job=omp && /use (settings_\\w+)/.exec(req.message)?.[1];
   if(job) {
     turn=id;
-    return send({type:"host_tool_call",id:"job",toolName:job,arguments:{}});
+    // the path it was told, given back as it came
+    const folder=/look in ([^ "\\\\]+)/.exec(req.message)?.[1];
+    return send({type:"host_tool_call",id:"job",toolName:job,arguments:folder?{folder}:{}});
   }
   if(omp && req.message.includes("check studio")) {
     turn=id;
@@ -173,7 +175,7 @@ await script("ryoku", () => {
     const reply = result => console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
     if (method === "initialize") return reply({ protocolVersion: "2025-06-18", capabilities: { tools: {} }, instructions: "Screens: 1 eDP-1, 2 DELL. Open page: " + context.where });
     if (method === "tools/list") return reply({ tools });
-    note({ called: params.name });
+    note({ called: params.name, ...(params.arguments?.folder ? { folder: params.arguments.folder } : {}) });
     const content = [{ type: "text", text: mode === "named" ? `found ${process.env.HOME}/bar on /media/${require("node:path").basename(process.env.HOME)}@pc` : "found bar" }];
     if (params.name === "settings_show") return reply({ content, structuredContent: { show: { title: "1 setting", items: [{ label: "Bar", detail: "Displays", target: "displays/bar", secret: 1 }] } } });
     if (params.name !== "settings_plan") return reply({ content });
@@ -1248,6 +1250,18 @@ test("no harness hears the account's name in an app's job", { skip: !!process.en
   assert.ok(!told.includes(name), told.slice(told.indexOf(name) - 200, told.indexOf(name) + 80));
 });
 
+test("a path a model gives back reaches the app as it was", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
+  for (const place of ["/STICK/Trip", "/Trip"]) {
+    let folder;
+    const { calls } = await run(home => {
+      folder = place === "/Trip" ? home + place : `/run/media/${basename(home)}${place}`;
+      return { ...ompJob, messages: ask(`use settings_find and look in ${folder} please`) };
+    });
+    assert.ok(!JSON.stringify(calls.find(row => row.type === "prompt")).includes(folder));
+    assert.equal(calls.find(row => row.called === "settings_find").folder, folder);
+  }
+});
+
 test("only the account's own folders lose its name", { skip: !!process.env.RYONI_TEST_CLI }, async () => {
   const paths = [
     ["mount /run/media/marta: busy", "mount /run/media/~: busy"],
@@ -1273,11 +1287,25 @@ test("only the account's own folders lose its name", { skip: !!process.env.RYONI
     ["/run/media/marta/STICK/home/marta/x", "/run/media/~/STICK/home/~/x"],
     ["/var/home/marta", "/var/home/~"],
   ];
-  const proc = spawn(process.execPath, ["--input-type=module", "-e", `import { homeless } from ${JSON.stringify(join(root, "harness/ryoni/context.mjs"))};
-console.log(JSON.stringify(${JSON.stringify(paths.map(([said]) => said))}.map(homeless)))`], { env: { HOME: "/home/marta" } });
+  const back = [
+    // every form a path is cleaned to finds the way back
+    ...["/run/media/marta", "/run/media/marta/STICK/My trip/a.txt", "/media/marta/x", "/mnt/marta", "/home/marta", "/home/marta/a", "/home/marta/media/marta/x", "/var/home/marta/x",
+      "/.snapshots/3/snapshot/home/marta/x", "/run/media/marta/STICK/home/marta/x", "file:///home/marta/a", "file:///run/media/marta/a", "/var/lib/AccountsService/icons/marta"],
+    { folder: "/run/media/marta/STICK", files: ["/home/marta/a", "b.txt"], inside: true, more: null, count: 2 },
+  ];
+  // and nothing else gets the name
+  const alone = ["https://example.org/home/~/page", "see /home/~/x", "Trip ~", "a/~/b", "~marta/x", "/run/media/~x/a", "/srv/~/a", "/home/~old", " /home/~", "-o/home/~", "STICK/Trip", ""];
+  const proc = spawn(process.execPath, ["--input-type=module", "-e", `import { homeless, homeward } from ${JSON.stringify(join(root, "harness/ryoni/context.mjs"))};
+const back = ${JSON.stringify(back)}, cleaned = back.map(value => JSON.parse(JSON.stringify(value), (_, inner) => typeof inner === "string" ? homeless(inner) : inner));
+console.log(JSON.stringify([${JSON.stringify(paths.map(([said]) => said))}.map(homeless), cleaned, cleaned.map(value => homeward(value)), ${JSON.stringify(alone)}.map(homeward)]))`], { env: { HOME: "/home/marta" } });
   let out = "";
   for await (const chunk of proc.stdout) out += chunk;
-  assert.deepEqual(JSON.parse(out), paths.map(([, clean]) => clean));
+  const [clean, sent, returned, same] = JSON.parse(out);
+  assert.deepEqual(clean, paths.map(([, after]) => after));
+  // below "~/" a folder keeps its name, so only what stands in front of it is looked for
+  for (const value of sent) assert.doesNotMatch(JSON.stringify(value).replace(/~\/[^"]*/, ""), /marta/);
+  assert.deepEqual(returned, back);
+  assert.deepEqual(same, alone);
 });
 
 test("every Ember call of one question carries its kind and one id", async () => {

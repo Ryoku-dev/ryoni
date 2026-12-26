@@ -156,7 +156,8 @@ function boundSummaryRequest(messages: Message[], window: number): Message[] {
 const home = homedir().replace(/\/+$/, ""), literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const account = basename(home);
 const part = "[^\\s:;,!?|'\"`()<>\\[\\]{}]*";
-const named = new RegExp(`(https?://[^\\s;,!?|'"\`()<>\\[\\]{}=&#]+|~/${part})|(${literal(home)}|/(?:home|media|mnt|users|mail|AccountsService/icons)/${literal(account)})(@[\\w-]+(?:\\.[\\w-]+)*)?(/${part})?`, "gi");
+const above = "/(?:home|media|mnt|users|mail|AccountsService/icons)/";
+const named = new RegExp(`(https?://[^\\s;,!?|'"\`()<>\\[\\]{}=&#]+|~/${part})|(${literal(home)}|${above}${literal(account)})(@[\\w-]+(?:\\.[\\w-]+)*)?(/${part})?`, "gi");
 /**
  * The home folder is "~", and so is the folder the system names after the account on a disk or in another home.
  * A folder the person called the same, below "~/" or in a web address, keeps its name: without it the model could
@@ -168,6 +169,22 @@ export const homeless = (text: string): string => home.length < 2 ? text : text.
   if (gone === home && !/[\w.\-\u00c0-\u1fff]/.test(text.charAt(at - 1))) return "~" + (rest ?? "");
   return gone.slice(0, gone.lastIndexOf("/")) + "/~" + homeless(rest ?? "");
 });
+
+const taken = new RegExp(`(${above})~(?=/|$)`, "gi");
+/**
+ * The way back from homeless, for what a model asks an app for: no app knows a stick below "/run/media/~".
+ * Only a value that is a path from its first character on. In other text and in web addresses "~" stays "~",
+ * so a model cannot have the account's name filled in where it was not taken out.
+ */
+export function homeward<T>(value: T): T;
+export function homeward(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(homeward);
+  if (value && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([key, inner]) => [key, homeward(inner)]));
+  if (typeof value !== "string" || home.length < 2) return value;
+  const [scheme] = /^(?:file:\/\/)?/.exec(value)!, path = value.slice(scheme.length);
+  if (path === "~" || path.startsWith("~/")) return scheme + home + path.slice(1);
+  return path.startsWith("/") ? scheme + path.replace(taken, (_, before: string) => before + account) : value;
+}
 
 /** An app's bot holds no file tool, so its working folder tells the model nothing but the account's name. No other path in what Ryoni sends tells it either. */
 function nameless(messages: Message[]): Message[] {

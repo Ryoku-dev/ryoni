@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import type { BotCharacter } from "../../../../desktop/src/bot-characters";
 import { list, record, string } from "../../harness/adapter";
 import { shellEnvironment } from "../../harness/omp/environment";
+import { homeward } from "../../harness/ryoni/context";
 import { mcpServer } from "./mcp-server";
 
 export interface AppHelper {
@@ -95,7 +96,7 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
         name, label: string(tool.title) ?? name, description: string(tool.description) ?? name,
         parameters: { ...schema, type: "object", properties: record(schema.properties) },
         async call(input: Record<string, unknown>): Promise<AppResult> {
-          const result = await server.request("tools/call", { name, arguments: input }, 60_000);
+          const result = await server.request("tools/call", { name, arguments: homeward(input) }, 60_000);
           const text = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n").slice(0, 20_000);
           if (result.isError === true) return { text: text || `${name} failed`, isError: true };
           const { plan, show } = record(result.structuredContent);
