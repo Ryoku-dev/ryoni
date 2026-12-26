@@ -626,7 +626,7 @@ export function Conversation(props: Props) {
           {!!commands.length && !replyBox && <div className="bot-commands"><OmpCommands commands={commands} pick={command => runCommand(command.name)} cursor={commandAt} setCursor={setCommandCursor} /></div>}
           <InputGroup className="composer-group" hidden={!!replyBox} aria-label="Message composer">
             {!!thread?.queued?.length && <ul className="bot-queue" aria-label="Queued messages">{thread.queued.map((item, index) => <li key={item.id}>
-              <QueueIcon size={14} /><span>{item.text}</span>
+              <QueueIcon size={14} /><span title={busy ? "The bot reads this at its next step, or when this reply ends" : undefined}>{item.text}</span>
               {!index && <Button type="button" size="xs" variant="ghost-muted" disabled={needsModel} title={busy ? "Stop this reply and send this now" : undefined} onClick={() => void queue("send")}>Send now</Button>}
               <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Edit queued message" title="Edit" onClick={() => void editQueued(item)}><PencilSimpleIcon /></Button>
               <Button type="button" size="icon-micro" variant="ghost-muted" aria-label="Remove queued message" title="Remove" onClick={() => void queue("remove", { id: item.id })}><X /></Button>
@@ -647,7 +647,7 @@ export function Conversation(props: Props) {
               {thread.files.map(file => <FileChip key={file.id} file={file} remove={props.sending ? undefined : () => props.onFiles(thread.files.filter(item => item.id !== file.id))} />)}
             </InputGroupAddon>}
             <ChatComposerInput ref={composer} identity={thread?.id ?? ""} recoveryKey={recoveryKey} value={draft.value} aria={mentions.inputAria}
-              placeholder={doctor ? `${doctorStart.ask}…` : busy ? `Queue a message for ${bot.name}'s next turn…` : `Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={value => { draft.edit(value); setCommandCursor(0); }} onImages={imageDraft.update}
+              placeholder={doctor ? `${doctorStart.ask}…` : busy ? `Message ${bot.name} while it works…` : `Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={value => { draft.edit(value); setCommandCursor(0); }} onImages={imageDraft.update}
               onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret} onPaste={(event, selection) => {
                 return props.sending || imageDraft.paste(event) || mentions.paste(event, selection) || comfort.paste(event);
               }}

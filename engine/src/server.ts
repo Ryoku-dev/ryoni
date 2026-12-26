@@ -38,7 +38,7 @@ import { teamTool } from "./worker-teams";
 import { agentReply } from "./agent";
 import { denialStop } from "./bot-tool-approval";
 import { botKit, botRun } from "./bot-kit";
-import { stopBotClients, watchBotClients } from "./bot-session";
+import { runningBotClient, stopBotClients, watchBotClients } from "./bot-session";
 import { openBotConnectors } from "./bot-connectors";
 import { githubOpenTool, withGitHubAttachments } from "./bot-connector-sources";
 import { openBotApps } from "./bot-apps";
@@ -55,7 +55,7 @@ import { updateStagedOmpChat } from "./chat/staged-chats";
 import { closeOmpAuth, ompAuth } from "./harness/omp/models/auth";
 import { projectArtwork } from "./projects/artwork";
 import { beginClone, cloneStatus, initializeProject, ompProjectInfo, projectDirectory, stopClones } from "./projects/projects";
-import { OmpError, ompOffMessage } from "./harness/omp/client";
+import { OmpError, ompOffMessage, type OmpFrame } from "./harness/omp/client";
 import { harnesses, harnessRequest } from "./harness/registry";
 import { typedPart } from "./learning/digest";
 import { goalAction, resumesGoal, startsGoal } from "./harness/ryoni/pace";
@@ -92,7 +92,7 @@ import { handleProwl, prowlOffered, prowlTool, stopProwlJobs } from "./prowl";
 import { dismissStartNotice, setStartAtSignIn, startNotice } from "./background-runtime";
 import { botAutomationContext, botAutomationTools, saveAutomation, toggleAutomation } from "./bot-automation";
 import { readBotTimer, setBotTimer } from "./bot-timer";
-import { cancelBotLive, startBotLive, stopBotLive, watchBotLive } from "./bot-live";
+import { cancelBotLive, heardQueued, startBotLive, stopBotLive, watchBotLive } from "./bot-live";
 import { isChatImageReference, saveChatImages, savedChatImage, type ChatImageBlock } from "./chat-images";
 import { fullImage } from "./harness/ryoni/images";
 import { attachmentContext, localAttachmentPath, savePastedText } from "./attachment-context";
@@ -401,6 +401,27 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
   const ownerChat = direct && !work;
   const handed = !!work?.task.flow && !work.inbound && !work.timed;
   if (handed) direct = true;
+  // Only the owner's own chat takes a message into a running reply. A routine or a handed task is not theirs to redirect from here.
+  const handedOver: QueuedMessage[] = [];
+  if (ownerChat) steerable.set(origin.id, handedOver);
+  let recorded: Promise<unknown> = Promise.resolve();
+  /** A queued message the bot has read moves from the queue into the conversation, where it was read. */
+  const heard = (frame: OmpFrame) => {
+    const read = heardQueued(handedOver, frame);
+    if (!read) return live.frame(frame);
+    // What the bot wrote and did before it read the message stays before it, as a reply of its own, and the rest starts empty.
+    const words = live.written(), rows = live.completedActivity();
+    live.restart();
+    const at = Date.now(), gone = new Set(read.map(item => item.id));
+    recorded = recorded.then(() => store.write(({ workspace }) => {
+      const thread = workspace.threads.find(item => item.id === origin.id);
+      if (!thread) return { result: undefined };
+      const queued = thread.queued?.filter(item => !gone.has(item.id));
+      const said: OmpTranscriptMessage[] = [...(words || rows?.length ? [{ id: crypto.randomUUID(), role: "bot" as const, text: words ?? "", at, activity: rows }] : []),
+        ...read.map(item => ({ id: crypto.randomUUID(), role: "user" as const, text: item.text, at }))];
+      return { result: undefined, workspace: updateThread(workspace, { ...thread, queued: queued?.length ? queued : undefined, messages: [...thread.messages, ...said] }, false) };
+    })).catch(() => console.error("Ryoni could not save a message the bot read."));
+  };
   void (async () => {
     let reply: Awaited<ReturnType<typeof agentReply>> | undefined;
     let githubItems = work?.githubItems;
@@ -409,7 +430,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     // A question ends the worker's turn without marking the assignment as canceled.
     const pause = handed ? new AbortController() : undefined;
     const halt = work ? denialStop() : undefined;
-    const turn = pause || halt ? { ...live, signal: AbortSignal.any([live.signal, ...[pause, halt].flatMap(item => item ? [item.signal] : [])]) } : live;
+    const turn = { ...live, frame: heard, signal: pause || halt ? AbortSignal.any([live.signal, ...[pause, halt].flatMap(item => item ? [item.signal] : [])]) : live.signal };
     const workers = new Set<string>();
     try {
       const manager = bot.id === controllerBotId;
@@ -466,6 +487,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     const skipped = busySkip(work?.timed, error);
     answered = !!reply && !question;
     if (answered && ownerChat && reply?.harness === "ryoni") learnFrom = reply.model;
+    await recorded;
     const activity = live.completedActivity();
     // We received the question before interrupting the model. Other unfinished tools stay interrupted.
     if (question && !live.signal.aborted) {
@@ -514,6 +536,7 @@ function startTurn(bot: Bot, origin: Thread, text: string, work?: { task: Task; 
     if (saved && !skipped) alerts.send({ kind: "bot", botId: bot.id, id: origin.id }, question ? "attention" : reply ? "finished" : "failed");
   })().catch(() => console.error("Ryoni could not save a turn.")).finally(() => {
     active.delete(origin.id);
+    if (steerable.get(origin.id) === handedOver) steerable.delete(origin.id);
     if (work?.routine) activeRoutines.delete(work.routine.id);
     live.finish();
     if (handed) flows.ended(work.task.id);
@@ -558,6 +581,23 @@ function changeQueue(threadId: string, change: (queued: NonNullable<Thread["queu
 
 /** Conversations whose owner pressed Send now mid-reply: the queue goes on as soon as that reply has stopped. */
 const sendAfterStop = new Set<string>();
+
+type QueuedMessage = NonNullable<Thread["queued"]>[number];
+/** Conversations where the owner's own reply is running, with the queued messages already handed to it. */
+const steerable = new Map<string, QueuedMessage[]>();
+
+/** Hands queued messages to the running reply, which reads them at its next step. One it cannot take waits for the reply to end, as before. */
+async function steerQueued(threadId: string) {
+  const handed = steerable.get(threadId), client = runningBotClient(threadId);
+  if (!handed || !client) return;
+  for (const item of store.read().workspace.threads.find(thread => thread.id === threadId)?.queued ?? []) {
+    if (handed.some(row => row.id === item.id)) continue;
+    handed.push(item);
+    if (await client.request("steer", { message: item.text }, 4000).then(() => true, () => false)) continue;
+    handed.splice(handed.indexOf(item), 1);
+    return;
+  }
+}
 
 async function sendQueued(threadId: string) {
   if (active.has(threadId)) return;
@@ -979,7 +1019,17 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
         if (queued.length >= 20) throw new OmpError("This conversation already has 20 queued messages.");
         return [...queued, { id: crypto.randomUUID(), text }];
       });
-      if (action === "remove") await changeQueue(threadId, queued => queued.filter(item => item.id !== queuedId));
+      if (action === "remove") {
+        // A message already handed to the running reply is taken back from it first. Once the bot has read it, it is said.
+        const handed = steerable.get(threadId), at = handed?.findIndex(item => item.id === queuedId) ?? -1;
+        if (handed && at >= 0) {
+          const back = await runningBotClient(threadId)?.request<{ removed?: boolean }>("remove_queued_message", { queue: "steering", message: handed[at]!.text }, 4000).catch(() => undefined);
+          if (!back?.removed) throw new OmpError("The bot has already read this message.");
+          handed.splice(at, 1);
+        }
+        await changeQueue(threadId, queued => queued.filter(item => item.id !== queuedId));
+      }
+      if (action === "add" && active.has(threadId)) { await steerQueued(threadId); return result(); }
       if (action === "send" && active.has(threadId)) {
         sendAfterStop.add(threadId);
         cancelBotLive(threadId);

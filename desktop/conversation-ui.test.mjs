@@ -1846,7 +1846,7 @@ async function check(capture) {
     await read(() => { window.busyTurn = false; });
   }
 
-  // A bot cannot be steered: what is sent while it answers waits for the next turn. A message with a picture
+  // What is sent while a bot answers goes to its queue, from where the engine hands it to the reply. A message with a picture
   // cannot be queued, so it is held in the composer and sent when the reply ends, and Stop takes it back.
   async function botWhileBusy() {
     win.setContentSize(1380, 930);

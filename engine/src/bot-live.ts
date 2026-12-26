@@ -1,6 +1,6 @@
 import { commandWords, stepPath, titleOnly, toolPhrase } from "../../desktop/src/lib/tool-phrase";
 import type { OmpChatDetail, OmpLiveState } from "../../desktop/src/chat/chat-api";
-import { applyOmpEvent } from "./chat/events";
+import { applyOmpEvent, clearOmpLiveOutput } from "./chat/events";
 import { OmpError, type OmpFrame } from "./harness/omp/client";
 import { settleTranscriptActivity } from "./chat/transcript";
 
@@ -53,6 +53,8 @@ export function startBotLive(id: string) {
     },
     /** The words written so far, for a turn that is cut short. */
     written: () => detail.stream?.trim() || undefined,
+    /** Empties what is shown: what follows a message the bot read is a reply of its own. */
+    restart: () => { const { startedAt } = detail; clearOmpLiveOutput(detail); detail.startedAt = startedAt; notify(id); },
     finish: () => { turns.delete(id); notify(id); },
   };
 }
@@ -83,4 +85,17 @@ export function watchBotLive(id: string, send: (state: OmpLiveState) => void) {
     own.delete(refresh);
     if (!own.size) watchers.delete(id);
   };
+}
+
+/**
+ * The queued messages a frame says the bot has now read, taken out of the list. One read between two
+ * steps comes alone; what was still unread when the answer ended comes joined, as the next message.
+ */
+export function heardQueued<T extends { text: string }>(pending: T[], frame: OmpFrame): T[] | undefined {
+  const message = frame.type === "message_end" && frame.message && typeof frame.message === "object" ? frame.message as { role?: unknown; content?: unknown } : undefined;
+  if (!pending.length || message?.role !== "user") return;
+  const text = (Array.isArray(message.content) ? message.content : []).map(part => part && typeof part === "object" && part.type === "text" ? String(part.text) : "").join("");
+  const at = pending.findIndex(item => item.text === text);
+  const read = at >= 0 ? pending.splice(at, 1) : pending.map(item => item.text).join("\n\n") === text ? pending.splice(0) : [];
+  return read.length ? read : undefined;
 }

@@ -34,6 +34,9 @@ export async function acquireBotClient(id: string, config: object, keep: boolean
   return warm;
 }
 
+/** The client of a conversation whose bot is answering right now. */
+export const runningBotClient = (id: string) => { const warm = clients.get(id); return warm?.busy ? warm.client : undefined; };
+
 export async function syncBotHostTools(warm: Warm, tools: HostTool[], signal: AbortSignal) {
   warm.current = new Map(tools.map(tool => [tool.name, tool]));
   warm.signal = signal;

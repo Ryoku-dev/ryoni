@@ -124,6 +124,44 @@ test("one chat file goes from harness to harness and each reads only what it mis
   assert.equal(Buffer.byteLength(first), Buffer.byteLength(JSON.stringify(slot)));
 });
 
+test("a message taken while an answer is written does not hide the answer, and says which queued message it was", async () => {
+  const { openChatClient } = await import("./src/harness/chat-client");
+  const { heardQueued } = await import("./src/bot-live");
+  const harness = scripted("claude");
+  const client = await openChatClient(harness.adapter, { chat: { id: "chat-heard1", path: join(root, "heard.jsonl"), cwd: root }, instructions: "", models: () => [], remember: () => {} });
+  const frames: OmpFrame[] = [];
+  client.subscribe(frame => { frames.push(frame); });
+  const told = async (count: number) => { while (harness.told.length < count) await new Promise(resolve => setTimeout(resolve, 5)); };
+  const said = (text: string) => frames.find(frame => frame.type === "message_end" && JSON.stringify(frame.message).includes(`"role":"user"`) && JSON.stringify(frame.message).includes(text))!;
+
+  let turn = client.prompt("Count to three");
+  await told(1);
+  harness.say("One, two, three.");
+  await client.request("steer", { message: "Stop at three" });
+  harness.events.end({});
+  assert.equal(await turn, "One, two, three.", "the message stands after the answer it was sent into, and the turn still returns that answer");
+  // A bot's queue learns from the frame which message was read, and whether a whole answer came before it.
+  const queue = [{ id: "a", text: "Stop at three" }, { id: "b", text: "And then?" }];
+  assert.equal(heardQueued(queue, said("Count to three")), undefined, "the turn's own request is no queued message");
+  assert.deepEqual(heardQueued(queue, said("Stop at three")), [{ id: "a", text: "Stop at three" }]);
+  assert.deepEqual(queue, [{ id: "b", text: "And then?" }]);
+
+  turn = client.prompt("Count to five");
+  await told(3);
+  harness.say("One to five.");
+  await client.request("follow_up", { message: "And then?" });
+  harness.events.end({});
+  await told(4);
+  harness.say("Six.");
+  harness.events.end({});
+  assert.equal(await turn, "Six.");
+  assert.deepEqual(heardQueued(queue, said("And then?")), [{ id: "b", text: "And then?" }], "one that waited for the end comes as the next message");
+  const joined = [{ id: "c", text: "First" }, { id: "d", text: "Second" }];
+  assert.deepEqual(heardQueued(joined, { type: "message_end", message: { role: "user", content: [{ type: "text", text: "First\n\nSecond" }] } })?.map(item => item.id), ["c", "d"],
+    "several that waited reach the bot as one message");
+  await client.close();
+});
+
 test("a goal-only chat survives reopening without OMP or a fabricated user message", async t => {
   const { openChatClient } = await import("./src/harness/chat-client");
   const { ompChats, ompSessionRoots, readOmpMessages } = await import("./src/chat/saved-chats");

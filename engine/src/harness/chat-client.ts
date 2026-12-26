@@ -73,6 +73,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   const sides = new Map<string, HarnessRun>();
   let offered: OfferedTool[] = [];
   let steering: string[] = [], followUp: string[] = [], heard: string[] = [];
+  /** Heard messages written since the last answer began. They stand after the answer they were sent into. */
+  let heardLast = 0;
   let todos: OmpTodoPhase[] = [];
   let totals = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }, context: { tokens?: number; contextWindow?: number } = {};
   let spent: Record<string, number> | undefined, routed: string | undefined;
@@ -115,6 +117,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     if (!options.ephemeral || !stopReason || stopReason === "stop")
       emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks, ...(spent ? { usage } : {}) } });
     if (!blocks.length) return;
+    heardLast = 0;
     const used = spent, served = routed;
     spent = undefined; routed = undefined;
     const message = { role: "assistant", content: blocks, api: "ryoni", provider: adapter.id, model: model?.id ?? "default", ...(served ? { responseModel: served } : {}), timestamp: current.at,
@@ -142,6 +145,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     for (const said of heard.splice(0, count)) {
       if (said === goalWrapUp) { save(() => unseen(said)); continue; }
       const message = { role: "user", content: plain(said), attribution: "user", timestamp: Date.now() };
+      heardLast++;
       save(() => writer.message(message));
       emit({ type: "message_end", message });
     }
@@ -392,6 +396,7 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     // The harness is told what came before this message, so it has to be read before the message is written.
     const content = [...(said ? plain(said) : []), ...images];
     const write = () => {
+      heardLast = 0;
       save(() => hidden ? unseen(said) : writer.message({ role: "user", content, attribution: "user", timestamp: at }));
       if (!hidden) emit({ type: "message_end", message: { role: "user", content, timestamp: at } });
       return saving;
@@ -559,7 +564,15 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     steer_subagent: data => activeSubagents().steer(String(data.subagentId), String(data.message)),
     cancel_subagent: data => activeSubagents().cancel(String(data.subagentId)),
     get_last_assistant_text: async () => {
-      const { branch } = await readChat(chat.path);
+      await saving;
+      const { branch: whole } = await readChat(chat.path);
+      // A message heard while the answer was written stands after it, and the answer is still the answer.
+      let end = whole.length;
+      for (let left = heardLast; left > 0 && end > 0; end--) {
+        const role = record(whole[end - 1]!.message).role;
+        if (role === "user") left--; else if (role) break;
+      }
+      const branch = whole.slice(0, end);
       const from = branch.findLastIndex(entry => record(entry.message).role === "user");
       const last = branch.slice(from + 1).map(entry => record(entry.message)).filter(message => message.role === "assistant")
         .map(message => list(message.content).map(record).filter(item => item.type === "text").map(item => item.text).join("\n").trim()).findLast(Boolean);
