@@ -109,3 +109,10 @@ export function organizedState(state: OmpThreadState, action: OmpThreadAction, n
     case "unpin": return { ...state, pinnedAt: undefined };
   }
 }
+
+/** A bot conversation as Markdown for the clipboard: what was said, without steps and events. */
+export function threadMarkdown(title: string, bot: string, messages: { role: string; text: string; at: number }[]) {
+  const said = messages.filter(message => message.role !== "event" && message.text.trim());
+  return [`# ${title || "Conversation"}`, ...said.map(message =>
+    `**${message.role === "user" ? "You" : bot}** · ${new Date(message.at).toLocaleString()}\n\n${message.text.trim()}`)].join("\n\n") + "\n";
+}

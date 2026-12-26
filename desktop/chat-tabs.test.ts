@@ -11,7 +11,7 @@ import { AddProject, CodeStart, projectFacts } from "./src/components/chat/code-
 import { ChatWelcome, rememberChoice, savedChoice } from "./src/components/chat/new-chat";
 import { matchCommands } from "./src/components/chat/commands";
 import { GoalRow, goalState } from "./src/components/chat/goal";
-import { organizedState, pickedChats, threadSection, topicsToPutAway, unreadChats } from "./src/chat/thread-state";
+import { organizedState, pickedChats, threadMarkdown, threadSection, topicsToPutAway, unreadChats } from "./src/chat/thread-state";
 import { settledTodos } from "./src/lib/conversation-details";
 import { lostReports } from "./src/task-flow-api";
 import { useChatTasks } from "./src/components/chat-tasks";
@@ -220,4 +220,21 @@ test("Ctrl+click picks one chat at a time and Shift+click takes the run between"
   assert.deepEqual(pickedChats(["d"], order, "a", true), ["d", "b", "c", "a"], "upwards too, and the clicked chat is where the next run starts");
   assert.deepEqual(pickedChats([], order, "c", true, "a"), ["a", "b", "c"], "with nothing picked the run starts at the open chat");
   assert.deepEqual(pickedChats([], order, "c", true, "gone"), ["c"], "an open chat that is not listed gives no run");
+});
+
+test("a bot conversation copies as Markdown with who spoke, and leaves events out", () => {
+  const text = threadMarkdown("Nightly builds", "Scout", [
+    { role: "user", text: "Why did the ARM image fail?\n", at: 1 },
+    { role: "event", text: "Scout ran a task.", at: 2 },
+    { role: "bot", text: "The linker ran out of memory.\n\n```sh\nmake -j2\n```", at: 3 },
+    { role: "bot", text: "  ", at: 4 },
+  ]);
+  const [title, first, , second, answer, code] = text.split("\n\n");
+  assert.equal(title, "# Nightly builds");
+  assert.match(first, /^\*\*You\*\* · /);
+  assert.match(second, /^\*\*Scout\*\* · /);
+  assert.equal(answer, "The linker ran out of memory.");
+  assert.equal(code, "```sh\nmake -j2\n```\n");
+  assert.doesNotMatch(text, /ran a task/);
+  assert.equal(threadMarkdown("", "Scout", []), "# Conversation\n");
 });

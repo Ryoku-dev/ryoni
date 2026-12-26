@@ -17,6 +17,7 @@ import { ChooseChatBot } from "./components/choose-chat-bot";
 import { Conversation } from "./components/conversation";
 import { PendingNotes } from "./components/conversation-approval";
 import { ThreadCopyMenu } from "./components/thread-copy-menu";
+import { threadMarkdown } from "./chat/thread-state";
 import type { ComposerMentionRef } from "./composer-mentions-api";
 import type { OmpImage } from "./chat-images-api";
 import type { EngineRequest } from "./engine-api";
@@ -719,7 +720,8 @@ export function App() {
                 <h1 title={thread?.title}>{thread?.title || "New conversation"}</h1>
               </div> : <div className="workspace-path">{showingWork && back}<h1>{showingBots ? "Team map" : activity === "inbox" ? "Inbox" : activity === "tasks" ? "Work history" : activity === "goals" ? "Teams and plans" : "Schedule"}</h1></div>}
               <div className="workspace-actions">
-                {showingChat && bot && thread && <ThreadCopyMenu thread={{ kind: "bot", botId: bot.id, id: thread.id }} />}
+                {showingChat && bot && thread && <ThreadCopyMenu thread={{ kind: "bot", botId: bot.id, id: thread.id }}
+                  markdown={() => threadMarkdown(thread.title, bot.name, thread.messages)} />}
                 {showingChat && <Button className="open-nav" size="icon" variant="ghost-muted" aria-label="New conversation" onClick={chooseChat}><SquarePen /></Button>}
                 {showingBots && <>
                   <Button size="icon-sm" variant="ghost-muted" aria-label="Search workspace"
