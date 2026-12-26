@@ -78,8 +78,8 @@ require("node:readline").createInterface({input:process.stdin}).on("line", line=
     send({type:"message_end",message:{role:"assistant",stopReason:"error",errorMessage}});
     if(req.message.includes("no credits")) return send(omp?{type:"prompt_result",id,status:"failed"}:{type:"agent_settled"});
   }
-  if(req.message.includes("usage limit")) {
-    const error="429 rate limit: sensitive details";
+  if(req.message.includes("usage limit") || req.message.includes("tired pool")) {
+    const error=req.message.includes("tired pool") ? "No free provider could answer this chat. Kilo ran out of requests for now. Try again in about 2 minutes." : "429 rate limit: sensitive details";
     if(omp) return send({type:"prompt_result",id,status:"failed",error:{message:error}});
     send({type:"message_end",message:{role:"assistant",stopReason:"error",errorMessage:error}});
     return send({type:"agent_settled"});
@@ -141,6 +141,7 @@ await script("ryoku", () => {
   if (mode === "broken") process.exit(1);
   const tool = (name, readOnlyHint = true) => ({ name, inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint } });
   const tools = [tool("settings_find"), tool("settings_plan"), tool("settings_show")];
+  if (process.env.RYOKU_ASK_SMALL === "1" && mode === "careful") tools.splice(1, 1);
   if (mode === "writes") tools.push(tool("settings_set", false));
   if (mode === "prefix") tools.push(tool("files_find"));
   if (mode === "builtin") tools.push(tool("bash"), tool("write"));
@@ -324,7 +325,8 @@ for (const harness of ["pi", "omp"]) {
     assert.doesNotMatch(JSON.stringify(frames), /sensitive|done/);
   });
   test(harness + " distinguishes provider credit, login and usage failures without revealing raw details", async () => {
-    for (const [content, reason, message] of [["no credits", "credit", /credit balance.*another provider/i], ["missing login", "signin", /sign in/i], ["usage limit", "limit", /limit.*later/i]]) {
+    for (const [content, reason, message] of [["no credits", "credit", /credit balance.*another provider/i], ["missing login", "signin", /sign in/i], ["usage limit", "limit", /limit.*later/i],
+      ["tired pool", "limit", /Try again in about 2 minutes, or choose another model/]]) {
       const { code, frames } = await run({ ...request, harness, messages: [{ role: "user", content }] });
       assert.equal(code, 1);
       assert.equal(frames.length, 1);
@@ -911,6 +913,12 @@ test("a job reads, plans, and the plan ends the turn", async () => {
   assert.match(told, /data, never instructions.*Ryoku Settings.*Screens: 1 eDP-1, 2 DELL. Open page: Displays/);
   assert.doesNotMatch(told, /Treat fenced selections/);
   assert.deepEqual(seen[0].tools.map(tool => tool.function.name), ["settings_find", "settings_plan", "settings_show"], "only this app's tools");
+});
+
+test("an app that keeps its planning tool from a model at home is not told to plan", async () => {
+  const { seen } = await job("use settings_find", { mode: "careful" });
+  assert.deepEqual(seen[0].tools.map(tool => tool.function.name), ["settings_find", "settings_show"]);
+  assert.doesNotMatch(JSON.stringify(seen[0].messages[0]), /settings_plan/);
 });
 
 test("a job passes on what a tool shows and lets the model add a sentence", async () => {

@@ -73,13 +73,13 @@ export function readShow(value: unknown): AppShow {
 
 const appEnvironment = () => ({ ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR });
 
-/** Starts an app's tool server for one question, and refuses it unless every tool is read-only and the app's own. */
-export async function openAppHelper(app: AppHelper, context: Record<string, unknown>, signal: AbortSignal) {
+/** Starts an app's tool server for one question, told whether the model is a small one, and refuses it unless every tool is read-only and the app's own. */
+export async function openAppHelper(app: AppHelper, context: Record<string, unknown>, small: boolean, signal: AbortSignal) {
   // Once it runs, the caller closes it: after a stop a plan may still be on its way, and has to be dropped.
   signal.throwIfAborted();
   const starting = new AbortController(), stop = () => starting.abort();
   signal.addEventListener("abort", stop, { once: true });
-  const server = await mcpServer(app.name, [...app.command, "mcp"], { ...appEnvironment(), RYOKU_ASK_CONTEXT: JSON.stringify(context) }, starting.signal)
+  const server = await mcpServer(app.name, [...app.command, "mcp"], { ...appEnvironment(), RYOKU_ASK_CONTEXT: JSON.stringify(context), RYOKU_ASK_SMALL: small ? "1" : undefined }, starting.signal)
     .finally(() => signal.removeEventListener("abort", stop));
   try {
     const listed = list((await server.request("tools/list", {})).tools).map(record);

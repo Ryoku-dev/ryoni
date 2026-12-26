@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { isIP } from "node:net";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { emberKey } from "./account";
@@ -14,8 +15,9 @@ import { harnessOff } from "./harness/chat-state";
 import { botHarnessModel, harnessAdapter, harnessModels, knownHarnesses, oniHelperCapabilities, readyModels } from "./harness/registry";
 import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
-import { changeProvider, connectedProviders, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
+import { agentDir, changeProvider, connectedProviders, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
+import { privateAddress } from "./harness/ryoni/web";
 import { thisComputer } from "../../desktop/src/harness/local-api";
 import { poolModels } from "../../desktop/src/harness/pool-api";
 
@@ -46,6 +48,11 @@ function providerProblem(error: unknown) {
     return new HelperError("entitlement", "Ember comes with Ryoku Ember. See ai.ryoku.dev/pricing or choose another model from the model menu.");
   // Ryoku's own server wrote these for the person, so they carry nothing of the selection.
   if (refusal) return new HelperError(refusal.reason, refusal.message);
+  // The pool's own words; the time it gives is the useful part of them.
+  if (/could answer this chat\./.test(reason)) {
+    const again = /Try again in ((?:about )?\d+ (?:second|minute)s?)\.$/.exec(reason)?.[1];
+    return new HelperError("limit", `No provider of this model can answer right now. Try again ${again ? `in ${again}` : "later"}, or choose another model from the model menu.`);
+  }
   if (/no api key found|invalid (?:x-)?api[ -]key|authentication[_ ](?:failed|error)|unauthenticated|unauthorized|not logged in|\b40[13]\b/i.test(reason))
     return new HelperError("signin", "Sign in to the model provider again or choose another provider from the model menu.");
   if (/rate[_ -]limit|too many requests|quota|usage limit|\b429\b/i.test(reason))
@@ -88,18 +95,19 @@ const appSystem = "You are Oni Helper, doing one job in an app for the person wh
  * One question to one app: its read-only tools, bounded, with what they find sent to Oni Helper.
  * A plan ends the job at once, so the model gets no say after it.
  */
-async function appJob(id: unknown, context: unknown, signal: AbortSignal) {
+async function appJob(id: unknown, context: unknown, small: boolean, signal: AbortSignal) {
   const apps = (await desktop())?.apps;
   if (!apps) throw appToolsFailed;
   const app = apps.list.find(row => row.id === id);
   if (!app || !context || typeof context !== "object" || Array.isArray(context) || Buffer.byteLength(JSON.stringify(context)) > 64 * 1024) throw invalid;
   emberJob["X-Ember-Kind-Key"] = app.kind;
-  const server = await apps.open(app, context as Record<string, unknown>, signal).catch(error => { throw signal.aborted ? error : appOld(app.name); });
+  const server = await apps.open(app, context as Record<string, unknown>, small, signal).catch(error => { throw signal.aborted ? error : appOld(app.name); });
   let settle!: () => void;
   const job = {
     ended: new Promise<void>(resolve => { settle = resolve; }),
     over: false, planned: false, shown: false, problem: undefined as HelperError | undefined,
-    instructions: [appSystem, app.instructions, server.instructions].filter(Boolean).join("\n"),
+    // an app that gave no planning tool says itself what is left to do
+    instructions: [appSystem, server.tools.some(tool => app.plans.includes(tool.name)) && app.instructions, server.instructions].filter(Boolean).join("\n"),
     tools: [] as HostTool[],
     async close() {
       clearTimeout(timer);
@@ -144,6 +152,23 @@ async function appJob(id: unknown, context: unknown, signal: AbortSignal) {
     return done;
   } }));
   return job;
+}
+
+const homeProvider = /^(?:local|ollama|lm-?studio|llama[._-]?cpp|llamafile|vllm|strata|jan|koboldcpp)$/i;
+
+/**
+ * A model on this computer or on the home network. Those are mostly small, and a small one plans the wrong
+ * setting (3 of 40 tries with a 9B, none with Ember), so the app is told and may keep its planning tool back.
+ * ponytail: every such model counts as small; go by its size once a big one is measured.
+ */
+async function runsAtHome(harness: string, provider: string, model: string) {
+  if (provider === thisComputer || provider === "pool" && model === "local" || homeProvider.test(provider)) return true;
+  const read = async (path: string) => record(JSON.parse(await readFile(path, "utf8").catch(() => "{}")));
+  // OMP keeps its addresses in YAML, so there only the provider's name tells.
+  const saved = harness === "ryoni" ? record((await read(join(agentDir, "providers.json")))[provider])
+    : harness === "pi" ? record(record((await read(join(process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent"), "models.json"))).providers)[provider]) : {};
+  const host = URL.parse(string(saved.baseUrl) ?? "")?.hostname.replace(/^\[|\]$/g, "");
+  return !!host && (/(?:^|\.)(?:localhost|local|lan|internal)$/i.test(host) || isIP(host) > 0 && privateAddress(host));
 }
 
 async function readRequest() {
@@ -199,7 +224,8 @@ function modelProblem(state: Frame, request: Request) {
 
 async function run(request: Request, cwd: string, signal: AbortSignal) {
   const { harness, provider, app } = request;
-  const tools = app ? (stop: AbortSignal) => appJob(app.app, app.context ?? {}, stop) : request.tools;
+  const small = !!app && await runsAtHome(harness, provider, request.model).catch(() => false);
+  const tools = app ? (stop: AbortSignal) => appJob(app.app, app.context ?? {}, small, stop) : request.tools;
   let job: Awaited<ReturnType<typeof appJob>> | undefined;
   const problem = (reason: unknown) => providerProblem(reason) ?? (app && jobProblem(reason)) ?? failed;
   // A job may hold the app's tools and nothing else: a yes is the person's alone to give.
