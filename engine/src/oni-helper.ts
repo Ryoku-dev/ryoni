@@ -91,7 +91,7 @@ async function appJob(id: unknown, context: unknown, signal: AbortSignal) {
   if (!apps) throw appToolsFailed;
   const app = apps.list.find(row => row.id === id);
   if (!app || !context || typeof context !== "object" || Array.isArray(context) || Buffer.byteLength(JSON.stringify(context)) > 64 * 1024) throw invalid;
-  emberJob["X-Ember-Kind"] = app.kind;
+  emberJob["X-Ember-Kind-Key"] = app.kind;
   const server = await apps.open(app, context as Record<string, unknown>, signal).catch(error => { throw signal.aborted ? error : appOld(app.name); });
   let settle!: () => void;
   const job = {
@@ -201,7 +201,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
   let job: Awaited<ReturnType<typeof appJob>> | undefined;
   const problem = (reason: unknown) => providerProblem(reason) ?? (app && jobProblem(reason)) ?? failed;
   // Ryoku's server counts one question as one ask, however many calls it takes. An app's job names its own kind.
-  Object.assign(emberJob, { "X-Ember-Kind": request.tools ? "card" : "chat", "X-Ember-Ask": randomUUID() });
+  Object.assign(emberJob, { "X-Ember-Kind-Key": request.tools ? "card" : "chat", "X-Ember-Ask-Key": randomUUID() });
   const args = ["--no-session", "--model", provider + "/" + request.model, "--system-prompt"];
   let streamed = false;
   let wrote = false;

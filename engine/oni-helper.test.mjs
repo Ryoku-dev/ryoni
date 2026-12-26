@@ -389,7 +389,9 @@ async function fakeModel(seen, hold = () => undefined) {
     req.on("data", chunk => { body += chunk; }).on("end", async () => {
       if (req.method !== "POST") return res.end("{}");
       const asked = JSON.parse(body);
-      seen.push({ ...asked, path: req.url, authorization: req.headers.authorization, kind: req.headers["x-ember-kind"], ask: req.headers["x-ember-ask"] });
+      seen.push({ ...asked, path: req.url, authorization: req.headers.authorization, kind: req.headers["x-ember-kind-key"], ask: req.headers["x-ember-ask-key"],
+        // Cloudflare logs the value of a header whose name does not say it is a key
+        logged: Object.keys(req.headers).filter(name => name.startsWith("x-ember-") && !name.endsWith("-key")) });
       await hold(asked);
       res.writeHead(200, { "content-type": "text/event-stream" });
       const chunk = part => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, ...part }] })}\n\n`;
@@ -1010,8 +1012,10 @@ test("every Ember call of one question carries its kind and one id", async () =>
     assert.deepEqual(seen.map(row => row.kind), ["settings", "settings"]);
     assert.match(seen[0].ask, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
     assert.equal(seen[1].ask, seen[0].ask);
+    assert.deepEqual(seen.flatMap(row => row.logged), []);
     await ryoni({ ...ember, messages: ask("hello") }, undefined, extra);
     assert.equal(seen[2].kind, "chat");
     assert.notEqual(seen[2].ask, seen[0].ask);
+    assert.deepEqual(seen.flatMap(row => row.logged), []);
   } finally { server.close(); }
 });
