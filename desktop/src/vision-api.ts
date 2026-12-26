@@ -1,0 +1,113 @@
+import type { BotCharacter } from "./bot-characters";
+
+/** Settings of Oni Vision, Ryoni's computer use. The engine keeps them; every field has a default. */
+export type VisionMode = "drive" | "background" | "guide" | "dry";
+export type VisionPointer = "tail" | "jelly" | "glass" | "classic";
+/** Who makes the press that sends, posts, pays, deletes or signs in. */
+export type VisionPress = "owner" | "ask" | "auto";
+
+export interface VisionSettings {
+  /** The owner let Oni see and use this computer. */
+  enabled: boolean;
+  mode: VisionMode;
+  /** Off keeps the real mouse and keyboard out of reach: background, guide and dry run only. */
+  drive: boolean;
+  pace: "careful" | "normal" | "fast";
+  /** "provider/id", or "" for automatic. */
+  model: string;
+
+  /** An oni's id, or "" for the pointer alone. */
+  mascot: BotCharacter | "";
+  pointer: VisionPointer;
+  size: "small" | "normal" | "large";
+  pointerSpeed: "slow" | "normal" | "fast";
+  trail: boolean;
+  glow: boolean;
+  labels: boolean;
+  /** Stay on screen between tasks. */
+  idle: boolean;
+  /** Between tasks, keep the owner's pointer company. */
+  follow: boolean;
+
+  draw: boolean;
+  seeDrawings: boolean;
+  seeOni: boolean;
+
+  press: VisionPress;
+  /** Seconds a yes-or-no question waits before it means no; 0 waits for the owner. */
+  countdown: number;
+  tolerance: "sensitive" | "standard" | "assistive";
+
+  /** The app id of the one app Oni may see and use, or "" for the whole screen. */
+  privateApp: string;
+  hideManagers: boolean;
+  remember: boolean;
+  history: boolean;
+  speak: boolean;
+
+  /** Accelerators such as "Super+Alt+O", or "" for none. */
+  keys: { ask: string; stop: string };
+  /** The providers the owner agreed to send the screen to. Empty until they were asked; from then on no other gets it. */
+  agreed: string[];
+}
+
+export interface VisionTask {
+  id: string;
+  goal: string;
+  mode: VisionMode;
+  state: "done" | "failed" | "cancelled";
+  reply: string;
+  model: string;
+  /** What was done, in plain words. Typed text is only counted. */
+  trail: string[];
+  steps: number;
+  at: number;
+  ms: number;
+  /** Where the time went, in ms. */
+  clocks?: { look: number; think: number; act: number; owner: number };
+}
+
+/** One thing remembered about the owner, or one note for an app. */
+export interface VisionMemory { id: string; kind: "preference" | "task"; text: string; at: number }
+export interface VisionAppNotes { app: string; name: string; notes: { id: string; text: string }[] }
+
+/** What works on this desktop. `why` says what to do when it does not. */
+export interface VisionCheck {
+  desktop: string;
+  /** The hands work through this: "wayland", "x11" or "portal". */
+  backend: string;
+  parts: { id: "screen" | "pointer" | "keyboard" | "controls" | "windows" | "stop" | "overlay" | "follow" | "words"; ok: boolean; how?: string; why?: string }[];
+}
+
+export type VisionRequest =
+  | { op: "vision-settings" }
+  | { op: "vision-settings-set"; patch: Partial<VisionSettings> }
+  | { op: "vision-check" }
+  | { op: "vision-apps" }
+  /** Shows Oni on the real screen for a few seconds, with the settings as saved. Nothing is clicked. */
+  | { op: "vision-demo" }
+  | { op: "vision-history"; query?: string }
+  | { op: "vision-history-remove"; id?: string }
+  | { op: "vision-memory" }
+  | { op: "vision-memory-remove"; id?: string }
+  | { op: "vision-notes" }
+  | { op: "vision-notes-add"; app: string; name: string; text: string }
+  | { op: "vision-notes-remove"; app: string; id?: string };
+
+export interface VisionReply {
+  vision?: {
+    settings: VisionSettings;
+    /** "provider/id" in the order they are tried, and the one that is taken when none was chosen. */
+    models: { route: string[]; automatic: { provider: string; id: string } | null };
+    /** The providers in that route the owner has not agreed to yet, when they were asked before. */
+    newRecipients: string[];
+    /** This is a Ryoku desktop, and Ryoku's own settings turn computer use off. */
+    ryokuOff: boolean;
+    ryoku: boolean;
+  };
+  visionCheck?: VisionCheck;
+  visionApps?: { id: string; name: string }[];
+  visionHistory?: VisionTask[];
+  visionMemory?: VisionMemory[];
+  visionNotes?: VisionAppNotes[];
+}

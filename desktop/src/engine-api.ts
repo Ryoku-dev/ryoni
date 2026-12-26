@@ -18,6 +18,7 @@ import type { UsageReply, UsageRequest } from "./usage-api";
 import type { ProwlReply, ProwlRequest } from "./prowl-api";
 import type { BotAutomationReply, BotAutomationRequest } from "./bot-automation-api";
 import type { VisualBrowserReply, VisualBrowserRequest } from "./visual-browser-api";
+import type { VisionMode, VisionReply, VisionRequest } from "./vision-api";
 import type { RyoportReply, RyoportRequest } from "./integrations/ryoku/ryoku-native-api";
 import type { RyokuAgentReply, RyokuAgentRequest } from "./integrations/ryoku/ryoku-agent-api";
 import type { HarnessReply, HarnessRequest } from "./harness/harness-api";
@@ -61,9 +62,10 @@ export type EngineRequest =
   // Ryoku sends what the owner said when its own voice commands do not cover it.
   | { op: "voice-ask"; text: string }
   // wait: ms to wait for the job to end before answering with its state
-  | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[]; mode?: "show" }
+  | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[]; mode?: VisionMode | "show" }
   | { op: "computer-control"; action: "pause" | "resume" | "cancel" | "yes" | "no"; expected?: ComputerTarget; question?: string }
   | { op: "computer-status" }
+  | VisionRequest
   // What agents use to read a page. Obscura's version when it is installed, else nothing.
   | { op: "agent-browser" }
   // model: "provider/id", or "" to take the first connected provider
@@ -92,7 +94,7 @@ export type EngineRequest =
   | { op: "background-release" | "background-check" }
   | { op: "stop" };
 
-export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, LocalReply, SharedMemoryReply, LearningReply, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, ShownMediaReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, Partial<ComposerMentionReply> {
+export interface EngineResponse extends Snapshot, HarnessReply, PoolReply, LocalReply, SharedMemoryReply, LearningReply, OmpLibraryReply, OmpChatReply, OmpAuthReply, OmpProjectReply, ForgeReply, OmpWorkspaceStatusReply, WorkspaceToolsReply, ConversationToolsReply, ShownMediaReply, UsageReply, ProwlReply, BotAutomationReply, BotConnectorReply, BotFilesReply, BotAppsReply, RyoportReply, RyokuAgentReply, VisualBrowserReply, VisionReply, Partial<ComposerMentionReply> {
   engineChatAlerts?: boolean;
   ryokuResultFile?: boolean;
   /** The checked file, for Electron to open when no Ryoku app did. It never reaches the renderer. */
@@ -144,8 +146,10 @@ export interface ComputerResult {
   approve?: boolean;
   // the last press is the owner's own: they make it, then the task goes on
   hand?: boolean;
-  // showing the owner how instead of doing it
-  mode?: "show";
+  // showing the owner how, leaving the mouse alone, or only pointing at what it would do
+  mode?: "show" | "background" | "dry";
+  // when the question turns into a no, in ms since 1970
+  until?: number;
   // the last steps in plain words, newest last
   trail?: string[];
   detail?: string;

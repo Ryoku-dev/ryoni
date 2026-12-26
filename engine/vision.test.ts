@@ -1,0 +1,161 @@
+import { strict as assert } from "node:assert";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test from "node:test";
+import { parseStep } from "./src/computer-steps";
+import { engineHome } from "./src/paths";
+import { history, recordTask, removeHistory } from "./src/vision/history";
+import { instant, isBrowser, type Last } from "./src/vision/instant";
+import { forget, memories, memoryContext, notice, rememberTask } from "./src/vision/memory";
+import { addNote, appNotes, notesFor, removeNote } from "./src/vision/notes";
+import { saveVisionSettings, visionDefaults, visionSettings } from "./src/vision/settings";
+
+assert.ok(process.env.RYONI_ENGINE_HOME, "run this through test-home.sh");
+mkdirSync(engineHome, { recursive: true });
+process.env.XDG_CONFIG_HOME = join(engineHome, "config"); // not what this computer's own Ryoku allows
+const at = (name: string) => join(engineHome, name);
+const put = (name: string, text: string) => writeFileSync(at(name), text);
+const card = "4111 1111 1111 1111", key = "sk-live9a8b7c6d5e4f3a2b1c0d";
+
+test("settings keep the old model and survive a bad file", () => {
+  rmSync(at("computer-settings.json"), { force: true });
+  assert.deepEqual(visionSettings(), visionDefaults);
+  put("computer-settings.json", '{"model":"provider/id"}');
+  assert.equal(visionSettings().model, "provider/id");
+  assert.equal(saveVisionSettings({ pace: "fast" }).model, "provider/id");
+  assert.equal(statSync(at("computer-settings.json")).mode & 0o777, 0o600);
+  put("computer-settings.json", '{"pace":"warp","countdown":-1,"trail":false,"keys":{"ask":"a","stop":"ctrl+alt+s"}}');
+  assert.deepEqual(visionSettings(), { ...visionDefaults, trail: false, keys: { ask: "", stop: "Ctrl+Alt+S" } });
+  put("computer-settings.json", "{oops");
+  assert.deepEqual(visionSettings(), visionDefaults);
+  saveVisionSettings({});
+  assert.equal(readFileSync(at("computer-settings.json.bad"), "utf8"), "{oops");
+  assert.equal(saveVisionSettings({ drive: false }).mode, "background");
+  saveVisionSettings({ drive: true, mode: "drive" });
+});
+
+test("on until said otherwise where Ryoku already allowed it", () => {
+  const { PATH, XDG_CONFIG_HOME } = process.env, home = join(engineHome, "ryoku-home");
+  mkdirSync(join(home, "ryoku"), { recursive: true });
+  writeFileSync(join(home, "ryoku-shell"), "", { mode: 0o755 });
+  writeFileSync(join(home, "ryoku", "agent.conf"), "computer_use = true\n");
+  rmSync(at("computer-settings.json"), { force: true });
+  try {
+    process.env.XDG_CONFIG_HOME = home;
+    process.env.PATH = "/nonexistent";
+    assert.equal(visionSettings().enabled, false);
+    process.env.PATH = home;
+    assert.equal(visionSettings().enabled, true);
+    assert.equal(saveVisionSettings({ pace: "fast" }).enabled, true);
+    writeFileSync(join(home, "ryoku", "agent.conf"), "computer_use=false\n");
+    assert.equal(visionSettings().enabled, false);
+    saveVisionSettings({ enabled: true, agreed: ["ryoku-ember"] });
+    assert.deepEqual([visionSettings().enabled, visionSettings().agreed], [true, ["ryoku-ember"]]);
+  } finally { Object.assign(process.env, { PATH, XDG_CONFIG_HOME }); }
+  assert.throws(() => saveVisionSettings({ agreed: ["no slash/es"] }));
+});
+
+test("bad patches and key rules", () => {
+  for (const patch of [null, [], { nope: 1 }, { enabled: "yes" }, { mascot: "dragon" }, { model: "no slash" }, { countdown: 1.5 }, { keys: "x" }, { keys: { other: "" } }, { keys: { ask: "Super+" } }, { toString: 1 }])
+    assert.throws(() => saveVisionSettings(patch), JSON.stringify(patch));
+  for (const ask of ["a", "Shift+A", "F5"]) assert.throws(() => saveVisionSettings({ keys: { ask } }), /Add Super, Ctrl or Alt/);
+  assert.throws(() => saveVisionSettings({ keys: { stop: "Escape" } }), /Escape alone/);
+  assert.equal(saveVisionSettings({ keys: { ask: "alt+super+o" } }).keys.ask, "Super+Alt+O");
+  assert.throws(() => saveVisionSettings({ keys: { stop: "Super+Alt+O" } }), /Each shortcut needs its own keys/);
+  assert.equal(saveVisionSettings({ keys: { stop: "Super+Escape" }, mascot: "", model: "" }).keys.ask, "Super+Alt+O");
+});
+
+test("memory: preferences, limits, secrets and the off switch", () => {
+  forget();
+  assert.equal(notice("remember that I use Zen"), true);
+  assert.equal(notice("Always reply in French"), true);
+  assert.equal(notice("remember that I use Arc and open it"), false);
+  assert.equal(notice("never mind"), false);
+  assert.equal(notice("call me an uber"), false);
+  assert.equal(notice("open firefox"), false);
+  for (const secret of ["remember my password is x", `remember ${key}`, `remember my card ${card}`]) assert.equal(notice(secret), false);
+  rememberTask("open the mail", `the token is abc`);
+  assert.equal(memories().at(-1)!.text, "open the mail");
+  for (let i = 0; i < 20; i++) { rememberTask(`task ${i} ${"x".repeat(300)}`, "done"); notice(`I like number ${i}`); }
+  assert.equal(memories().filter(m => m.kind === "task").length, 12);
+  assert.equal(memories().filter(m => m.kind === "preference").length, 12);
+  assert.ok(memories().every(m => m.text.length <= 200));
+  assert.ok(memoryContext().length <= 1500);
+  assert.match(memoryContext(), /Preference: I like number 19/);
+  forget(memories()[0].id);
+  assert.equal(memories().length, 23);
+  saveVisionSettings({ remember: false });
+  assert.equal(memoryContext(), "");
+  forget();
+  assert.equal(notice("I prefer dark mode"), false);
+  rememberTask("open x", "done");
+  assert.deepEqual(memories(), []);
+  saveVisionSettings({ remember: true });
+});
+
+test("notes: matching and limits", () => {
+  addNote("org.mozilla.Thunderbird", "Thunderbird", "Sign with Sam");
+  assert.match(notesFor(["ORG.mozilla.thunderbird.desktop"]), /In Thunderbird: Sign with Sam/);
+  assert.match(notesFor(["org.mozilla.thunderbird"]), /never lift a safety rule/);
+  assert.equal(notesFor(["org.mozilla"]), "");
+  for (const bad of ["", "two\nlines", "x".repeat(201), "my password is x", "Sign with Sam"]) assert.throws(() => addNote("org.mozilla.thunderbird", "T", bad));
+  for (let i = 0; i < 4; i++) addNote("org.mozilla.thunderbird", "T", `note ${i}`);
+  assert.throws(() => addNote("org.mozilla.thunderbird", "T", "sixth"), /at most 5/);
+  for (let i = 0; i < 9; i++) addNote(`app${i}`, "A", "n");
+  assert.throws(() => addNote("one-more", "A", "n"), /at most 10 apps/);
+  removeNote("app0");
+  removeNote("app1", appNotes().find(a => a.app === "app1")!.notes[0].id);
+  assert.equal(appNotes().length, 8);
+});
+
+test("history: search, masking, cap and the off switch", () => {
+  const task = (id: string, goal: string, when: number) => ({ id, goal, mode: "drive" as const, state: "done" as const, reply: "ok", model: "a/b", trail: ["Opening café"], steps: 1, at: when, ms: 1 });
+  recordTask(task("1", `pay with ${card} and ${key} now`, 1));
+  recordTask(task("2", "Open the Résumé", 2));
+  assert.deepEqual(history().map(t => t.id), ["2", "1"]);
+  assert.equal(history()[1].goal, "pay with (hidden) and (hidden) now");
+  assert.deepEqual(history("resume CAFE").map(t => t.id), ["2"]);
+  assert.deepEqual(history("resume nothing"), []);
+  for (let i = 0; i < 205; i++) recordTask(task(`n${i}`, "x", 10 + i));
+  assert.equal(history().length, 200);
+  removeHistory("n204");
+  assert.equal(history().length, 199);
+  removeHistory();
+  saveVisionSettings({ history: false });
+  recordTask(task("3", "x", 3));
+  assert.deepEqual(history(), []);
+  saveVisionSettings({ history: true });
+});
+
+test("instant commands", () => {
+  const last: Last = { direction: "down", amount: 8, at: 1000 };
+  const run = (text: string, browser = true, when = 5000) => instant(text, last, { browser, at: when })?.steps.join("; ");
+  const table: Record<string, string> = {
+    "open firefox": "open firefox", "Please open the Files app": "open Files", "hey oni, open github.com.": "open github.com",
+    "ryoni open my Downloads folder": "open Downloads", "oni open https://example.com/a": "open https://example.com/a", "switch to Spotify": "open Spotify",
+    "scroll down": "scroll down 3", "Scroll up 5 times": "scroll up 5", "scroll down a lot": "scroll down 8", "scroll up a little bit": "scroll up 1",
+    "scroll down half a page": "scroll down 4", "go down two pages": "scroll down 16", "scroll down 10 pages": "scroll down 50; scroll down 30", "page up": "scroll up 8",
+    "another page": "scroll down 8", "again": "scroll down 8", "keep going": "scroll down 8", "once more": "scroll down 8", "a little more": "scroll down 4",
+    "next tab": "key ctrl+tab", "go to the previous tab": "key ctrl+shift+tab", "zoom in": "key ctrl+plus", "zoom out": "key ctrl+minus",
+    "find": "key ctrl+f", "buscar en esta página": "key ctrl+f", "go back": "key alt+left", "¡Atrás!": "key alt+left", "go forward": "key alt+right",
+    "reload the page": "key ctrl+r", "recarga la página": "key ctrl+r", "new tab": "key ctrl+t", "abre una nueva pestaña": "key ctrl+t",
+    "undo that": "key ctrl+z", "deshacer": "key ctrl+z", "press enter": "key enter", "press ctrl+shift+t": "key ctrl+shift+t", "press the page down key": "key pagedown",
+    "can you type hello world please": "type hello world", 'type "a reply to Ana."': "type a reply to Ana.", 'type "C:\\new"': "type C:\\\\new",
+  };
+  for (const [said, steps] of Object.entries(table)) {
+    assert.equal(run(said), steps, said);
+    for (const step of steps.split("; ")) parseStep(step);
+  }
+  for (const said of ["open the report and send it", "scroll through my messages and find the invoice", "type a reply to Ana", "type your name",
+    "open a new document", "open the settings then turn on dark mode", "open one two three four five", "open it", "switch to dark mode", "switch to the next window",
+    "find Ana on this page", "go back to the inbox", "forward", "press send", "press the buy button", "click here", "double click", "scroll down 99",
+    "scroll to the bottom", "open firefox\nand pay", "reply to Ana", "", "please", "onion"])
+    assert.equal(run(said), undefined, said);
+  for (const said of ["find", "go back", "reload", "new tab", "open the find bar"]) assert.equal(run(said, false), undefined, said);
+  assert.equal(run("undo", false), "key ctrl+z");
+  assert.equal(run("again", true, 17_000), undefined);
+  assert.equal(run("another", true, 17_000), undefined);
+  assert.equal(instant("more", undefined, { browser: true, at: 0 }), undefined);
+  for (const id of ["firefox", "org.mozilla.firefox.desktop", "google-chrome", "brave-browser", "zen", "app.zen_browser.zen", "org.gnome.Epiphany", "chromium"]) assert.ok(isBrowser(id), id);
+  for (const id of ["zenity", "code", "chrome-abc-Default", "org.gnome.Nautilus"]) assert.ok(!isBrowser(id), id);
+});
