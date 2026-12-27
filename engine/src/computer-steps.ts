@@ -180,12 +180,12 @@ export function markLine(line: string): Record<string, unknown> | undefined {
 const isStep = (line: string) => { try { return !!line.trim() && !!parseStep(line); } catch { return false; } };
 
 /**
- * A tool call the model wrote out as words instead of making one. act counts
- * only with a step beside it, so an answer that merely says the word act stays
- * an answer. A lone done line is not an ending either: what follows it is the
- * reply the owner should get.
+ * A tool call the model wrote out as words instead of making one. act and
+ * annotate count only with a step or a kind beside them, so an answer that
+ * merely says those words stays an answer. A lone done line is not an ending
+ * either: what follows it is the reply the owner should get.
  */
-export function writtenCall(text: string): { name: "act" | "done"; rest: string } | undefined {
+export function writtenCall(text: string): { name: "act" | "done" | "annotate"; rest: string } | undefined {
   // a fence, a quote or a bullet around the call is still the same call
   const lines = text.split(/\r?\n/).map(line => line.trim().replace(/^[*>#"`]+|[*#"`]+$/g, ""));
   // written out, a call spells its new lines and its quotes the way the tool sees them
@@ -198,6 +198,8 @@ export function writtenCall(text: string): { name: "act" | "done"; rest: string 
       // an answer that told the result and only then wrote done still told it
       return { name: "done", rest: lines.slice(at + 1).join("\n").trim() || lines.slice(0, at).join("\n").trim() };
     }
+    // guide mode draws with annotate, and a mark written as words drew nothing
+    if (markLine(line)?.kind) return { name: "annotate", rest: line };
     // act with its steps on the same line is the call, written as words
     const words = /^act\b[:\s](.*)$/i.exec(line)?.[1];
     if (words !== undefined) {
@@ -208,8 +210,8 @@ export function writtenCall(text: string): { name: "act" | "done"; rest: string 
       if (step) return { name: "act", rest: step };
       continue;
     }
-    // act alone above its steps, or the call written out: act({...}) or JSON naming act
-    const alone = /^act\b[:({]?$/i.test(line);
+    // a bare act above its steps, or the call written out: act({...}) or JSON naming act
+    const alone = /^act$/i.test(line);
     const json = /^act\s*[({]/.test(line) || /^[({<]/.test(line) && /"name"\s*:\s*"act"/.test(line);
     if (!alone && !json) continue;
     const under = lines.slice(at + 1, at + 6).join("\n");

@@ -3037,11 +3037,31 @@ test("an act written as words is a call the model never made", () => {
     "1. act on the first page\n2. click Send",
   ];
   for (const text of said) assert.equal(writtenCall(text), undefined, text);
-  assert.equal(writtenCall("The task is complete.\n\ndone\nThe message was sent.")?.rest, "The message was sent.");
-  // an answer that said the result and only then wrote done still said the result
+  assert.equal(writtenCall("The task is complete.\n\ndone\nThe message was sent.")?.rest, "The message was sent.");  // an answer that said the result and only then wrote done still said the result
   assert.equal(writtenCall("I filled in the form.\n\nDone.")?.rest, "I filled in the form.");
+  assert.equal(writtenCall('annotate kind=circle ref=e1 text="Cheapest"')?.name, "annotate");
+  assert.equal(writtenCall('I will circle it.\n\nannotate kind=box ref=e2 text="Here"')?.name, "annotate");
+  assert.equal(writtenCall("I annotated the price with a circle."), undefined);
+  assert.equal(writtenCall("annotate the cheapest one and wait for them to click it."), undefined);
   assert.equal(writtenCall("done but not this"), undefined);
   assert.equal(writtenCall("I am done with the plan."), undefined);
+});
+test("a mark written as words is a call the guide model never made", async () => {
+  const prompts: string[] = [];
+  const wrote = (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText('I will circle the cheapest one.\n\nannotate kind=circle ref=e1 text="Cheapest"')]); };
+  const options = setup([wrote, wrote, wrote, done("Press it yourself.")]);
+  const result = await computerTask("Show me how to pick the cheapest", { ...options, hands: fakeHands([]) });
+  assert.match(prompts[1], /wrote your mark as words and did not call the tool annotate/);
+  assert.equal(result.state, "failed");
+  assert.match(result.reply, /Try another one in Settings, Oni Vision\./);
+});
+test("a dry run needs the call too, not the steps as words", async () => {
+  const prompts: string[] = [];
+  const wrote = (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText('act\ntype Hello from Oni\nclick e1 "Open"')]); };
+  const options = setup([wrote, (context: any) => { prompts.push(said(context)); return done("That is the plan."); }]);
+  const result = await computerTask("Send it", { ...options, mode: "dry", hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.match(prompts[1], /wrote your steps as words and did not call the tool act/);
 });
 test("done written after the answer keeps that answer", async () => {
   const options = setup([fauxAssistantMessage([fauxText("I filled in the form.\n\nDone.")])]);

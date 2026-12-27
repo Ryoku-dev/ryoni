@@ -1307,11 +1307,13 @@ async function drive(run: Run, options: Options) {
         task.state = "done";
         break;
       }
-      // an act written as words acted on nothing: it is not an ending, and the
-      // steps are never run here, only the tool may run them
-      if (written?.name === "act" && task.mode !== "dry" && task.mode !== "show") {
+      // a call written as words called nothing, in any mode: it is not an ending,
+      // and its steps are never run here, only the tool may run them
+      if (written) {
         if (nudges++ < 2) {
-          run.feedback = "You wrote your steps as words and did not call the tool act, so nothing happened on the screen. Call act with them now, or say what you found instead.";
+          run.feedback = written.name === "annotate"
+            ? "You wrote your mark as words and did not call the tool annotate, so nothing was drawn. Call annotate with it now, or tell the owner in your own words what they should do."
+            : "You wrote your steps as words and did not call the tool act, so nothing happened on the screen. Call act with them now, or say what you found instead.";
           continue;
         }
         task.state = "failed";
