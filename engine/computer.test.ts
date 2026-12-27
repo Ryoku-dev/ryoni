@@ -15,7 +15,7 @@ import { addNote, removeNote } from "./src/vision/notes";
 import { saveVisionSettings, visionSettings } from "./src/vision/settings";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressLevel, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
-import { stepLabel, controlLines, findControl, HandsHeld, looping, lookText, NeedsMouse, parseStep, writtenCall, type Control, type Look, type Step } from "./src/computer-steps";
+import { stepLabel, controlLines, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, writtenCall, type Control, type Look, type Step } from "./src/computer-steps";
 
 // what one task leaves behind must not reach the next test's prompt
 saveVisionSettings({ remember: false, agreed: ["anthropic", "openai"] });
@@ -3045,6 +3045,15 @@ test("an act written as words is a call the model never made", () => {
   assert.equal(writtenCall("annotate the cheapest one and wait for them to click it."), undefined);
   assert.equal(writtenCall("done but not this"), undefined);
   assert.equal(writtenCall("I am done with the plan."), undefined);
+});
+
+// the quoted forms allow \" in what they hold, so a step that writes one means a quote, not a backslash kept in the text
+test("a quote written with a backslash is typed without it", () => {
+  assert.equal(parseStep('type say \\"hi\\"').text, 'say "hi"');
+  assert.equal(parseStep('set e2 say \\"hi\\"').text, 'say "hi"');
+  assert.deepEqual(markLine('annotate kind=circle ref=e2 text="say \\"hi\\""'), { kind: "circle", ref: "e2", text: 'say "hi"' });
+  assert.equal(writtenCall('act type say \\"hi\\" now')?.rest, 'type say "hi" now');
+  assert.equal(parseStep('type says\\nnote').text, "says\nnote");
 });
 test("a mark written as words is a call the guide model never made", async () => {
   const prompts: string[] = [];

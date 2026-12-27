@@ -124,7 +124,7 @@ function readTarget(rest: string): [Target, string] {
   throw new Error(`"${rest.slice(0, 60)}" is not a target. ${stepHelp}`);
 }
 
-const unescape = (text: string) => text.replace(/\\([nt\\])/g, (_all, c) => c === "n" ? "\n" : c === "t" ? "\t" : "\\");
+const unescape = (text: string) => text.replace(/\\([nt\\"])/g, (_all, c) => c === "n" ? "\n" : c === "t" ? "\t" : c);
 
 /** One line, as a step. Throws with what to write instead. */
 export function parseStep(line: string): Step {
@@ -189,7 +189,7 @@ export function writtenCall(text: string): { name: "act" | "done" | "annotate"; 
   // a fence, a quote or a bullet around the call is still the same call
   const lines = text.split(/\r?\n/).map(line => line.trim().replace(/^[*>#"`]+|[*#"`]+$/g, ""));
   // written out, a call spells its new lines and its quotes the way the tool sees them
-  const rows = (words: string) => unescape(words.replace(/\\"/g, '"')).split(/\r?\n/).filter(isStep);
+  const rows = (words: string) => unescape(words).split(/\r?\n/).filter(isStep);
   // in a call written as JSON the steps sit inside its quoted strings
   const quoted = (words: string) => [...words.matchAll(/"((?:[^"\\]|\\.)*)"/g)].flatMap(part => rows(part[1]));
   for (let at = 0; at < lines.length; at++) {
