@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"io"
+	"net"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/godbus/dbus/v5"
 )
 
 func TestDialogOrigin(t *testing.T) {
@@ -318,5 +321,61 @@ func TestEscTwiceStopsAnAgentAtWork(t *testing.T) {
 	readOwnerInput(io.NopCloser(bytes.NewReader(slices.Concat(event(1, 1, 1), event(1, 1, 2), event(1, 1, 2)))))
 	if stops != 0 {
 		t.Error("a held Esc stopped the agent")
+	}
+}
+
+// A bus that takes the socket and never answers must end in a plain message, not in a look that
+// waits for it for ever.
+func TestABusThatStaysSilentIsGivenUpOn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "silent")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := make(chan net.Conn, 4)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			opened <- c // nothing is said back, which is the whole of the desktop here
+		}
+	}()
+	t.Cleanup(func() {
+		_ = l.Close()
+		for {
+			select {
+			case c := <-opened:
+				_ = c.Close()
+			default:
+				return
+			}
+		}
+	})
+	t.Setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path="+path)
+	type openedBus struct {
+		conn *dbus.Conn
+		err  error
+	}
+	bus, on := make(chan openedBus, 1), make(chan openedBus, 1)
+	go func() { c, err := a11yBus(); bus <- openedBus{c, err} }()
+	go func() { on <- openedBus{err: enableAccessibility()} }()
+	since := time.Now()
+	for _, ch := range []chan openedBus{bus, on} {
+		select {
+		case got := <-ch:
+			if got.conn != nil {
+				t.Error("a bus that says nothing was still handed over")
+			}
+			if got.err == nil || !strings.Contains(got.err.Error(), "did not answer in 3s") {
+				t.Errorf("a bus that says nothing answered %v", got.err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Fatal("a bus that says nothing was waited on for over 10 s")
+		}
+	}
+	if spent := time.Since(since); spent < 2*time.Second || spent > 8*time.Second {
+		t.Errorf("3 s of patience took %v", spent)
 	}
 }

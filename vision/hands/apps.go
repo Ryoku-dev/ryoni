@@ -174,7 +174,12 @@ func launchApp(ctx context.Context, id string) (string, error) {
 	if private := current().Private; private != "" && !sameApp(app.ID, private) && !(app.wmClass != "" && sameApp(app.wmClass, private)) {
 		return "", errPrivate
 	}
-	if up := openWindow(ctx, app); up != "" && allowMouse() == nil {
+	if up := openWindow(ctx, app); up != "" {
+		if err := allowMouse(); err != nil {
+			// opening a second copy of their work is not what "open" meant, and raising the
+			// window it is in now is the owner's move: this one can be read where it stands
+			return app.Name + " was open already, in window " + up, nil
+		}
 		if err := bringForward(ctx, openDesk(), up); err != nil {
 			return "", err
 		}

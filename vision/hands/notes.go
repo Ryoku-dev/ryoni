@@ -36,8 +36,9 @@ type agentNote struct {
 	// the window it is about
 	In []int `json:"in,omitempty"`
 	// it waits for the owner to do what it shows
-	Stay bool  `json:"stay,omitempty"`
-	at   []int // a listed control's exact place on its output
+	Stay bool   `json:"stay,omitempty"`
+	at   []int  // a listed control's exact place on its output
+	on   string // the listed control a mark was moved onto, for the answer to name it
 }
 
 // drawNote and eraseNotes are how the overlay is told; tests swap them.
@@ -94,6 +95,9 @@ func drawOnShot(note agentNote) (string, error) {
 		return "", err
 	}
 	drew := "drew a " + note.Kind
+	if note.on != "" {
+		drew += " on “" + note.on + "”"
+	}
 	if note.Kind != "step" && note.Kind != "note" {
 		if img, err := readShot(shot.Path); err == nil {
 			if placeAndInk(inkedSince(img, shot.Path), &note, shot.Scale) {
@@ -152,20 +156,41 @@ func around(n agentNote) (near [][]int) {
 }
 
 // findListed takes the smallest listed control with these words in it: small print on a big
-// screen is lost in the picture, and the app still says where it stands.
-func (n *agentNote) findListed(phrase string) bool {
+// screen is lost in the picture, and the app still says where it stands. Controls that hold the
+// words equally well in different places are refused, as on the picture: which row to mark is not
+// to be guessed from the order the app listed them in.
+func (n *agentNote) findListed(phrase string) (bool, error) {
 	if session.ui == nil {
-		return false
+		return false, nil
 	}
-	size, found := math.MaxInt, false
+	size, best := math.MaxInt, []uiRef(nil)
 	for _, ref := range session.ui.Refs {
-		if len(ref.Box) != 4 || ref.Box[2]*ref.Box[3] >= size || !strings.Contains(strings.ToLower(ref.Name), strings.ToLower(phrase)) {
+		if len(ref.Box) != 4 || !strings.Contains(strings.ToLower(ref.Name), strings.ToLower(phrase)) {
 			continue
 		}
-		size, found = ref.Box[2]*ref.Box[3], true
-		n.X, n.Y, n.W, n.H, n.at = ref.Box[0], ref.Box[1], ref.Box[2], ref.Box[3], ref.At
+		switch area := ref.Box[2] * ref.Box[3]; {
+		case area < size:
+			size, best = area, []uiRef{ref}
+		case area == size:
+			best = append(best, ref)
+		}
 	}
-	return found
+	// a control inside another with the same words is one place, two rows that both say it are two
+	spot, places := []int(nil), 0
+	for _, ref := range best {
+		if !slices.Equal(ref.Box, spot) {
+			spot, places = ref.Box, places+1
+		}
+	}
+	switch {
+	case places == 0:
+		return false, nil
+	case places > 1:
+		return false, fmt.Errorf("%q stands in %d controls. Give more of the words around the one you mean, or x, y, w and h", phrase, places)
+	}
+	ref := best[0]
+	n.X, n.Y, n.W, n.H, n.at = ref.Box[0], ref.Box[1], ref.Box[2], ref.Box[3], ref.At
+	return true, nil
 }
 
 // snap puts a mark given as x,y,w,h exactly on the listed control it is about. The reading
@@ -175,6 +200,9 @@ func (n *agentNote) snap() {
 		return
 	}
 	given, best := *n, 0.0
+	var spot image.Rectangle
+	var name string
+	tied := false
 	like := func(a, b int) bool { return a <= 2*b && b <= 2*a }
 	for _, ref := range session.ui.Refs {
 		if len(ref.Box) != 4 {
@@ -192,44 +220,69 @@ func (n *agentNote) snap() {
 			}
 			fit = 0.5 / (off + 1.1)
 		}
-		if fit > best {
-			best, n.at = fit, ref.At
+		switch {
+		case fit > best:
+			best, tied, spot, name = fit, false, b, ref.Name
+			n.at = ref.At
 			n.X, n.Y, n.W, n.H = b.Min.X, b.Min.Y, b.Dx(), b.Dy()
+		case fit == best && b != spot:
+			tied = true
 		}
+	}
+	if tied {
+		*n = given // two controls fit as well as each other: the mark stays where it was put
+		return
+	}
+	if n.X != given.X || n.Y != given.Y || n.W != given.W || n.H != given.H {
+		n.on = name
 	}
 }
 
-// findOnShot puts a note around words that stand on the newest picture.
-func (n *agentNote) findOnShot(ctx context.Context, phrase string) error {
+// findOnShot puts a note around words that stand on the newest picture. It also says how many
+// places they stand in, so words found twice are not looked for in the list afterwards.
+func (n *agentNote) findOnShot(ctx context.Context, phrase string) (int, error) {
 	if err := allowComputer(false); err != nil {
-		return err
+		return 0, err
 	}
 	shot, err := lastCapture()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if _, gone := os.Stat(shot.Path); gone != nil {
 		// that look read the controls and needed no picture
 		if err := shoot(ctx, shot); err != nil {
-			return err
+			return 0, err
 		}
 	}
 	lines, err := sureLines(ctx, shot.Path)
 	if err != nil {
-		return errors.New("cannot search the picture for words. Look with picture first, or give x, y, w and h")
+		return 0, errors.New("cannot search the picture for words. Look with picture first, or give x, y, w and h")
 	}
 	lines = slices.DeleteFunc(lines, func(line screenLine) bool { return outside(line.box, shot.Window) })
 	box, places := placeOf(lines, phrase)
 	switch {
 	case places == 0:
-		return fmt.Errorf("the words %q do not stand on the newest picture. Copy them exactly as shown, or give x, y, w and h", phrase)
+		return places, fmt.Errorf("the words %q do not stand on the newest picture. Copy them exactly as shown, or give x, y, w and h", phrase)
 	case places > 1:
-		return fmt.Errorf("%q stands in %d places. Give more of the words around the one you mean, or x, y, w and h", phrase, places)
+		return places, fmt.Errorf("%q stands in %d places. Give more of the words around the one you mean, or x, y, w and h", phrase, places)
 	}
 	n.X, n.Y, n.W, n.H = box[0], box[1], box[2], box[3]
-	return nil
+	return places, nil
+}
+
+// findWords puts a note around words the model named, on the picture where it saw them and in
+// what the app lists when the picture lost them in small print.
+func (n *agentNote) findWords(ctx context.Context, phrase string) error {
+	spots, err := n.findOnShot(ctx, phrase)
+	if err == nil || spots > 1 {
+		return err
+	}
+	if placed, why := n.findListed(phrase); placed || why != nil {
+		return why
+	}
+	return err
 }
 
 func clearNotes() (string, error) {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -145,38 +146,74 @@ type uiSnapshot struct {
 	taken    [][]int // where words and controls stand on the output, the ones left out of the list too
 }
 
+// a11yPatience is how long a bus is given to answer at all. One that takes the socket and says
+// nothing back would otherwise hold every look that comes after it.
+const a11yPatience = 3 * time.Second
+
+// inTime is do, with a11yPatience to finish. What a slow bus opens after the limit is closed;
+// one that answers nothing keeps the goroutine that dialed it, a begun dial being unbreakable.
+func inTime[T any](do func() (T, error)) (T, error) {
+	type reply struct {
+		val T
+		err error
+	}
+	going := make(chan reply, 1)
+	go func() {
+		val, err := do()
+		going <- reply{val, err}
+	}()
+	select {
+	case got := <-going:
+		return got.val, got.err
+	case <-time.After(a11yPatience):
+		var none T
+		go func() {
+			got := <-going
+			if bus, ok := any(got.val).(io.Closer); ok && got.err == nil {
+				_ = bus.Close()
+			}
+		}()
+		return none, fmt.Errorf("the accessibility bus did not answer in %v and is not read now", a11yPatience)
+	}
+}
+
 func a11yBus() (*dbus.Conn, error) {
-	session, err := dbus.SessionBus()
-	if err != nil {
-		return nil, fmt.Errorf("the session bus is not reachable: %w", err)
-	}
-	var address string
-	if err := session.Object("org.a11y.Bus", "/org/a11y/bus").Call("org.a11y.Bus.GetAddress", 0).Store(&address); err != nil {
-		return nil, fmt.Errorf("the accessibility bus is not running: %w", err)
-	}
-	conn, err := dbus.Dial(address)
-	if err != nil {
-		return nil, err
-	}
-	if err := conn.Auth(nil); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	if err := conn.Hello(); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	return conn, nil
+	return inTime(func() (*dbus.Conn, error) {
+		session, err := dbus.SessionBus()
+		if err != nil {
+			return nil, fmt.Errorf("the session bus is not reachable: %w", err)
+		}
+		var address string
+		if err := session.Object("org.a11y.Bus", "/org/a11y/bus").Call("org.a11y.Bus.GetAddress", 0).Store(&address); err != nil {
+			return nil, fmt.Errorf("the accessibility bus is not running: %w", err)
+		}
+		conn, err := dbus.Dial(address)
+		if err != nil {
+			return nil, err
+		}
+		if err := conn.Auth(nil); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		if err := conn.Hello(); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return conn, nil
+	})
 }
 
 // enableAccessibility asks Qt, Chromium and Electron apps to publish their
 // trees; GTK always does.
 func enableAccessibility() error {
-	session, err := dbus.SessionBus()
-	if err != nil {
-		return err
-	}
-	return session.Object("org.a11y.Bus", "/org/a11y/bus").SetProperty("org.a11y.Status.IsEnabled", dbus.MakeVariant(true))
+	_, err := inTime(func() (any, error) {
+		session, err := dbus.SessionBus()
+		if err != nil {
+			return nil, err
+		}
+		return nil, session.Object("org.a11y.Bus", "/org/a11y/bus").SetProperty("org.a11y.Status.IsEnabled", dbus.MakeVariant(true))
+	})
+	return err
 }
 
 type a11yNode struct {
@@ -292,31 +329,72 @@ func targetWindow(ctx context.Context, d desk, id string) (Window, error) {
 	return Window{}, errors.New("no window has focus")
 }
 
+// appProbe is what one registration of an app said when it was asked for its windows.
+type appProbe struct {
+	answers bool
+	kids    int
+}
+
+// probeApps asks the registrations of one app for their windows and stops at the first
+// that has some.
+func probeApps(ctx context.Context, list []*a11yNode) []appProbe {
+	ctx, cancel := context.WithTimeout(ctx, appPatience)
+	defer cancel()
+	asked := make([]appProbe, 0, len(list))
+	for _, app := range list {
+		ok := app.answers(ctx)
+		kids := 0
+		if ok {
+			kids = len(app.children(ctx))
+		}
+		asked = append(asked, appProbe{ok, kids})
+		if kids > 0 {
+			break
+		}
+	}
+	return asked
+}
+
+// pickApp says which registration of an app to read. With GTK's look a Qt app is on the
+// bus twice for its process, and the bridge GTK loads has no windows while the app's own
+// node has them, so the first that answers with some wins. When none has, the first, as
+// today, so that a silent app still ends in the same note.
+func pickApp(asked []appProbe) int {
+	for i, a := range asked {
+		if a.answers && a.kids > 0 {
+			return i
+		}
+	}
+	return 0
+}
+
 // focusedFrame finds the window's app in the accessibility tree, by pid
 // and else by name, and the frame in it that is the window: the active one,
 // else the one titled like it.
 func focusedFrame(ctx context.Context, conn *dbus.Conn, window Window) (*a11yNode, a11yNode) {
 	root := a11yNode{conn, atspiRegistry, atspiRoot}
-	var app *a11yNode
-	for _, candidate := range root.children(ctx) {
+	kids := root.children(ctx)
+	var found []*a11yNode
+	for i, candidate := range kids {
 		if window.Pid > 0 && candidate.pid() == uint32(window.Pid) {
-			app = &candidate
-			break
+			found = append(found, &kids[i])
 		}
 	}
-	if app == nil {
-		for _, candidate := range root.children(ctx) {
+	if len(found) == 0 {
+		for i, candidate := range kids {
 			name := strings.ToLower(candidate.name(ctx))
 			if name != "" && strings.Contains(strings.ToLower(window.AppID), name) {
-				app = &candidate
-				break
+				found = append(found, &kids[i])
 			}
 		}
 	}
-	if app == nil {
+	if len(found) == 0 {
 		return nil, a11yNode{}
 	}
-	if !app.answers(ctx) {
+	asked := probeApps(ctx, found)
+	best := pickApp(asked)
+	app := found[best]
+	if !asked[best].answers {
 		return app, a11yNode{}
 	}
 	frames := app.children(ctx)
@@ -366,11 +444,16 @@ func (n a11yNode) holdsMenu(ctx context.Context) bool {
 // silent holds the apps that did not answer last time, asked briefly since.
 var silent sync.Map
 
+// An app gets this much time to answer. Its registrations share it: they are one
+// process, so when a dialog holds the app none of them replies, and giving each its
+// own wait would hold the look twice as long.
+const appPatience = 1500 * time.Millisecond
+
 // answers is whether the app replies at all. A GTK 3 app is silent for as
 // long as a dialog opened through its accessible action is up, and reading it
 // took the whole deadline each time; a picture still shows that dialog.
 func (n a11yNode) answers(ctx context.Context) bool {
-	wait := 1500 * time.Millisecond
+	wait := appPatience
 	if _, was := silent.Load(n.bus); was {
 		wait = 200 * time.Millisecond
 	}
@@ -547,9 +630,26 @@ func shadowInset(frame []int, window Window) (int, int) {
 	if len(frame) != 4 || window.Width <= 0 || window.Height <= 0 {
 		return 0, 0
 	}
+	// A shadow hangs off every edge, so one edge that already matches the window is
+	// no shadow: Firefox never lays itself out under 500 px, and a 453 px tile cuts
+	// the rest off at the right. Its boxes start at its own left and top edge.
+	if (frame[2] == window.Width) != (frame[3] == window.Height) {
+		return 0, 0
+	}
 	dx, dy := (frame[2]-window.Width)/2, (frame[3]-window.Height)/2
 	if frame[2] == window.Width && frame[3] == window.Height {
+		if ox, oy := 2*frame[0], 2*frame[1]; ox == oy && ox < 0 && ox >= -80 {
+			// Without a compositor GTK draws a solid border inside its own window and
+			// measures from within it, so a frame of the window's size starts before the
+			// window: every box is twice that far from where the app says it is.
+			return ox, oy
+		}
 		dx, dy = frame[0], frame[1]
+	} else if ext := window.Extents; len(ext) == 4 && frame[2]-window.Width == ext[0]+ext[1] &&
+		frame[3]-window.Height == ext[2]+ext[3] {
+		// the app counted the edges it draws around itself and the window says how wide
+		// each one is: GTK 3 leaves more room under the window than above it
+		dx, dy = ext[0], ext[2]
 	} else if a, b := -2*dx, window.Height-frame[3]; a >= 0 && a <= 16 && b >= 20 && b <= 60 {
 		// Qt draws its own title bar on some desktops and measures from under it
 		return -a / 2, a/2 - b

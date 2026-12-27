@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -79,12 +80,78 @@ func TestWaitUntilStill(t *testing.T) {
 
 func TestShadowInset(t *testing.T) {
 	window := Window{Width: 624, Height: 700}
+	// Firefox is never laid out narrower than 500 px, so a tile 453 px wide cuts it
+	// off at the right: one edge of its frame is the window's and the other is not.
+	tile := Window{Width: 453, Height: 658}
 	for _, c := range []struct {
 		frame  []int
+		window Window
 		dx, dy int
-	}{{[]int{0, 0, 644, 720}, 10, 10}, {[]int{0, 0, 624, 700}, 0, 0}, {[]int{20, 20, 624, 700}, 20, 20}, {[]int{0, 0, 656, 742}, 16, 10}, {[]int{0, 0, 618, 667}, -3, -30}, {[]int{0, 0, 300, 200}, 0, 0}, {nil, 0, 0}} {
-		if dx, dy := shadowInset(c.frame, window); dx != c.dx || dy != c.dy {
-			t.Errorf("shadowInset(%v) = %d, %d", c.frame, dx, dy)
+	}{{[]int{0, 0, 644, 720}, window, 10, 10}, {[]int{0, 0, 624, 700}, window, 0, 0},
+		{[]int{20, 20, 624, 700}, window, 20, 20}, {[]int{0, 0, 656, 742}, window, 16, 10},
+		{[]int{0, 0, 618, 667}, window, -3, -30}, {[]int{0, 0, 300, 200}, window, 0, 0},
+		{nil, window, 0, 0},
+		{[]int{0, 0, 500, 658}, tile, 0, 0}, {[]int{0, 0, 500, 633}, Window{Width: 453, Height: 633}, 0, 0},
+		{[]int{0, 0, 453, 658}, tile, 0, 0}, {[]int{0, 0, 624, 760}, window, 0, 0},
+		// GTK 3 counts its own shadow and says how wide each edge is
+		{[]int{0, 0, 660, 547}, Window{Y: -3, Width: 640, Height: 527, Extents: []int{10, 10, 7, 13}}, 10, 7},
+		{[]int{0, 0, 640, 480}, Window{Width: 640, Height: 480, Extents: []int{12, 12, 12, 12}}, 0, 0},
+		{[]int{0, 0, 660, 547}, Window{Y: -3, Width: 640, Height: 527}, 10, 10},
+		// GTK 4 without a compositor draws a solid border inside its own window
+		{[]int{-5, -5, 640, 480}, Window{Width: 640, Height: 480}, -10, -10},
+		{[]int{-30, -30, 640, 480}, Window{Width: 640, Height: 480}, -60, -60},
+		{[]int{-100, -100, 640, 480}, Window{Width: 640, Height: 480}, 0, 0}} {
+		if dx, dy := shadowInset(c.frame, c.window); dx != c.dx || dy != c.dy {
+			t.Errorf("shadowInset(%v, %dx%d) = %d, %d", c.frame, c.window.Width, c.window.Height, dx, dy)
+		}
+	}
+}
+
+// With GTK's look a Qt app registers twice for its process: the bridge the theme loads
+// answers with no windows and the app's own node has the frame, so every look said the
+// window lists no controls.
+func TestTwinRegistrations(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		asked []appProbe
+		want  int
+	}{
+		{"the tree is on the second", []appProbe{{answers: true}, {answers: true, kids: 1}}, 1},
+		{"one app, as before", []appProbe{{answers: true, kids: 2}}, 0},
+		{"the bridge is silent", []appProbe{{answers: false}, {answers: true, kids: 1}}, 1},
+		{"neither has a window", []appProbe{{answers: true}, {answers: true}}, 0},
+		{"a dialog holds both", []appProbe{{answers: false}, {answers: false}}, 0},
+	} {
+		if got := pickApp(c.asked); got != c.want {
+			t.Errorf("%s: pickApp(%+v) = %d, want %d", c.name, c.asked, got, c.want)
+		}
+	}
+}
+
+// An X window of a GTK 4 app holds the shadow it draws for itself, and AT-SPI measures
+// from the visible frame, so every box was twelve pixels too far left and too high.
+func TestFrameExtents(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		window Window
+		ext    []uint32
+		want   Window
+	}{
+		{"libadwaita", Window{X: -12, Y: -12, Width: 664, Height: 504}, []uint32{12, 12, 12, 12},
+			Window{X: 0, Y: 0, Width: 640, Height: 480, Extents: []int{12, 12, 12, 12}}},
+		{"Nautilus", Window{X: -25, Y: -25, Width: 690, Height: 530}, []uint32{25, 25, 25, 25},
+			Window{X: 0, Y: 0, Width: 640, Height: 480, Extents: []int{25, 25, 25, 25}}},
+		{"GTK 3 leaves more room under it", Window{X: -10, Y: -10, Width: 660, Height: 547}, []uint32{10, 10, 7, 13},
+			Window{X: 0, Y: -3, Width: 640, Height: 527, Extents: []int{10, 10, 7, 13}}},
+		{"openbox says nothing", Window{X: 320, Y: 272, Width: 640, Height: 480}, nil,
+			Window{X: 320, Y: 272, Width: 640, Height: 480}},
+		{"wider than the window", Window{X: 0, Y: 0, Width: 40, Height: 40}, []uint32{30, 30, 30, 30},
+			Window{X: 0, Y: 0, Width: 40, Height: 40}},
+	} {
+		got := visibleWindow(c.window, c.ext)
+		if got.X != c.want.X || got.Y != c.want.Y || got.Width != c.want.Width ||
+			got.Height != c.want.Height || !slices.Equal(got.Extents, c.want.Extents) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}
 }
@@ -260,8 +327,11 @@ func TestAMarkLandsOnTheControlItIsAbout(t *testing.T) {
 	session.ui.Refs["e30"] = uiRef{Name: "• 9:40 direct, 1 h 58, €62", Box: []int{640, 500, 200, 16}}
 	session.ui.Refs["e2"] = uiRef{Name: "Trains at 9:40 and later", Box: []int{0, 400, 1280, 320}}
 	var listed agentNote
-	if !listed.findListed("9:40 Direct") || listed.X != 640 || listed.findListed("11:15") {
-		t.Errorf("words the picture lost: %+v", listed)
+	if placed, err := listed.findListed("9:40 Direct"); !placed || err != nil || listed.X != 640 {
+		t.Errorf("words the picture lost: %+v (%v)", listed, err)
+	}
+	if placed, err := listed.findListed("11:15"); placed || err != nil {
+		t.Errorf("words no control holds: %+v (%v)", listed, err)
 	}
 	for _, c := range []struct {
 		name string
@@ -279,5 +349,55 @@ func TestAMarkLandsOnTheControlItIsAbout(t *testing.T) {
 		if got := []int{c.n.X, c.n.Y, c.n.W, c.n.H}; !slices.Equal(got, c.want) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// The map of controls has no order, so a mark between two of them used to land on either.
+func TestMarkedWordsThatStandTwiceAreRefused(t *testing.T) {
+	old := session.ui
+	t.Cleanup(func() { session.ui = old })
+	session.ui = &savedUI{Refs: map[string]uiRef{
+		"r1":  {Name: "Remove item", Box: []int{100, 200, 180, 28}},
+		"r2":  {Name: "Remove item", Box: []int{100, 260, 180, 28}},
+		"row": {Name: "Remove item from the cart", Box: []int{90, 190, 400, 120}},
+		"one": {Name: "Open", Box: []int{600, 400, 90, 24}},
+		"two": {Name: "Open", Box: []int{600, 400, 90, 24}},
+	}}
+	var twice agentNote
+	placed, err := twice.findListed("Remove item")
+	if placed || err == nil || !strings.Contains(err.Error(), "stands in 2 controls") {
+		t.Errorf("two rows: %v %v, want a refusal naming both", placed, err)
+	}
+	if twice.X != 0 || twice.Y != 0 {
+		t.Errorf("a refused mark was still moved to %+v", twice)
+	}
+	// a row that holds the words too is the bigger control: the smallest still wins
+	var link agentNote
+	if placed, err := link.findListed("Remove item from the cart"); !placed || err != nil || !slices.Equal([]int{link.X, link.Y, link.W, link.H}, []int{90, 190, 400, 120}) {
+		t.Errorf("one control inside another: %v %v %+v", placed, err, link)
+	}
+	// the same place listed twice is one place
+	var same agentNote
+	if placed, err := same.findListed("Open"); !placed || err != nil || same.X != 600 {
+		t.Errorf("one place twice: %v %v %+v", placed, err, same)
+	}
+	// a mark between two controls as good as each other stays where the model put it
+	for _, refs := range [][]string{{"a", "b"}, {"b", "a"}} {
+		session.ui.Refs = map[string]uiRef{
+			refs[0]: {Name: "A", Box: []int{150, 480, 100, 40}},
+			refs[1]: {Name: "B", Box: []int{160, 485, 80, 30}},
+		}
+		mid := agentNote{Kind: "circle", X: 200, Y: 500, W: 100, H: 40}
+		mid.snap()
+		if got := []int{mid.X, mid.Y, mid.W, mid.H}; !slices.Equal(got, []int{200, 500, 100, 40}) || mid.on != "" {
+			t.Errorf("a tie over %v left the mark at %v on %q", refs, got, mid.on)
+		}
+	}
+	// a mark that is moved onto one control is said by its name
+	session.ui.Refs = map[string]uiRef{"a": {Name: "Search", Box: []int{150, 480, 100, 40}}}
+	got := agentNote{Kind: "circle", X: 152, Y: 482, W: 96, H: 36}
+	got.snap()
+	if !slices.Equal([]int{got.X, got.Y, got.W, got.H}, []int{150, 480, 100, 40}) || got.on != "Search" {
+		t.Errorf("moved onto a control: %+v", got)
 	}
 }

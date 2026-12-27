@@ -395,7 +395,7 @@ func mcpTools() []mcpTool {
 					note.X, note.Y, note.W, note.H = target.Box[0], target.Box[1], target.Box[2], target.Box[3]
 					note.at = target.At
 				} else if find := strings.TrimSpace(str(args, "find")); find != "" {
-					if err := note.findOnShot(ctx, find); err != nil && !note.findListed(find) {
+					if err := note.findWords(ctx, find); err != nil {
 						return nil, err
 					}
 				} else {
