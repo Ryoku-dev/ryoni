@@ -289,6 +289,7 @@ test("a URL that holds a credential, or is not public, is refused", async () => 
 test("reading uses key shapes rather than the display token heuristic", () => {
   for (const url of ["https://ja.wikipedia.org/wiki/キーボード", "https://ru.wikipedia.org/wiki/Клавиатура",
     "https://zh.wikipedia.org/wiki/机械键盘", "https://example.org/blog/Donaudampfschifffahrtsgesellschaft",
+    "https://example.org/item?code=1234", "https://example.org/item?key=a-minor", "https://example.org/item?area_code=91",
     `https://github.com/nodejs/node/commit/${"0123456789abcdef".repeat(3).slice(0, 40)}`,
     `https://www.notion.so/Guide-${"ab12".repeat(8)}`]) {
     assert.equal(readTarget(url)?.href, new URL(url).href, "an ordinary article or document is readable");
@@ -358,7 +359,7 @@ test("the transcript keeps what a page card needs", () => {
       image: { id: "a".repeat(64), mimeType: "image/png", name: "Page image" },
       favicon: { id: "not-a-ref", mimeType: "image/svg+xml", name: "bad" } } } } });
   const read = detail.streamActivity![0].page as OmpPage;
-  assert.deepEqual(read, { url: "https://93.184.216.34/board", title: "Keychron V3", site: "Keychron",
+  assert.deepEqual(read, { url: "https://93.184.216.34/board#top", title: "Keychron V3", site: "Keychron",
     description: "A hot swappable board.", price: 89.99, currency: "USD", readAt: "2026-02-14T09:00:00.000Z",
     image: { id: "a".repeat(64), mimeType: "image/png", name: "Page image" } });
   assert.equal(detail.streamActivity![0].summary, "Keychron V3");
@@ -368,6 +369,19 @@ test("the transcript keeps what a page card needs", () => {
   const blocked = detail.streamActivity![1].page as OmpPage;
   assert.deepEqual(blocked, { url: "https://93.184.216.39/blocked", title: "93.184.216.39", blocked: true },
     "a blocked read keeps the address and nothing else");
+});
+
+test("a stored page keeps the address it was read at, and drops a credential from it", () => {
+  const stored = (url: string) => {
+    const detail: Parameters<typeof applyTranscriptEvent>[0] = {};
+    applyTranscriptEvent(detail, { type: "tool_execution_end", toolCallId: "call_read|fc_read", toolName: "web_read",
+      result: { content: [], details: { page: { url, title: "Board" } } } });
+    return (detail.streamActivity![0].page as OmpPage).url;
+  };
+  assert.equal(stored("https://distrowatch.com/index.php?newsid=13077"), "https://distrowatch.com/index.php?newsid=13077",
+    "a card must open the issue the agent read, not the front page");
+  assert.equal(stored("https://account.example/reset?token=abc12345"), "https://account.example/reset",
+    "and a one-time token in a stored address is not kept");
 });
 
 test("a button label is never a card title", () => {

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { ompSourceUrl, type OmpActivity, type OmpActivityState, type OmpPage, type OmpPick, type OmpPicture, type OmpSource, type OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
+import { ompSourceUrl, shownLinkUrl, type OmpActivity, type OmpActivityState, type OmpPage, type OmpPick, type OmpPicture, type OmpSource, type OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { OmpFrame } from "../harness/omp/client";
 import { prowlOperations } from "../prowl-catalog";
 import { prowlReferences } from "../prowl-references";
@@ -28,7 +28,7 @@ function summary(value: unknown, limit = 160) {
   if (typeof value !== "string" || value.length > 2000) return undefined;
   const text = value.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
   if (!text || secrets.test(text)) return undefined;
-  const safe = text.replace(/https?:\/\/\S+/g, url => ompSourceUrl(url) ?? "[link]");
+  const safe = text.replace(/https?:\/\/\S+/g, url => shownLinkUrl(url) ?? "[link]");
   return safe.length > limit ? `${safe.slice(0, limit - 1).trimEnd()}…` : safe;
 }
 

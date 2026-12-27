@@ -1,7 +1,8 @@
 import { FileCodeIcon } from "@phosphor-icons/react";
-import { useContext, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import { parseRyoniChatLink } from "../../chat-links-api";
-import { chatBrowserUrl, projectCitation } from "../../chat/transcript-api";
+import { chatBrowserUrl, projectCitation, type OmpSource } from "../../chat/transcript-api";
+import { isTurnPage } from "../../lib/answer-sources";
 import { ShownContext } from "../shown-media";
 import { CopyControl, Formula } from "./message-code";
 import { ryokuChipReason, ryokuPages, ryokuSettingsLabel, ryokuSettingsLink, ryokuTargetLink } from "../../integrations/ryoku/ryoku-native-api";
@@ -35,7 +36,11 @@ export function RyokuSettingsButton({ page, label }: { page: RyokuPage; label?: 
   </>;
 }
 
-export function SourceLink({ url, title, children, describedBy }: { url: string; title?: string; children: ReactNode; describedBy?: string }) {
+/** The pages this turn read or searched, so a link in an answer can say whether they were checked. */
+export const TurnPagesContext = createContext<readonly OmpSource[] | undefined>(undefined);
+
+export function SourceLink({ url, title, children, describedBy, unopened }: { url: string; title?: string; children: ReactNode; describedBy?: string;
+  /** The reply links a page this turn never read. Only its tooltip says so, never its words. */ unopened?: boolean }) {
   const browse = useContext(ShownContext)?.browse;
   const host = new URL(url).hostname;
   const label = title ? `Copy source link for ${title}` : `Copy link ${host}`;
@@ -43,10 +48,12 @@ export function SourceLink({ url, title, children, describedBy }: { url: string;
   // A bare address has no spaces to wrap at, so it may break after each slash and, failing that, anywhere.
   const shown = typeof children === "string" && /^https?:\/\//iu.test(children) ? children.split(/(?<=[^/]\/)(?!\/)/u).flatMap((part, at) => at ? [<wbr key={at} />, part] : [part]) : children;
   const bare = shown !== children || undefined;
-  if (!browse) return <CopyControl value={url} label={label} className={className} describedBy={describedBy}>{shown}</CopyControl>;
+  const tip = `${browse ? "Open in this chat’s browser" : "Open in your browser"} · ${url}`
+    + (unopened ? " · Ryoni has not opened this page in this turn" : "");
   return <>
     <button type="button" className={className} data-url={bare} aria-label={`Open ${title ?? (typeof children === "string" ? children : "link")} in browser at ${host}`}
-      aria-describedby={describedBy} title={`Open in this chat’s browser · ${url}`} onClick={() => browse(url)}>
+      aria-describedby={describedBy} title={tip}
+      onClick={() => { if (browse) browse(url); else void window.ryoni?.openDocumentLink(url); }}>
       {shown}
     </button>
     <CopyControl value={url} label={label} className={title ? "message-copy" : "inline-link-copy"} />
@@ -65,6 +72,7 @@ export function InlineCode({ className, children }: { className?: string; childr
 
 export function MessageLink({ href, children }: { href?: string; children?: ReactNode }) {
   const project = useContext(ShownContext)?.project;
+  const pages = useContext(TurnPagesContext);
   const page = ryokuSettingsLink(href);
   if (page) return <RyokuSettingsButton page={page} />;
   const target = ryokuTargetLink(href);
@@ -72,7 +80,9 @@ export function MessageLink({ href, children }: { href?: string; children?: Reac
   const thread = href && parseRyoniChatLink(href);
   if (thread) return <button type="button" className="omp-inline-source" onClick={() => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: thread }))}>{children}</button>;
   const url = chatBrowserUrl(href);
-  if (url) return <SourceLink url={url}>{children}</SourceLink>;
+  // The address as the model wrote it decides: the browser link drops its query, and a page the turn
+  // searched often carries one.
+  if (url) return <SourceLink url={url} unopened={pages && href ? !isTurnPage(href, pages) : undefined}>{children}</SourceLink>;
   const file = project && projectCitation(href, project.cwd);
   return file ? <button type="button" className="omp-inline-source" title={`Open ${file.path}${file.line ? ` at line ${file.line}` : ""}`}
     onClick={() => project.open(file.path, file.line)}><FileCodeIcon size={13} />{children}</button> : <>{children}</>;
