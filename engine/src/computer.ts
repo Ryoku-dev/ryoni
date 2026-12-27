@@ -21,7 +21,7 @@ import { staysHere, type VisionMode, type VisionPress, type VisionReply, type Vi
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, pressLevel, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
-import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, stepHelp, stepLabel, textual, untail, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
+import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, saidInCall, stepHelp, stepLabel, textual, untail, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop } from "./desktop";
 import { visionHands } from "./vision/hands";
 import { recordTask } from "./vision/history";
@@ -1134,7 +1134,8 @@ function taskTools(run: Run): AgentTool<any>[] {
           doneRefused = true;
           return textResult(`Not done yet: ${open.join("; ")}. Try each on screen before giving up, then tick them off with plan. If one truly cannot be done, call done again and say why.`);
         }
-        task.reply = plain(String(params.summary ?? "")).slice(0, 600);
+        const summary = String(params.summary ?? "");
+        task.reply = plain(saidInCall(summary) ?? summary).slice(0, 600);
         task.state = "done";
         // a batch stops only when every call in it asks to, so end it here
         run.agent?.abort();

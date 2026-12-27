@@ -3336,3 +3336,22 @@ test("a listing line's tail is not typed into the field it names", async () => {
   assert.deepEqual(typed, ["Porto", "Train is late", "Train is late", "The train is late",
     "meet me @809,489", "Porto (selected)", "ana@example.org @sam", "see @809,230 first"]);
 });
+
+test("a written call that only says something gives its words as the answer", async () => {
+  const words = "The cheapest train from Porto to Lisbon is €62 at 9:40.";
+  const call = `{"name": "act", "arguments": {"lines": "say ${words}"}}`;
+  for (const text of [`${call}\n</tool_call>`, call, `<tool_call>\n${call}\n</tool_call>`, `<|tool_call|>\n${call}\n<|/tool_call|>`, `act say "${words}"`, `act\nsay ${words}`])
+    assert.deepEqual(writtenCall(text), { name: "done", rest: words }, text);
+  // anything beside say keeps the rule: never run, nudged
+  for (const text of [`{"name": "act", "arguments": {"lines": "say Sending.\\nclick e31"}}\n</tool_call>`,
+    `{"name": "act", "arguments": {"lines": "clipboard text=hi"}}`, 'act\nsay Sending.\nclick e31'])
+    assert.equal(writtenCall(text)?.name, "act", text);
+  assert.equal(writtenCall("Say hello to them."), undefined);
+  for (const reply of [fauxAssistantMessage([fauxText(`${call}\n</tool_call>`)]), done(`${call}\n</tool_call>`)]) {
+    const ran: string[] = [];
+    const result = await computerTask("Find the cheapest train", { ...setup([reply]), hands: fakeHands(ran) });
+    assert.equal(result.reply, words);
+    assert.equal(result.state, "done");
+    assert.deepEqual(ran, []);
+  }
+});

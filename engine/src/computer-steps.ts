@@ -185,8 +185,20 @@ const isStep = (line: string) => { try { return !!line.trim() && !!parseStep(lin
 const marks = String.raw`(?:tool[ _]?call|tool[ _]?use|function[ _]?call|function|parameter|antml)`;
 const markup = new RegExp(String.raw`</\s*` + marks + String.raw`|<\s*\|?\s*` + marks + String.raw`\b[^>]*>`, "i");
 // {"name": "key", "arguments": {"lines": "key enter"}}: a call of any tool, with its argument under one of its names
-const objectCall = /^\{.*"name"\s*:\s*"[^"]+".*"(?:arguments|parameters)\s*:\s*\{.*\}$/;
+const objectCall = /^\{.*"name"\s*:\s*"[^"]+".*"(?:arguments|parameters)"\s*:\s*\{.*\}$/;
 const asCall = (line: string) => { try { const all = JSON.parse(line); return !!all && typeof all.name === "string" && ["arguments", "parameters"].some(word => all[word] && typeof all[word] === "object"); } catch { return false; } };
+
+const callTags = /<\s*\|?\s*\/?\s*(?:tool[ _]?call|tool[ _]?use|function[ _]?call)\s*\|?\s*>/gi;
+
+/** A call written out whose lines only say something already holds the answer: those words. */
+export function saidInCall(text: string): string | undefined {
+  const bare = text.replace(callTags, "").trim();
+  let lines: unknown = /^act\b:?\s+([\s\S]*)$/.exec(bare)?.[1];
+  if (bare.startsWith("{")) try { const call = JSON.parse(bare); if (call?.name === "act") lines = (call.arguments ?? call.parameters)?.lines; } catch { /* not a call */ }
+  if (typeof lines !== "string") return undefined;
+  const said = unescape(lines).split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => /^say\s+(.+)$/.exec(line)?.[1]);
+  return said.length && said.every(Boolean) ? said.map(words => words!.replace(/^["“]([\s\S]*)["”]$/, "$1")).join(" ") : undefined;
+}
 
 /**
  * A tool call the model wrote out as words instead of making one. act and
@@ -195,6 +207,8 @@ const asCall = (line: string) => { try { const all = JSON.parse(line); return !!
  * either: what follows it is the reply the owner should get.
  */
 export function writtenCall(text: string): { name: "act" | "done" | "annotate"; rest: string } | undefined {
+  const spoken = saidInCall(text);
+  if (spoken !== undefined) return { name: "done", rest: spoken };
   // a fence, a quote or a bullet around the call is still the same call
   const lines = text.split(/\r?\n/).map(line => line.trim().replace(/^[*>#"`]+|[*#"`]+$/g, ""));
   // written out, a call spells its new lines and its quotes the way the tool sees them
