@@ -119,6 +119,26 @@ export function ContextDragGhost() {
   return <div className="context-ghost" ref={box} data-accepted={drag.accepted || undefined} aria-hidden="true"><Icon size={14} /><span>{drag.item.label}</span></div>;
 }
 
+/** Adds what a drop or a paste carries as references, and returns the files that cannot be one here. */
+function takeReferences(data: DataTransfer, references: (file: File) => boolean) {
+  const rest: File[] = [];
+  const local = !window.ryoni?.currentEnvironment();
+  for (const item of data.items) {
+    const file = item.kind === "file" ? item.getAsFile() : null;
+    if (!file) continue;
+    const folder = !!item.webkitGetAsEntry()?.isDirectory;
+    const path = local && (folder || references(file)) ? window.ryoni?.filePath(file) : undefined;
+    if (path) addContext({ kind: folder ? "folder" : "file", id: path, label: file.name, detail: path });
+    else rest.push(file);
+  }
+  return rest;
+}
+
+/** Files copied in a file manager and pasted go in as a drop of them does. Returns the files left over, or nothing when the paste carries no file. */
+export function pastedFiles(event: ClipboardEvent, references: (file: File) => boolean) {
+  return event.clipboardData?.files.length ? takeReferences(event.clipboardData, references) : undefined;
+}
+
 /** Files and folders from outside the app. `files` gets what cannot be a reference here. */
 export function fileDrop({ enabled, references, take }: {
   enabled: boolean; references: (file: File) => boolean; take: (files: File[], data: DataTransfer) => void;
@@ -139,16 +159,7 @@ export function fileDrop({ enabled, references, take }: {
       if (!carriesFiles(event.dataTransfer)) return;
       event.preventDefault();
       if (!enabled) return;
-      const rest: File[] = [];
-      const local = !window.ryoni?.currentEnvironment();
-      for (const item of event.dataTransfer.items) {
-        const file = item.kind === "file" ? item.getAsFile() : null;
-        if (!file) continue;
-        const folder = !!item.webkitGetAsEntry()?.isDirectory;
-        const path = local && (folder || references(file)) ? window.ryoni?.filePath(file) : undefined;
-        if (path) addContext({ kind: folder ? "folder" : "file", id: path, label: file.name, detail: path });
-        else rest.push(file);
-      }
+      const rest = takeReferences(event.dataTransfer, references);
       if (rest.length || !event.dataTransfer.files.length) take(rest, event.dataTransfer);
     },
   };

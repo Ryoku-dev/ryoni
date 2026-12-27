@@ -1797,6 +1797,31 @@ async function check(capture) {
     await read(() => { window.mentions = undefined; });
   }
 
+  async function pastedFile() {
+    // A file copied in a file manager arrives as a paste that carries only files. It attaches as a drop of it does.
+    const paste = () => read(() => {
+      window.ryoni.filePath = file => `/home/tester/Work/garden/${file.name}`;
+      const clipboardData = new DataTransfer();
+      clipboardData.items.add(new File(["%PDF-1.4"], "report.pdf", { type: "application/pdf" }));
+      const event = new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true });
+      document.querySelector(".ProseMirror").dispatchEvent(event);
+      return event.defaultPrevented;
+    });
+    win.setContentSize(1380, 930);
+    await load("folder-project,ryoku-dark");
+    await find(".ProseMirror");
+    assert.equal(await paste(), true, "the project chat takes the paste");
+    await until(() => document.querySelector(".composer-references .composer-reference")?.innerText.includes("report.pdf"));
+    assert.equal(await read(() => document.querySelector(".composer-references .composer-reference").title), "/home/tester/Work/garden/report.pdf");
+    await picture("pasted-file");
+    await read(() => document.querySelector(".composer-references button").click());
+    await load("speech");
+    await find(".ProseMirror");
+    assert.equal(await paste(), true, "the bot conversation takes the paste");
+    await until(() => document.querySelector(".draft-files")?.innerText.includes("report.pdf"));
+    await picture("pasted-file-bot");
+  }
+
   async function longChangedPath() {
     // A file deep in the tree: its own name is what tells the files apart, so the folders are what gets cut.
     win.setContentSize(1380, 930);
@@ -3281,6 +3306,7 @@ async function check(capture) {
 
   if (want("changes")) await changesRefusal();
   if (want("changes")) await longChangedPath();
+  if (want("copied")) await pastedFile();
   if (want("mention")) await ownChatMention();
   if (want("narrow")) await narrowHeader();
   if (want("narrow")) await narrowBotHeader();

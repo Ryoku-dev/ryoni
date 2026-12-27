@@ -24,7 +24,7 @@ import type { ComposerMentionRef } from "../composer-mentions-api";
 import type { OmpModelRow } from "../chat/chat-api";
 import type { OmpTranscriptMessage } from "../chat/transcript-api";
 import { SentReferences, useComposerMentions } from "./composer-mentions";
-import { fileDrop } from "../lib/context-drag";
+import { fileDrop, pastedFiles } from "../lib/context-drag";
 import { ModelPicker } from "./chat/model-picker";
 import { botCommand, matchBotCommands, OmpCommands } from "./chat/commands";
 import { threadMarkdown } from "../chat/thread-state";
@@ -654,6 +654,10 @@ export function Conversation(props: Props) {
             <ChatComposerInput ref={composer} identity={thread?.id ?? ""} recoveryKey={recoveryKey} value={draft.value} aria={mentions.inputAria}
               placeholder={start ? `${start.ask}…` : busy ? `Message ${bot.name} while it works…` : `Message ${bot.name}…`} label="Message" readOnly={props.sending} onChange={value => { draft.edit(value); setCommandCursor(0); }} onImages={imageDraft.update}
               onFocus={mentions.openFocus} onBlur={mentions.closeFocus} onCaret={mentions.updateCaret} onPaste={(event, selection) => {
+                // Copied files and folders attach as a drop of them does. Pictures are left to the image paste.
+                const rest = props.sending ? undefined : pastedFiles(event, () => false), others = rest?.filter(file => !isChatMedia(file)) ?? [];
+                attach(others);
+                if (rest && others.length === rest.length) { event.preventDefault(); return true; }
                 return props.sending || imageDraft.paste(event) || mentions.paste(event, selection) || comfort.paste(event);
               }}
               onKeyDown={event => {

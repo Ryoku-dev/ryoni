@@ -79,7 +79,7 @@ import type { OmpWorkspaceStatus } from "../../projects/workspace-api";
 import { SourceControlNavigation, SourceControlView } from "../source-control-view";
 import type { ForgeKind } from "../../source-control-api";
 import { SentReferences, SentSkill, useComposerMentions } from "../composer-mentions";
-import { addContext, fileDrop } from "../../lib/context-drag";
+import { addContext, fileDrop, pastedFiles } from "../../lib/context-drag";
 import { ChatUsageBadge } from "../chat-usage";
 import { draftForPreview, readRecovery, writeRecovery, readSideDraft, saveSideDraft, useRecoverableDraft, type GoalDraft } from "../../chat-recovery";
 import { OmpQueueList, OmpQueueSend, type OmpQueueMode } from "./composer-queue";
@@ -1783,6 +1783,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 onChange={value => {
                   updateDraft(value); setCommandsOpen(!intent && /^\/[^\s]*(?: [^\s]*)?$/.test(value) && (value.trim() === "/" || matchCommands(detail?.commands ?? [], value, composing, harness === "ryoni").length > 0)); setCursor(0); setModelOpen(false);
                 }} onKeyDown={composerKeys} onPaste={(event, selection) => {
+                  // A copied file that is no picture goes in as a file to read, as a drop of it does. Pictures are left to the image paste.
+                  const rest = intent ? undefined : pastedFiles(event, file => !isChatMedia(file));
+                  if (rest && !rest.length) { event.preventDefault(); return true; }
                   return (!intent && imageDraft.paste(event)) || mentions.paste(event, selection) || comfort.paste(event);
                 }} />
               <InputGroupAddon align="block-end" className="composer-tools">
