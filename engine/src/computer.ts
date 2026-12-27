@@ -43,6 +43,8 @@ export function savedComputerModel(): string {
 const chosenComputerModel = () => process.env.RYONI_COMPUTER_MODEL || savedComputerModel();
 export function saveComputerModel(model: unknown) {
   if (typeof model !== "string" || model.length > 200 || (model && !/^[a-z0-9_-]+\/[\w.:@/-]+$/i.test(model))) throw new Error("Choose a model as provider/id.");
+  // a window left open since an earlier version still names Ryoni Local the old way
+  if (model === "pool/local") model = modelKey(ryoniLocal);
   const here = behind.test(`-/${model}`), connected = here ? connectedProviders() : [];
   const saved = here ? `${computerChoices(connected, "")[0]?.provider ?? "ember"}/${model}` : model;
   writeFileSync(settingsPath(), JSON.stringify({ model: saved }), { mode: 0o600 });
@@ -51,7 +53,9 @@ export function saveComputerModel(model: unknown) {
 /** At engine start and when a provider comes or goes: what an earlier version saved, behind one that is connected now. */
 export function saveRenamedComputerModel() {
   const model = savedComputerModel();
-  if (behind.test(`-/${model}`)) saveComputerModel(model);
+  // Ryoni starts without this: what is saved is read under today's name either way
+  try { if (behind.test(`-/${model}`)) saveComputerModel(model); }
+  catch { console.warn("The model for computer use is still saved as an earlier Ryoni wrote it."); }
 }
 export function computerSettings(connected = connectedProviders()) {
   return { model: savedComputerModel(), automatic: computerChoices(connected, "")[0] ?? null, route: nextModels(connected).map(modelKey) };

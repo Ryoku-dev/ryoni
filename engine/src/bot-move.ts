@@ -2,7 +2,7 @@ import { constants } from "node:fs";
 import { copyFile } from "node:fs/promises";
 import { join } from "node:path";
 import { botLevels, botOnRyoni, ryoniDefault, type Bot, type ModelSelection, type MovedFrom, type Workspace } from "../../desktop/src/model";
-import { ryoniLocal } from "../../desktop/src/harness/local-api";
+import { isRyoniLocal, ryoniLocal } from "../../desktop/src/harness/local-api";
 import { readyModels } from "./harness/registry";
 import { localConfigured } from "./local/local";
 import { engineHome } from "./paths";
@@ -51,11 +51,14 @@ export function refuseOtherHarness(harness: unknown) {
   if (harness !== undefined && harness !== "ryoni") throw new OmpError(ryoniOnly);
 }
 
-/** "Ryoni default" was Ryoni Local for a bot while nothing else in Ryoni was connected. Left as it is, Ember would answer now. */
+/** "Ryoni default" was Ryoni Local for a bot while nothing else in Ryoni was connected. An older Ryoni would let Ember
+ *  answer, so it is named here. Only one that is ready: with none, Ember was right to answer, and still does. */
 async function keepOnRyoniLocal(workspace: Workspace): Promise<Workspace> {
   const follows = (choice: ModelSelection) => choice.provider === "pool" && !choice.model;
   const shared = workspace.preferences.sharedModel, here = { provider: ryoniLocal.provider, model: ryoniLocal.id };
-  if (!localConfigured() || ![shared, ...workspace.bots].some(follows) || (await readyModels("ryoni").catch(() => [])).some(row => row.provider === "pool")) return workspace;
+  if (!localConfigured() || ![shared, ...workspace.bots].some(follows)) return workspace;
+  const ready = await readyModels("ryoni").catch(() => []);
+  if (ready.some(row => row.provider === "pool") || !ready.some(row => isRyoniLocal(row.provider, row.id))) return workspace;
   return { ...workspace, bots: workspace.bots.map(bot => follows(bot) ? { ...bot, ...here } : bot),
     preferences: follows(shared) ? { ...workspace.preferences, sharedModel: { ...shared, ...here } } : workspace.preferences };
 }

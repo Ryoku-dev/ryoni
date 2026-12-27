@@ -2,18 +2,36 @@
 // Ryoni 0.5.25 answers for a pool model it does not know with Ember, so no choice newer than it may be saved as one.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
 const root = await mkdtemp(join(tmpdir(), "ryoni-way-back-")), home = join(root, "engine");
-const env = { PATH: process.env.PATH, HOME: root, RYONI_ENGINE_HOME: home, XDG_RUNTIME_DIR: root, XDG_STATE_HOME: root, SHELL: "/bin/bash", PI_OFFLINE: "1" };
+// An Ollama with one model and the account server with Ember, both here: who was asked to answer?
+const asked = [];
+let ollama = true;
+const outside = createServer(async (request, response) => {
+  let body = ""; for await (const part of request) body += part;
+  const json = data => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(data)), path = request.url;
+  if (path.startsWith("/api/") && !ollama) return response.writeHead(503).end();
+  if (path === "/api/version") return json({ version: "0.99.0" });
+  if (path === "/api/tags") return json({ models: [{ name: "tiny:1b", size: 1e8, digest: "ab" }] });
+  if (path === "/api/show") return json({ capabilities: ["completion", "tools"], model_info: { "general.architecture": "tiny", "tiny.context_length": 65536, "tiny.block_count": 4, "tiny.embedding_length": 512, "tiny.attention.head_count": 4 } });
+  if (path.startsWith("/api/") || request.method === "GET") return json({ active: true });
+  asked.push(path.includes("ember") ? "Ember" : "this computer");
+  response.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content: "Yes." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
+});
+await new Promise(resolve => outside.listen(0, "127.0.0.1", resolve));
+const there = `http://127.0.0.1:${outside.address().port}`;
+await writeFile(join(root, "ryoku-hub"), `#!/bin/sh\necho '{"key":"emb_made_up"}'\n`, { mode: 0o700 });
+const env = { PATH: `${root}:${process.env.PATH}`, RYONI_OLLAMA_OUTSIDE: there, RYOKU_ACCOUNTS_URL: there, HOME: root, RYONI_ENGINE_HOME: home, XDG_RUNTIME_DIR: root, XDG_STATE_HOME: root, SHELL: "/bin/bash", PI_OFFLINE: "1" };
 const rpc = request => new Promise((resolve, reject) => {
   execFile(process.execPath, [join(root, "cli.mjs"), "rpc"], { env, timeout: 30_000 }, (error, stdout) => error ? reject(error) : resolve(JSON.parse(stdout || "{}"))).stdin.end(JSON.stringify(request));
 });
-after(async () => { await rpc({ op: "stop" }).catch(() => undefined); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
+after(async () => { await rpc({ op: "stop" }).catch(() => undefined); outside.close(); outside.closeAllConnections(); await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); });
 await symlink(join(import.meta.dirname, "node_modules"), join(root, "node_modules"));
 const { buildSync } = createRequire(new URL("../desktop/package.json", import.meta.url))("esbuild");
 buildSync({ entryPoints: ["cli.ts", "server.ts"].map(name => join(import.meta.dirname, "src", name)), outdir: root, outExtension: { ".js": ".mjs" }, bundle: true, platform: "node", format: "esm",
@@ -23,10 +41,16 @@ buildSync({ entryPoints: ["cli.ts", "server.ts"].map(name => join(import.meta.di
 const goesToEmber = ({ provider, id, model }) => provider === "pool" && !["auto", "paid", "free", "default"].includes(model ?? id);
 const id = n => `0000000${n}-1111-4222-8333-444444444444`, old = { provider: "pool", id: "local" }, read = async name => JSON.parse(await readFile(join(home, name), "utf8"));
 
+const wait = ms => new Promise(resolve => setTimeout(resolve, ms)), stop = async () => { await rpc({ op: "stop" }); await wait(1500); };
+const findModels = async () => {
+  await rpc({ op: "local", refresh: true });
+  for (let n = 0; n < 40 && !(await rpc({ op: "local" })).local.models.length; n++) await wait(250);
+  await rpc({ op: "harnesses", refresh: true });
+};
+
 test("the first start renames Ryoni Local in every chat, bot and deleted chat an earlier version saved", { timeout: 90_000 }, async () => {
-  await rpc({ op: "get" });
-  await rpc({ op: "stop" });
-  await new Promise(resolve => setTimeout(resolve, 1500));
+  await findModels();
+  await stop();
   const saved = await read("workspace.json"), [first] = saved.workspace.bots;
   saved.workspace.bots.push({ ...first, id: "private", harness: "ryoni", provider: "pool", model: "local", thinkingLevel: "low" }, { ...first, id: "follows", harness: "ryoni", provider: "pool", model: "" }, { ...first, id: "auto", harness: "ryoni", provider: "pool", model: "auto" });
   saved.workspace.preferences.sharedModel = { harness: "ryoni", provider: "pool", model: "local" };
@@ -37,10 +61,6 @@ test("the first start renames Ryoni Local in every chat, bot and deleted chat an
   await writeFile(join(home, "chat-trash", id(4), "manifest.json"), JSON.stringify({ id: id(4), title: "Deleted", cwd: root, own: true, deletedAt: Date.now(), phase: "deleted", record: chat(old), planned: [], moved: [] }));
 
   await writeFile(join(home, "computer-settings.json"), JSON.stringify({ model: "pool/local" }));
-  // "Use Ryoni default" while Ryoni Local was all that Ryoni offered
-  await mkdir(join(home, "harness", "ryoni"), { recursive: true });
-  await writeFile(join(home, "harness", "ryoni", "local.json"), JSON.stringify({ found: true }));
-
   await rpc({ op: "get" });
   // the start alone does it: nobody opened, answered or changed anything
   const { workspace } = await read("workspace.json"), { chats } = await read("harnesses.json"), trashed = await read(`chat-trash/${id(4)}/manifest.json`);
@@ -54,6 +74,56 @@ test("the first start renames Ryoni Local in every chat, bot and deleted chat an
   assert.equal((await read("computer-settings.json")).model, "ember/this-computer/ryoni-local", "for computer use it stands behind a provider that 0.5.25 has");
   await rpc({ op: "harness-connect", id: "ryoni", provider: "anthropic", apiKey: "made-up" });
   assert.equal((await read("computer-settings.json")).model, "anthropic/this-computer/ryoni-local", "and behind one that is connected, as soon as one is");
+});
+
+test("a bot on Ryoni's default is answered by whoever answered it before", { timeout: 120_000 }, async () => {
+  await rpc({ op: "harness-disconnect", id: "ryoni", provider: "anthropic" });
+  await rpc({ op: "harness-connect", id: "ryoni", provider: "ember" });
+  await findModels();
+  const { id: model } = (await rpc({ op: "local" })).local.models[0];
+  const start = async up => {
+    await stop();
+    const saved = await read("workspace.json"), follows = saved.workspace.bots.find(bot => bot.id === "follows");
+    Object.assign(follows, { provider: "pool", model: "" });
+    await writeFile(join(home, "workspace.json"), JSON.stringify(saved));
+    ollama = up;
+    await rpc({ op: "get" });
+    ollama = true;
+    return (await read("workspace.json")).workspace.bots.find(bot => bot.id === "follows").provider;
+  };
+  const answers = async () => {
+    asked.length = 0;
+    const { error } = await rpc({ op: "send", botId: "follows", text: "Hello." });
+    for (let n = 0; n < 60 && (await rpc({ op: "get" })).active.length; n++) await wait(250);
+    return error ?? [...new Set(asked)].join();
+  };
+  assert.deepEqual([await start(true), await answers()], ["this-computer", "this computer"], "by name, so that an older Ryoni refuses it");
+  // the one model is not ready yet when Ryoni starts, and is when the bot is asked
+  const late = await start(false);
+  await findModels();
+  assert.deepEqual([late, await answers()], ["pool", "this computer"]);
+  // the only one is turned off: Ember answered then, and nothing may point the bot at a model that cannot
+  await rpc({ op: "local-model", id: model, action: "off" });
+  assert.deepEqual([await start(true), await answers()], ["pool", "Ember"]);
+  await rpc({ op: "local-model", id: model, action: "on" });
+});
+
+test("Ryoni starts when the choice for computer use cannot be written", { timeout: 90_000 }, async () => {
+  const file = join(home, "computer-settings.json"), store = join(root, "store");
+  await mkdir(store);
+  for (const linked of [false, true]) {
+    await stop();
+    await rm(file, { force: true });
+    await writeFile(linked ? join(store, "settings") : file, JSON.stringify({ model: "pool/local" }), { mode: 0o400 });
+    if (linked) { await symlink(join(store, "settings"), file); await chmod(store, 0o500); }
+    assert.equal((await rpc({ op: "computer-settings" })).computerSettings.model, "this-computer/ryoni-local", linked ? "a link" : "a file");
+    assert.equal((await rpc({ op: "harness-connect", id: "ryoni", provider: "openai", apiKey: "made-up" })).error, undefined);
+  }
+  await chmod(store, 0o700);
+  await rm(file);
+  // a window an earlier version left open
+  await rpc({ op: "computer-settings-set", model: "pool/local" });
+  assert.match((await read("computer-settings.json")).model, /^(?:ember|openai)\/this-computer\/ryoni-local$/);
 });
 
 // Every id that is or was ever saved under "pool", and what Ryoni 0.5.25 does with it when its own pool is empty and

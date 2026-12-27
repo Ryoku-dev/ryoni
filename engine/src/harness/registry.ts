@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { renamedLocal } from "../../../desktop/src/harness/local-api";
+import { isRyoniLocal, renamedLocal } from "../../../desktop/src/harness/local-api";
 import { emberStandsIn, harnessIds, harnessNames, isHarness, isRyoniDefault, type AcpAgent, type HarnessId, type HarnessModel, type HarnessReply, type HarnessRequest, type HarnessStatus } from "../../../desktop/src/harness/harness-api";
 import { engineHome } from "../paths";
 import type { HarnessAdapter } from "./adapter";
@@ -92,6 +92,8 @@ export async function botHarnessModel(id: HarnessId, provider: string, model: st
   ({ provider, model } = renamedLocal({ provider, model }));
   const all = await readyModels(id, signal), rows = all.filter(row => row.provider === provider);
   return (model ? rows.find(row => row.id === model) : rows.find(row => row.default) ?? rows[0])
+    // "Use Ryoni default", saved before Ryoni Local had a name of its own: a model on this computer goes before Ember
+    ?? (provider === "pool" && !model ? all.find(row => isRyoniLocal(row.provider, row.id)) : undefined)
     ?? (emberStandsIn(provider, model) ? all.find(row => row.provider === "ember") : undefined);
 }
 
