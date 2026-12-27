@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -326,8 +327,11 @@ func TestAMarkLandsOnTheControlItIsAbout(t *testing.T) {
 	session.ui.Refs["e30"] = uiRef{Name: "• 9:40 direct, 1 h 58, €62", Box: []int{640, 500, 200, 16}}
 	session.ui.Refs["e2"] = uiRef{Name: "Trains at 9:40 and later", Box: []int{0, 400, 1280, 320}}
 	var listed agentNote
-	if !listed.findListed("9:40 Direct") || listed.X != 640 || listed.findListed("11:15") {
-		t.Errorf("words the picture lost: %+v", listed)
+	if placed, err := listed.findListed("9:40 Direct"); !placed || err != nil || listed.X != 640 {
+		t.Errorf("words the picture lost: %+v (%v)", listed, err)
+	}
+	if placed, err := listed.findListed("11:15"); placed || err != nil {
+		t.Errorf("words no control holds: %+v (%v)", listed, err)
 	}
 	for _, c := range []struct {
 		name string
@@ -346,4 +350,51 @@ func TestAMarkLandsOnTheControlItIsAbout(t *testing.T) {
 			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
 	}
+}
+
+// The map of controls has no order, so a mark between two of them used to land on either.
+func TestMarkedWordsThatStandTwiceAreRefused(t *testing.T) {
+	old := session.ui
+	t.Cleanup(func() { session.ui = old })
+	session.ui = &savedUI{Refs: map[string]uiRef{
+		"r1":  {Name: "Remove item", Box: []int{100, 200, 180, 28}},
+		"r2":  {Name: "Remove item", Box: []int{100, 260, 180, 28}},
+		"row": {Name: "Remove item from the cart", Box: []int{90, 190, 400, 120}},
+		"one": {Name: "Open", Box: []int{600, 400, 90, 24}},
+		"two": {Name: "Open", Box: []int{600, 400, 90, 24}},
+	}}
+	var twice agentNote
+	placed, err := twice.findListed("Remove item")
+	if placed || err == nil || !strings.Contains(err.Error(), "stands in 2 controls") {
+		t.Errorf("two rows: %v %v, want a refusal naming both", placed, err)
+	}
+	if twice.X != 0 || twice.Y != 0 {
+		t.Errorf("a refused mark was still moved to %+v", twice)
+	}
+	// a row that holds the words too is the bigger control: the smallest still wins
+	var link agentNote
+	if placed, err := link.findListed("Remove item from the cart"); !placed || err != nil || !slices.Equal([]int{link.X, link.Y, link.W, link.H}, []int{90, 190, 400, 120}) {
+		t.Errorf("one control inside another: %v %v %+v", placed, err, link)
+	}
+	// the same place listed twice is one place
+	var same agentNote
+	if placed, err := same.findListed("Open"); !placed || err != nil || same.X != 600 {
+		t.Errorf("one place twice: %v %v %+v", placed, err, same)
+	}
+	// a mark between two controls as good as each other stays where the model put it
+	for _, refs := range [][]string{{"a", "b"}, {"b", "a"}} {
+		session.ui.Refs = map[string]uiRef{
+			refs[0]: {Name: "A", Box: []int{150, 480, 100, 40}},
+			refs[1]: {Name: "B", Box: []int{160, 485, 80, 30}},
+		}
+		mid := agentNote{Kind: "circle", X: 200, Y: 500, W: 100, H: 40}
+		mid.snap()
+		if got := []int{mid.X, mid.Y, mid.W, mid.H}; !slices.Equal(got, []int{200, 500, 100, 40}) {
+			t.Errorf("a tie over %v left the mark at %v", refs, got)
+		}
+	}
+	// a mark that is moved onto one control is said by its name
+	session.ui.Refs = map[string]uiRef{"a": {Name: "Search", Box: []int{150, 480, 100, 40}}}
+	got := agentNote{Kind: "circle", X: 152, Y: 482, W: 96, H: 36}
+	got.snap()
 }
