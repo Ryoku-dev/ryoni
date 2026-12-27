@@ -109,6 +109,9 @@ export const visionHands: ComputerHands = {
       case "open": {
         if (/^(https?:\/\/|mailto:|file:\/\/|~\/)/i.test(step.what) || isAbsolute(step.what)) return words("open", { target: step.what }, signal);
         if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(step.what)) return words("open", { target: `https://${step.what}` }, signal);
+        // "open firefox https://example.org": the address is what matters, and the owner's browser takes it
+        const address = /\s(https?:\/\/\S+)$/i.exec(step.what)?.[1];
+        if (address) return words("open", { target: address }, signal);
         const wanted = step.what.toLowerCase(), apps = await visionApps();
         const named = (test: (name: string) => boolean) => apps.find(a => test((a.name ?? "").toLowerCase()) || test(a.id.toLowerCase().replace(/\.desktop$/, "")));
         const app = named(name => name === wanted) ?? named(name => name.split(/[\s.-]+/).includes(wanted)) ?? named(name => name.startsWith(wanted));

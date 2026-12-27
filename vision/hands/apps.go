@@ -3,6 +3,7 @@ package hands
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -23,7 +24,7 @@ type desktopApp struct {
 	Name string `json:"name"`
 
 	exec, path, wmClass string
-	terminal            bool
+	terminal, shell     bool // needs a terminal, is one
 }
 
 func appDirs() []string {
@@ -61,7 +62,7 @@ func parseEntry(body []byte) (desktopApp, bool) {
 		}
 	}
 	app.Name, app.exec, app.wmClass, app.path = cleanLabel(values["Name"]), values["Exec"], values["StartupWMClass"], values["Path"]
-	app.terminal = values["Terminal"] == "true"
+	app.terminal, app.shell = values["Terminal"] == "true", strings.Contains(values["Categories"], "TerminalEmulator")
 	return app, app.Name != "" && app.exec != "" && values["Hidden"] != "true" && values["NoDisplay"] != "true" &&
 		(values["Type"] == "" || values["Type"] == "Application")
 }
@@ -160,7 +161,7 @@ var startDetached = func(dir string, args []string) error {
 	return nil
 }
 
-func launchApp(id string) (string, error) {
+func launchApp(ctx context.Context, id string) (string, error) {
 	if err := allowComputer(true); err != nil {
 		return "", err
 	}
@@ -173,6 +174,12 @@ func launchApp(id string) (string, error) {
 	if private := current().Private; private != "" && !sameApp(app.ID, private) && !(app.wmClass != "" && sameApp(app.wmClass, private)) {
 		return "", errPrivate
 	}
+	if up := openWindow(ctx, app); up != "" && allowMouse() == nil {
+		if err := bringForward(ctx, openDesk(), up); err != nil {
+			return "", err
+		}
+		return app.Name + " was open already and is in front now", nil
+	}
 	args, err := execArgs(app.exec)
 	if err != nil {
 		return "", err
@@ -184,4 +191,23 @@ func launchApp(id string) (string, error) {
 		return "", fmt.Errorf("%s did not start: %w", app.Name, err)
 	}
 	return "opened " + app.Name, nil
+}
+
+// openWindow is the window of an app used last, for "open Firefox" means that
+// one. The work in a terminal is the owner's, so those always start anew.
+func openWindow(ctx context.Context, app desktopApp) string {
+	if app.terminal || app.shell {
+		return ""
+	}
+	state, err := openDesk().State(ctx)
+	if err != nil {
+		return ""
+	}
+	slices.SortStableFunc(state.Windows, func(a, b Window) int { return a.FocusOrder - b.FocusOrder })
+	for _, w := range state.Windows {
+		if sameApp(w.AppID, app.ID) || app.wmClass != "" && sameApp(w.AppID, app.wmClass) {
+			return w.ID
+		}
+	}
+	return ""
 }

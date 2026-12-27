@@ -494,10 +494,10 @@ func mcpTools() []mcpTool {
 				return jsonContent(installedApps())
 			}},
 		{Name: "launch", Title: "Start an app", Annotations: hints(false, false),
-			Description: "Start an installed app by its id from apps.",
+			Description: "Start an installed app by its id from apps, or bring its window to the front when it is open.",
 			InputSchema: schema([]string{"id"}, map[string]any{"id": prop("string", "An app id from apps")}),
-			run: func(_ context.Context, args map[string]any) ([]map[string]any, error) {
-				result, err := launchApp(str(args, "id"))
+			run: func(ctx context.Context, args map[string]any) ([]map[string]any, error) {
+				result, err := launchApp(ctx, str(args, "id"))
 				if err != nil {
 					return nil, err
 				}

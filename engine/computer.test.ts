@@ -467,6 +467,17 @@ test("a dropped connection is waited out and the task carries on", async () => {
   assert.match(prompt, /row 1 typed/);
 });
 
+// a model wrote its circle among the steps, was told that is no step, and tried the same again until it gave up
+test("a mark can be a line among the steps", async () => {
+  const ran: string[] = [], drawn: any[] = [];
+  const options = setup([turn(act('click e1\nannotate kind=circle ref=e2 text="Lowest, $938"')), turn(act('annotate {"kind":"box","x":10,"y":20,"w":30,"h":40}')), done("Circled.")]);
+  const mark = { name: "annotate", label: "Draw", description: "Draw", parameters: { type: "object", properties: {} } as any, execute: async (_id: string, params: any) => { drawn.push(params); return { content: [], details: undefined }; } };
+  const result = await computerTask("Circle the lowest price", { ...options, hands: { ...fakeHands(ran), tools: async () => [mark] } });
+  assert.equal(result.state, "done");
+  assert.deepEqual(ran, ['click {"ref":"e1"}']);
+  assert.deepEqual(drawn, [{ kind: "circle", ref: "e2", text: "Lowest, $938" }, { kind: "box", x: 10, y: 20, w: 30, h: 40 }]);
+});
+
 // asked to draw in a canvas app, the agent once dragged closed paths with a
 // rectangle tool and drew nothing; the prompt says how a drawing app takes strokes
 test("the agent is told to draw inside apps with the mouse", async () => {
@@ -1352,7 +1363,7 @@ test("no other spelling of a step gets past the rules", async () => {
   const yes = look("firefox", [page, { ...button("e1", "Yes"), box: [80, 100, 90, 30] }]);
   for (const line of ["drag 90,110 91,110", "drag 85,105 160,125"]) stops(line, run(line, yes));
   for (const name of ["Cancel all", "Cancel delivery", "Add people", "Add members", "Add review", "Message all members", "Reject", "Close poll", "Close listing", "Close registration", "Select winner", "Select as answer", "Pause subscription", "Skip delivery", "Toggle maintenance mode", "Merge branches"]) stops(name, click(name));
-  for (const name of ["Close menu", "Close", "Add photo", "Add another row", "Skip ads", "Pause", "Toggle sidebar", "Select size M", "Dismiss", "Merge cells"]) assert.equal(click(name), undefined, name);
+  for (const name of ["Close menu", "Close", "Add photo", "Add another row", "Skip ads", "Skip this step", "Find flights from Boston (BOS) to São Paulo (GRU) from $668", "Pause", "Toggle sidebar", "Select size M", "Dismiss", "Merge cells"]) assert.equal(click(name), undefined, name);
   for (const role of ["button", "menu item"]) for (const name of ["Start Streaming", "Commit and Push", "Sync Changes", "Upload to Imgur", "Share Screen", "Print", "Restore", "Forget This Network", "Shred files", "Apply All Operations", "Leave Room", "End meeting for all", "Report spam", "Turn off"])
     stops(`${role} ${name}`, run("click e1", look("org.some.App", [{ ...button("e1", name), role }]), {}, { ...button("e1", name), role }));
   for (const name of ["Print…", "Share…", "Format", "Leave Fullscreen", "Paste", "Reports"]) assert.equal(run("click e1", look("org.some.App", [{ ...button("e1", name), role: "menu item" }]), {}, { ...button("e1", name), role: "menu item" }), undefined, name);

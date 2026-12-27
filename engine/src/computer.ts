@@ -21,7 +21,7 @@ import { staysHere, type VisionMode, type VisionPress, type VisionReply, type Vi
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, pressLevel, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
-import { controlAt, findControl, HandsHeld, lookText, NeedsMouse, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
+import { controlAt, findControl, HandsHeld, lookText, markLine, NeedsMouse, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop } from "./desktop";
 import { visionHands } from "./vision/hands";
 import { recordTask } from "./vision/history";
@@ -179,7 +179,7 @@ How to work:
 - Use the owner's own browser, where they are signed in: bring it to the front, key ctrl+t, type the address, key enter. A site's own search or address beats clicking through menus.
 - Prefer a keyboard shortcut or the clipboard. For a spreadsheet, put tab-separated rows on the clipboard, press ctrl+home and paste (a click on the sheet itself picks a cell in its middle); to reach a cell, type its name into the Name Box. If a paste lands in the wrong place, press ctrl+z before trying again.
 - To add a picture to a post or document, save_screenshot with copy, then click where it belongs and press ctrl+v. If a site will not take a paste, use its add-image button and type the file's path into the file dialog (ctrl+l there).
-${draw ? "- To show or explain something, draw on the screen with annotate: numbered steps with arrows, short margin notes, a box or circle. For words, pass find with them copied exactly instead of guessing a place. Drawings do not move with a page, so scroll first and clear them when you go on.\n" : ""}- You can draw inside apps too (a canvas, whiteboard, paint program or diagram), with drag, never annotate. Pick the app's tool first and check that it is active. A shape tool (rectangle, ellipse, line, arrow) takes one drag of two points, corner to corner. For a curve or anything freehand, take the pen or freedraw tool and drag along the outline, up to 40 points, back to the first to close it. Draw one part, look, and ctrl+z a stroke that came out wrong. Never reply that you cannot draw. Never draw a signature or initials unless the owner asks you to sign for them.
+${draw ? "- To show or explain something, draw on the screen with annotate: numbered steps with arrows, short margin notes, a box or circle. A mark can also be a line of act: annotate kind=circle ref=e12 text=\"Lowest price\". For words, pass find with them copied exactly instead of guessing a place. Drawings do not move with a page, so scroll first and clear them when you go on.\n" : ""}- You can draw inside apps too (a canvas, whiteboard, paint program or diagram), with drag, never annotate. Pick the app's tool first and check that it is active. A shape tool (rectangle, ellipse, line, arrow) takes one drag of two points, corner to corner. For a curve or anything freehand, take the pen or freedraw tool and drag along the outline, up to 40 points, back to the first to close it. Draw one part, look, and ctrl+z a stroke that came out wrong. Never reply that you cannot draw. Never draw a signature or initials unless the owner asks you to sign for them.
 - Do the whole job and nothing beyond it: no formatting, tidying or extras nobody asked for. Once the screen shows it done, stop.
 ${lastPress[press]}
 - Saving a file that runs by itself later is always left to the owner: a shell or session start file, an autostart entry, a systemd unit, a cron job. Write it, then write the line that saves it: they are shown what to press.
@@ -273,6 +273,8 @@ interface Run {
   bar?: boolean;
   // a mark of Oni's is on the screen
   drawn?: boolean;
+  /** draws a mark, where this task may */
+  mark?: (params: Record<string, unknown>, signal?: AbortSignal) => Promise<void>;
   /** the field that had the keys before that */
   barFrom?: string;
   typed?: string;
@@ -686,6 +688,12 @@ const showable = new Set(["scroll", "hover", "window", "wait"]);
 async function runStep(run: Run, line: string, hold: number, signal?: AbortSignal, ready?: () => string | undefined): Promise<void> {
   const { task } = run;
   if (++task.steps > taskStepLimit) throw new Error("This task has used all its steps.");
+  const mark = markLine(line);
+  if (mark) {
+    if (!run.mark) throw new Error("Drawing on the screen is off for this task.");
+    await run.mark(mark, signal);
+    return;
+  }
   let step: Step = parseStep(line), control: Control | undefined;
   if (task.mode === "show" && !showable.has(step.do)) throw new Error("You are showing the owner how: draw with annotate and let them do it.");
   if (step.do === "window") {
@@ -1008,7 +1016,12 @@ function handTools(run: Run, hold: number): AgentTool<any>[] {
 // What only this desktop offers. One that needs the owner's yes gets it here,
 // not from the model saying it asked.
 function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[] {
-  const own = run.task.mode === "show" ? tools.filter(tool => tool.name === "annotate") : tools;
+  const own = run.task.mode === "show" ? tools.filter(tool => tool.name === "annotate") : tools, draw = tools.find(tool => tool.name === "annotate");
+  run.mark = draw && (async (params, signal) => {
+    await draw.execute("mark", params, signal);
+    run.drawn = params.kind !== "clear";
+    said(run.task, `annotate ${JSON.stringify(params).slice(0, 120)}`);
+  });
   return own.map(({ asks, refuses, ...tool }) => ({
     ...tool, ...desktopParameters(tool.parameters),
     execute: async (id: string, params: any, signal?: AbortSignal, update?: any) => {

@@ -690,6 +690,20 @@ func TestAppsAndLaunch(t *testing.T) {
 	if got := call(t, "launch", map[string]any{"id": "a.desktop"}); got.failed || !slices.Equal(ran, []string{"aaa"}) {
 		t.Errorf("%+v %q", got, ran)
 	}
+	// "open Aaa" with one open brings it forward; a terminal can hold the owner's work, so that is a new one
+	ran = nil
+	d := &fakeDesk{state: State{Windows: []Window{{ID: "w9", AppID: "other"}, {ID: "w1", AppID: "a", FocusOrder: 1}}}}
+	oldDesk := openDesk
+	t.Cleanup(func() { openDesk = oldDesk })
+	openDesk = func() desk { return d }
+	if got := call(t, "launch", map[string]any{"id": "a.desktop"}); got.failed || ran != nil || !slices.Equal(d.focused, []string{"w1"}) {
+		t.Errorf("open already: %+v ran %q focused %q", got, ran, d.focused)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "a.desktop"), []byte("[Desktop Entry]\nName=Aaa\nExec=aaa\nCategories=System;TerminalEmulator;\n"), 0o600)
+	appCache.apps = nil
+	if got := call(t, "launch", map[string]any{"id": "a.desktop"}); got.failed || !slices.Equal(ran, []string{"aaa"}) {
+		t.Errorf("a terminal: %+v ran %q", got, ran)
+	}
 	configured(t, config{Private: "b"})
 	if got := call(t, "launch", map[string]any{"id": "a.desktop"}); got.reason != "private" {
 		t.Errorf("another app: %+v", got)

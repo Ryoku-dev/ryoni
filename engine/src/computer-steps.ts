@@ -167,6 +167,15 @@ export function parseStep(line: string): Step {
   throw new Error(`"${line.slice(0, 80)}" is not a step. ${stepHelp}`);
 }
 
+/** A mark written as a step, which models do beside their clicks: annotate kind=circle ref=e12 text="Cheapest". */
+export function markLine(line: string): Record<string, unknown> | undefined {
+  const rest = /^annotate\s+(\S[\s\S]*)$/i.exec(line.trim())?.[1];
+  if (!rest) return undefined;
+  if (rest.startsWith("{")) try { return JSON.parse(rest); } catch { /* read it as words below */ }
+  return Object.fromEntries([...rest.matchAll(/(\w+)"?\s*[=:]\s*(?:"((?:[^"\\]|\\.)*)"|([^\s,}]+))/g)]
+    .map(([, key, quoted, bare]) => [key.toLowerCase(), quoted !== undefined ? unescape(quoted) : /^\d+$/.test(bare) ? Number(bare) : bare]));
+}
+
 const squash = (text = "") => text.replace(/\s+/g, " ").trim();
 const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
 export const textual = (role: string) => /^(entry|text|text box|search box|password text|terminal|document web|spin button)$/.test(role);
