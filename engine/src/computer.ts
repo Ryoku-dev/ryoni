@@ -21,7 +21,7 @@ import { staysHere, type VisionMode, type VisionPress, type VisionReply, type Vi
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, pressLevel, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
-import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, stepHelp, stepLabel, textual, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
+import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, stepHelp, stepLabel, textual, untail, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop } from "./desktop";
 import { visionHands } from "./vision/hands";
 import { recordTask } from "./vision/history";
@@ -760,6 +760,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const left = run.focused && textual(run.focused.role) && run.focused.role !== "document web" && fieldKey(run.focused) !== run.barFrom && !searching(run.focused);
     const bar = run.bar && !left ? addressBar(look) : undefined;
     const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed?.trim() && bar.value?.includes(run.typed.trim()) && !run.focused?.value?.includes(run.typed.trim())) ? bar : run.focused;
+    // cleaned before it is judged, so what is judged is what gets typed
+    if (step.do === "set" || step.do === "type") (asked as typeof step).text = step.text = untail(step.text, step.do === "set" ? control : into);
     const danger = pressLevel(risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, renaming: run.renaming, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, menu: run.menu && (run.menu.sure ? "open" : "maybe"), bar: !!bar, prompt: run.prompt }, control, label), press, look);
     return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };

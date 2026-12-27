@@ -3318,3 +3318,21 @@ test("a step that repeats a character on purpose is not stopped", async () => {
   const result = await computerTask("Fill the rule", { ...options, hands: fakeHands(ran) });
   assert.equal(result.state, "done");
 });
+
+test("a listing line's tail is not typed into the field it names", async () => {
+  const typed: string[] = [];
+  const message: Control = { ref: "e30", role: "entry", name: "Message", box: [709, 479, 200, 20] };
+  const from: Control = { ref: "e24", role: "entry", name: "From", box: [709, 220, 200, 20] };
+  const keep = (step: any) => { typed.push(step.text); };
+  const hands = fakeHands([], { set: keep, type: keep }, [screen([from, message])]);
+  const options = setup([
+    turn(act("set e24 Porto (selected) @809,230\nset \"Message\" Train is late @809,489")),
+    turn(act("set 809,489 Train is late (focused, selected) @809,489\nclick e30\ntype The train is late @809,489")),
+    turn(act("set e24 meet me @809,489\nset e24 Porto (selected)\nset e24 ana@example.org @sam\nset e24 see @809,230 first")),
+    done("Filled."),
+  ]);
+  const result = await computerTask("Write that the train is late", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.deepEqual(typed, ["Porto", "Train is late", "Train is late", "The train is late",
+    "meet me @809,489", "Porto (selected)", "ana@example.org @sam", "see @809,230 first"]);
+});

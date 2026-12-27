@@ -276,11 +276,21 @@ export function controlAt(controls: Control[], [x, y]: Point): Control | undefin
 
 const shown = { on: 170, off: 120 };
 
+const centre = ([x, y, w, h]: number[]): Point => [Math.round(x + w / 2), Math.round(y + h / 2)];
+
+// A model can copy a field's listing line into what it types there: "Porto (selected) @809,230".
+// The tail goes only when it names the place of that very field.
+export function untail(text: string, field?: Control): string {
+  const tail = /(?<=\S)(?: \([a-z]+(?:, [a-z]+)*\))? @(\d+),(\d+)(?=[\t\n\r]*$)/.exec(text);
+  if (!tail || !field?.box || String(centre(field.box)) !== `${tail[1]},${tail[2]}`) return text;
+  return text.slice(0, tail.index) + text.slice(tail.index + tail[0].length);
+}
+
 function controlText(c: Control) {
   const parts = [c.ref, caption(c.role) && c.role !== "heading" ? "" : c.role, c.name ? JSON.stringify(squash(c.name).slice(0, 160)) : "",
     c.value !== undefined && c.value !== "" ? `= ${JSON.stringify(squash(c.value).slice(0, 160))}` : textual(c.role) && c.role !== "document web" ? "= empty" : "",
     c.states?.filter(s => s !== "editable").length ? `(${c.states.filter(s => s !== "editable").join(", ")})` : ""];
-  if (c.box) parts.push(`@${Math.round(c.box[0] + c.box[2] / 2)},${Math.round(c.box[1] + c.box[3] / 2)}`);
+  if (c.box) parts.push(`@${centre(c.box)}`);
   return parts.filter(Boolean).join(" ");
 }
 
