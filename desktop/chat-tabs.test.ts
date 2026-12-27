@@ -2,6 +2,7 @@
 import { strict as assert } from "node:assert";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { chatKindOf, isChatChat } from "./src/chat/chat-kind";
@@ -18,11 +19,29 @@ import { useChatTasks } from "./src/components/chat-tasks";
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-test("a chat with no project on Ryoni belongs to Chat, everything else to Code", () => {
+test("a chat with no project belongs to Chat whatever agent runs it", () => {
   assert.equal(chatKindOf({ local: true, harness: "ryoni" }), "chat");
-  assert.equal(chatKindOf({ local: false, harness: "ryoni" }), "code", "a project chat is Code");
-  assert.equal(chatKindOf({ local: true, harness: "claude" }), "code", "another agent is Code");
+  assert.equal(chatKindOf({ local: true, harness: "opencode" }), "chat", "another agent keeps the chat in Chat");
+  assert.equal(chatKindOf({ local: false, harness: "ryoni" }), "code", "a chat with a project is Code");
+  assert.equal(chatKindOf({ local: false, harness: "opencode" }), "code", "a project chat on another agent is Code too");
   assert.equal(isChatChat({}), false);
+});
+
+test("learning and Ryoni's own tools stay on Ryoni's own agent", async () => {
+  // A no-project chat on another agent is a Chat chat now, so these limits cannot come from the tab rule alone.
+  const { memoryTool } = await import("../engine/src/learning/tools");
+  const own = memoryTool(() => ({ id: "c1", cwd: homedir(), harness: "ryoni" }));
+  const other = memoryTool(() => ({ id: "c2", cwd: homedir(), harness: "opencode" }));
+  assert.match(own.description, /later chats see at their start/u, "a Ryoni chat with no project keeps chat memory");
+  assert.match(other.description, /every harness in Ryoni sees at the start of a chat/u, "another agent keeps project scope");
+  assert.doesNotMatch(other.description, /later chats/u);
+  const tools = read("../engine/src/learning/tools.ts");
+  assert.match(tools, /harness === "ryoni" && isChatChat/u, "the memory scope names the agent check");
+  assert.match(tools, /row\.harness === "ryoni"/u, "recall reads only Ryoni's own chats");
+  const learning = read("../engine/src/learning/learning.ts");
+  assert.match(learning, /own\?\.harness !== "ryoni"/u, "a lesson is learned only from Ryoni's own agent");
+  const open = read("../engine/src/harness/open-chat.ts");
+  assert.match(open, /id === "ryoni" \? learnedFolders\(kind === "chat"/u, "learned skills load only into Ryoni's own agent");
 });
 
 test("an old saved view still opens somewhere sensible", () => {

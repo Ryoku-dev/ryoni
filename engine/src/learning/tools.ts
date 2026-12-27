@@ -12,7 +12,8 @@ import { chatKey, dropSaid, saidInChat, saveSaid } from "./learning";
 import { readPlace, type Place } from "./notes";
 
 type ChatAt = { id: string; cwd: string; harness?: string };
-const isChat = ({ cwd, harness }: ChatAt) => isChatChat({ local: cwd === homedir(), harness });
+// Ryoni's own agent alone keeps chat-scoped memory; another agent on the same no-project chat stays at project scope.
+const isChat = ({ cwd, harness }: ChatAt) => harness === "ryoni" && isChatChat({ local: cwd === homedir(), harness });
 
 export function memoryTool(getChat: () => ChatAt): HostTool {
   const chat = isChat(getChat()), own = chat ? "chat" : "project";

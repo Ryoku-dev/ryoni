@@ -1591,7 +1591,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 removeBlocker={busy || threadActivity[current.id]?.working ? "Stop it first" : waiting || threadActivity[current.id]?.attention ? "Answer it first"
                   : detail?.status === "Opening conversation…" ? "Opening…" : undefined} remove={() => askRemove([current])}
                 settle={() => { void organize(current, "settle").then(changed => { if (changed) requestAnimationFrame(() => chatFocus()?.focus()); }); }} /> : <h1>{chatTab ? composing && chats?.length ? "New topic" : "Chat" : composing ? "New conversation" : "Sessions"}</h1>}
-                {current && !chatTab && <AgentLabel harness={harness} />}
+                {current && <AgentLabel harness={harness} />}
                 {current && !chatTab && (workdir
                   ? <Menu.Root modal={false}><Menu.Trigger asChild>
                     <Button type="button" size="xs" variant="ghost-muted" className="chat-folder-trigger" aria-label="No project, chat folder">
@@ -1806,7 +1806,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 {!intent && <Button size="icon-sm" type="button" variant="ghost-muted" disabled={starting}
                   aria-label="New goal" title="New goal" onClick={draftGoal}><Target /></Button>}
                 <span className="omp-composer-divider" />
-                {composing && !chatTab && <HarnessMenu open={harnessOpen} setOpen={open => { if (open) setCommandsOpen(false); setHarnessOpen(open); }} harness={harness} harnesses={nextChat.harnesses} disabled={creating}
+                {composing && <HarnessMenu open={harnessOpen} setOpen={open => { if (open) setCommandsOpen(false); setHarnessOpen(open); }} harness={harness} harnesses={nextChat.harnesses} disabled={creating}
                   choose={id => { nextChat.choose(id); setError(""); }} manage={() => onSettings("harnesses")} />}
                 <ModelPicker call={call} chatId={selected || undefined} started={!!detail?.messages.length} model={model} manage={() => onSettings("harnesses")} onPick={pickModel}
                   forHarness={composing ? harness : undefined} modelLocked={starting} afterReply={busy && !!detail?.connected}
