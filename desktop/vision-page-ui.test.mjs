@@ -22,6 +22,20 @@ const fixture = `
   let history = [past], fresh = [];
   window.actions = [];
   window.opened = [];
+  // a frame may come between the preview leaving the page and React's late cleanup
+  const frames = new Map(), ask = requestAnimationFrame, cancel = cancelAnimationFrame;
+  window.late = [];
+  window.requestAnimationFrame = draw => { const id = ask(now => { if (frames.delete(id)) draw(now); }); frames.set(id, draw); return id; };
+  window.cancelAnimationFrame = id => { frames.delete(id); cancel(id); };
+  const remove = Node.prototype.removeChild;
+  Node.prototype.removeChild = function (node) {
+    const gone = remove.call(this, node);
+    if (node.querySelector?.(".vision-preview")) {
+      for (const draw of [...frames.values()]) try { draw(performance.now()); } catch (error) { window.late.push(String(error)); }
+      window.late.push("left");
+    }
+    return gone;
+  };
   window.addEventListener("ryoni:open-thread", event => window.opened.push(event.detail));
   window.ryoni = {
     currentEnvironment: () => null,
@@ -29,7 +43,7 @@ const fixture = `
     watchComputer: receive => { window.computer = receive; receive(null); return () => {}; },
     engine: async request => {
       window.actions.push(request);
-      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null }, newRecipients: fresh, ryokuOff: false, ryoku: false };
+      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true }, newRecipients: fresh, ryokuOff: false, ryoku: false };
       if (request.op === "vision-settings") return { vision };
       if (request.op === "vision-settings-set") {
         Object.assign(settings, request.patch);
@@ -85,6 +99,7 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     await press("Turn on Oni Vision");
     await until("!!document.querySelector('.vision-ask') && document.querySelector('.vision-check')?.innerText.includes('Bind a key.')");
     out.turnOn = (await sent("vision-settings-set"))[0].patch;
+    out.late = await run("window.late");
 
     await press("Find the biggest file in Downloads and tell me its size");
     out.example = await run("document.querySelector('.vision textarea').value");
@@ -158,6 +173,7 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
   assert.deepEqual(seen.links, [{ kind: "view", view: "vision" }, { kind: "view", view: "vision" }]);
   assert.deepEqual(seen.recipients, ["", "Ollama Cloud and Ryoku Ember"], "only local models keep the screen here");
   assert.match(seen.welcome, /go to Ryoku Ember/);
+  assert.deepEqual(seen.late, ["left"], "the preview stops drawing when it leaves");
   assert.deepEqual(seen.turnOn, { enabled: true, agreed: ["ember"] });
   assert.match(seen.example, /biggest file/);
   assert.equal(seen.afterShift, 0, "Shift+Enter breaks the line");

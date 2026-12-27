@@ -410,6 +410,14 @@ test("the computer model follows Ryoni's connected providers", () => {
   assert.deepEqual(computerChoice(["anthropic", "ember"], "pool/free"), { provider: "anthropic", id: "claude-haiku-5-5" });
 });
 
+test("a model on this computer steps in only when nothing else is connected", () => {
+  const own = { provider: "this-computer", id: "lab/sees" };
+  assert.deepEqual(computerChoices(["this-computer"], "", undefined, own), [own]);
+  assert.deepEqual(computerChoices(["this-computer", "openai"], "", undefined, own).map(c => c.provider), ["openai"]);
+  assert.deepEqual(computerChoices(["openai"], "mistral/x", undefined, own).map(c => c.provider), ["openai"]);
+  assert.deepEqual(computerChoices(["mistral"], "", undefined, own), [], "turned off since");
+});
+
 // The owner picks the computer model in Ryoni Settings; RYONI_COMPUTER_MODEL
 // still wins, and a choice whose provider is not connected falls back.
 test("the computer model the owner chose is tried first, then the usual order", () => {

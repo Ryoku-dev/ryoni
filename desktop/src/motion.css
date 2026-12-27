@@ -10,6 +10,7 @@
   :root:not([data-ryoku-reduced-motion]) {
     --ease-response: cubic-bezier(.2, 0, 0, 1);
     --ease-move: cubic-bezier(.18, .8, .25, 1);
+    --ease-spring: cubic-bezier(.3, 1.5, .5, 1);
     --response-in: 105ms;
     --response-out: 155ms;
     --control-press: 80ms;
@@ -46,9 +47,46 @@
     & .home-pane { animation: ryoni-pane-in 180ms var(--ease-move); }
     & .bot-sidebar-open .bot-portrait, & .bot-starters .bot-portrait { transition: scale 200ms var(--ease-move); }
     & .bot-sidebar-open:hover .bot-portrait, & .bot-starters button:hover .bot-portrait { scale: 1.045; }
+
+    /* Oni Vision */
+    & :is(.vision-choice, .vision-pick, .vision-row, .vision-examples button, .vision-copy, .vision-apps li button, .vision-ask-modes label) {
+      transition: background-color var(--response-out) var(--ease-response), color var(--response-out) var(--ease-response),
+        border-color var(--response-out) var(--ease-response), box-shadow var(--response-out) var(--ease-response), scale 180ms var(--ease-spring);
+      &:hover { transition-duration: var(--response-in); }
+    }
+    & :is(.vision-pick:has(input:enabled), .vision-examples button:enabled):active { scale: .955; transition-duration: var(--control-press); }
+    & .vision-pick > :is(.bot-portrait, canvas) { transition: scale 260ms var(--ease-spring); }
+    & .vision-pick:hover > :is(.bot-portrait, canvas) { scale: 1.07; }
+    & .vision-pick:has(input:checked) > :is(.bot-portrait, canvas) { animation: ryoni-hop 420ms var(--ease-spring); }
+    /* the oni on the box looks up when you start to write */
+    & .vision-ask > .bot-portrait { transition: translate 320ms var(--ease-spring); }
+    & .vision-ask:has(.vision-composer:focus-within) > .bot-portrait { translate: 0 -5px; }
+    & .vision-status .bot-portrait { transition: filter 260ms var(--ease-response), opacity 260ms var(--ease-response); }
+    & .vision-status[data-on] .bot-portrait { animation: ryoni-hop 460ms var(--ease-spring); }
+    & .vision-state i { transition: background-color var(--response-out) var(--ease-response); }
+    & .vision-state[data-state=working] i { animation: ryoni-pulse 1.6s var(--ease-response) infinite; }
+    & .vision-caret { transition: rotate 180ms var(--ease-move); }
+    & .vision-ask footer button svg { transition: rotate 200ms var(--ease-move); }
+    & :is(.vision-row-detail, .vision-check ul, .vision-check-block ul, .vision-new, .vision-ask-modes, .vision-ask-task) { animation: ryoni-reveal 180ms var(--ease-move); }
+    & :is(.vision-result, .vision-ask-result, .vision-ask-question) { animation: ryoni-arrive 300ms var(--ease-spring); }
+    & :is(.vision-check, .vision-check-block) li { animation: ryoni-reveal 220ms var(--ease-move) backwards; }
+    & :is(.vision-check, .vision-check-block) li:nth-child(n + 2) { animation-delay: 30ms; }
+    & :is(.vision-check, .vision-check-block) li:nth-child(n + 4) { animation-delay: 70ms; }
+    & :is(.vision-check, .vision-check-block) li:nth-child(n + 7) { animation-delay: 110ms; }
+    & .vision-clocks > div { animation: ryoni-fill 420ms var(--ease-move); transform-origin: left; }
+    & .vision-preview-field { transition: border-color var(--response-out) var(--ease-response); }
+    & .vision-preview-field[data-typing]::after { animation: ryoni-caret 900ms steps(1) infinite; }
+    & .vision-preview-form > small { transition: opacity 180ms var(--ease-response), translate 260ms var(--ease-spring); }
+    & .vision-preview-form > small:not([data-shown]) { translate: 0 4px; }
+    & .vision-preview-button { transition: scale 180ms var(--ease-spring), filter 120ms var(--ease-response); }
   }
 }
 @keyframes ryoni-reveal { from { opacity: .5; translate: 0 3px; } }
+@keyframes ryoni-arrive { from { opacity: 0; translate: 0 8px; scale: .985; } }
+@keyframes ryoni-hop { 35% { translate: 0 -4px; scale: 1.06 .97; } }
+@keyframes ryoni-pulse { from { box-shadow: 0 0 0 0 var(--signal); } 70%, to { box-shadow: 0 0 0 6px transparent; } }
+@keyframes ryoni-fill { from { scale: 0 1; } }
+@keyframes ryoni-caret { 50% { opacity: 0; } }
 @keyframes ryoni-sidebar-in { from { opacity: .6; translate: -10px 0; } }
 @media (prefers-reduced-motion: reduce) {
   :root *, :root *::before, :root *::after {

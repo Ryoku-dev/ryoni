@@ -12,6 +12,8 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { emberKey } from "./account";
+import { thisComputer } from "../../desktop/src/harness/local-api";
+import { localModels, localPick } from "./local/local";
 import { accountKey, changeProvider, checkEmber, connectedProviders, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
@@ -35,6 +37,17 @@ import { ryokuSays, saveVisionSettings, visionSettings } from "./vision/settings
 const computerModels = [{ provider: "anthropic", id: "claude-haiku-5-5" }, { provider: "charm", id: "prism-flash" },
   { provider: "openai", id: "gpt-6-luna" }, { provider: "openai-codex", id: "gpt-6-luna" }, { provider: "ember", id: "ember" }];
 
+type Choice = { provider: string; id: string };
+// A model on this computer that reads pictures. It steps in when nothing else is connected.
+let ownModel: Choice | undefined;
+
+/** Asks what can answer now: whether Ember's plan can be used, and which model here can see. */
+export async function freshModels(connected = connectedProviders()) {
+  if (connected.includes("ember")) await checkEmber();
+  const own = connected.includes(thisComputer) && localPick((await localModels().catch(() => [])).filter(row => row.vision && row.settings.vision !== false));
+  ownModel = own ? { provider: thisComputer, id: own.id } : undefined;
+}
+
 // The model the owner chose in Settings › Oni Vision, "" for automatic.
 export const savedComputerModel = () => visionSettings().model;
 export function saveComputerModel(model: unknown) { saveVision({ model }); }
@@ -56,9 +69,10 @@ const ryokuOff = async () => !!await desktop() && ryokuSays() === false;
 
 export async function visionState(connected = connectedProviders()): Promise<NonNullable<VisionReply["vision"]>> {
   // signed in to a Ryoku Account with nothing connected: a task connects Ember by itself
-  if (!computerChoices(connected).length && await accountKey()) connected = [...connected, "ember"];
+  if (onlyOwn(computerChoices(connected)) && await accountKey()) connected = [...connected, "ember"];
   return {
-    settings: visionSettings(), models: { route: shownRoute(connected).map(modelKey), automatic: computerChoices(connected, "")[0] ?? null },
+    settings: visionSettings(),
+    models: { route: shownRoute(connected).map(modelKey), automatic: computerChoices(connected, "")[0] ?? null, connected: !!connected.length },
     newRecipients: [...new Set(computerChoices(connected).filter(choice => !allowed(choice)).map(choice => choice.provider))],
     ryoku: !!await desktop(), ryokuOff: await ryokuOff(),
   };
@@ -73,17 +87,19 @@ export function computerChoice(connected: string[], override = process.env.RYONI
 
 // every usable model in order; a provider that refuses (no credit, a bad
 // key) before the first step hands the job to the next one
-export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel(), ember = emberUsable()) {
+export function computerChoices(connected: string[], override = process.env.RYONI_COMPUTER_MODEL || savedComputerModel(), ember = emberUsable(), own = ownModel): Choice[] {
   const [provider, id] = override?.split(/\/(.*)/s) ?? [];
   const pinned = provider && id && connected.includes(provider) ? [{ provider, id }]
     : provider && emberStandsIn(provider, id) && connected.includes("ember") ? [{ provider: "ember", id: "ember" }] : [];
   const usual = ember ? [computerModels.at(-1)!, ...computerModels.slice(0, -1)] : computerModels;
-  return [...pinned, ...usual.filter(choice => connected.includes(choice.provider) && choice.provider !== pinned[0]?.provider)];
+  const found = [...pinned, ...usual.filter(choice => connected.includes(choice.provider) && choice.provider !== pinned[0]?.provider)];
+  return found.length || !own || !connected.includes(own.provider) ? found : [own];
 }
-const modelKey = (choice: { provider: string; id: string }) => `${choice.provider}/${choice.id}`;
+const onlyOwn = (choices: Choice[]) => !choices.length || choices[0] === ownModel;
+const modelKey = (choice: Choice) => `${choice.provider}/${choice.id}`;
 
 // Only who the owner agreed to gets the screen. What runs on this computer needs no yes.
-const allowed = (choice: { provider: string; id: string }) => staysHere(modelKey(choice)) || visionSettings().agreed.includes(choice.provider);
+const allowed = (choice: Choice) => staysHere(modelKey(choice)) || visionSettings().agreed.includes(choice.provider);
 
 function nextModels(connected: string[]) {
   const choices = computerChoices(connected).filter(allowed);
@@ -1122,13 +1138,16 @@ async function drive(run: Run, options: Options) {
   try {
     if ((options.quick ?? !options.model) && !task.mode && !task.log.length && await quickly(run, screen, options.hold ?? 1500)) return;
     let { models, model } = options;
-    if (!models && !options.connected && connectedProviders().includes("ember")) await checkEmber();
+    if (!models && !options.connected) await freshModels();
     let choices = nextModels(options.connected ?? connectedProviders());
     const [first] = computerChoices(options.connected ?? connectedProviders());
     const select = options.select ?? (selectedModel as NonNullable<Options["select"]>);
     if (!models || !model) {
       // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does
-      if (!choices.length && !options.connected && (!task.reviewedModels || task.reviewedModels.includes("ember/ember"))) choices = await withEmber();
+      if (onlyOwn(choices) && !options.connected && (!task.reviewedModels || task.reviewedModels.includes("ember/ember"))) {
+        const ember = await withEmber();
+        if (ember.length) choices = ember;
+      }
       // A pause can outlive the engine. Keep the reviewed model list on the task itself.
       if (task.reviewedModels) {
         const available = new Map(choices.map(choice => [modelKey(choice), choice]));

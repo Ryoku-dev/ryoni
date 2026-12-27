@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { BotCharacter } from "../bot-characters";
 import { reducedMotion } from "../lib/use-camera";
 import { visionCell } from "../ui/jelly/sheet";
@@ -308,7 +308,8 @@ export function VisionPreview({ settings, className }: { settings: VisionSetting
   const latest = useRef(settings), redraw = useRef(() => {});
   latest.current = settings;
 
-  useEffect(() => {
+  // layout: a frame between the page leaving and a plain cleanup would draw on a canvas that is gone
+  useLayoutEffect(() => {
     const host = stage.current!, x = canvas.current!.getContext("2d")!;
     const part = (name: string) => host.querySelector<HTMLElement>(`[data-part="${name}"]`)!;
     let scene = newScene(), art: ReturnType<typeof paintArt> | undefined, artFor = "", frame = 0, last = 0, seen = true;

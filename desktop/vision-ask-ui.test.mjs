@@ -24,7 +24,7 @@ async function standIn(home) {
   const viewers = new Set();
   const save = () => writeFile(join(home, "computer-settings.json"), JSON.stringify(state.settings));
   const push = task => { state.task = task; for (const view of viewers) view.write(JSON.stringify(task) + "\n"); };
-  const vision = () => ({ settings: state.settings, models: { route: ["ember/ember"], automatic: null }, newRecipients: state.settings.agreed.length ? [] : ["ember"], ryoku: false, ryokuOff: false });
+  const vision = () => ({ settings: state.settings, models: { route: ["ember/ember"], automatic: null, connected: true }, newRecipients: state.settings.agreed.length ? [] : ["ember"], ryoku: false, ryokuOff: false });
   const base = { id: "t1", plan: [], reply: "", model: "ember/ember", steps: 1, ms: 100 };
   async function answer(request) {
     state.requests.push(request);

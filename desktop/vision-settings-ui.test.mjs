@@ -19,7 +19,7 @@ const fixture = `
   const s = window.__s = { settings, sent: [], refuse: "",
     memory: [{ id: "1", kind: "preference", text: "I prefer dark mode", at: 1 }, { id: "2", kind: "task", text: "Sort the Downloads folder by type -> Done, 41 files moved.", at: 2 }],
     notes: [{ app: "thunderbird", name: "Thunderbird", notes: [{ id: "n", text: "Sign emails with just my first name" }] }] };
-  const vision = () => ({ settings: structuredClone(s.settings), models: { route: ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" } },
+  const vision = () => ({ settings: structuredClone(s.settings), models: { route: ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" }, connected: true },
     newRecipients: ["anthropic"], ryokuOff: false, ryoku: false });
   const check = { desktop: "niri", backend: "wayland", parts: ["screen", "pointer", "keyboard", "controls", "windows", "stop", "overlay", "follow", "words"]
     .map(id => id === "follow" ? { id, ok: false, why: "niri does not say where your pointer is." } : { id, ok: true }) };

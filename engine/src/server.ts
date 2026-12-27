@@ -1,13 +1,12 @@
 import { poolRequest } from "./harness/ryoni/pool";
 import { localRequest, onLocalChange, startLocal, stopLocal } from "./local/local";
 import { obscuraVersion } from "./harness/ryoni/obscura";
-import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, saveComputerModel, saveVision, visionState, watchComputer } from "./computer";
+import { computerBusy, computerControl, computerSettings, computerStatus, computerTask, freshModels, saveComputerModel, saveVision, visionState, watchComputer } from "./computer";
 import { closeHands, visionApps, visionCheck } from "./vision/hands";
 import { history, removeHistory } from "./vision/history";
 import { forget, memories } from "./vision/memory";
 import { addNote, appNotes, removeNote } from "./vision/notes";
 import { closeOverlay, demo, refreshOverlay } from "./vision/overlay";
-import { checkEmber, connectedProviders } from "./harness/ryoni/providers";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -988,11 +987,11 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "computer-status": return result({ computerTask: computerStatus() ?? null });
     case "agent-browser": return result({ agentBrowser: { obscura: await obscuraVersion() } });
     case "computer-settings":
-      if (connectedProviders().includes("ember")) await checkEmber();
+      await freshModels();
       return result({ computerSettings: computerSettings() });
     case "computer-settings-set": saveComputerModel(request.model); return result({ computerSettings: computerSettings() });
     case "vision-settings":
-      if (connectedProviders().includes("ember")) await checkEmber();
+      await freshModels();
       return result({ vision: await visionState() });
     case "vision-settings-set":
       saveVision(request.patch);

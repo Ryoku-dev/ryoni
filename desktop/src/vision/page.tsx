@@ -67,6 +67,11 @@ function useDemo() {
   } };
 }
 
+const needsModel = ({ models }: Vision) => models.connected ? "Oni does not pick between your models by itself. One that sees pictures works best."
+  : "Oni needs a model to work with. Ryoku Ember works without a key.";
+/** With models connected, the choice is in Oni Vision's own settings. */
+const modelPage = ({ models }: Vision) => models.connected ? "vision" : "providers";
+
 function Welcome({ vision, turnOn, openSettings }: { vision: Vision; turnOn: () => void; openSettings: (section: string) => void }) {
   const demo = useDemo();
   const route = vision.models.route;
@@ -83,10 +88,10 @@ function Welcome({ vision, turnOn, openSettings }: { vision: Vision; turnOn: () 
     </ul>
     {vision.ryokuOff ? <p className="vision-quiet">Ryoku’s own settings turn computer use off. <RyokuSettingsButton page="voice-typing" /></p> : <>
       <div>
-        {route.length ? <Button onClick={turnOn}>Turn on Oni Vision</Button> : <Button onClick={() => openSettings("providers")}>Choose a model</Button>}
+        {route.length ? <Button onClick={turnOn}>Turn on Oni Vision</Button> : <Button onClick={() => openSettings(modelPage(vision))}>Choose a model</Button>}
         <Button variant="ghost-muted" disabled={demo.showing} onClick={() => void demo.show()}>{demo.showing ? "Look at your screen" : "See it on my screen"}</Button>
       </div>
-      {!route.length && <p className="vision-quiet">Oni needs a model to work with. Ryoku Ember works without a key.</p>}
+      {!route.length && <p className="vision-quiet">{needsModel(vision)}</p>}
     </>}
     {demo.error && <p className="desktop-problem" role="alert">{demo.error}</p>}
   </section>;
@@ -160,8 +165,8 @@ function Ask({ vision, save, start, pending, openSettings }: {
     </form>
     <div className="vision-under">
       <p>{modeAbout[settings.mode]}</p>
-      {!route.length ? <p>Oni needs a model to work with. Ryoku Ember works without a key.
-        <button type="button" onClick={() => openSettings("providers")}>Choose a model</button></p>
+      {!route.length ? <p>{needsModel(vision)}
+        <button type="button" onClick={() => openSettings(modelPage(vision))}>Choose a model</button></p>
         : !newRecipients.length && <p>{names ? `Your screen goes to ${names} while Oni works.` : "Your screen stays on this computer."}
           <button type="button" onClick={() => openSettings("vision")}>Change</button></p>}
     </div>

@@ -22,7 +22,7 @@ const modelText = (m: { provider: string; id: string }) => m.provider === "ember
 /** The one thing to say about Oni right now, and whether something is wrong. */
 function status({ vision, settings, check }: Page): [text: string, wrong: boolean] {
   if (vision.ryokuOff) return ["Ryoku’s own settings turn computer use off.", true];
-  if (!settings.model && !vision.models.automatic) return ["No model can answer yet. Add a provider in Models.", true];
+  if (!settings.model && !vision.models.automatic) return [vision.models.connected ? "Choose the model Oni uses, below." : "No model can answer yet. Add a provider in Models.", true];
   if (check?.parts.some(part => !part.ok && needed.includes(part.id))) return ["Something on this computer is in the way. See the check below.", true];
   return [settings.enabled ? "Oni can see and use this computer when you ask it to." : "Off. Oni sees nothing and touches nothing.", false];
 }
@@ -82,9 +82,9 @@ function Model({ page, call, navigate }: { page: Page; call: EngineCall; navigat
     finally { setSaving(false); }
   };
   return <Row id="vision-model" label="Model for computer use" error={page.errors["vision-model"]}
-      help={chosen ? modelText(chosen) : automatic ? `Automatic: ${modelText(automatic)}` : "Connect a provider in Models or use your Ryoku Ember account."}>
+      help={chosen ? modelText(chosen) : automatic ? `Automatic: ${modelText(automatic)}` : page.vision.models.connected ? "Choose which of your models Oni uses. One that sees pictures works best." : "Connect a provider in Models or use your Ryoku Ember account."}>
       {/* nothing to pick from: the page with the keys, not an empty list */}
-      {!model && !automatic ? <Button type="button" size="sm" variant="secondary" onClick={() => navigate("models")}>Models and providers</Button>
+      {!model && !automatic && !page.vision.models.connected ? <Button type="button" size="sm" variant="secondary" onClick={() => navigate("models")}>Models and providers</Button>
         : <ModelPicker call={call} settingsMenu={{ initial: "ryoni", choices: ["ryoni"] }} model={chosen} modelLocked={saving}
           open={open} setOpen={setOpen} triggerText={chosen ? "Change model" : "Choose model"}
           useDefault={chosen ? () => void save("") : undefined} defaultAction="Use automatic"
