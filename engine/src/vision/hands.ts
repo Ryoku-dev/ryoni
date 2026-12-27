@@ -67,7 +67,12 @@ function told<T>(what: string): Promise<T> {
     catch { reject(new Error((error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? missing : "Oni could not look at this desktop.")); }
   }));
 }
-export const visionCheck = () => told<VisionCheck>("check");
+// what the desktop program answers, with each reason shaped like the line it shows on
+export const visionCheck = async (): Promise<VisionCheck> => {
+  const check = await told<VisionCheck>("check");
+  // a compositor or a Go error says it in lower case, and Settings shows it by itself
+  return { ...check, parts: check.parts?.map(part => part.why ? { ...part, why: part.why.replace(/^\p{Ll}/u, one => one.toUpperCase()) } : part) };
+};
 export const visionApps = () => told<{ id: string; name: string }[]>("apps");
 
 /** The program can have been replaced by an update: the next call starts the new one. */

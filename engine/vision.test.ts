@@ -4,6 +4,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { parseStep } from "./src/computer-steps";
 import { engineHome } from "./src/paths";
+import { visionCheck } from "./src/vision/hands";
 import { history, recordTask, removeHistory } from "./src/vision/history";
 import { instant, isBrowser, type Last } from "./src/vision/instant";
 import { forget, memories, memoryContext, notice, rememberTask } from "./src/vision/memory";
@@ -162,4 +163,14 @@ test("instant commands", () => {
   assert.equal(instant("more", undefined, { browser: true, at: 0 }), undefined);
   for (const id of ["firefox", "org.mozilla.firefox.desktop", "google-chrome", "brave-browser", "zen", "app.zen_browser.zen", "org.gnome.Epiphany", "chromium"]) assert.ok(isBrowser(id), id);
   for (const id of ["zenity", "code", "chrome-abc-Default", "org.gnome.Nautilus"]) assert.ok(!isBrowser(id), id);
+});
+
+test("a reason from the desktop reads as a sentence", async () => {
+  const { RYONI_VISION } = process.env;
+  writeFileSync(at("fake-vision"), `#!/bin/sh\necho '{"desktop":"niri","backend":"wayland","parts":[{"id":"screen","ok":true,"how":"wtype"},{"id":"follow","ok":false,"why":"this desktop does not say where your pointer is"},{"id":"stop","ok":false,"why":"Esc twice and noticing your own mouse need read access"}]}'\n`, { mode: 0o755 });
+  process.env.RYONI_VISION = at("fake-vision");
+  try {
+    const check = await visionCheck();
+    assert.deepEqual(check.parts.map(part => part.why), [undefined, "This desktop does not say where your pointer is", "Esc twice and noticing your own mouse need read access"]);
+  } finally { process.env.RYONI_VISION = RYONI_VISION; rmSync(at("fake-vision"), { force: true }); }
 });
