@@ -107,11 +107,19 @@ func TestThePointerDrawsAndStepsAside(t *testing.T) {
 			t.Errorf("the oni at %.0f covers the %s", body, n.Kind)
 		}
 	}
+	// a picture taken halfway shows it whole, and the pointer still makes room
+	s.annotate(noteLine{Output: "A", Kind: "box", X: 700, Y: 200, W: 200, H: 24})
+	run(s, .3)
+	s.finish()
+	run(s, 1)
+	if n := s.notes[2]; n.done(s) < 1 || s.tip.x < 900 && s.tip.y > 190 && s.tip.y < 230 {
+		t.Errorf("the pointer stays at %v on what it drew", s.tip)
+	}
 	// the next step does not wait for the pen
 	s.annotate(noteLine{Output: "A", Kind: "underline", X: 700, Y: 300, W: 200, H: 24})
 	s.cursor(cursorLine{Output: "A", X: 100, Y: 100, Action: "click"})
 	run(s, .6)
-	if s.notes[2].done(s) < 1 || s.tip != (pt{100, 100}) {
+	if s.notes[3].done(s) < 1 || s.tip != (pt{100, 100}) {
 		t.Errorf("the pen holds the pointer at %v", s.tip)
 	}
 }

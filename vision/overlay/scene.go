@@ -261,7 +261,7 @@ func (s *scene) cursor(e cursorLine) {
 	}
 	to := pt{float64(o.X) + clamp(float64(e.X), 0, float64(o.Width-1)), float64(o.Y) + clamp(float64(e.Y), 0, float64(o.Height-1))}
 	s.finish()
-	s.side = pt{}
+	s.pen, s.side = nil, pt{}
 	s.wake(o)
 	s.acted, s.action, s.label, s.way, s.esc = s.now, e.Action, e.Label, e.Way, e.Esc
 	if far := to.sub(s.tip).len(); far > 1.5 {

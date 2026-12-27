@@ -80,9 +80,14 @@ func (s *scene) erase() {
 // finish puts down at once what the pen is still busy with, for a picture or for the next step.
 func (s *scene) finish() {
 	for _, n := range s.notes {
-		n.born = math.Min(n.born, s.now-n.time())
+		if at := s.now - n.time(); n.born > at {
+			n.born = at
+			if n.way() != nil {
+				s.pen = n // it still has to step aside
+			}
+		}
 	}
-	s.pen, s.penFree = nil, 0
+	s.penFree = 0
 }
 
 func (n *note) time() float64 {
