@@ -250,7 +250,7 @@ export function pressedOrNot(text: string): "yes" | "no" | undefined {
  */
 export interface Risk { hand?: string; ask?: string; refuse?: string; /** what the owner is to press, when it is not what the step points at */ on?: Control; /** the yes is for typing in this field, not for one text */ typing?: boolean }
 
-const keeps = /by itself|starts at login|password|passcode|send to a device/i;
+const keeps = /by itself|starts at login|password|passcode|send to a device|asks for a person/i;
 const plainSend = /^(?:Press “(?:send|reply|post|save|comment|publish)(?: (?:now|all|message|reply|post|comment|changes|draft))?”|Press \S+ to (?:send|save)\b)/i;
 const amount = String.raw`[$€£¥₹₩₽₺₫₪฿₴₦]|\b(?:EUR|USD|GBP|CHF|JPY|CNY|INR|BRL|CAD|AUD|PLN|SEK|NOK|DKK|CZK|HUF|RON|TRY|RUB|BTC|ETH|USDT|R\$|kr|zł|Kč|Ft|lei|руб|грн)(?![\p{L}])`;
 const money = new RegExp(String.raw`(?:${amount})\s?\d|\d\s?(?:${amount}|元|円|원)|(?<![\p{L}])(?:pay|payments?|payee|checkout|purchase|buy|buying|order|cart|basket|transfer|invoice|donate|refund|subscribe|total|balance|card number|cvc|cvv|iban|bic|password|bestell|bezahl|zahl|kauf|überweis|warenkorb|passwor|pagar|pago|comprar|compra|pedido|transfer|contraseñ|payer|paiement|acheter|achat|commande|virement|panier|mot de passe|pagament|acquist|ordin|bonific|carrello|encomenda|zapłac|płat|zamów|kup|przelew|koszyk|betal|bestel|köp|kjøp|köb|оплат|плат|куп|заказ|перевод|корзин|парол|ödeme|satın|sipariş|havale|sepet)|购买|支付|付款|订单|转账|购物车|密码|購入|支払|注文|振込|カート|パスワード|구매|결제|주문|송금|장바구니|비밀번호`, "iu");
@@ -361,6 +361,22 @@ export const addressBar = (look: Look) => {
 // alone on a line, and as a reader of English letters sees it: "Contrasefia", "Hasto"
 const drawnSecret = /^\W*(?:contrase\S{1,3}a|wachtwoord|has[lłt1i]o|heslo|jelsz[oó6]|parola|[sş§$]ifre|l[oö]senord|passord|adgangskode|salasana|kennwort|pin(?: code)?)\W*$/iu;
 const passwords = /^\W?sudo[\])}|]|^(?=(?:\S+\s+){0,6}\S+\s*$)(?:(?:(?:enter|type|your|the|master|current|new|old|confirm|repeat|choose|create)\s+)*(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)|(?:\S+ ){0,4}\W?(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)(?: for \S+(?=:))?\s*(?:\*|:|\(required\))?$)/i;
+// A check that asks whether a person is there. Whole labels of it, in the languages it is drawn in, apostrophe
+// straight or curly: a page that only writes about robots is no check, so these are not a word but the words.
+const personWords = new RegExp(String.raw`(?:i['’]?m not a robot|i am not a robot|ich bin kein roboter|je ne suis pas un robot|no soy un robot|não sou um robô|non sono un robot|ik ben geen robot|nie jestem robotem|я не робот|i['’]?m (?:a )?human|i am (?:a )?human|you(?: are|’re|'re)? (?:a )?human|ich bin ein mensch|dass sie ein mensch sind|je suis un humain|que vous êtes un humain|soy un humano|que eres un humano|sono un umano|di essere un umano|sou humano|você é humano|ik ben een mens|dat je een mens bent|jestem człowiekiem|że jesteś człowiekiem|я человек|что вы человек|(?:verify|confirm|check|prove|bestätigen|confirmer|verificar|verifica|bevestigen|potwierdzić|подтвердить|zweryfikować)[^\p{L}\p{N}]{0,16}(?:human|mensch|humain|humano|umano|mens|człowiekiem|человек)(?![\p{L}]))`, "iu");
+const asksPerson = (text = "") => text.trim().length < 60 && personWords.test(text);
+// the one it asks you to hold down, which is the same question as its tick
+const holdsPressed = /press(?:ing)?\s*(?:&|and\s+)?hold|appuyer et maintenir|gedrückt halten|mantener pulsado|mantén presionado|tieni premuto|pressione e segure|mantenha pressionado|ingedrukt houden|przytrzymaj|нажмите и удерживайте/iu;
+// The frame or dialog a check sits in: Google names it "reCAPTCHA" and its puzzle "recaptcha challenge expires in
+// two minutes", hCaptcha and Turnstile say challenge of their own. A badge in the corner only says the page is
+// protected by one, which is nothing to answer, and it is no frame either.
+const holdsCheck = (c: Control) => /^(?:dialog|alert|frame|document(?: web)?)$/.test(c.role) && !c.off
+  && /captcha|turnstile|challenge|checking your browser/iu.test(c.name ?? "") && !/protected by|powered by|privacy|terms|polic|badge/iu.test(c.name ?? "");
+// The page itself is named after what it writes about: the first document of a reading is the site, and a page
+// about reCAPTCHA is no check to answer. What comes after it is a frame the page put inside itself.
+const pageSays = (c: Control, all: Control[], at: number) => /^document(?: web)?$/.test(c.role) && all.findIndex(x => /^document(?: web)?$/.test(x.role)) === at;
+// a thing that only names a check: a link to it, a heading over it, the page itself
+const writesAbout = /^(?:link|heading|title|document(?: web)?|paragraph|menu item|(?:tree|list) item|tab|entry|password text|search box|terminal)$/;
 const middle = ([x, y, w, h]: number[]): Point => [x + w / 2, y + h / 2];
 const within = ([x, y, w, h]: number[], at: Point) => at[0] >= x && at[1] >= y && at[0] < x + w && at[1] < y + h;
 
@@ -445,6 +461,21 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const chats = inChat || now.look.controls.some(c => takesText(c) && chatBox.test(c.name?.trim() ?? ""));
   const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && (c.name ?? "").length < 120 && (passwords.test(c.name ?? "") || drawnSecret.test(c.name ?? "")));
   const inField = now.focused && takesText(now.focused);
+  // A check that asks whether a person is there is the owner's own, at every level: its tick, and every press, key
+  // or typing inside the frame or dialog that holds it. What lies outside it is free to use as the page goes on.
+  const checks = now.look.controls.filter((c, i) => holdsCheck(c) && !pageSays(c, now.look.controls, i));
+  const aims = step.do === "drag" ? [step.path[0], step.path.at(-1)!] : step.do !== "key" && step.do !== "type" && "target" in step && "at" in step.target ? [step.target.at] : [];
+  const inCheck = (on?: Control) => checks.some(c => !!c.box && (c === on || !!on?.box && within(c.box!, middle(on.box)) || aims.some(at => within(c.box!, at))));
+  // shortcut: a check the reading gives no box for only holds the keys of a window with no field in focus
+  const told = (control?.name ?? label).trim();
+  const shown = !control || !writesAbout.test(control.role);
+  if (step.do === "key" || step.do === "type" ? inCheck(now.focused) || asksPerson(now.focused?.name) || !now.focused && !!checks.length
+    : step.do !== "hover" && ((shown && asksPerson(told) || shown && !!checks.length && holdsPressed.test(told) || inCheck(control)))) {
+    if (step.do === "key" || step.do === "type") return hand("Answer the check on screen: it asks for a person");
+    if (shown && asksPerson(told)) return hand(`Tick “${short(told)}”: it asks for a person`, control);
+    if (shown && holdsPressed.test(told)) return hand(`Hold “${short(told)}”: it asks for a person`, control);
+    return hand(`Press ${told ? `“${short(told)}”` : "what is under the pointer"} in the check that asks for a person`, control);
+  }
   // one drawn in a page, as VS Code and web consoles have, is a text field to the outside
   const terminalName = (into?: Control) => !!into && /\b(?:terminal|xterm|console|shell)\b/i.test(into.name ?? "") && !searches.test((into.name ?? "").trim());
   const pageTerminal = !!inField && terminalName(now.focused);

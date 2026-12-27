@@ -2981,6 +2981,50 @@ test("the owner chooses who makes the last press", async () => {
   for (const press of ["ask", "auto"] as const) assert.equal(pressLevel(later, press, at("x")), later);
 });
 
+test("a check that asks for a person is the owner's, at every level", async () => {
+  // Google's check as the reading gives it: a frame named reCAPTCHA with the tick inside it, then its puzzle popup
+  const page = (...over: Control[]): Look => screen([{ ref: "e1", role: "document web", name: "Google Search", box: [0, 80, 1280, 640] }, field, ...over]);
+  const field: Control = { ref: "e2", role: "entry", name: "Search", box: [120, 20, 300, 30] };
+  const frame = (ref: string, name: string, box: number[]): Control => ({ ref, role: "document web", name, box });
+  const captcha = frame("e9", "reCAPTCHA", [300, 420, 300, 65]);
+  const popup = frame("ea", "recaptcha challenge expires in two minutes", [400, 200, 400, 400]);
+  const tick: Control = { ref: "e3", role: "checkbox", name: "I’m not a robot", box: [315, 438, 24, 24] };
+  const hold: Control = { ref: "e4", role: "button", name: "Press & Hold", box: [315, 430, 120, 40] };
+  const tile: Control = { ref: "e5", role: "img", name: "Buses", box: [520, 460, 80, 80] };
+  const skip = { ...button("e6", "SKIP"), box: [410, 560, 60, 30] };
+  const verify = { ...button("e7", "VERIFY"), box: [700, 560, 70, 30] };
+  const answer: Control = { ref: "e8", role: "entry", name: "Type what you hear", box: [420, 220, 360, 30] };
+  const check = [captcha, popup, tick, hold, tile, skip, verify, answer];
+  const press = (on: Control, ...over: Control[]) => risk({ do: "click", target: { ref: on.ref! } }, { look: page(...over) }, on)?.hand ?? "";
+  // the words of its own box, in the languages it is drawn in, apostrophe straight or curly
+  for (const name of ["I'm not a robot", "I’m not a robot", "I am not a robot", "Ich bin kein Roboter", "Je ne suis pas un robot", "No soy un robot", "Não sou um robô", "Non sono un robot", "Ik ben geen robot", "Nie jestem robotem", "Я не робот", "I am human", "Verify you are human", "Confirm you are human", "Bestätigen, dass Sie ein Mensch sind", "Confirmer que vous êtes un humain", "Conferma di essere un umano", "Bevestig dat je een mens bent", "Potwierdź, że jesteś człowiekiem", "Подтвердите, что вы человек"]) assert.match(press({ ...tick, name }, captcha), /asks for a person/, name);
+  assert.match(press(hold, captcha), /asks for a person/, "press and hold on such a page");
+  assert.doesNotMatch(press(hold), /asks for a person/, "press and hold on its own is no check");
+  // what lies inside the frame or popup that holds it: the tiles, SKIP, VERIFY, the audio answer, keys and typing
+  for (const on of [captcha, tile, skip, verify, answer]) assert.match(press(on, ...check), /asks for a person/, on.name!);
+  const keys = (more: object = {}) => risk({ do: "key", keys: "enter" }, { look: page(...check), ...more })?.hand ?? "";
+  assert.match(keys({ focused: answer }), /asks for a person/, "Enter in the audio answer");
+  assert.match(keys(), /asks for a person/, "the puzzle is open, so the keys go to it");
+  assert.doesNotMatch(keys({ focused: field }), /asks for a person/, "what lies outside it is the page");
+  assert.match(risk({ do: "type", text: "3412" }, { look: page(...check), focused: answer })?.hand ?? "", /asks for a person/, "typing the answer");
+  assert.match(risk({ do: "set", target: { ref: "e8" } }, { look: page(...check) }, answer)?.hand ?? "", /asks for a person/, "filling the answer in");
+  assert.match(risk({ do: "drag", path: [[560, 500], [600, 520]] }, { look: page(...check) })?.hand ?? "", /asks for a person/, "a drag of a tile");
+  // naming a check is not being one, and the badge in the corner says nothing is asked
+  for (const role of ["link", "heading", "list item", "menu item", "tab"]) assert.doesNotMatch(press({ ...tick, role }), /asks for a person/, `a ${role} about it`);
+  assert.doesNotMatch(press({ ...field, name: "How reCAPTCHA works" }, frame("eb", "Protected by reCAPTCHA", [1150, 690, 120, 24])), /asks for a person/, "a badge");
+  assert.equal(risk({ do: "click", target: { ref: "e2" } }, { look: screen([frame("e1", "reCAPTCHA - Wikipedia", [0, 80, 1280, 640]), field]) }, field), undefined, "a page about it is no check");
+  // every level: the owner is shown the press, and it is not run with the rest
+  const left = press(tick, ...check);
+  for (const level of ["owner", "ask", "auto"] as const) assert.equal(pressLevel({ hand: left }, level, page(...check))?.hand, left, level);
+  await vision({ press: "auto" }, async () => {
+    const ran: string[] = [];
+    const task = await computerTask("Tick the box and go on", { ...setup([turn(act("click e3"))]), hands: fakeHands(ran, {}, [page(...check)]), wait: 500 });
+    assert.equal(task.hand, true, "the tick was left to the owner");
+    assert.match(task.question ?? "", /Tick “I’m not a robot”: it asks for a person/, "and said why");
+    assert.deepEqual(ran, [], "and nothing was pressed");
+  });
+});
+
 test("no answer in time is a no", () => vision({ press: "ask", countdown: 1 }, async () => {
   const ran: string[] = [];
   let prompt = "";
