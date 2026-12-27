@@ -292,31 +292,72 @@ func targetWindow(ctx context.Context, d desk, id string) (Window, error) {
 	return Window{}, errors.New("no window has focus")
 }
 
+// appProbe is what one registration of an app said when it was asked for its windows.
+type appProbe struct {
+	answers bool
+	kids    int
+}
+
+// probeApps asks the registrations of one app for their windows and stops at the first
+// that has some.
+func probeApps(ctx context.Context, list []*a11yNode) []appProbe {
+	ctx, cancel := context.WithTimeout(ctx, appPatience)
+	defer cancel()
+	asked := make([]appProbe, 0, len(list))
+	for _, app := range list {
+		ok := app.answers(ctx)
+		kids := 0
+		if ok {
+			kids = len(app.children(ctx))
+		}
+		asked = append(asked, appProbe{ok, kids})
+		if kids > 0 {
+			break
+		}
+	}
+	return asked
+}
+
+// pickApp says which registration of an app to read. With GTK's look a Qt app is on the
+// bus twice for its process, and the bridge GTK loads has no windows while the app's own
+// node has them, so the first that answers with some wins. When none has, the first, as
+// today, so that a silent app still ends in the same note.
+func pickApp(asked []appProbe) int {
+	for i, a := range asked {
+		if a.answers && a.kids > 0 {
+			return i
+		}
+	}
+	return 0
+}
+
 // focusedFrame finds the window's app in the accessibility tree, by pid
 // and else by name, and the frame in it that is the window: the active one,
 // else the one titled like it.
 func focusedFrame(ctx context.Context, conn *dbus.Conn, window Window) (*a11yNode, a11yNode) {
 	root := a11yNode{conn, atspiRegistry, atspiRoot}
-	var app *a11yNode
-	for _, candidate := range root.children(ctx) {
+	kids := root.children(ctx)
+	var found []*a11yNode
+	for i, candidate := range kids {
 		if window.Pid > 0 && candidate.pid() == uint32(window.Pid) {
-			app = &candidate
-			break
+			found = append(found, &kids[i])
 		}
 	}
-	if app == nil {
-		for _, candidate := range root.children(ctx) {
+	if len(found) == 0 {
+		for i, candidate := range kids {
 			name := strings.ToLower(candidate.name(ctx))
 			if name != "" && strings.Contains(strings.ToLower(window.AppID), name) {
-				app = &candidate
-				break
+				found = append(found, &kids[i])
 			}
 		}
 	}
-	if app == nil {
+	if len(found) == 0 {
 		return nil, a11yNode{}
 	}
-	if !app.answers(ctx) {
+	asked := probeApps(ctx, found)
+	best := pickApp(asked)
+	app := found[best]
+	if !asked[best].answers {
 		return app, a11yNode{}
 	}
 	frames := app.children(ctx)
@@ -366,11 +407,16 @@ func (n a11yNode) holdsMenu(ctx context.Context) bool {
 // silent holds the apps that did not answer last time, asked briefly since.
 var silent sync.Map
 
+// An app gets this much time to answer. Its registrations share it: they are one
+// process, so when a dialog holds the app none of them replies, and giving each its
+// own wait would hold the look twice as long.
+const appPatience = 1500 * time.Millisecond
+
 // answers is whether the app replies at all. A GTK 3 app is silent for as
 // long as a dialog opened through its accessible action is up, and reading it
 // took the whole deadline each time; a picture still shows that dialog.
 func (n a11yNode) answers(ctx context.Context) bool {
-	wait := 1500 * time.Millisecond
+	wait := appPatience
 	if _, was := silent.Load(n.bus); was {
 		wait = 200 * time.Millisecond
 	}

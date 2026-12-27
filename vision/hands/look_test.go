@@ -98,6 +98,27 @@ func TestShadowInset(t *testing.T) {
 	}
 }
 
+// With GTK's look a Qt app registers twice for its process: the bridge the theme loads
+// answers with no windows and the app's own node has the frame, so every look said the
+// window lists no controls.
+func TestTwinRegistrations(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		asked []appProbe
+		want  int
+	}{
+		{"the tree is on the second", []appProbe{{answers: true}, {answers: true, kids: 1}}, 1},
+		{"one app, as before", []appProbe{{answers: true, kids: 2}}, 0},
+		{"the bridge is silent", []appProbe{{answers: false}, {answers: true, kids: 1}}, 1},
+		{"neither has a window", []appProbe{{answers: true}, {answers: true}}, 0},
+		{"a dialog holds both", []appProbe{{answers: false}, {answers: false}}, 0},
+	} {
+		if got := pickApp(c.asked); got != c.want {
+			t.Errorf("%s: pickApp(%+v) = %d, want %d", c.name, c.asked, got, c.want)
+		}
+	}
+}
+
 func TestPagePixels(t *testing.T) {
 	view := []int{16, 97, 500, 414}
 	for _, c := range []struct {
