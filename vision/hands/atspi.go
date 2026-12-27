@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -145,38 +146,74 @@ type uiSnapshot struct {
 	taken    [][]int // where words and controls stand on the output, the ones left out of the list too
 }
 
+// a11yPatience is how long a bus is given to answer at all. One that takes the socket and says
+// nothing back would otherwise hold every look that comes after it.
+const a11yPatience = 3 * time.Second
+
+// inTime is do, with a11yPatience to finish. What a slow bus opens after the limit is closed;
+// one that answers nothing keeps the goroutine that dialed it, a begun dial being unbreakable.
+func inTime[T any](do func() (T, error)) (T, error) {
+	type reply struct {
+		val T
+		err error
+	}
+	going := make(chan reply, 1)
+	go func() {
+		val, err := do()
+		going <- reply{val, err}
+	}()
+	select {
+	case got := <-going:
+		return got.val, got.err
+	case <-time.After(a11yPatience):
+		var none T
+		go func() {
+			got := <-going
+			if bus, ok := any(got.val).(io.Closer); ok && got.err == nil {
+				_ = bus.Close()
+			}
+		}()
+		return none, fmt.Errorf("the accessibility bus did not answer in %v and is not read now", a11yPatience)
+	}
+}
+
 func a11yBus() (*dbus.Conn, error) {
-	session, err := dbus.SessionBus()
-	if err != nil {
-		return nil, fmt.Errorf("the session bus is not reachable: %w", err)
-	}
-	var address string
-	if err := session.Object("org.a11y.Bus", "/org/a11y/bus").Call("org.a11y.Bus.GetAddress", 0).Store(&address); err != nil {
-		return nil, fmt.Errorf("the accessibility bus is not running: %w", err)
-	}
-	conn, err := dbus.Dial(address)
-	if err != nil {
-		return nil, err
-	}
-	if err := conn.Auth(nil); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	if err := conn.Hello(); err != nil {
-		conn.Close()
-		return nil, err
-	}
-	return conn, nil
+	return inTime(func() (*dbus.Conn, error) {
+		session, err := dbus.SessionBus()
+		if err != nil {
+			return nil, fmt.Errorf("the session bus is not reachable: %w", err)
+		}
+		var address string
+		if err := session.Object("org.a11y.Bus", "/org/a11y/bus").Call("org.a11y.Bus.GetAddress", 0).Store(&address); err != nil {
+			return nil, fmt.Errorf("the accessibility bus is not running: %w", err)
+		}
+		conn, err := dbus.Dial(address)
+		if err != nil {
+			return nil, err
+		}
+		if err := conn.Auth(nil); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		if err := conn.Hello(); err != nil {
+			conn.Close()
+			return nil, err
+		}
+		return conn, nil
+	})
 }
 
 // enableAccessibility asks Qt, Chromium and Electron apps to publish their
 // trees; GTK always does.
 func enableAccessibility() error {
-	session, err := dbus.SessionBus()
-	if err != nil {
-		return err
-	}
-	return session.Object("org.a11y.Bus", "/org/a11y/bus").SetProperty("org.a11y.Status.IsEnabled", dbus.MakeVariant(true))
+	_, err := inTime(func() (any, error) {
+		session, err := dbus.SessionBus()
+		if err != nil {
+			return nil, err
+		}
+		return nil, session.Object("org.a11y.Bus", "/org/a11y/bus").SetProperty("org.a11y.Status.IsEnabled", dbus.MakeVariant(true))
+	})
+	return err
 }
 
 type a11yNode struct {
