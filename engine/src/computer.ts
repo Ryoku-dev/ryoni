@@ -99,6 +99,8 @@ function nextModels(connected: string[]) {
 }
 
 const emberIsOff = `Ryoku Ember is off, so no model was shown your screen. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Ryoku.`;
+// a task that was already running when Ember went off stops with this, never taken over by another model
+const emberStoppedTask = "Ryoku Ember was turned off, so this task stopped. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Ryoku.";
 async function withEmber() {
   try { await connectEmber(); }
   catch (error) { if (error instanceof EmberOff) throw new Error(emberIsOff); return []; }
@@ -1025,10 +1027,12 @@ async function drive(run: Run, options: Options) {
   let screen: Promise<Look | Error> | undefined = reading();
   try {
     let { models, model } = options;
+    // a paused task handed back after the no ends like one that was running: it stopped, failed
+    if (!models && !model && task.model === "ember/ember" && !connectedProviders().includes("ember")) throw new Error(emberStoppedTask);
     if (!models && !options.connected && connectedProviders().includes("ember")) await checkEmber();
     let choices = nextModels(options.connected ?? connectedProviders());
     const [first] = computerChoices(options.connected ?? connectedProviders());
-    const select = options.select ?? (selectedModel as NonNullable<Options["select"]>);
+    const select = options.select ?? ((choice: { provider: string; id: string }) => selectedModel(choice, undefined, undefined, false, emberStoppedTask));
     if (!models || !model) {
       // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does
       if (!choices.length && !options.connected && (!task.reviewedModels || task.reviewedModels.includes("ember/ember"))) choices = await withEmber();

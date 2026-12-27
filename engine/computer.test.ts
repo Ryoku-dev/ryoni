@@ -1,6 +1,7 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -380,6 +381,93 @@ test("Ember connects by itself only for someone who never decided; turned off, i
     ember("harness-connect");
     assert.equal((await computerTask("Open Track 47", run)).state, "done", "turned on by hand, it works again");
   } finally { process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; saveComputerModel(""); ember("harness-disconnect"); }
+});
+
+// A reviewer counted 38 more pictures of the screen and 6 more asks after the person said no to Ryoku Ember:
+// a task kept the model it had chosen and went on asking. Ember here counts every ask and picture.
+test("a working task stops at the no with its own sentence and asks nothing more, also with a second provider it may fall back to", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "hub-")), path = process.env.PATH;
+  writeFileSync(join(bin, "ryoku-hub"), `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  process.env.PATH = `${bin}:${path}`;
+  let asks = 0, pics = 0, frozen: [number, number] = [0, 0], onSecond = () => { }, at = 2;
+  let script = (n: number): [string, unknown] => n <= 2 ? ["act", { lines: `click e${n}` }] : ["done", { summary: "Both landed." }];
+  const outside = createServer((request, response) => {
+    let body = "";
+    request.on("data", part => body += part);
+    request.on("end", () => {
+      const json = (data: unknown) => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(data));
+      if (request.method === "GET") return json({ active: true });
+      const answer = (tool: string, args: unknown) => response.writeHead(200, { "content-type": "text/event-stream" })
+        .end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", tool_calls: [{ index: 0, id: `c${asks}`, type: "function", function: { name: tool, arguments: JSON.stringify(args) } }] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+      asks++; pics += (body.match(/image_url/g) ?? []).length;
+      // the no lands as this ask is answered, and this ask is the last one that ever arrives
+      if (asks === at) frozen = [asks, pics], onSecond();
+      const [tool, args] = script(asks);
+      answer(tool, args);
+    });
+  });
+  await new Promise(resolve => outside.listen(0, "127.0.0.1", resolve));
+  process.env.RYOKU_ACCOUNTS_URL = `http://127.0.0.1:${(outside.address() as any).port}`; // never the real server
+  const ember = (op: "harness-connect" | "harness-disconnect") => changeProvider({ op, id: "ryoni", provider: "ember", apiKey: "emb_fixture_device_key" });
+  const stopped = "Ryoku Ember was turned off, so this task stopped. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Ryoku.";
+  const openai = { op: "harness-connect", id: "ryoni", provider: "openai", apiKey: "fixture-only" } as const;
+  try {
+    ember("harness-connect");
+    onSecond = () => ember("harness-disconnect");
+    const ran: string[] = [];
+    const result = await computerTask("Open the file, then the folder", { hands: fakeHands(ran) });
+    assert.deepEqual([result.state, result.reply], ["failed", stopped]);
+    assert.deepEqual([asks, pics], frozen, "the third ask never left: no new screen went with it");
+    assert.deepEqual(ran, ['click {"ref":"e1"}', 'click {"ref":"e2"}'], "the work it had already done stays done");
+    // a second provider connected, and the owner had allowed it on the form: nothing takes over
+    asks = pics = 0;
+    ember("harness-connect");
+    changeProvider(openai);
+    saveComputerModel("ember/ember");
+    const twice = await computerTask("Open it once more", { hands: fakeHands([]), reviewedModels: computerSettings().route });
+    assert.deepEqual([twice.state, twice.reply], ["failed", stopped], "no other model is handed the screen");
+    assert.deepEqual([asks, pics], frozen);
+    saveComputerModel("");
+    // turned off and back on before the next request: the work simply goes on
+    asks = pics = 0;
+    ember("harness-connect");
+    onSecond = () => { ember("harness-disconnect"); ember("harness-connect"); };
+    const third = await computerTask("And a third time", { hands: fakeHands([]) });
+    assert.deepEqual([third.state, third.reply], ["done", "Both landed."]);
+    assert.equal(asks, 3, "the ask after the yes went through as always");
+    // the no lands while the first ask is still up, before anything was done, with the other model allowed on the form
+    onSecond = () => ember("harness-disconnect");
+    asks = pics = 0;
+    at = 1;
+    saveComputerModel("ember/ember");
+    script = n => n === 1 ? ["note", { text: "one moment taken" }] : ["act", { lines: "click e1" }];
+    const first = await computerTask("Open it before the no", { hands: fakeHands([]), reviewedModels: computerSettings().route });
+    assert.deepEqual([first.state, first.reply], ["failed", stopped], "the handover keeps the screen from the other model");
+    assert.deepEqual([asks, pics], frozen, "ask two never left");
+    saveComputerModel("");
+    // a task paused on Ember, handed back after the no, ends like one that was working; the saved file holds what a restarted engine reads
+    asks = pics = 0;
+    at = 2;
+    ember("harness-connect");
+    saveComputerModel("ember/ember");
+    script = n => n === 1 ? ["ask", { question: "Which file?" }] : ["act", { lines: "click e1" }];
+    const paused = await computerTask("Wait for me", { hands: fakeHands([]), wait: 2000 });
+    assert.equal(paused.state, "paused");
+    const saved = JSON.parse(readFileSync(join(process.env.RYONI_ENGINE_HOME!, "computer-task.json"), "utf8"));
+    assert.deepEqual([saved.task.state, saved.task.model], ["paused", "ember/ember"], "a restart reads the same pause on Ember");
+    saveComputerModel("");
+    const handed = [asks, pics];
+    ember("harness-disconnect");
+    computerControl("resume");
+    await computerSettled();
+    assert.deepEqual([computerStatus()?.state, computerStatus()?.reply], ["failed", stopped]);
+    assert.deepEqual([asks, pics], handed, "the ask after being handed back never left");
+  } finally {
+    process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; saveComputerModel("");
+    ember("harness-disconnect"); changeProvider({ ...openai, op: "harness-disconnect" });
+    outside.close(); outside.closeAllConnections();
+    rmSync(bin, { recursive: true, force: true });
+  }
 });
 
 test("a provider that refuses before the first step hands the job to the next one", async () => {

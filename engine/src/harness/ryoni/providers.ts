@@ -108,10 +108,20 @@ export function emberTurnedOff(): boolean {
   return off;
 }
 function saveEmberOff(off: boolean) {
-  try { mkdirSync(agentDir, { recursive: true, mode: 0o700 }); writeFileSync(emberFile, JSON.stringify({ off }), { mode: 0o600 }); }
+  // the whole file lands at once: a save that dies half way, on a full disk for one, must leave
+  // no empty ember.json behind, which every later read counts as a no
+  const tmp = emberFile + "." + randomUUID();
+  try {
+    mkdirSync(agentDir, { recursive: true, mode: 0o700 });
+    writeFileSync(tmp, JSON.stringify({ off }), { mode: 0o600, flag: "wx", flush: true });
+    renameSync(tmp, emberFile);
+  }
   catch { throw new OmpError("Could not save whether Ryoku Ember is on. Check file permissions and disk space."); }
+  finally { rmSync(tmp, { force: true }); }
 }
 export class EmberOff extends OmpError {}
+/** What a chat or bot is told when its model is turned off while it runs. */
+export const emberStopped = "Ryoku Ember is off in Ryoni. Turn it on in Settings › Models, or choose another model from the model menu.";
 /** For work that opens on Ember when nothing was chosen. The person never pressed anything, so a no holds here. */
 export async function connectEmber() {
   const off = () => { if (emberTurnedOff()) throw new EmberOff("Ryoku Ember is off."); };
@@ -457,10 +467,13 @@ const roomy = <T extends { contextWindow: number }>(target: T): T => target.cont
 /** What a pool that failed says to someone who has Ember. */
 export const emberHint = "Ryoku Ember is not part of Ryoni Auto, Free or Paid. Choose it in the model menu to use your plan.";
 
-/** `say` hears what a model on this computer is waiting for, like being loaded. `code` puts an end to its long thinking. */
-export async function selectedModel(asked?: Choice, effort?: string, say?: (text?: string) => void, code = false) {
+/** `say` hears what a model on this computer is waiting for, like being loaded. `code` puts an end to its long thinking.
+ * `emberStop` is the sentence work holding an Ember model reads when Ember is turned off under it; a computer task says its own. */
+export async function selectedModel(asked?: Choice, effort?: string, say?: (text?: string) => void, code = false, emberStop = emberStopped) {
   const config = readProviders(), choice = asked && renamedLocal(asked), own = isRyoniLocal(choice?.provider, choice?.id);
   const connect = "Connect a provider in Settings › Models and choose a model.";
+  // asked for Ember after the no: read the stop sentence, not "connect a provider"
+  if (choice?.provider === "ember" && emberTurnedOff() && !connectedProviders().includes("ember")) throw new EmberOff(emberStop);
   // whether the pool can serve is known only once the runtime has fed it
   if (!choice || choice.provider !== "pool" && !own && !connectedProviders().includes(choice.provider)) throw new OmpError(connect);
   const modelRuntime = await runtime(config);
@@ -485,6 +498,15 @@ export async function selectedModel(asked?: Choice, effort?: string, say?: (text
     const { createAssistantMessageEventStream } = await loadModels();
     modelRuntime.streamSimple = (target, context, options) => {
       if (target.provider !== "ember") return stream(target, context, options);
+      // after the no nothing goes to Ember; the caller reads the stop sentence as a failed answer
+      if (!connectedProviders().includes("ember")) {
+        const out = createAssistantMessageEventStream();
+        out.push({ type: "error", reason: "error", error: { role: "assistant", content: [], api: target.api, provider: target.provider,
+          model: target.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
+          stopReason: "error", timestamp: Date.now(), errorMessage: emberStop } });
+        out.end();
+        return out;
+      }
       const events = stream(target, context, { ...options, headers: { ...options?.headers, ...(sendEmberJob ? emberJob : {}), ...markHeader() } });
       const out = createAssistantMessageEventStream();
       void (async () => {

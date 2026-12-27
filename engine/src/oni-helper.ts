@@ -15,7 +15,7 @@ import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { downloads } from "./harness/ryoni/catalog";
 import { account, homeless } from "./harness/ryoni/context";
-import { connectedProviders, connectEmber, EmberOff, emberHint, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
+import { connectedProviders, connectEmber, EmberOff, emberHint, emberJob, emberRefusal, emberStopped, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
 import { runsAtHome } from "./harness/home-model";
 import { thisComputer } from "../../desktop/src/harness/local-api";
@@ -29,13 +29,14 @@ const unavailable = new HelperError("unavailable", "Choose another model from th
 const failed = new HelperError("failed", "The model could not finish this reply. Retry or choose another model from the model menu.");
 
 const emberSignin = new HelperError("ember-signin", "Sign in to your Ryoku Account in Ryoku Settings, or choose another model from the model menu.");
-const emberOff = new HelperError("ember-off", "Ryoku Ember is off in Ryoni. Turn it on in Settings › Models, or choose another model from the model menu.");
+const emberOff = new HelperError("ember-off", emberStopped);
 const imagesRequired = new HelperError("images", "Choose a model that accepts images from the model menu.");
 const toolsFailed = new HelperError("tools", "Card Studio tools are unavailable. Update Ryoku and try again.");
 
 // Provider errors may echo the selection or credentials. Only show fixed messages.
 function providerProblem(error: unknown) {
   const reason = string(error) ?? string(record(error).message) ?? "";
+  if (reason === emberStopped) return emberOff;
   if (reason === "Choose a model with image support for this attachment.") return imagesRequired;
   if (reason === "Pi did not open the requested model without a session." || reason === "Codex did not open a thread without a session.") return unavailable;
   if (/credit balance (?:is )?too low|insufficient (?:credits?|balance)|out of credits/i.test(reason))

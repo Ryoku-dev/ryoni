@@ -140,3 +140,28 @@ test("a new name in Ryoni's pool is not saved before somebody wrote down what 0.
     for (const [, found] of (await readFile(join(import.meta.dirname, folder, name), "utf8")).matchAll(/provider: "pool", (?:id|model): "([^"]+)"/g)) used.add(found);
   assert.deepEqual([...used].filter(name => !Object.hasOwn(poolIds, name)), []);
 });
+
+// The answer about Ryoku Ember must land whole. The old save opened ember.json first and wrote after, so a disk
+// that filled half way left an empty file behind, which every later read counts as a no for somebody who said yes.
+// A size limit of zero blocks writes without touching the file server, which stands in for a full disk.
+test("a save of the Ember answer that dies half way leaves no empty ember.json", async () => {
+  const there = join(home, "harness", "ryoni", "ember.json");
+  await rpc({ op: "harness-connect", id: "ryoni", provider: "ember" });
+  assert.deepEqual(JSON.parse(await readFile(there, "utf8")), { off: false }, "connecting says yes");
+  buildSync({ stdin: { resolveDir: import.meta.dirname, sourcefile: "ember-save-probe.ts", contents: `
+    import { changeProvider } from "./src/harness/ryoni/providers";
+    import { readFileSync } from "node:fs";
+    let msg = "saved";
+    try { changeProvider({ op: "harness-disconnect", id: "ryoni", provider: "ember" }); } catch (error) { msg = error.message; }
+    let contents = null;
+    try { contents = readFileSync(process.argv[2], "utf8"); } catch { /* the file was never left behind */ }
+    process.stdout.write(JSON.stringify({ msg, contents }));
+  ` }, outfile: join(root, "ember-save.mjs"), bundle: true, format: "esm", platform: "node",
+    nodePaths: [join(import.meta.dirname, "../desktop/node_modules")],
+    banner: { js: "import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" } });
+  const out = await new Promise((resolve, reject) => execFile("sh", ["-c",
+    `ulimit -f 0; exec ${JSON.stringify(process.execPath)} ${JSON.stringify(join(root, "ember-save.mjs"))} ${JSON.stringify(there)}`,
+  ], { env, timeout: 30_000 }, (error, stdout) => error ? reject(error) : resolve(JSON.parse(stdout))));
+  assert.equal(out.msg, "Could not save whether Ryoku Ember is on. Check file permissions and disk space.", "the person hears the save failed");
+  assert.equal(out.contents, JSON.stringify({ off: false }), "the file still says what it said, not empty");
+});

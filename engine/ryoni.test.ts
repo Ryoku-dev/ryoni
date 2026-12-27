@@ -1495,6 +1495,44 @@ test("Ember stays out of the pool and answers for it only when nothing else can"
   assert.equal(requests.length, 1);
 });
 
+// a reviewer watched six more asks to Ember land after the no, because the chat kept the model it had resolved
+test("a chat holding Ember stops at the no before its next ask, and goes on when Ember comes back", { timeout: 60_000 }, async t => {
+  const { requests, baseUrl } = await localModel(t, ["answer", "answer", "answer"]);
+  const { agentDir, changeProvider, emberTurnedOff, selectedModel } = await import("./src/harness/ryoni/providers");
+  const file = join(agentDir, "providers.json"), hub = join(root, "ryoku-hub");
+  const before = await readFile(file, "utf8").catch(() => "{}");
+  await writeFile(file, "{}");
+  process.env.RYOKU_ACCOUNTS_URL = baseUrl.replace(/\/v1$/, "");
+  await writeFile(hub, `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  t.after(async () => {
+    delete process.env.RYOKU_ACCOUNTS_URL;
+    changeProvider({ op: "harness-disconnect", id: "ryoni", provider: "ember" });
+    await writeFile(file, before);
+    await rm(hub, { force: true });
+    await harnessRequest({ op: "harnesses", refresh: true });
+  });
+  await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "ember" });
+  const { modelRuntime, model } = await selectedModel({ provider: "ember", id: "ember" });
+  const off = "Ryoku Ember is off in Ryoni. Turn it on in Settings › Models, or choose another model from the model menu.";
+  const ask = async () => {
+    const sent = requests.length;
+    let said = "";
+    for await (const event of modelRuntime.streamSimple(model, { messages: [{ role: "user", content: "Hello.", timestamp: 0 }] }, { maxRetries: 0 }))
+      if (event.type === "error") said = event.error.errorMessage ?? "";
+    return { said, fired: requests.length - sent };
+  };
+  assert.deepEqual(await ask(), { said: "", fired: 1 }, "the chat answers while Ember is connected");
+  changeProvider({ op: "harness-disconnect", id: "ryoni", provider: "ember" });
+  assert.ok(emberTurnedOff());
+  // the next ask never leaves, is not retried by itself, and the chat reads the off sentence where errors stand
+  assert.deepEqual(await ask(), { said: off, fired: 0 });
+  // a fresh look for the same model says the same, so bots, routines and goals stop too
+  await assert.rejects(selectedModel({ provider: "ember", id: "ember" }), (error: any) => error.message === off);
+  // turned off and back on before the next request: the very same chat goes on, no new resolve
+  await harnessRequest({ op: "harness-connect", id: "ryoni", provider: "ember" });
+  assert.deepEqual(await ask(), { said: "", fired: 1 });
+});
+
 test("a usable Ember plan is the untouched default, and its refusals say what the server said", { timeout: 60_000 }, async t => {
   let status: object = { active: true, reason: null, resetsAt: Date.UTC(2027, 0, 1) }, refuse: [number, object] | undefined;
   const asked: string[] = [];
