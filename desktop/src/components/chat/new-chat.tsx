@@ -16,15 +16,15 @@ import { BotPortrait } from "../../ui/bot-portrait";
 import "./new-chat.css";
 
 type Choice = { harness: HarnessId; model?: OmpModelRow; effort?: string };
-/** Chat keeps one model choice. Code remembers the agent and model for each project, so a project reopens as it was left. */
+/** Chat keeps one agent and model choice for the tab. Code remembers them for each project, so a project reopens as it was left. */
 const choiceKey = (kind: ChatKind, project?: string) => environmentStorageKey(kind === "chat" ? "ryoni.chat-choice" : `ryoni.code-choice.${project ?? ""}`);
-function validChoice(choice: Choice | undefined, kind: ChatKind) {
-  return isHarness(choice?.harness) && (kind === "code" || choice!.harness === "ryoni") && (!choice!.model || (typeof choice!.model.id === "string" &&
+function validChoice(choice: Choice | undefined) {
+  return isHarness(choice?.harness) && (!choice!.model || (typeof choice!.model.id === "string" &&
     typeof choice!.model.provider === "string" && (!choice!.model.thinking || Array.isArray(choice!.model.thinking)))) ? choice : undefined;
 }
 export function savedChoice(kind: ChatKind = "code", project?: string): Choice | undefined {
   if (kind === "code" && !project) return undefined;
-  try { return validChoice(JSON.parse(localStorage.getItem(choiceKey(kind, project)) ?? "null"), kind); } catch { /* Start with the configured default. */ }
+  try { return validChoice(JSON.parse(localStorage.getItem(choiceKey(kind, project)) ?? "null")); } catch { /* Start with the configured default. */ }
 }
 
 /** Changing the model inside a chat counts too: the next one in that tab, or project, starts where this one was. */
@@ -48,9 +48,9 @@ export function useNewChat(call: EngineCall, active: boolean, scope: { kind?: Ch
   const [seen, setSeen] = useState(project);
   if (seen !== project) { setSeen(project); updateChoice(savedChoice(kind, project)); }
   function setChoice(next?: Choice) { updateChoice(next); rememberChoice(kind, project, next); }
-  // Chat always runs on Ryoni's own harness; only the model is a choice.
-  const usable = choice && (kind === "chat" || !harnesses.length || harnesses.some(row => row.id === choice.harness && row.installed && row.enabled)) ? choice : undefined;
-  const harness = kind === "chat" ? "ryoni" : usable?.harness ?? defaultHarness;
+  // A kept agent that was uninstalled or switched off drops the choice, so Chat falls back to Ryoni and Code to the default.
+  const usable = choice && (!harnesses.length || harnesses.some(row => row.id === choice.harness && row.installed && row.enabled)) ? choice : undefined;
+  const harness = usable?.harness ?? (kind === "chat" ? "ryoni" : defaultHarness);
   const status = harnesses.find(row => row.id === harness);
   const [ompDefault, setOmpDefault] = useState<OmpModelRow>();
   const showOmpDefault = active && harness === "omp" && !usable?.model && status?.installed;
