@@ -485,6 +485,16 @@ func (n *note) arrow(o *outputInfo, others []*note) (best []pt) {
 func (n *note) arrange(o *outputInfo, others []*note) {
 	x, y, w, h := float64(n.X), float64(n.Y), float64(n.W), float64(n.H)
 	switch n.Kind {
+	case "circle", "box", "underline", "arrow", "step":
+		// the mark is built round the part the screen shows, so it ends at its edge
+		x, y = math.Max(x, 0), math.Max(y, 0)
+		w, h = math.Min(w, float64(o.Width)-x), math.Min(h, float64(o.Height)-y)
+		if w < 0 || h < 0 {
+			return // nothing of it can be seen
+		}
+		n.X, n.Y, n.W, n.H = int(x), int(y), int(w), int(h)
+	}
+	switch n.Kind {
 	case "circle":
 		n.lines = [][]pt{loop(x, y, w, h)}
 	case "box":
@@ -601,7 +611,15 @@ func (s *scene) drawNote(n *note, t, swell float64) {
 	}
 	const pad = 20
 	corner := pt{math.Floor(lo.x - pad), math.Floor(lo.y - pad)}
-	c := newCanvas(math.Min(hi.x-lo.x, 8000)+2*pad, math.Min(hi.y-lo.y, 8000)+2*pad, o.Scale)
+	// the canvas is only what the screen can show: a mark that sticks out loses invisible margin, not pixels
+	left, top := math.Max(corner.x, -pad), math.Max(corner.y, -pad)
+	right := math.Min(corner.x+math.Min(hi.x-lo.x, 8000)+2*pad, float64(o.Width)+pad)
+	bottom := math.Min(corner.y+math.Min(hi.y-lo.y, 8000)+2*pad, float64(o.Height)+pad)
+	if right <= left || bottom <= top {
+		return
+	}
+	corner = pt{left, top}
+	c := newCanvas(right-left, bottom-top, o.Scale)
 	c.at = corner
 	for pass := range 3 {
 		p := &path{}

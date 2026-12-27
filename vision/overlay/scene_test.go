@@ -190,6 +190,45 @@ func TestAGuideMarkWaitsForTheOwner(t *testing.T) {
 	}
 }
 
+// A mark costs only what the screen can show: one reaching past an edge ends at it,
+// one wholly outside draws nothing, and the pen keeps the points it was given.
+func TestAMarkReachingPastTheScreenEndsAtIt(t *testing.T) {
+	s := testScene()
+	s.annotate(noteLine{Output: "A", Kind: "box", X: 40, Y: 40, W: 9000, H: 9000})
+	s.annotate(noteLine{Output: "A", Kind: "pen", Points: [][2]int{{0, 0}, {6000, 4000}}})
+	s.annotate(noteLine{Output: "A", Kind: "box", X: 2000, Y: 100, W: 300, H: 200, Text: "gone"})
+	s.annotate(noteLine{Output: "A", Kind: "arrow", X: -100, Y: 300, W: 1500, H: 60})
+	for _, kind := range []string{"box", "circle", "underline"} {
+		s.annotate(noteLine{Output: "A", Kind: kind, X: 1150, Y: 40, W: 300, H: 100})
+	}
+	s.finish()
+	for name, p := range s.draw() {
+		// the padding round a mark is 20, and a canvas rounds up a few pixels
+		if isNote(name) && (p.c.Rect.Dx() > 1324 || p.c.Rect.Dy() > 764) {
+			t.Errorf("%s is drawn on a canvas of %v, want the screen and its padding", name, p.c.Rect)
+		}
+	}
+	if p := s.pictures[s.notes[2].name()]; p != nil {
+		t.Error("a mark wholly outside the screen still drew a picture")
+	}
+	if line := s.notes[1].lines[0]; line[len(line)-1] != (pt{6000, 4000}) {
+		t.Errorf("the pen stroke was bent to %v", line[len(line)-1])
+	}
+	if tip := s.notes[3].lines[0][len(s.notes[3].lines[0])-1]; tip.x < 0 || tip.x > 1280 || tip.y < 0 || tip.y > 720 {
+		t.Errorf("the arrow points at %.0f,%.0f, off the screen", tip.x, tip.y)
+	}
+	for _, n := range s.notes[4:] {
+		for _, line := range n.lines {
+			for _, p := range line {
+				if p.x < -30 || p.x > 1310 || p.y < -30 || p.y > 750 {
+					t.Errorf("the %s runs to %.0f,%.0f past the edge of the screen", n.Kind, p.x, p.y)
+					break
+				}
+			}
+		}
+	}
+}
+
 // VISION_FILM=folder go test -run Film writes pictures to look at.
 func TestFilm(t *testing.T) {
 	dir := os.Getenv("VISION_FILM")
