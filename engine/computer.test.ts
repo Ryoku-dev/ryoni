@@ -3017,6 +3017,10 @@ test("a check that asks for a person is the owner's, at every level", async () =
   for (const keys of ["a", "space", "Return", "Tab", "Down"]) assert.match(typed(keys, badge, tick), /asks for a person/, `key ${keys} while a tick says it`);
   for (const keys of ["a", "space", "Return", "Tab", "Down"]) assert.match(typed(keys, ...check), /asks for a person/, `key ${keys} in the open puzzle`);
   for (const keys of ["ctrl+l", "ctrl+t", "Escape", "Page_Down", "Page_Up"]) assert.doesNotMatch(typed(keys, ...check), /asks for a person/, `key ${keys} is the page's own`);
+  // shift presses a key the way a person does to answer, so it is held with the plain one; the page's own are the
+  // chords the hands read as ctrl, alt or super, spelled any of their ways
+  for (const keys of ["shift+space", "shift+Return", "shift+Tab", "shift+a", "shift+Down"]) assert.match(typed(keys, ...check), /asks for a person/, `key ${keys} in the open puzzle`);
+  for (const keys of ["ctrl+shift+t", "control+a", "alt+tab", "super+space", "CMD+s"]) assert.doesNotMatch(typed(keys, ...check), /asks for a person/, `key ${keys} is the page's own`);
   // a challenge of the day is no check: the word counts beside the one that says who asks
   const panel = (role: string, name: string): Control => ({ ref: "ee", role, name, box: [400, 200, 400, 400] });
   for (const [role, name] of [["dialog", "Daily challenge"], ["document web", "Coding Challenge"], ["frame", "Challenge"], ["alert", "Your puzzle challenge"]] as const) assert.doesNotMatch(press(skip, panel(role, name)), /asks for a person/, `${role}: ${name}`);

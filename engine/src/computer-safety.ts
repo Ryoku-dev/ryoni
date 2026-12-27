@@ -472,9 +472,12 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // invisible kind of check sits on very many pages and asks nothing, so it leaves the keys alone.
   const waiting = () => checks.some(c => /challenge|expires/iu.test(c.name ?? ""))
     || now.look.controls.some(c => !writesAbout.test(c.role) && (asksPerson(c.name) || holdsPressed.test(c.name ?? "")));
-  // and only the keys that can answer it: what is typed, space, enter, the arrows, tab. A chord with ctrl or alt,
-  // escape, page up and down are for the page, whatever is on screen.
-  const canAnswer = step.do !== "key" || !/[+]|^(?:esc\w*|page_?(?:up|down)|prior|next)$/i.test(step.keys);
+  // and only the keys that can answer it: what is typed, space, enter, the arrows, tab. Shift only presses the key
+  // as a person does, so it is held as the plain one is; a chord with ctrl, alt or super, in the spellings the
+  // hands take (vision/hands/keyboard.go), and escape, page up and down are for the page, whatever is on screen.
+  const canAnswer = step.do !== "key"
+    || !/(?:^|\+)(?:ctrl|control|alt|option|super|win|meta|logo|cmd|command)(?:\+|$)/i.test(step.keys)
+      && !/^(?:esc\w*|page_?(?:up|down)|prior|next)$/i.test(step.keys);
   const told = (control?.name ?? label).trim();
   const shown = !control || !writesAbout.test(control.role);
   if (step.do === "key" || step.do === "type" ? inCheck(now.focused) || asksPerson(now.focused?.name) || !now.focused && waiting() && canAnswer
