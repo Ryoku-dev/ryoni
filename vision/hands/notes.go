@@ -150,6 +150,37 @@ func around(n agentNote) (near [][]int) {
 	return near
 }
 
+// snap puts a mark given as x,y,w,h exactly on the listed control it is about. The reading
+// gives centres, and a model that took one for a corner circled the space beside a price.
+func (n *agentNote) snap() {
+	if session.ui == nil || n.Kind == "write" || n.Kind == "pen" || n.Kind == "note" {
+		return
+	}
+	given, best := *n, 0.0
+	like := func(a, b int) bool { return a <= 2*b && b <= 2*a }
+	for _, ref := range session.ui.Refs {
+		if len(ref.Box) != 4 {
+			continue
+		}
+		b := image.Rect(ref.Box[0], ref.Box[1], ref.Box[0]+ref.Box[2], ref.Box[1]+ref.Box[3])
+		both := image.Rect(given.X, given.Y, given.X+given.W, given.Y+given.H).Intersect(b)
+		shared, middle := float64(both.Dx()*both.Dy()), b.Min.Add(b.Max).Div(2)
+		// how well it covers the control; below half, a centre taken for the corner, the closest first
+		fit := shared / max(1, float64(given.W*given.H+b.Dx()*b.Dy())-shared)
+		if fit < 0.5 {
+			off := math.Hypot(float64(given.X-middle.X), float64(given.Y-middle.Y))
+			if !(given.W+given.H == 0 && off <= 3 || off <= 12 && like(given.W, b.Dx()) && like(given.H, b.Dy())) {
+				continue
+			}
+			fit = 0.5 / (off + 1.1)
+		}
+		if fit > best {
+			best, n.at = fit, ref.At
+			n.X, n.Y, n.W, n.H = b.Min.X, b.Min.Y, b.Dx(), b.Dy()
+		}
+	}
+}
+
 // findOnShot puts a note around words that stand on the newest picture.
 func (n *agentNote) findOnShot(ctx context.Context, phrase string) error {
 	if err := allowComputer(false); err != nil {

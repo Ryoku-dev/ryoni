@@ -358,7 +358,7 @@ func mcpTools() []mcpTool {
 				return text(result), nil
 			}},
 		{Name: "annotate", Title: "Draw on the screen", Annotations: hints(true, false),
-			Description: "Show the user something instead of doing it. Numbered step labels with arrows are the way to explain a screen: one step per part, n counting up from 1, text saying what it is. write puts a margin note in handwriting at x,y (w wraps it), moved to the nearest clear space if x,y is on text, and the result says where; box outlines a part with a label under it; circle, arrow and underline point at a box; pen draws a freehand stroke through points; note is a short typed note. Coordinates are pixels of the newest screenshot. To mark a listed control, give its ref instead of x,y,w,h: the drawing lands exactly on it, and box suits a field or a wide button best. To mark words, give them in find exactly as they stand on screen: a guess from the picture often lands a line off. The drawings belong to no app: never click them. kind clear removes them all.",
+			Description: "Show the user something instead of doing it. Numbered step labels with arrows are the way to explain a screen: one step per part, n counting up from 1, text saying what it is. write puts a margin note in handwriting at x,y (w wraps it), moved to the nearest clear space if x,y is on text, and the result says where; box outlines a part with a label under it; circle, arrow and underline point at a box; pen draws a freehand stroke through points; note is a short typed note. Coordinates are pixels of the newest screenshot. To mark a listed control, always give its ref instead of x,y,w,h (the place listed for it is its middle, not its corner): the drawing lands exactly on it, and box suits a field or a wide button best. To mark words, give them in find exactly as they stand on screen: a guess from the picture often lands a line off. The drawings belong to no app: never click them. kind clear removes them all.",
 			InputSchema: schema([]string{"kind"}, map[string]any{"kind": enumProp("What to draw", "step", "write", "box", "circle", "arrow", "underline", "pen", "note", "clear"),
 				"x": prop("integer", "Left"), "y": prop("integer", "Top"), "w": prop("integer", "Width; for write the wrap width, 0 for none"), "h": prop("integer", "Height"),
 				"text":   prop("string", "The words: a step's label, what write writes, a box's label or a note"),
@@ -398,6 +398,8 @@ func mcpTools() []mcpTool {
 					if err := note.findOnShot(ctx, find); err != nil {
 						return nil, err
 					}
+				} else {
+					note.snap()
 				}
 				result, err := drawOnShot(note)
 				if err != nil {

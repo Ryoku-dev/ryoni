@@ -247,3 +247,31 @@ func TestAPartThatClaimsNotToShowIsLookedInto(t *testing.T) {
 		t.Error("a page in a background tab, or a closed menu, was read to the bottom")
 	}
 }
+
+// Asked for the $196 link, a model gave the middle it had read as the corner.
+func TestAMarkLandsOnTheControlItIsAbout(t *testing.T) {
+	old := session.ui
+	t.Cleanup(func() { session.ui = old })
+	session.ui = &savedUI{Refs: map[string]uiRef{
+		"e93": {Box: []int{196, 640, 338, 48}, At: []int{294, 960, 507, 72}},
+		"e94": {Box: []int{196, 651, 338, 20}},
+		"e95": {Box: []int{222, 622, 35, 16}},
+	}}
+	for _, c := range []struct {
+		name string
+		n    agentNote
+		want []int
+	}{
+		{"its middle as the corner", agentNote{Kind: "circle", X: 360, Y: 665, W: 330, H: 46}, []int{196, 640, 338, 48}},
+		{"nearly on it", agentNote{Kind: "box", X: 190, Y: 650, W: 350, H: 24}, []int{196, 651, 338, 20}},
+		{"its middle and no size", agentNote{Kind: "arrow", X: 239, Y: 630}, []int{222, 622, 35, 16}},
+		{"a part of a picture", agentNote{Kind: "circle", X: 600, Y: 200, W: 90, H: 60}, []int{600, 200, 90, 60}},
+		{"several together", agentNote{Kind: "box", X: 180, Y: 300, W: 400, H: 390}, []int{180, 300, 400, 390}},
+		{"words of its own", agentNote{Kind: "write", X: 365, Y: 664}, []int{365, 664, 0, 0}},
+	} {
+		c.n.snap()
+		if got := []int{c.n.X, c.n.Y, c.n.W, c.n.H}; !slices.Equal(got, c.want) {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+}
