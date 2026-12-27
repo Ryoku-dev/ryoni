@@ -3158,6 +3158,12 @@ test("an act written as words is a call the model never made", () => {
     "act:\ntype Hello from Oni",
     'act\nlines: |\n  set e30 Hello from Oni\n  click e31 "Send"\n  say "I sent it."',
     'act lines: "set e30 Hello from Oni\nclick e31 \\"Send\\""',
+    // the tool layer spoken as text: an answer of these never reaches the owner
+    'The goal is to write "Hello from Oni" and send it. The text is already in the search bar. To send it, I need to submit the search.\n\nact\n{"name": "key", "arguments": {"lines": "key enter"}}\n</tool_call>',
+    'The page needs one click.\n\n<|tool_call|>\n{"name": "act", "parameters": {"lines": "key enter"}}\n<|/tool_call|>',
+    'Look at the bar first.\n\n<|tool_call|>\n{"name": "act", "arguments": {"lines": "type Hello from Oni"}}\n<|/tool_call|>',
+    'I will press it now.\n\n<|function=send|>\n<|parameter=text|>Hello from Oni\n<|/function|>',
+    'The form wants this written for it: <|tool_call|> {"name": "act", "arguments": {"lines": "key enter"}} <|/tool_call|>, the model said.',
   ];
   for (const text of wrote) assert.equal(writtenCall(text)?.name, "act", text);
   const said = [
@@ -3169,6 +3175,7 @@ test("an act written as words is a call the model never made", () => {
     "act now and the message goes out on its own, type later",
     "Write to contact@ryoku.dev about the refund.",
     "1. act on the first page\n2. click Send",
+    "The tool and function tags are what a model writes when it speaks the tool layer itself.",
   ];
   for (const text of said) assert.equal(writtenCall(text), undefined, text);
   assert.equal(writtenCall("The task is complete.\n\ndone\nThe message was sent.")?.rest, "The message was sent.");  // an answer that said the result and only then wrote done still said the result

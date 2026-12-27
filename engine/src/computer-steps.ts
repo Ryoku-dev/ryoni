@@ -179,6 +179,15 @@ export function markLine(line: string): Record<string, unknown> | undefined {
 /** parseStep without the throw: half of what models write is a step line. */
 const isStep = (line: string) => { try { return !!line.trim() && !!parseStep(line); } catch { return false; } };
 
+// A call the model wrote out instead of making one: a tag that opens with one of these names, or the special
+// token form of it between bars. The name has to stand where a tag name does, so these words alone in a
+// sentence are no markup.
+const marks = String.raw`(?:tool[ _]?call|tool[ _]?use|function[ _]?call|function|parameter|antml)`;
+const markup = new RegExp(String.raw`</\s*` + marks + String.raw`|<\s*\|?\s*` + marks + String.raw`\b[^>]*>`, "i");
+// {"name": "key", "arguments": {"lines": "key enter"}}: a call of any tool, with its argument under one of its names
+const objectCall = /^\{.*"name"\s*:\s*"[^"]+".*"(?:arguments|parameters)\s*:\s*\{.*\}$/;
+const asCall = (line: string) => { try { const all = JSON.parse(line); return !!all && typeof all.name === "string" && ["arguments", "parameters"].some(word => all[word] && typeof all[word] === "object"); } catch { return false; } };
+
 /**
  * A tool call the model wrote out as words instead of making one. act and
  * annotate count only with a step or a kind beside them, so an answer that
@@ -218,6 +227,9 @@ export function writtenCall(text: string): { name: "act" | "done" | "annotate"; 
     const [step] = json ? [...quoted(`${line}\n${under}`), ...rows(under)] : rows(under);
     if (step) return { name: "act", rest: step };
   }
+  // machine markup is never an answer for the owner, and its forms do not end, so a call written in
+  // tags or as a JSON object counts too: quoting one for the owner costs a round, not the task
+  if (lines.some(line => markup.test(line) || objectCall.test(line) && asCall(line))) return { name: "act", rest: text };
   return undefined;
 }
 
