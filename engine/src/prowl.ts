@@ -54,6 +54,10 @@ export function prowlAvailable() {
   return availability.promise;
 }
 
+export async function prowlOffered(preferences: { prowlEnabled?: boolean }): Promise<boolean> {
+  return preferences.prowlEnabled !== false && await prowlAvailable();
+}
+
 type RegisteredProject = { policy?: ProwlProject["policy"]; identity?: ProwlIdentity };
 
 async function projectList(cwd: string) {
