@@ -8,6 +8,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { OmpError } from "./src/harness/omp/client";
+import { agentDir, changeProvider, connectedProviders } from "./src/harness/ryoni/providers";
 import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
@@ -340,6 +341,45 @@ test("a chosen model that is not connected is never passed over: nobody sees the
       assert.deepEqual(picked, [saved.split("/")[0], route[1].split("/")[0]], "with it the next one named there goes on");
     }
   } finally { saveComputerModel(""); }
+});
+
+test("Ember connects by itself only for someone who never decided; turned off, it stays off until they turn it on", async () => {
+  const { models, model, ...options } = setup([1, 2].map(() => fauxAssistantMessage([fauxToolCall("done", { summary: "Done." })], { stopReason: "toolUse" })));
+  const bin = mkdtempSync(join(tmpdir(), "hub-")), path = process.env.PATH, picked: string[] = [];
+  writeFileSync(join(bin, "ryoku-hub"), `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  process.env.PATH = `${bin}:${path}`;
+  process.env.RYOKU_ACCOUNTS_URL = "http://127.0.0.1:1"; // never the real server
+  const select = async (choice: { provider: string; id: string }) => { picked.push(choice.provider); return { modelRuntime: models, model }; };
+  const run = { ...options, hands: fakeHands([]), select };
+  const ember = (op: "harness-connect" | "harness-disconnect") => changeProvider({ op, id: "ryoni", provider: "ember", apiKey: "emb_fixture_device_key" });
+  const off = "Ryoku Ember is off, so no model was shown your screen. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Ryoku.";
+  try {
+    assert.deepEqual(connectedProviders(), []);
+    assert.equal((await computerTask("Open Track 47", run)).state, "done");
+    assert.deepEqual([picked, connectedProviders()], [["ember"], ["ember"]], "nobody decided: Ember works");
+    ember("harness-disconnect");
+    for (const saved of ["", "ember/ember"]) {
+      saveComputerModel(saved);
+      const result = await computerTask("Open Track 47", { ...run, ...saved && { select: async () => { throw new OmpError("Connect a provider."); } } });
+      assert.deepEqual([result.state, result.reply, connectedProviders()], ["failed", off, []]);
+    }
+    saveComputerModel("");
+    assert.equal((await computerTask("Open Track 47", { ...run, expected: null, reviewedModels: ["ember/ember"] })).reply, off, "the form too");
+    assert.deepEqual(picked, ["ember"]);
+    // another provider coming and going is no yes
+    changeProvider({ op: "harness-connect", id: "ryoni", provider: "openai", apiKey: "fixture-only" });
+    changeProvider({ op: "harness-disconnect", id: "ryoni", provider: "openai" });
+    assert.equal((await computerTask("Open Track 47", run)).reply, off);
+    // a no while the account is still being asked for the key
+    ember("harness-connect"); ember("harness-disconnect");
+    writeFileSync(join(agentDir, "ember.json"), JSON.stringify({ off: false }));
+    writeFileSync(join(bin, "ryoku-hub"), `#!/bin/sh\nsleep 0.4\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+    const asked = computerTask("Open Track 47", run);
+    setTimeout(() => ember("harness-disconnect"), 100);
+    assert.deepEqual([(await asked).reply, connectedProviders()], [off, []]);
+    ember("harness-connect");
+    assert.equal((await computerTask("Open Track 47", run)).state, "done", "turned on by hand, it works again");
+  } finally { process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; saveComputerModel(""); ember("harness-disconnect"); }
 });
 
 test("a provider that refuses before the first step hands the job to the next one", async () => {

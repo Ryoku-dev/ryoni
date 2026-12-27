@@ -3,7 +3,6 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { emberKey } from "./account";
 import { desktop } from "./desktop";
 import { installHostTools, type HostTool } from "./chat/host-tools";
 import { chatImageBlock, type ChatImageBlock } from "./chat-images";
@@ -16,7 +15,7 @@ import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { downloads } from "./harness/ryoni/catalog";
 import { account, homeless } from "./harness/ryoni/context";
-import { changeProvider, connectedProviders, emberHint, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
+import { connectedProviders, connectEmber, EmberOff, emberHint, emberJob, emberRefusal, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
 import { runsAtHome } from "./harness/home-model";
 import { thisComputer } from "../../desktop/src/harness/local-api";
@@ -30,6 +29,7 @@ const unavailable = new HelperError("unavailable", "Choose another model from th
 const failed = new HelperError("failed", "The model could not finish this reply. Retry or choose another model from the model menu.");
 
 const emberSignin = new HelperError("ember-signin", "Sign in to your Ryoku Account in Ryoku Settings, or choose another model from the model menu.");
+const emberOff = new HelperError("ember-off", "Ryoku Ember is off in Ryoni. Turn it on in Settings › Models, or choose another model from the model menu.");
 const imagesRequired = new HelperError("images", "Choose a model that accepts images from the model menu.");
 const toolsFailed = new HelperError("tools", "Card Studio tools are unavailable. Update Ryoku and try again.");
 
@@ -260,8 +260,8 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
     }
   }
   if (harness === "ryoni" && provider === "ember" && !connectedProviders().includes("ember")) {
-    try { changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember", apiKey: await emberKey() }); }
-    catch { throw emberSignin; }
+    try { await connectEmber(); }
+    catch (error) { throw error instanceof EmberOff ? emberOff : emberSignin; }
   }
   if (harness === "ryoni" && !tools) {
     const { model, modelRuntime } = await selectedModel({ provider: request.provider, id: request.model }).catch(() => {

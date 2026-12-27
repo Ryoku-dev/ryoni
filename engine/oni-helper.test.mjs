@@ -492,6 +492,10 @@ test("ryoni connects Ember from the Ryoku Account on the first ask and never sav
     assert.equal(seen[0].model, "ember");
     assert.equal(seen[0].authorization, "Bearer emb_fixture_device_key");
     assert.deepEqual(JSON.parse(saved), { ember: "account" });
+    // turned off in Ryoni: an ask is not a yes. An empty list is what an earlier version left behind after its Turn off.
+    const no = await ryoni({ ...text, harness: "ryoni", provider: "ember", model: "ember" }, {}, extra);
+    assert.deepEqual([no.code, no.frames.at(-1).code, no.saved, seen.length], [1, "ember-off", "{}", 1]);
+    assert.match(no.frames.at(-1).error, /Ember is off in Ryoni\. Turn it on in Settings › Models/);
     // Oni Helper left on Ryoni Auto: nothing is in the pool, so Ember answers directly
     const auto = await ryoni({ ...text, harness: "ryoni", provider: "pool", model: "auto" }, { ember: "account" }, extra);
     assert.equal(auto.code, 0, JSON.stringify(auto.frames));

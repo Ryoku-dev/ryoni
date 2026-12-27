@@ -10,8 +10,7 @@ import { join } from "node:path";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
-import { emberKey } from "./account";
-import { changeProvider, checkEmber, connectedProviders, emberRefusal, emberUsable, selectedModel } from "./harness/ryoni/providers";
+import { checkEmber, connectedProviders, connectEmber, EmberOff, emberRefusal, emberTurnedOff, emberUsable, selectedModel } from "./harness/ryoni/providers";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import { isRyoniLocal, ollamaCloud, ryoniLocal, thisComputer } from "../../desktop/src/harness/local-api";
 import { modelLabel } from "../../desktop/src/harness/pool-api";
@@ -95,8 +94,10 @@ function nextModels(connected: string[]) {
   return choices;
 }
 
+const emberIsOff = `Ryoku Ember is off, so no model was shown your screen. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Ryoku.`;
 async function withEmber() {
-  try { changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember", apiKey: await emberKey() }); } catch { return []; }
+  try { await connectEmber(); }
+  catch (error) { if (error instanceof EmberOff) throw new Error(emberIsOff); return []; }
   return computerChoices(connectedProviders());
 }
 // a dropped link is no answer from the model: a demo run died on one timeout
@@ -1040,7 +1041,7 @@ async function drive(run: Run, options: Options) {
           if (!chosenComputerModel() || !(error instanceof OmpError)) throw error;
           // the owner allowed the next ones by name on the form
           if (task.reviewedModels && choices.length) continue;
-          throw isRyoniLocal(choice.provider, choice.id) ? error : new Error(`${modelLabel(choice.provider, choice.id)} is not connected, or no longer offered, so no model was shown your screen. ${chooseAnother}`);
+          throw isRyoniLocal(choice.provider, choice.id) ? error : new Error(choice.provider === "ember" && emberTurnedOff() ? emberIsOff : `${modelLabel(choice.provider, choice.id)} is not connected, or no longer offered, so no model was shown your screen. ${chooseAnother}`);
         }
       }
     }

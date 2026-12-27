@@ -93,10 +93,41 @@ function readProviders(): Providers {
   }
 }
 
+// Whether the person turned Ember off. Kept beside the providers, not among them: an older Ryoni takes any entry
+// named ember for a connected one.
+const emberFile = join(agentDir, "ember.json");
+/** Ember is there by itself only for someone who never decided. Off stays off until they turn it on. */
+export function emberTurnedOff(): boolean {
+  try { return JSON.parse(readFileSync(emberFile, "utf8")).off !== false; }
+  // a file that cannot be read counts as a no; no file at all is an earlier version's
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true; }
+  // a list emptied again: most likely Ember, which computer use used to connect by itself
+  let off = false;
+  try { off = readFileSync(file, "utf8").trim() === "{}"; } catch { /* nothing was ever connected */ }
+  try { saveEmberOff(off); } catch { /* asked again next time */ }
+  return off;
+}
+function saveEmberOff(off: boolean) {
+  try { mkdirSync(agentDir, { recursive: true, mode: 0o700 }); writeFileSync(emberFile, JSON.stringify({ off }), { mode: 0o600 }); }
+  catch { throw new OmpError("Could not save whether Ryoku Ember is on. Check file permissions and disk space."); }
+}
+export class EmberOff extends OmpError {}
+/** For work that opens on Ember when nothing was chosen. The person never pressed anything, so a no holds here. */
+export async function connectEmber() {
+  const off = () => { if (emberTurnedOff()) throw new EmberOff("Ryoku Ember is off."); };
+  off();
+  const apiKey = await emberKey();
+  off(); // the account can take a minute to answer, and the person may have said no since
+  changeProvider({ op: "harness-connect", id: "ryoni", provider: "ember", apiKey });
+}
+
 export function changeProvider(request: Change) {
   const { provider } = request;
   if (request.id !== "ryoni" || !providerId(provider)) throw new OmpError("Choose a Ryoni provider.");
   const config = readProviders();
+  emberTurnedOff(); // written down before this change can empty the list
+  // a no is saved before Ember goes, a yes after it is back: a failed save never turns it on
+  if (provider === "ember" && request.op === "harness-disconnect") saveEmberOff(true);
   if (request.op === "harness-disconnect") {
     delete config[provider];
     void signIns.delete(provider);
@@ -122,6 +153,7 @@ export function changeProvider(request: Change) {
     revision++;
   } catch { throw new OmpError("Could not save Ryoni’s providers. Check file permissions and disk space."); }
   finally { rmSync(tmp, { force: true }); }
+  if (provider === "ember" && request.op === "harness-connect") saveEmberOff(false);
 }
 
 // Ember on the Ryoku Ember plan: one model, routed and paid for by the account server. The key is
