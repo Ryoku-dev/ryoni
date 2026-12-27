@@ -6,11 +6,21 @@ function read(key: string) { try { return localStorage.getItem(key); } catch { r
 function save(key: string, value: string) { try { localStorage.setItem(key, value); } catch { /* Session only. */ } }
 function setWidth(value: number, keep = true) {
   const width = Math.round(Math.min(most, Math.max(least, value)));
-  root.style.setProperty("--sidebar-width", `${width}px`);
-  if (keep) save(widthKey, String(width));
+  const box = `${width}px`;
+  // A step lands on the sidebar alone: on the root every step restyles the whole document.
+  (document.querySelector<HTMLElement>(".sidebar") ?? root).style.setProperty("--sidebar-width", box);
+  // Once settled the root carries it too, so a sidebar another view mounts later starts at the width the last drag left.
+  if (keep) { root.style.setProperty("--sidebar-width", box); save(widthKey, String(width)); }
 }
 
-setWidth(Number(read(widthKey)) || usual, false);
+let moving: { edge: number, x: number, frame: number } | null = null;
+function flush() {
+  if (!moving) return;
+  moving.frame = 0;
+  setWidth(moving.x - moving.edge, false);
+}
+
+setWidth(Number(read(widthKey)) || usual);
 if (read(closedKey) === "true") root.dataset.sidebar = "closed";
 
 /** A sidebar that covers the page is opened by its view. One beside the page folds away and stays folded. */
@@ -33,9 +43,24 @@ export function SidebarResizer() {
       event.preventDefault();
       setWidth(width() + step);
     }}
-    onPointerDown={event => { if (event.button === 0) { event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId); } }}
-    onPointerMove={event => {
-      if (event.currentTarget.hasPointerCapture(event.pointerId)) setWidth(event.clientX - event.currentTarget.parentElement!.getBoundingClientRect().left, false);
+    onPointerDown={event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      // One bounds read for the whole drag: the sidebar's left edge only moves when the sidebar moves.
+      moving = { edge: event.currentTarget.parentElement!.getBoundingClientRect().left, x: event.clientX, frame: 0 };
+      root.dataset.sidebarDrag = "";
     }}
-    onLostPointerCapture={() => setWidth(width())} />;
+    onPointerMove={event => {
+      if (!moving || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      moving.x = event.clientX;
+      if (!moving.frame) moving.frame = requestAnimationFrame(flush);
+    }}
+    onLostPointerCapture={() => {
+      if (moving?.frame) cancelAnimationFrame(moving.frame);
+      const last = moving ? moving.x - moving.edge : width();
+      moving = null;
+      delete root.dataset.sidebarDrag;
+      setWidth(last);
+    }} />;
 }

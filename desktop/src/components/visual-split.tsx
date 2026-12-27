@@ -1,4 +1,4 @@
-import { useState, type RefObject } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { environmentStorageKey } from "../ssh-environment-api";
 
 const defaultShare = 46;
@@ -11,24 +11,42 @@ function readShare() {
   return defaultShare;
 }
 
+const shape = (share: number) => `clamp(320px, ${share}%, 100% - 360px)`;
+
 export function useVisualSplit(panel: RefObject<HTMLElement | null>) {
   const [share, setShare] = useState(readShare);
   const [dragging, setDragging] = useState(false);
+  const moving = useRef<{ node: HTMLElement, right: number, width: number, x: number, value: number, frame: number } | null>(null);
+
+  function limit(percent: number, width: number) {
+    const minimum = Math.max(15, 100 * 320 / width);
+    const maximum = Math.min(85, 100 * (1 - 360 / width));
+    return Math.max(minimum, Math.min(maximum, percent));
+  }
 
   function change(percent: number, persist = true) {
     const width = panel.current?.parentElement?.clientWidth;
     if (!width) return;
-    const minimum = Math.max(15, 100 * 320 / width);
-    const maximum = Math.min(85, 100 * (1 - 360 / width));
-    const value = Math.max(minimum, Math.min(maximum, percent));
+    const value = limit(percent, width);
     setShare(value);
     if (persist) {
       try { localStorage.setItem(key(), String(value)); } catch { /* Session only. */ }
     }
   }
 
+  // A drag writes the width to the panel every frame and leaves React alone until it ends, so the tabs keep their last render.
+  function flush() {
+    const drag = moving.current;
+    if (!drag || !panel.current) return;
+    drag.frame = 0;
+    drag.value = limit(100 * (drag.right - drag.x) / drag.width, drag.width);
+    panel.current.style.flexBasis = shape(drag.value);
+    drag.node.setAttribute("aria-valuenow", String(Math.round(drag.value)));
+  }
+
+  const live = moving.current?.value ?? share;
   const divider = <div className="visual-split" role="separator" aria-orientation="vertical"
-    aria-label="Resize visual workspace" tabIndex={0} aria-valuenow={Math.round(share)}
+    aria-label="Resize visual workspace" tabIndex={0} aria-valuenow={Math.round(live)}
     aria-valuemin={15} aria-valuemax={85} title="Drag to resize · Double-click to reset"
     onDoubleClick={() => change(defaultShare)}
     onKeyDown={event => {
@@ -42,15 +60,27 @@ export function useVisualSplit(panel: RefObject<HTMLElement | null>) {
       event.preventDefault();
     }}
     onPointerDown={event => {
-      if (event.button !== 0) return;
+      if (event.button !== 0 || !panel.current) return;
+      const bounds = panel.current.parentElement?.getBoundingClientRect();
+      if (!bounds?.width) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       setDragging(true);
+      // The chat column does not move while the divider is pulled, so one read of its box serves the whole drag.
+      moving.current = { node: event.currentTarget, right: bounds.right, width: bounds.width, x: event.clientX, value: share, frame: 0 };
     }}
     onPointerMove={event => {
-      if (!event.currentTarget.hasPointerCapture(event.pointerId)) return;
-      const bounds = panel.current?.parentElement?.getBoundingClientRect();
-      if (bounds?.width) change(100 * (bounds.right - event.clientX) / bounds.width, false);
+      const drag = moving.current;
+      if (!drag || !event.currentTarget.hasPointerCapture(event.pointerId)) return;
+      drag.x = event.clientX;
+      if (!drag.frame) drag.frame = requestAnimationFrame(flush);
     }}
-    onLostPointerCapture={() => { setDragging(false); change(share); }} />;
-  return { divider, dragging, basis: `clamp(320px, ${share}%, 100% - 360px)` };
+    onLostPointerCapture={() => {
+      const drag = moving.current;
+      moving.current = null;
+      setDragging(false);
+      if (!drag) return;
+      if (drag.frame) cancelAnimationFrame(drag.frame);
+      change(drag.value);
+    }} />;
+  return { divider, dragging, basis: shape(live) };
 }
