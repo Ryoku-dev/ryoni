@@ -547,6 +547,12 @@ func shadowInset(frame []int, window Window) (int, int) {
 	if len(frame) != 4 || window.Width <= 0 || window.Height <= 0 {
 		return 0, 0
 	}
+	// A shadow hangs off every edge, so one edge that already matches the window is
+	// no shadow: Firefox never lays itself out under 500 px, and a 453 px tile cuts
+	// the rest off at the right. Its boxes start at its own left and top edge.
+	if (frame[2] == window.Width) != (frame[3] == window.Height) {
+		return 0, 0
+	}
 	dx, dy := (frame[2]-window.Width)/2, (frame[3]-window.Height)/2
 	if frame[2] == window.Width && frame[3] == window.Height {
 		dx, dy = frame[0], frame[1]

@@ -79,12 +79,21 @@ func TestWaitUntilStill(t *testing.T) {
 
 func TestShadowInset(t *testing.T) {
 	window := Window{Width: 624, Height: 700}
+	// Firefox is never laid out narrower than 500 px, so a tile 453 px wide cuts it
+	// off at the right: one edge of its frame is the window's and the other is not.
+	tile := Window{Width: 453, Height: 658}
 	for _, c := range []struct {
 		frame  []int
+		window Window
 		dx, dy int
-	}{{[]int{0, 0, 644, 720}, 10, 10}, {[]int{0, 0, 624, 700}, 0, 0}, {[]int{20, 20, 624, 700}, 20, 20}, {[]int{0, 0, 656, 742}, 16, 10}, {[]int{0, 0, 618, 667}, -3, -30}, {[]int{0, 0, 300, 200}, 0, 0}, {nil, 0, 0}} {
-		if dx, dy := shadowInset(c.frame, window); dx != c.dx || dy != c.dy {
-			t.Errorf("shadowInset(%v) = %d, %d", c.frame, dx, dy)
+	}{{[]int{0, 0, 644, 720}, window, 10, 10}, {[]int{0, 0, 624, 700}, window, 0, 0},
+		{[]int{20, 20, 624, 700}, window, 20, 20}, {[]int{0, 0, 656, 742}, window, 16, 10},
+		{[]int{0, 0, 618, 667}, window, -3, -30}, {[]int{0, 0, 300, 200}, window, 0, 0},
+		{nil, window, 0, 0},
+		{[]int{0, 0, 500, 658}, tile, 0, 0}, {[]int{0, 0, 500, 633}, Window{Width: 453, Height: 633}, 0, 0},
+		{[]int{0, 0, 453, 658}, tile, 0, 0}, {[]int{0, 0, 624, 760}, window, 0, 0}} {
+		if dx, dy := shadowInset(c.frame, c.window); dx != c.dx || dy != c.dy {
+			t.Errorf("shadowInset(%v, %dx%d) = %d, %d", c.frame, c.window.Width, c.window.Height, dx, dy)
 		}
 	}
 }
