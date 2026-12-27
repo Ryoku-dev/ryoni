@@ -601,6 +601,12 @@ func shadowInset(frame []int, window Window) (int, int) {
 	}
 	dx, dy := (frame[2]-window.Width)/2, (frame[3]-window.Height)/2
 	if frame[2] == window.Width && frame[3] == window.Height {
+		if ox, oy := 2*frame[0], 2*frame[1]; ox == oy && ox < 0 && ox >= -80 {
+			// Without a compositor GTK draws a solid border inside its own window and
+			// measures from within it, so a frame of the window's size starts before the
+			// window: every box is twice that far from where the app says it is.
+			return ox, oy
+		}
 		dx, dy = frame[0], frame[1]
 	} else if ext := window.Extents; len(ext) == 4 && frame[2]-window.Width == ext[0]+ext[1] &&
 		frame[3]-window.Height == ext[2]+ext[3] {

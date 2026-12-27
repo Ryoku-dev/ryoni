@@ -95,7 +95,11 @@ func TestShadowInset(t *testing.T) {
 		// GTK 3 counts its own shadow and says how wide each edge is
 		{[]int{0, 0, 660, 547}, Window{Y: -3, Width: 640, Height: 527, Extents: []int{10, 10, 7, 13}}, 10, 7},
 		{[]int{0, 0, 640, 480}, Window{Width: 640, Height: 480, Extents: []int{12, 12, 12, 12}}, 0, 0},
-		{[]int{0, 0, 660, 547}, Window{Y: -3, Width: 640, Height: 527}, 10, 10}} {
+		{[]int{0, 0, 660, 547}, Window{Y: -3, Width: 640, Height: 527}, 10, 10},
+		// GTK 4 without a compositor draws a solid border inside its own window
+		{[]int{-5, -5, 640, 480}, Window{Width: 640, Height: 480}, -10, -10},
+		{[]int{-30, -30, 640, 480}, Window{Width: 640, Height: 480}, -60, -60},
+		{[]int{-100, -100, 640, 480}, Window{Width: 640, Height: 480}, 0, 0}} {
 		if dx, dy := shadowInset(c.frame, c.window); dx != c.dx || dy != c.dy {
 			t.Errorf("shadowInset(%v, %dx%d) = %d, %d", c.frame, c.window.Width, c.window.Height, dx, dy)
 		}
