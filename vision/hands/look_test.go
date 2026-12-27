@@ -237,3 +237,13 @@ func TestAnyLockScreenHoldsAgentsBack(t *testing.T) {
 		}
 	}
 }
+
+func TestAPartThatClaimsNotToShowIsLookedInto(t *testing.T) {
+	main := &uiNode{states: map[int]bool{stateVisible: true}}
+	if !main.mayHoldShown() {
+		t.Error("Firefox calls a page's main part not showing while its links show")
+	}
+	if (&uiNode{states: map[int]bool{stateVisible: true}, veiled: true}).mayHoldShown() || (&uiNode{states: map[int]bool{}}).mayHoldShown() {
+		t.Error("a page in a background tab, or a closed menu, was read to the bottom")
+	}
+}

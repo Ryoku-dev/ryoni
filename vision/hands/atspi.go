@@ -37,6 +37,7 @@ const (
 	stateEnabled   = 8
 	stateSensitive = 24
 	stateShowing   = 25
+	stateVisible   = 30
 	stateActive    = 1
 	stateEditable  = 7
 	stateFocusable = 11
@@ -418,6 +419,9 @@ func readWindow(ctx context.Context, window Window) (uiSnapshot, error) {
 	var walk func(n *uiNode, depth, ox, oy int, pixels float64)
 	walk = func(n *uiNode, depth, ox, oy int, pixels float64) {
 		if depth > 0 && !n.states[stateShowing] {
+			for _, kid := range n.kids {
+				walk(kid, depth+1, ox, oy, pixels)
+			}
 			return
 		}
 		if n.pixels > 1 {
@@ -496,6 +500,7 @@ type uiNode struct {
 	kids       []*uiNode
 	prose      bool    // name is the words it shows
 	pixels     float64 // see pagePixels; 0 as in the widget it is in
+	veiled     bool    // the widget it is in does not show
 }
 
 func (n *uiNode) listed() bool {
@@ -572,10 +577,21 @@ func pagePixels(page, view []int) float64 {
 	return math.Round(wide*120) / 120 // the steps a screen's scale comes in
 }
 
+// mayHoldShown tells whether something in a widget that does not show can show
+// all the same. Firefox says so of a page's main part, and Google's results were
+// missing from every reading. One step further is enough: a page in a background
+// tab hides what is in it too.
+func (n *uiNode) mayHoldShown() bool { return n.states[stateVisible] && !n.veiled }
+
 // fill asks the app about one widget and names its children.
 func (n *uiNode) fill(ctx context.Context, top bool) {
 	n.states = n.node.states(ctx)
 	if !top && !n.states[stateShowing] {
+		if n.mayHoldShown() {
+			for _, kid := range n.node.children(ctx) {
+				n.kids = append(n.kids, &uiNode{node: kid, in: n.node, veiled: true})
+			}
+		}
 		return
 	}
 	var number uint32
