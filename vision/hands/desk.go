@@ -27,9 +27,12 @@ type Window struct {
 	Pid, FocusOrder                     int
 	Floating                            bool
 	X, Y, Width, Height                 int
-	Placed                              bool
-	Column, Row                         int
-	Visible                             bool
+	// Extents are the edges a client draws around itself, left, right, top and bottom.
+	// Where they are known, X, Y, Width and Height are the visible part without them.
+	Extents     []int
+	Placed      bool
+	Column, Row int
+	Visible     bool
 	// Stack is known where the desktop says what lies over what: higher is above
 	Stack int
 }

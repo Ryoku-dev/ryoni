@@ -91,7 +91,11 @@ func TestShadowInset(t *testing.T) {
 		{[]int{0, 0, 618, 667}, window, -3, -30}, {[]int{0, 0, 300, 200}, window, 0, 0},
 		{nil, window, 0, 0},
 		{[]int{0, 0, 500, 658}, tile, 0, 0}, {[]int{0, 0, 500, 633}, Window{Width: 453, Height: 633}, 0, 0},
-		{[]int{0, 0, 453, 658}, tile, 0, 0}, {[]int{0, 0, 624, 760}, window, 0, 0}} {
+		{[]int{0, 0, 453, 658}, tile, 0, 0}, {[]int{0, 0, 624, 760}, window, 0, 0},
+		// GTK 3 counts its own shadow and says how wide each edge is
+		{[]int{0, 0, 660, 547}, Window{Y: -3, Width: 640, Height: 527, Extents: []int{10, 10, 7, 13}}, 10, 7},
+		{[]int{0, 0, 640, 480}, Window{Width: 640, Height: 480, Extents: []int{12, 12, 12, 12}}, 0, 0},
+		{[]int{0, 0, 660, 547}, Window{Y: -3, Width: 640, Height: 527}, 10, 10}} {
 		if dx, dy := shadowInset(c.frame, c.window); dx != c.dx || dy != c.dy {
 			t.Errorf("shadowInset(%v, %dx%d) = %d, %d", c.frame, c.window.Width, c.window.Height, dx, dy)
 		}
@@ -115,6 +119,34 @@ func TestTwinRegistrations(t *testing.T) {
 	} {
 		if got := pickApp(c.asked); got != c.want {
 			t.Errorf("%s: pickApp(%+v) = %d, want %d", c.name, c.asked, got, c.want)
+		}
+	}
+}
+
+// An X window of a GTK 4 app holds the shadow it draws for itself, and AT-SPI measures
+// from the visible frame, so every box was twelve pixels too far left and too high.
+func TestFrameExtents(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		window Window
+		ext    []uint32
+		want   Window
+	}{
+		{"libadwaita", Window{X: -12, Y: -12, Width: 664, Height: 504}, []uint32{12, 12, 12, 12},
+			Window{X: 0, Y: 0, Width: 640, Height: 480, Extents: []int{12, 12, 12, 12}}},
+		{"Nautilus", Window{X: -25, Y: -25, Width: 690, Height: 530}, []uint32{25, 25, 25, 25},
+			Window{X: 0, Y: 0, Width: 640, Height: 480, Extents: []int{25, 25, 25, 25}}},
+		{"GTK 3 leaves more room under it", Window{X: -10, Y: -10, Width: 660, Height: 547}, []uint32{10, 10, 7, 13},
+			Window{X: 0, Y: -3, Width: 640, Height: 527, Extents: []int{10, 10, 7, 13}}},
+		{"openbox says nothing", Window{X: 320, Y: 272, Width: 640, Height: 480}, nil,
+			Window{X: 320, Y: 272, Width: 640, Height: 480}},
+		{"wider than the window", Window{X: 0, Y: 0, Width: 40, Height: 40}, []uint32{30, 30, 30, 30},
+			Window{X: 0, Y: 0, Width: 40, Height: 40}},
+	} {
+		got := visibleWindow(c.window, c.ext)
+		if got.X != c.want.X || got.Y != c.want.Y || got.Width != c.want.Width ||
+			got.Height != c.want.Height || !slices.Equal(got.Extents, c.want.Extents) {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}
 }

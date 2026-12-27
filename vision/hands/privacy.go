@@ -34,7 +34,18 @@ type shield struct {
 	blind       string            // why no picture can be given
 }
 
+// box is the visible part of the window, which is where its content is.
 func box(w Window) image.Rectangle { return image.Rect(w.X, w.Y, w.X+w.Width, w.Y+w.Height) }
+
+// painted is the window with the edges a client draws around itself too: a shadow is a
+// mark a hidden window leaves, and its shape alone says a window stands there.
+func painted(w Window) image.Rectangle {
+	if len(w.Extents) != 4 {
+		return box(w)
+	}
+	return image.Rect(w.X-w.Extents[0], w.Y-w.Extents[2],
+		w.X+w.Width+w.Extents[1], w.Y+w.Height+w.Extents[3])
+}
 
 // shieldFor works out what to hide from the windows open now.
 func shieldFor(ctx context.Context, state State) shield {
@@ -58,7 +69,7 @@ func shieldFor(ctx context.Context, state State) shield {
 		}
 		if c.Managers && isManager(w.AppID) {
 			if w.Placed {
-				s.deny = append(s.deny, box(w))
+				s.deny = append(s.deny, painted(w))
 			} else {
 				s.blind = "A password manager is on screen and its place is not known, so there is no picture."
 			}
@@ -90,7 +101,7 @@ func shieldFor(ctx context.Context, state State) shield {
 				continue
 			}
 			if o.Placed {
-				if over := box(o).Intersect(box(m)); !over.Empty() {
+				if over := painted(o).Intersect(box(m)); !over.Empty() {
 					s.deny = append(s.deny, over)
 				}
 			} else if o.Floating && o.Output == m.Output {

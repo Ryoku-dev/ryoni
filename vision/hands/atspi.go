@@ -602,6 +602,11 @@ func shadowInset(frame []int, window Window) (int, int) {
 	dx, dy := (frame[2]-window.Width)/2, (frame[3]-window.Height)/2
 	if frame[2] == window.Width && frame[3] == window.Height {
 		dx, dy = frame[0], frame[1]
+	} else if ext := window.Extents; len(ext) == 4 && frame[2]-window.Width == ext[0]+ext[1] &&
+		frame[3]-window.Height == ext[2]+ext[3] {
+		// the app counted the edges it draws around itself and the window says how wide
+		// each one is: GTK 3 leaves more room under the window than above it
+		dx, dy = ext[0], ext[2]
 	} else if a, b := -2*dx, window.Height-frame[3]; a >= 0 && a <= 16 && b >= 20 && b <= 60 {
 		// Qt draws its own title bar on some desktops and measures from under it
 		return -a / 2, a/2 - b

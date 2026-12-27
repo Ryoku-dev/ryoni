@@ -97,6 +97,22 @@ type x11Desk struct{}
 
 func (x11Desk) Name() string { return "x11" }
 
+// visibleWindow cuts the edges a GTK client draws around itself out of its X window,
+// as a Wayland compositor hands out the frame already, and keeps them for the boxes.
+func visibleWindow(w Window, ext []uint32) Window {
+	if len(ext) != 4 {
+		return w
+	}
+	left, right, top, bottom := int(ext[0]), int(ext[1]), int(ext[2]), int(ext[3])
+	if w.Width-left-right <= 0 || w.Height-top-bottom <= 0 {
+		return w // bigger than the window: not edges it drew around itself
+	}
+	w.Extents = []int{left, right, top, bottom}
+	w.X, w.Y = w.X+left, w.Y+top
+	w.Width, w.Height = w.Width-left-right, w.Height-top-bottom
+	return w
+}
+
 func (x11Desk) State(context.Context) (State, error) {
 	x, err := openX()
 	if err != nil {
@@ -129,6 +145,7 @@ func (x11Desk) State(context.Context) (State, error) {
 		if ordered {
 			w.Stack = i + 1
 		}
+		w = visibleWindow(w, x.cardinals(window, "_GTK_FRAME_EXTENTS"))
 		if class := strings.Split(string(x.property(window, "WM_CLASS")), "\x00"); len(class) > 1 {
 			w.AppID = class[1]
 		}
