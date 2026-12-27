@@ -36,8 +36,9 @@ type agentNote struct {
 	// the window it is about
 	In []int `json:"in,omitempty"`
 	// it waits for the owner to do what it shows
-	Stay bool  `json:"stay,omitempty"`
-	at   []int // a listed control's exact place on its output
+	Stay bool   `json:"stay,omitempty"`
+	at   []int  // a listed control's exact place on its output
+	on   string // the listed control a mark was moved onto, for the answer to name it
 }
 
 // drawNote and eraseNotes are how the overlay is told; tests swap them.
@@ -94,6 +95,9 @@ func drawOnShot(note agentNote) (string, error) {
 		return "", err
 	}
 	drew := "drew a " + note.Kind
+	if note.on != "" {
+		drew += " on “" + note.on + "”"
+	}
 	if note.Kind != "step" && note.Kind != "note" {
 		if img, err := readShot(shot.Path); err == nil {
 			if placeAndInk(inkedSince(img, shot.Path), &note, shot.Scale) {
@@ -197,6 +201,7 @@ func (n *agentNote) snap() {
 	}
 	given, best := *n, 0.0
 	var spot image.Rectangle
+	var name string
 	tied := false
 	like := func(a, b int) bool { return a <= 2*b && b <= 2*a }
 	for _, ref := range session.ui.Refs {
@@ -217,7 +222,7 @@ func (n *agentNote) snap() {
 		}
 		switch {
 		case fit > best:
-			best, tied, spot = fit, false, b
+			best, tied, spot, name = fit, false, b, ref.Name
 			n.at = ref.At
 			n.X, n.Y, n.W, n.H = b.Min.X, b.Min.Y, b.Dx(), b.Dy()
 		case fit == best && b != spot:
@@ -226,6 +231,10 @@ func (n *agentNote) snap() {
 	}
 	if tied {
 		*n = given // two controls fit as well as each other: the mark stays where it was put
+		return
+	}
+	if n.X != given.X || n.Y != given.Y || n.W != given.W || n.H != given.H {
+		n.on = name
 	}
 }
 

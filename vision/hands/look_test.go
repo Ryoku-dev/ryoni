@@ -389,12 +389,15 @@ func TestMarkedWordsThatStandTwiceAreRefused(t *testing.T) {
 		}
 		mid := agentNote{Kind: "circle", X: 200, Y: 500, W: 100, H: 40}
 		mid.snap()
-		if got := []int{mid.X, mid.Y, mid.W, mid.H}; !slices.Equal(got, []int{200, 500, 100, 40}) {
-			t.Errorf("a tie over %v left the mark at %v", refs, got)
+		if got := []int{mid.X, mid.Y, mid.W, mid.H}; !slices.Equal(got, []int{200, 500, 100, 40}) || mid.on != "" {
+			t.Errorf("a tie over %v left the mark at %v on %q", refs, got, mid.on)
 		}
 	}
 	// a mark that is moved onto one control is said by its name
 	session.ui.Refs = map[string]uiRef{"a": {Name: "Search", Box: []int{150, 480, 100, 40}}}
 	got := agentNote{Kind: "circle", X: 152, Y: 482, W: 96, H: 36}
 	got.snap()
+	if !slices.Equal([]int{got.X, got.Y, got.W, got.H}, []int{150, 480, 100, 40}) || got.on != "Search" {
+		t.Errorf("moved onto a control: %+v", got)
+	}
 }
