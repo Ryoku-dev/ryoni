@@ -148,6 +148,9 @@ button:focus-visible, a:focus-visible { outline: 2px solid var(--focus); outline
 [data-chat-size=large] { --chat-text: 17px; --chat-spacing: 24px; }
 .reading-thread { min-height: 100%; padding-block: calc(8px * 2) 16px; display: flex; flex-direction: column; gap: var(--chat-spacing, 20px); }
 .reading-thread > * { flex-shrink: 0; min-width: 0; }
+/* A turn far from the scroll keeps the box it last had and skips layout, so a width step costs the turns on
+   screen instead of all 150. */
+.reading-thread > :is(.bot-message, .user-message) { content-visibility: auto; contain-intrinsic-size: auto 250px; }
 .reading-thread > .user-message + :is(.bot-message, .turn-fold, .omp-activity-between) { margin-top: calc(var(--chat-spacing, 20px) * -.55); }
 /* The next question follows its reply by one pane-body gap, so a long chat reads as one column. */
 .reading-thread > .bot-message + .user-message { margin-top: calc(8px * -1); }
