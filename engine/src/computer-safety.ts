@@ -728,7 +728,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (!/^menu/.test(control?.role ?? "") && now.look.controls.some(c => c.role === "menu item" && !c.box && !c.off) && now.look.controls.some(c => c.box)) return { refuse: "A menu is open, and what it lies over is not known. Click its line by name or ref, or press key escape first." };
   if (now.menu && !control) return hand(`Press ${label.trim() ? `what looks like “${short(label)}”` : "what is under the pointer"}, which can be a line of a menu,`);
   if (!control && !label.trim()) return { refuse: 'Say what is at that point: click 640,360 "Save button".' };
-  if (devices && !deviceFree.test((control?.name || label).trim()) && !(control && field(control))) return hand(`Press “${short(control?.name || label)}”`, control);
+  if (devices && !deviceFree.test(control?.name?.trim() ?? "") && !(control && field(control))) return hand(`Press “${short(control?.name || label)}”`, control);
   // Writing a start file is preparing it. Saving it, or putting one in its place, is the owner's.
   const wanted = (control?.name || label).trim(), saves = [wanted, label].some(text => text.length < 60 && saving.test(text)), more = /…$|\.\.\.$/.test(wanted), kind = control?.role ?? "", takes = !!control && takesText(control);
   if (control && !takes && /button|switch|check|toggle|menu item/.test(kind) && !web && wanted.length < 80 && atLogin.test(wanted)) return hand(`Press “${short(wanted)}”, which makes something start by itself,`, control);
@@ -787,7 +787,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if ((step.do === "click" && step.count || 1) > 1 && fileApp.test(front?.app ?? "") && programs.test(name.trim())) return press(`Open ${says}, which is a program,`);
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
   if (risky || [name, label].some(text => /\w\.\w+[/?#]|:\/\//.test(text) && actingAddress(text))) return press(`Press ${says}`);
-  if (control && option(now.look, control) || page && takesDate(now.look, name.trim(), at)) return undefined;
+  // only a name the screen gave frees a press: the word the model wrote behind the point may not
+  if (control && option(now.look, control) || page && control && takesDate(now.look, control.name?.trim() ?? "", at)) return undefined;
   // who may see it changes with the line itself
   if (page && /menu item/.test(control?.role ?? "") && /^(?:public(?:ly .*)?|everyone|unlisted|any(?:one|body)(?: .*)?)$/i.test(name.trim())) return press(`Press ${says}`);
   if (!control && now.unread) return press(`Press ${says}`);

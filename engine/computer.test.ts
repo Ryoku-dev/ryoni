@@ -476,6 +476,18 @@ test("Done under a calendar is not the owner's press", () => {
   assert.equal(press([page, picker, ...days, finish]), undefined);
   assert.ok(press([page, picker, finish]), "a dialog without days can send");
   assert.ok(press([page, ...days, finish]), "a calendar elsewhere on the page says nothing about it");
+  const nameless: Control = { ref: "e3", role: "button", box: [820, 660, 60, 24] };
+  const said = (controls: Control[], at?: Control) => risk(parseStep('click 820,660 "Done"'), { look: screen(controls, { windows: [{ id: "a1", app: "firefox", title: "Flights", focused: true }] }), filled: true }, at, "Done")?.hand;
+  assert.ok(said([page, picker, ...days, nameless], nameless), "a button without a name stays a hand when the model calls it Done");
+  assert.ok(said([page, picker, ...days]), "nothing under the point is no free press either");
+});
+
+test("a word the model wrote frees no press on a device page", () => {
+  const send: Control = { ref: "e1", role: "button", name: "Send", box: [100, 100, 120, 40] };
+  const back: Control = { ref: "e2", role: "button", name: "Back", box: [100, 600, 120, 40] };
+  const press = (step: string, control: Control | undefined, label: string) => risk(parseStep(step), { look: screen([send, back], { windows: [{ id: "a1", app: "localsend", title: "Pair", focused: true }] }) }, control, label)?.hand;
+  assert.ok(press('click 700,500 "back"', undefined, "back"), "a back the model says is not one the screen named");
+  assert.equal(press("click e2", back, "back"), undefined, "a Back the screen names stays free");
 });
 
 // a model wrote its circle among the steps, was told that is no step, and tried the same again until it gave up
