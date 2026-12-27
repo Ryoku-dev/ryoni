@@ -553,6 +553,18 @@ async function aim(run: Run, target: Target, signal?: AbortSignal): Promise<[Tar
   return [target, controlAt(words.map(w => w.box ? { ...w, box: [w.box[0] - 24, w.box[1] - 12, w.box[2] + 48, w.box[3] + 24] } : w), target.at)];
 }
 
+// A mark lands on the newest reading, which can be newer than the one the model was shown:
+// read again when it may have moved, as a click does, and a ref becomes the control that
+// stands there now, or says plainly that it left the screen. Numbers alone stay put.
+async function markNow(run: Run, params: Record<string, unknown>, signal?: AbortSignal) {
+  const ref = typeof params.ref === "string" ? params.ref : undefined;
+  if (ref === undefined && typeof params.find !== "string") return params;
+  if (!run.look || Date.now() - run.readAt! > 1000 || run.moved) await takeLook(run, { settle: !!run.moved }, signal);
+  if (ref === undefined) return params;
+  const [now] = await aim(run, { ref }, signal);
+  return { ...params, ref: "ref" in now ? now.ref : ref };
+}
+
 // Nothing, once OCR failed or took too long: that is not the same as no words.
 const pictureWords = async (run: Run) => run.words && Promise.race([run.words, sleep(8000).then(() => undefined)]);
 
@@ -699,7 +711,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   const mark = markLine(line);
   if (mark) {
     if (!run.mark) throw new Error("Drawing on the screen is off for this task.");
-    await run.mark(mark, signal);
+    await run.mark(await markNow(run, mark, signal), signal);
     return;
   }
   let step: Step = parseStep(line), control: Control | undefined;
@@ -1042,6 +1054,7 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
       const refuse = refuses?.(params);
       if (refuse || question) await permitted(run, { refuse, ask: question });
       try {
+        if (tool.name === "annotate") params = await markNow(run, params, signal);
         const result = await tool.execute(id, params, signal, update);
         if (tool.name === "annotate") run.drawn = params.kind !== "clear";
         if (tool.name === "clipboard") run.clip = typeof params.text === "string" ? params.text : undefined;

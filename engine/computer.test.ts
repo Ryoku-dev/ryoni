@@ -489,6 +489,59 @@ test("a mark can be a line among the steps", async () => {
   assert.deepEqual(drawn, [{ kind: "circle", ref: "e2", text: "Lowest, $938" }, { kind: "box", x: 10, y: 20, w: 30, h: 40 }]);
 });
 
+// A mark drawn on an old reading circles the wrong control: the program knows the newest one,
+// and a ref from the screen the model was shown means another thing there. Only a fresh reading
+// or a moved step asks for a look, and the reading is taken once, not once per mark.
+function markHands(ran: string[], drawn: any[], looks: { n: number }, first: Look, later: Look) {
+  const mark = { name: "annotate", label: "Draw", description: "Draw", parameters: { type: "object", additionalProperties: true, properties: { kind: { type: "string" } } } as any,
+    execute: async (_id: string, params: any) => { drawn.push(params); return { content: [], details: undefined }; } };
+  const hands = { ...fakeHands(ran, {}, [first, later]), tools: async () => [mark] };
+  const read = hands.look;
+  return { ...hands, look: (options: Parameters<ComputerHands["look"]>[0]) => { looks.n++; return read(options); } };
+}
+
+test("a mark is drawn on the reading the model was shown, not an older one", async () => {
+  const ran: string[] = [], drawn: any[] = [], looks = { n: 0 };
+  const prompts2: string[] = [];
+  const options = setup([
+    turn(act('click e1\nannotate kind=circle ref=e2 text="a"\nannotate kind=box ref=e2 text="b"\nannotate kind=underline ref=e7 text="gone"')),
+    (context: any) => { prompts2.push(said(context)); return done("Marked."); },
+  ]);
+  const hands = markHands(ran, drawn, looks, screen([button("e1", "Open"), button("e2", "Copy")]), screen([button("e2", "Paste"), button("e3", "Copy")]));
+  const result = await computerTask("Mark the copy", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.deepEqual(drawn, [{ kind: "circle", ref: "e3", text: "a" }, { kind: "box", ref: "e3", text: "b" }], "both marks moved to the control that stands there now");
+  assert.equal(looks.n, 3, "the first mark, after the click moved the screen; the second needed no new look");
+  assert.match(prompts2[0], /e7 is not on the screen you were shown/, "a mark on what left the screen says so");
+});
+
+test("a mark given by numbers alone does not touch the screen", async () => {
+  const ran: string[] = [], drawn: any[] = [], looks = { n: 0 };
+  const options = setup([turn(act('annotate kind=write x=10 y=20 w=200 text="9"')), done("Marked.")]);
+  const hands = markHands(ran, drawn, looks, screen([button("e1", "Open")]), screen([button("e2", "Paste")]));
+  const result = await computerTask("Write it", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.deepEqual(drawn, [{ kind: "write", x: 10, y: 20, w: 200, text: "9" }], "as it was given");
+  assert.equal(looks.n, 2, "the reading of the task and the one after the steps, none for the mark");
+});
+
+// called as a tool, the mark goes the same way: the same wait for a moved or old reading
+async function sleeped(ms: number) { await new Promise(resolve => setTimeout(resolve, ms)); }
+
+test("a mark called as a tool reads again when the reading grew old", async () => {
+  const ran: string[] = [], drawn: any[] = [], looks = { n: 0 };
+  const options = setup([
+    turn(act('click e1')),
+    async () => { await sleeped(1100); return turn(fauxToolCall("annotate", { kind: "circle", ref: "e2", text: "a" })); },
+    done("Marked."),
+  ]);
+  const hands = markHands(ran, drawn, looks, screen([button("e1", "Open"), button("e2", "Copy")]), screen([button("e2", "Paste"), button("e3", "Copy")]));
+  const result = await computerTask("Circle it", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.equal(looks.n, 3, "the tool read the screen again before drawing, as a step would");
+  assert.deepEqual(drawn.map(p => p.kind), ["circle"]);
+});
+
 // what Oni writes on the screen can be a code it read there, the same reason typed text is kept as a count only
 test("the words of a mark are not kept in the task", async () => {
   const drawn: any[] = [], prompts: string[] = [];
