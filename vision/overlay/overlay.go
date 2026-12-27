@@ -301,6 +301,7 @@ func (o *overlay) hear(a asked, in chan<- asked) {
 		s.frozen = l.Op == "still"
 		s.tucked = l.Op == "tuck"
 		s.keep = l.Keep == "drawings"
+		s.finish()
 		o.tucked = time.Now()
 		o.after = append(o.after, ack)
 		return

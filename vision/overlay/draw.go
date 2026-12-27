@@ -3,6 +3,7 @@ package overlay
 import (
 	"image"
 	"math"
+	"slices"
 
 	"golang.org/x/image/vector"
 )
@@ -113,22 +114,54 @@ func (p *path) rounded(x, y, w, h, r float64) *path {
 }
 
 // stroke lays a line along the points, as wide as the function says at each part of its length.
+// It is one outline between sharp corners: laid piece by piece, every joint showed as a knot.
 func (p *path) stroke(points []pt, width func(t float64) float64) *path {
 	n := len(points)
-	for i, a := range points {
-		wa := width(float64(i)/math.Max(1, float64(n-1))) / 2
-		p.circle(a, wa)
-		if i == n-1 {
-			break
+	half := func(i int) float64 { return width(float64(i)/math.Max(1, float64(n-1))) / 2 }
+	var run []int
+	for i := range points {
+		if len(run) == 0 || points[i].sub(points[run[len(run)-1]]).len() >= .01 {
+			run = append(run, i)
 		}
-		b := points[i+1]
-		wb := width(float64(i+1)/float64(n-1)) / 2
-		d := b.sub(a)
-		if d.len() < .01 {
-			continue
+	}
+	if len(run) < 2 {
+		for _, i := range run {
+			p.circle(points[i], half(i))
 		}
-		side := pt{-d.y / d.len(), d.x / d.len()}
-		p.poly(a.sub(side.mul(wa)), b.sub(side.mul(wb)), b.add(side.mul(wb)), a.add(side.mul(wa)))
+		return p
+	}
+	way := func(k int) pt { // from the k-th point kept to the next
+		d := points[run[k+1]].sub(points[run[k]])
+		return d.mul(1 / d.len())
+	}
+	last := len(run) - 1
+	whole := last > 7 && points[run[0]].sub(points[run[last]]).len() < .02
+	for from := 0; from < last; {
+		to := from + 1
+		for to < last && way(to-1).x*way(to).x+way(to-1).y*way(to).y > .8 {
+			to++
+		}
+		round := whole && from == 0 && to == last
+		left, right := make([]pt, 0, 2*(to-from+1)), make([]pt, 0, to-from+1)
+		for k := from; k <= to; k++ {
+			var d pt
+			if k > from || round {
+				d = way((k - 1 + last) % last)
+			}
+			if k < to || round {
+				d = d.add(way(k % last))
+			}
+			side := pt{-d.y, d.x}.mul(half(run[k]) / math.Max(d.len(), .001))
+			at := points[run[k]]
+			left, right = append(left, at.sub(side)), append(right, at.add(side))
+		}
+		slices.Reverse(right)
+		p.poly(append(left, right...)...)
+		if !round {
+			p.circle(points[run[from]], half(run[from]))
+			p.circle(points[run[to]], half(run[to]))
+		}
+		from = to
 	}
 	return p
 }

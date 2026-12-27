@@ -26,6 +26,7 @@ type pointerSession struct {
 	// and the control it is about
 	label string
 	box   []int
+	way   string
 }
 
 func openPointerSession(ctx context.Context, d desk) (*pointerSession, error) {
@@ -133,7 +134,7 @@ func (p *pointerSession) held() error {
 // show puts the shell's agent cursor on an image point.
 func (p *pointerSession) show(x, y int, action, label string) {
 	lx, ly := p.shot.logical(x, y)
-	e := cursorEvent{Output: p.shot.Output, X: lx, Y: ly, Action: action, Label: cmp.Or(p.label, label), Box: p.box}
+	e := cursorEvent{Output: p.shot.Output, X: lx, Y: ly, Action: action, Label: cmp.Or(p.label, label), Box: p.box, Way: p.way}
 	showCursor(e)
 }
 
@@ -276,7 +277,17 @@ func (p *pointerSession) drag(path [][2]int) error {
 
 // scroll turns wheel notches at an image point; dy > 0 scrolls down.
 func (p *pointerSession) scroll(x, y, dx, dy int) error {
-	p.show(x, y, "scroll", "Scroll")
+	switch {
+	case dy < 0:
+		p.way = "up"
+	case dy > 0:
+		p.way = "down"
+	case dx < 0:
+		p.way = "left"
+	default:
+		p.way = "right"
+	}
+	p.show(x, y, "scroll", "Scroll "+p.way)
 	if err := p.glide(x, y); err != nil {
 		return err
 	}

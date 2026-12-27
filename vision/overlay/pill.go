@@ -40,8 +40,11 @@ type pill struct {
 	stacked bool // the buttons have a row of their own
 	changes int  // counts what a kept picture does not show yet
 	kept    *canvas
-	keptKey [6]float64
-	left    int64 // seconds until a question turns into a no
+	keptKey [8]float64
+	bar     spring
+	said    [2]string  // the two lines it shows
+	saidAt  [2]float64 // and since when
+	left    int64      // seconds until a question turns into a no
 }
 
 const (
@@ -140,6 +143,11 @@ func (p *pill) compose() {
 		lines = 2
 	}
 	p.buttons = b
+	for i, words := range []string{head, body} {
+		if words != p.said[i] {
+			p.said[i], p.saidAt[i] = words, s.now
+		}
+	}
 	p.head = layout(head, 13.5, strong, 340, 1)
 	p.body = layout(body, 13, regular, 380, lines)
 	side := 0.0
@@ -242,7 +250,16 @@ func (p *pill) step(dt float64) (moving bool) {
 		seat = 0
 	}
 	p.seat.to(seat, 240, 20, dt)
-	moving = !p.in.rests(want) || math.Abs(p.wide.x-p.w) > .2 || math.Abs(p.tall.x-p.h) > .2 || !p.seat.rests(seat) || p.next != p.high
+	bar := 0.0
+	if pr := s.status.Progress; len(pr) == 2 && pr[1] > 0 {
+		bar = float64(pr[0]) / float64(pr[1])
+	}
+	if soft && bar > 0 {
+		p.bar.to(bar, 90, 19, dt)
+	} else {
+		p.bar = spring{x: bar}
+	}
+	moving = !p.bar.rests(bar) || p.fresh(0)+p.fresh(1) < 2 || !p.in.rests(want) || math.Abs(p.wide.x-p.w) > .2 || math.Abs(p.tall.x-p.h) > .2 || !p.seat.rests(seat) || p.next != p.high
 	for i := range p.buttons {
 		on := 0.0
 		if p.over && p.hover == i {
@@ -294,7 +311,7 @@ func (p *pill) draw() {
 	for i, b := range p.buttons {
 		lit += b.in.x * float64(i+1)
 	}
-	key := [6]float64{float64(p.changes), math.Round(w * 8), math.Round(h * 8), math.Round(p.in.x * 500), math.Round(lit*100)*100 + float64(p.down*10+p.hover), math.Round(p.ready()*20) + 100*o.Scale}
+	key := [8]float64{math.Round(p.bar.x * 400), math.Round((p.fresh(0) + 2*p.fresh(1)) * 12), float64(p.changes), math.Round(w * 8), math.Round(h * 8), math.Round(p.in.x * 500), math.Round(lit*100)*100 + float64(p.down*10+p.hover), math.Round(p.ready()*20) + 100*o.Scale}
 	if p.kept == nil || key != p.keptKey {
 		p.kept, p.keptKey = newCanvas(pillWide, pillTall, o.Scale), key
 		p.still(p.kept, x, y, w, h, mark)
@@ -316,6 +333,15 @@ func (p *pill) draw() {
 	}
 	c.dim(in)
 	s.put("pill", o, c, pt{(float64(o.Width) - pillWide) / 2, top})
+}
+
+// fresh is how far a line's new words have come in.
+func (p *pill) fresh(line int) float64 {
+	if p.scene.style.Still {
+		return 1
+	}
+	t := clamp((p.scene.now-p.saidAt[line])/.2, 0, 1)
+	return 1 - (1-t)*(1-t)
 }
 
 // ready is how awake the button is that lets Oni go on: it wakes a moment after the question came.
@@ -353,14 +379,16 @@ func (p *pill) still(c *canvas, x, y, w, h float64, mark rgba) {
 	if s.status.State == "waiting" || s.status.Answer {
 		body = quiet.mix(ink, .75)
 	}
-	c.write(p.head, pt{left, top}, ink.fade(fits))
-	c.write(p.body, pt{left, top + p.head.leading}, body.fade(fits))
+	// new words come up into their line
+	one, two := p.fresh(0), p.fresh(1)
+	c.write(p.head, pt{left, top + 5*(1-one)}, ink.fade(fits*one))
+	c.write(p.body, pt{left, top + p.head.leading + 5*(1-two)}, body.fade(fits*two))
 	// the plan, as a line along the bottom
 	if pr := s.status.Progress; len(pr) == 2 && pr[1] > 1 && s.status.State == "working" {
 		full := w - 44
 		c.fill((&path{}).rounded(x+22, y+h-4.5, full, 2, 1), flat(ink.fade(.12)))
-		if pr[0] > 0 {
-			c.fill((&path{}).rounded(x+22, y+h-4.5, full*clamp(float64(pr[0])/float64(pr[1]), 0, 1), 2, 1), flat(mark))
+		if done := full * clamp(p.bar.x, 0, 1); done > 1 {
+			c.fill((&path{}).rounded(x+22, y+h-4.5, done, 2, 1), flat(mark))
 		}
 	}
 	right := x + w - 12
@@ -404,8 +432,15 @@ func (p *pill) mark(c *canvas, at pt, col rgba, a float64) {
 	s := p.scene
 	switch s.status.State {
 	case "done":
-		c.fill((&path{}).circle(at, 13), flat(col.fade(.22*a)))
-		c.fill((&path{}).stroke([]pt{at.add(pt{-5.2, .4}), at.add(pt{-1.4, 4.2}), at.add(pt{5.6, -4}), at.add(pt{5.6, -4})}, even(2.6)), flat(col.fade(a)))
+		// the tick is drawn as a hand would
+		t := 1.0
+		if !s.style.Still {
+			t = clamp((s.now-s.statusAt-.12)/.3, 0, 1)
+		}
+		c.fill((&path{}).circle(at, 13*(.7+.3*clamp(t*2, 0, 1)+.09*math.Sin(math.Pi*t))), flat(col.fade(.22*a)))
+		if tick := part([]pt{at.add(pt{-5.2, .4}), at.add(pt{-1.4, 4.2}), at.add(pt{5.6, -4})}, t); t > 0 && len(tick) > 1 {
+			c.fill((&path{}).stroke(tick, even(2.6)), flat(col.fade(a)))
+		}
 	case "waiting", "failed":
 		c.fill((&path{}).circle(at, 13), flat(col.fade(.22*a)))
 		c.fill((&path{}).rounded(at.x-1.4, at.y-6.4, 2.8, 8.2, 1.4), flat(col.fade(a)))

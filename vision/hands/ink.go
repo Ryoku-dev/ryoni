@@ -84,7 +84,8 @@ func penFor(bg float64) (ink, edge string) {
 	best, bestC := pens[0], 0.0
 	for _, p := range pens {
 		c := contrast(hexLuminance(p), bg)
-		if c >= 4.5 {
+		// a line needs less than letters do, and it has an edge of its own
+		if c >= 3 {
 			best = p
 			break
 		}

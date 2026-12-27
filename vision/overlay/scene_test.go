@@ -5,6 +5,7 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -53,6 +54,85 @@ func flatten(s *scene, ground color.Color) *image.RGBA {
 	return out
 }
 
+// What is drawn round something goes evenly round all of it.
+func TestARingGoesRoundItsTarget(t *testing.T) {
+	for _, q := range [][4]float64{{300, 200, 340, 22}, {40, 50, 18, 18}, {500, 300, 60, 200}} {
+		x, y, w, h := q[0], q[1], q[2], q[3]
+		sides := func(line []pt) [4]float64 {
+			lo, hi := line[0], line[0]
+			for _, p := range line {
+				lo, hi = pt{math.Min(lo.x, p.x), math.Min(lo.y, p.y)}, pt{math.Max(hi.x, p.x), math.Max(hi.y, p.y)}
+			}
+			return [4]float64{x - lo.x, y - lo.y, hi.x - x - w, hi.y - y - h}
+		}
+		for side, off := range sides(ring(x-6, y-6, w+12, h+12, 10)) {
+			if math.Abs(off-6) > .01 {
+				t.Errorf("a box round %v is %.1f off on side %d, want 6", q, off, side)
+			}
+		}
+		line := loop(x, y, w, h)
+		for side, off := range sides(line) {
+			if off < 6 || off > 28 {
+				t.Errorf("a circle round %v is %.1f off on side %d", q, off, side)
+			}
+		}
+		for _, p := range line {
+			if p.x > x-1 && p.x < x+w+1 && p.y > y-1 && p.y < y+h+1 {
+				t.Errorf("a circle round %v runs over it at %.0f,%.0f", q, p.x, p.y)
+				break
+			}
+		}
+	}
+}
+
+// The oni draws its marks itself, one after another, and then uncovers them.
+func TestThePointerDrawsAndStepsAside(t *testing.T) {
+	s := testScene()
+	s.setStatus(statusLine{State: "working"})
+	s.annotate(noteLine{Output: "A", Kind: "circle", X: 300, Y: 300, W: 200, H: 24})
+	s.annotate(noteLine{Output: "A", Kind: "step", X: 300, Y: 380, W: 120, H: 44, N: 1, Text: "Then this"})
+	first, second := s.notes[0], s.notes[1]
+	run(s, penWay+inkTime/2)
+	line := part(first.lines[0], first.inked(first.done(s)))
+	if off := s.tip.sub(line[len(line)-1]).len(); off > 1 {
+		t.Errorf("the pointer is %.1f from the end of the line it draws", off)
+	}
+	if second.done(s) >= 0 {
+		t.Error("two drawings are drawn at once")
+	}
+	run(s, 3)
+	body := pt{s.bx.x, s.by.x}
+	for _, n := range s.notes {
+		if dx, dy := math.Abs(body.x-float64(n.X)-float64(n.W)/2), math.Abs(body.y-float64(n.Y)-float64(n.H)/2); dx < float64(n.W)/2+20 && dy < float64(n.H)/2+20 {
+			t.Errorf("the oni at %.0f covers the %s", body, n.Kind)
+		}
+	}
+	// the next step does not wait for the pen
+	s.annotate(noteLine{Output: "A", Kind: "underline", X: 700, Y: 300, W: 200, H: 24})
+	s.cursor(cursorLine{Output: "A", X: 100, Y: 100, Action: "click"})
+	run(s, .6)
+	if s.notes[2].done(s) < 1 || s.tip != (pt{100, 100}) {
+		t.Errorf("the pen holds the pointer at %v", s.tip)
+	}
+}
+
+func TestStepLabelsKeepOffOtherMarks(t *testing.T) {
+	s := testScene()
+	for i, y := range []int{200, 270, 340, 410} {
+		s.annotate(noteLine{Output: "A", Kind: "step", X: 400, Y: y, W: 120, H: 40, N: i + 1, Text: "Something to press"})
+	}
+	card := func(n *note) image.Rectangle {
+		return image.Rect(int(n.badge.x)-18, int(n.badge.y)-18, int(n.wordsAt.x+n.words.w)+20, int(n.badge.y)+18)
+	}
+	for i, a := range s.notes {
+		for _, b := range s.notes[:i] {
+			if card(a).Overlaps(card(b)) {
+				t.Errorf("step %d at %v lies on step %d at %v", a.N, card(a), b.N, card(b))
+			}
+		}
+	}
+}
+
 // VISION_FILM=folder go test -run Film writes pictures to look at.
 func TestFilm(t *testing.T) {
 	dir := os.Getenv("VISION_FILM")
@@ -93,7 +173,7 @@ func TestFilm(t *testing.T) {
 	s.annotate(noteLine{Output: "A", Kind: "step", X: 500, Y: 330, W: 180, H: 46, N: 2, Text: "Pick the window seat"})
 	s.annotate(noteLine{Output: "A", Kind: "circle", X: 840, Y: 420, W: 120, H: 40, Text: "Cheapest"})
 	s.annotate(noteLine{Output: "A", Kind: "write", X: 80, Y: 80, W: 300, Text: "Second class is fine for this one"})
-	run(s, .8)
+	run(s, 2)
 	save("6-notes", flatten(s, dark))
 	s.erase()
 	s.cursor(cursorLine{Output: "A", X: 700, Y: 400, Action: "ask", Label: "Pay", Box: []int{660, 380, 120, 44}})

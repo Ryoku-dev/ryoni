@@ -20,6 +20,8 @@ type cursorEvent struct {
 	Label  string `json:"label,omitempty"`
 	// the control it is about, as x, y, width, height, when it is known
 	Box []int `json:"box,omitempty"`
+	// Way is where a scroll goes
+	Way string `json:"way,omitempty"`
 	// Esc twice stops the agent here
 	Esc bool `json:"esc,omitempty"`
 }
@@ -87,6 +89,9 @@ var announceCursor = func(e cursorEvent) {
 	line := map[string]any{"op": "cursor", "output": e.Output, "x": e.X, "y": e.Y, "action": e.Action, "label": e.Label, "esc": e.Esc}
 	if e.Box != nil {
 		line["box"] = e.Box
+	}
+	if e.Way != "" {
+		line["way"] = e.Way
 	}
 	overlay.send(line)
 }

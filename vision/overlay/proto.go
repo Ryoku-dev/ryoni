@@ -24,7 +24,9 @@ type cursorLine struct {
 	Action string `json:"action"`
 	Label  string `json:"label"`
 	Box    []int  `json:"box"`
-	Esc    bool   `json:"esc"`
+	// which way a scroll goes: up, down, left or right
+	Way string `json:"way"`
+	Esc bool   `json:"esc"`
 }
 
 type statusLine struct {

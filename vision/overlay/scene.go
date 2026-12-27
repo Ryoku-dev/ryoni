@@ -4,6 +4,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -94,6 +95,8 @@ type scene struct {
 	acted   float64 // last cursor line
 	action  string
 	label   string
+	way     string // where a scroll goes
+	tapAt   float64
 	labelIn spring
 	drops   []drop
 	ripples []ripple
@@ -111,6 +114,9 @@ type scene struct {
 	keep   bool // drawings stay while tucked
 
 	notes    []*note
+	pen      *note   // what the pointer draws now
+	penFree  float64 // when it is done with everything it was given
+	side     pt      // the side of the tip the oni keeps to, 0 for the usual one
 	pill     pill
 	pictures map[string]*picture
 	revs     int
@@ -199,6 +205,9 @@ func (s *scene) offset() pt {
 		o = pt{46, 42}
 	}
 	o = o.mul(s.size)
+	if s.side != (pt{}) {
+		return pt{o.x * s.side.x, o.y * s.side.y}
+	}
 	// near the right or lower edge it changes sides, so it stays in view
 	if at := s.outAt(s.tip); at != nil {
 		if s.tip.x+o.x+36*s.size > float64(at.X+at.Width) {
@@ -213,6 +222,35 @@ func (s *scene) offset() pt {
 
 func (s *scene) resting() bool { return s.status.State == "" || s.status.State == "idle" }
 
+// wake brings the oni out, from the pill or from beside the owner's own pointer.
+func (s *scene) wake(o *outputInfo) {
+	s.pill.output = o.Name
+	if s.awake && s.show.x >= .02 {
+		return
+	}
+	s.tip = s.home()
+	if s.resting() && s.owner != nil {
+		s.tip = *s.owner
+	}
+	b := s.tip.add(s.offset())
+	s.bx, s.by = spring{x: b.x}, spring{x: b.y}
+	s.awake, s.acted = true, s.now
+}
+
+// fly sends the pointer's tip somewhere in a low arc.
+func (s *scene) fly(to pt, length float64) {
+	d := to.sub(s.tip)
+	far := math.Max(d.len(), .001)
+	up := pt{d.y / far, -d.x / far}
+	if up.y > 0 || up.y == 0 && up.x < 0 {
+		up = up.mul(-1)
+	}
+	if s.style.Still {
+		length = .001
+	}
+	s.flying = &flight{from: s.tip, to: to, bend: s.tip.add(to).mul(.5).add(up.mul(math.Min(far*.2, 110))), start: s.now, length: length}
+}
+
 func (s *scene) cursor(e cursorLine) {
 	o := s.out(e.Output)
 	if o == nil {
@@ -222,32 +260,17 @@ func (s *scene) cursor(e cursorLine) {
 		o = &s.outs[0]
 	}
 	to := pt{float64(o.X) + clamp(float64(e.X), 0, float64(o.Width-1)), float64(o.Y) + clamp(float64(e.Y), 0, float64(o.Height-1))}
-	s.pill.output = o.Name
-	if !s.awake || s.show.x < .02 {
-		s.tip = s.home()
-		if s.resting() && s.owner != nil {
-			s.tip = *s.owner
-		}
-		b := s.tip.add(s.offset())
-		s.bx, s.by = spring{x: b.x}, spring{x: b.y}
-		s.awake = true
-	}
-	s.acted, s.action, s.label, s.esc = s.now, e.Action, e.Label, e.Esc
+	s.finish()
+	s.side = pt{}
+	s.wake(o)
+	s.acted, s.action, s.label, s.way, s.esc = s.now, e.Action, e.Label, e.Way, e.Esc
 	if far := to.sub(s.tip).len(); far > 1.5 {
-		d := to.sub(s.tip)
-		up := pt{d.y / far, -d.x / far}
-		if up.y > 0 || up.y == 0 && up.x < 0 {
-			up = up.mul(-1)
-		}
 		length := clamp(.13+far/3400, .15, .40)
 		if e.Action == "ask" {
 			length *= 1.9
 		}
 		length *= map[string]float64{"slow": 1.7, "fast": .62}[s.style.Speed] + map[bool]float64{true: 1}[s.style.Speed != "slow" && s.style.Speed != "fast"]
-		if s.style.Still {
-			length = .001
-		}
-		s.flying = &flight{from: s.tip, to: to, bend: s.tip.add(to).mul(.5).add(up.mul(math.Min(far*.2, 110))), start: s.now, length: length}
+		s.fly(to, length)
 	}
 	at := s.now
 	if s.flying != nil {
@@ -283,8 +306,12 @@ func (s *scene) setStatus(next statusLine) {
 			s.burst()
 		case "waiting":
 			s.squash.v -= 7
+			if s.pill.in.x > .9 && !s.style.Still {
+				s.pill.in.v += 7
+			}
 		case "failed":
 			s.squash.v += 6
+			s.tilt.v = 11
 		}
 	}
 	if next.State == "working" && (was == "" || was == "idle" || was == "done" || was == "failed") {
@@ -384,6 +411,7 @@ func (s *scene) step(dt float64) (moving bool) {
 	s.arrow.to(want(arrow), 320, 32, dt)
 	moving = !s.show.rests(want(oni)) || !s.arrow.rests(want(arrow))
 
+	s.follow()
 	if s.flying != nil {
 		var u float64
 		s.tip, u, s.angle = s.flying.at(s.now)
@@ -424,6 +452,12 @@ func (s *scene) step(dt float64) (moving bool) {
 	near := math.Abs(s.bx.x-at.x) < .2 && math.Abs(s.by.x-at.y) < .2 && math.Abs(s.bx.v)+math.Abs(s.by.v) < 2
 	moving = moving || oni && !near
 
+	// it taps along while it types
+	if s.action == "type" && s.flying == nil && s.now-s.acted < 1 && s.now-s.tapAt > .13 && soft {
+		s.tapAt = s.now
+		s.squash.v -= 1.9
+	}
+	moving = moving || s.now-s.acted < .9
 	s.squash.to(0, 260, 13, dt)
 	if s.status.State == "waiting" && soft && s.now-s.hopAt > 1.7 {
 		s.hopAt = s.now
@@ -516,6 +550,7 @@ func (s *scene) draw() map[string]*picture {
 	s.drawGlow()
 	s.drawFrame()
 	s.drawRipples()
+	s.drawScroll()
 	s.drawDrops()
 	s.drawSparks()
 	if s.show.x > .02 && s.style.Mascot != "" {
@@ -533,7 +568,7 @@ func (s *scene) draw() map[string]*picture {
 }
 
 // layerOrder is back to front.
-var layerOrder = []string{"~top", "~bottom", "~left", "~right", "frame", "ripples", "drops", "tail", "oni", "sparks", "arrow", "label"}
+var layerOrder = []string{"~top", "~bottom", "~left", "~right", "frame", "ripples", "scroll", "drops", "tail", "oni", "sparks", "arrow", "label"}
 
 func (s *scene) local(o *outputInfo, p pt) pt { return pt{p.x - float64(o.X), p.y - float64(o.Y)} }
 
@@ -756,6 +791,43 @@ func (s *scene) drawRipples() {
 	s.put("ripples", o, c, corner)
 }
 
+// drawScroll runs three chevrons beside the pointer, the way the page is turned.
+func (s *scene) drawScroll() {
+	t := (s.now - s.acted) / .85
+	if s.action != "scroll" || t >= 1 || s.flying != nil || s.show.x < .02 {
+		return
+	}
+	o := s.outAt(s.tip)
+	if o == nil {
+		return
+	}
+	d := map[string]pt{"up": {0, -1}, "left": {-1, 0}, "right": {1, 0}}[s.way]
+	if d == (pt{}) {
+		d = pt{0, 1}
+	}
+	mid := s.local(o, s.tip).add(pt{-20, 2}.mul(s.size))
+	const reach = 40
+	corner := pt{math.Floor(mid.x - reach), math.Floor(mid.y - reach)}
+	c := newCanvas(reach*2, reach*2, o.Scale)
+	c.at = corner
+	for i := range 3 {
+		a := math.Sin(math.Pi * clamp(t*1.7-float64(i)*.22, 0, 1))
+		if s.style.Still {
+			a = 1 - t
+		}
+		if a <= 0 {
+			continue
+		}
+		at := mid.add(d.mul((float64(i-1)*9 + 6*t) * s.size))
+		wing := pt{-d.y, d.x}.mul(6.5 * s.size)
+		back := d.mul(-5 * s.size)
+		line := []pt{at.add(back).add(wing), at, at.add(back).sub(wing)}
+		c.fill((&path{}).stroke(line, even(5.4*s.size)), flat(rgba{.05, .04, .1, .4 * a}))
+		c.fill((&path{}).stroke(line, even(3*s.size)), flat(s.art.glow.mix(rgba{1, 1, 1, 1}, .35).fade(a)))
+	}
+	s.put("scroll", o, c, corner)
+}
+
 func ringPath(at pt, r, wide float64) *path {
 	points := make([]pt, 0, 49)
 	for i := range 49 {
@@ -804,7 +876,8 @@ func (s *scene) drawFrame() {
 	} else if !s.style.Still {
 		alpha *= .78 + .22*math.Sin(s.now*4.2)
 	}
-	grow := 5 + 9*math.Pow(1-clamp(t/.22, 0, 1), 3)
+	// it closes in, and gives with the press
+	grow := 5 + 9*math.Pow(1-clamp(t/.22, 0, 1), 3) + 11*clamp(s.press.x, -.3, .1)
 	x, y, w, h := s.frame[0]-grow, s.frame[1]-grow, s.frame[2]+2*grow, s.frame[3]+2*grow
 	o := s.outAt(pt{x + w/2, y + h/2})
 	if o == nil || alpha <= 0 {
@@ -865,6 +938,10 @@ func (s *scene) drawLabel() {
 	if o == nil {
 		return
 	}
+	if s.action == "key" {
+		s.drawKeys(o, mid)
+		return
+	}
 	p := layout(s.label, 12.5*math.Sqrt(s.size), strong, 260, 1)
 	w, h := p.w+20, p.leading+9
 	at := s.local(o, mid)
@@ -887,6 +964,56 @@ func (s *scene) drawLabel() {
 	c.fill(shape, flat(ground))
 	c.write(p, pt{x + 10, y + 4}, ink)
 	c.dim(in)
+	s.put("label", o, c, corner)
+}
+
+// drawKeys shows a shortcut as the keys it is, each going down in its turn.
+func (s *scene) drawKeys(o *outputInfo, mid pt) {
+	type key struct {
+		words para
+		w     float64
+	}
+	var keys []key
+	w := 0.0
+	size := math.Sqrt(s.size)
+	for _, name := range strings.Split(s.label, "+") {
+		if name = strings.TrimSpace(name); name == "" {
+			name = "+"
+		}
+		r := []rune(name)
+		p := layout(strings.ToUpper(string(r[:1]))+string(r[1:]), 12.5*size, strong, 180, 1)
+		k := key{p, math.Max(p.w+16, 26*size)}
+		keys, w = append(keys, k), w+k.w+5
+	}
+	w -= 5
+	h := 26 * size
+	at := s.local(o, mid)
+	x, y := at.x+s.bodySide()*.42, at.y-h/2+4
+	if x+w+10 > float64(o.Width) {
+		x = at.x - s.bodySide()*.42 - w
+	}
+	x = clamp(x, 6, math.Max(6, float64(o.Width)-w-6))
+	y = clamp(y, 6, math.Max(6, float64(o.Height)-h-9))
+	const pad = 12
+	corner := pt{math.Floor(x - pad), math.Floor(y - pad)}
+	c := newCanvas(w+2*pad+1, h+2*pad+4, o.Scale)
+	c.at = corner
+	ground, edge, ink, _ := s.tone()
+	ground.a, edge.a = 1, math.Min(1, edge.a*2.2)
+	for i, k := range keys {
+		down := 0.0
+		if !s.style.Still {
+			down = 2.6 * math.Sin(math.Pi*clamp((s.now-s.acted-.06-float64(i)*.07)/.2, 0, 1))
+		}
+		foot := (&path{}).rounded(x-1, y-1+2.6, k.w+2, h+2, 8)
+		c.shadow(foot, 6, 2, rgba{.02, .02, .06, .3})
+		c.fill(foot, flat(ground.mix(ink, .34)))
+		c.fill((&path{}).rounded(x-1, y-1+down, k.w+2, h+2, 8), flat(edge.mix(ground, .5)))
+		c.fill((&path{}).rounded(x, y+down, k.w, h, 7), flat(ground.mix(ink, .06)))
+		c.write(k.words, pt{x + (k.w-k.words.w)/2, y + down + (h-k.words.leading)/2}, ink)
+		x += k.w + 5
+	}
+	c.dim(clamp(s.labelIn.x, 0, 1))
 	s.put("label", o, c, corner)
 }
 
