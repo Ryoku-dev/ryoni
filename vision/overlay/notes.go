@@ -486,12 +486,13 @@ func (n *note) arrange(o *outputInfo, others []*note) {
 	x, y, w, h := float64(n.X), float64(n.Y), float64(n.W), float64(n.H)
 	switch n.Kind {
 	case "circle", "box", "underline", "arrow", "step":
-		// the mark is built round the part the screen shows, so it ends at its edge
-		x, y = math.Max(x, 0), math.Max(y, 0)
-		w, h = math.Min(w, float64(o.Width)-x), math.Min(h, float64(o.Height)-y)
-		if w < 0 || h < 0 {
+		// the mark is built round the part the screen shows, so it ends at its edges
+		left, top := math.Max(x, 0), math.Max(y, 0)
+		right, bottom := math.Min(x+w, float64(o.Width)), math.Min(y+h, float64(o.Height))
+		if right < left || bottom < top {
 			return // nothing of it can be seen
 		}
+		x, y, w, h = left, top, right-left, bottom-top
 		n.X, n.Y, n.W, n.H = int(x), int(y), int(w), int(h)
 	}
 	switch n.Kind {

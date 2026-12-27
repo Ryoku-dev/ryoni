@@ -190,6 +190,45 @@ func TestAGuideMarkWaitsForTheOwner(t *testing.T) {
 	}
 }
 
+// Cutting to the screen takes the part outside off all four sides, never the part inside.
+func TestAMarkIsCutToTheScreenRoundIt(t *testing.T) {
+	o := &outputInfo{Name: "A", Width: 1280, Height: 720}
+	gone := [4]int{-1, -1, -1, -1}
+	for _, q := range [][8]int{
+		{-100, 300, 200, 40, 0, 300, 100, 40},      // past the left
+		{-300, 300, 100, 40, -1, -1, -1, -1},       // wholly left of it
+		{1200, 300, 200, 40, 1200, 300, 80, 40},    // past the right
+		{1400, 300, 100, 40, -1, -1, -1, -1},       // wholly right of it
+		{300, -50, 40, 100, 300, 0, 40, 50},        // past the top
+		{300, -200, 40, 100, -1, -1, -1, -1},       // wholly above it
+		{300, 690, 40, 100, 300, 690, 40, 30},      // past the bottom
+		{300, 900, 40, 10, -1, -1, -1, -1},         // wholly under it
+		{-100, -100, 1600, 1000, 0, 0, 1280, 720},  // past all four at once
+		{500, 300, 0, 0, 500, 300, 0, 0},           // a point on the screen still stands
+		{1400, 300, 0, 0, -1, -1, -1, -1},          // and one off it stays off
+	} {
+		for _, kind := range []string{"box", "circle", "underline", "arrow", "step"} {
+			n := &note{noteLine: noteLine{Output: "A", Kind: kind, X: q[0], Y: q[1], W: q[2], H: q[3]}}
+			n.arrange(o, nil)
+			n.arrange(o, nil) // asked twice, it lands the same
+			got := [4]int{n.X, n.Y, n.W, n.H}
+			want := [4]int{q[4], q[5], q[6], q[7]}
+			if want == gone {
+				if got != [4]int{q[0], q[1], q[2], q[3]} || len(n.lines) != 0 {
+					t.Errorf("the %s at %v became %v and drew, want it left alone", kind, q[:4], got)
+				}
+				continue
+			}
+			if got != want {
+				t.Errorf("the %s at %v became %v, want %v", kind, q[:4], got, want)
+			}
+			if len(n.lines) == 0 {
+				t.Errorf("the %s at %v lies on the screen but drew nothing", kind, q[:4])
+			}
+		}
+	}
+}
+
 // A mark costs only what the screen can show: one reaching past an edge ends at it,
 // one wholly outside draws nothing, and the pen keeps the points it was given.
 func TestAMarkReachingPastTheScreenEndsAtIt(t *testing.T) {
