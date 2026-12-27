@@ -134,7 +134,7 @@ const taskStepLimit = 240;
 // reason to write 16k tokens, and one that rambles costs 90 s of "Thinking"
 const answerTokens = 4096;
 // what the owner reads when this model cannot work the screen
-const wrongModel = "This model did not use the screen, so nothing changed. Try another one in Settings, Oni Vision.";
+const wrongModel = "This model could not finish the task on your screen. Try another one in Settings, Oni Vision.";
 export type { ComputerHands, ComputerResult };
 
 type Models = Pick<ModelRuntime, "getModel" | "streamSimple">;

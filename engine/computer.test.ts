@@ -3098,13 +3098,14 @@ test("a model that only writes its steps fails, and does not teach them back", a
   const ran: string[] = [];
   const written = fauxAssistantMessage([fauxText('act\ntype Hello from Oni\nclick e31 "Send"')]);
   let prompt = "";
-  const options = setup([written, written, written, (context: any) => { prompt = said(context); return done("Nope."); }]);
+  const options = setup([turn(act('key ctrl+s')), written, written, written, (context: any) => { prompt = said(context); return done("Nope."); }]);
   const result = await computerTask("Send it", { ...options, hands: fakeHands(ran) });
+  assert.equal(ran.length, 1, "its one real call did run before the written ones");
   assert.equal(result.state, "failed");
-  assert.equal(result.reply, "This model did not use the screen, so nothing changed. Try another one in Settings, Oni Vision.");
-  assert.deepEqual(ran, [], "the steps it wrote were never run");
+  assert.equal(result.reply, "This model could not finish the task on your screen. Try another one in Settings, Oni Vision.");
+  assert.deepEqual(ran, ['key "ctrl+s"'], "the steps it wrote were never run");
   await computerTask("again", { ...options, hands: fakeHands(ran) });
-  assert.match(prompt, /Earlier tasks.*Send it -> failed: This model did not use the screen/s);
+  assert.match(prompt, /Earlier tasks.*Send it -> failed: This model could not finish/s);
   assert.ok(!prompt.includes("Hello from Oni"), "a failed answer does not hand the model its own written steps");
 });
 test("done written as words ends with the reply after it", async () => {
