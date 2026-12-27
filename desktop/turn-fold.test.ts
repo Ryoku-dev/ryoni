@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { folderReplies, foldLiveSteps, foldRepeated, foldTurns, splitWork, labelsForActivity, stays, repeatPhrase, retryTurn, type TimelineRow } from "./src/lib/turn-fold";
 import { actionPhrase, commandExit, commandPhrase, deniedPhrase, deniedTitle, doctorTarget, doctorTitle, failureDetail, failureReason, stepPath, stopped, toolPhrase, waitingPhrase, withoutTools } from "./src/lib/tool-phrase";
-import { chatBrowserUrl, ompSourceUrl, projectCitation, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
+import { chatBrowserUrl, ompSourceUrl, projectCitation, shownLinkUrl, type OmpActivity, type OmpPick, type OmpSource, type OmpTranscriptMessage } from "./src/chat/transcript-api";
 
 const tool = (id: string, state: OmpActivity["state"] = "complete", name = "bash"): OmpActivity => ({ id, name, state, kind: "tool" }) as OmpActivity;
 const row = (id: string, role: "user" | "bot", at: number, rest: Partial<OmpTranscriptMessage> = {}): TimelineRow => ({ key: id, message: { id, role, text: id, at, ...rest } });
@@ -118,18 +118,25 @@ test("file links stay inside the current project and never accept external URL s
     "data:text/plain,a", "javascript:alert(1)", "bad%00file", "bad%zz", "notes.md?x=1", "#heading"]) {
     assert.equal(projectCitation(url, "/project"), undefined, url);
   }
-  assert.equal(ompSourceUrl("https://example.org/news?a=123#value"), "https://example.org/news");
+  assert.equal(ompSourceUrl("https://example.org/news?a=123#value"), "https://example.org/news?a=123#value");
+  assert.equal(ompSourceUrl("https://example.org/news?token=abc12345#value"), "https://example.org/news");
+  assert.equal(shownLinkUrl("https://example.org/news?a=123#value"), "https://example.org/news");
   assert.equal(ompSourceUrl("https://user@example.org/news"), undefined);
 });
 
-test("only explicit chat links support loopback HTTP, without credentials or query data", () => {
+test("a chat link opens the address as written, and plain http only where the name is public", () => {
   for (const host of ["localhost", "127.0.0.1", "[::1]"]) {
     const origin = "http://" + host + ":4173";
-    assert.equal(chatBrowserUrl(origin + "/about?user=abc#heading"), origin + "/about");
+    assert.equal(chatBrowserUrl(origin + "/about?user=abc#heading"), origin + "/about?user=abc#heading");
     assert.equal(ompSourceUrl(origin), undefined);
   }
+  assert.equal(chatBrowserUrl("http://example.org"), "http://example.org/");
+  assert.equal(chatBrowserUrl("https://93.184.216.34/news?d=3"), "https://93.184.216.34/news?d=3");
   for (const url of ["http://localhost.bad.test", "http://user@localhost", "ftp://127.0.0.1", "http://localhost/" + "a".repeat(80),
-    "http://example.org", "http://192.168.1.1", "file:///tmp/test"]) assert.equal(chatBrowserUrl(url), undefined);
+    "http://192.168.1.1", "http://10.1.2.3", "http://169.254.169.254/latest", "http://[fd00::8]/x", "http://printer/setup",
+    "file:///tmp/test"]) assert.equal(chatBrowserUrl(url), undefined, url);
+  assert.equal(chatBrowserUrl("https://example.org/a?next=%74oken%3Dabc12345"), "https://example.org/a");
+  assert.equal(chatBrowserUrl("https://example.org/a?b=1&sig=AAA"), "https://example.org/a");
 });
 
 test("completed tool parents cannot hide a failed child or visual output behind a work summary", () => {

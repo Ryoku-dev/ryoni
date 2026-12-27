@@ -242,6 +242,19 @@ test("a pick link holding a credential is dropped and never fetched", async () =
   }
 });
 
+test("a pick whose link only names an ordinary parameter stays and is fetched", async () => {
+  for (const url of ["https://93.184.216.34/board?code=1234", "https://93.184.216.34/board?key=a-minor",
+    "https://93.184.216.34/board?area_code=91"]) {
+    const reads: string[] = [];
+    const request = async (href: URL) => { reads.push(href.href); return shop(href); };
+    const result = await run({ title: "Boards", items: [pick({ url }),
+      pick({ name: "Royal Kludge RK84", url: "https://93.184.216.35/board" })] },
+      showPicksTool(request, new Map(), listed(url, "https://93.184.216.35/board")));
+    assert.deepEqual(shown(result).picks.map(row => row.url), [url, "https://93.184.216.35/board"], `${url} is a page`);
+    assert.ok(reads.includes(url), `${url} is fetched`);
+  }
+});
+
 test("picks that share one article keep the prices the model gave", async () => {
   const reads: string[] = [];
   const request = async (url: URL) => { reads.push(url.href); return shop(url); };

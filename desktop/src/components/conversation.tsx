@@ -289,7 +289,7 @@ export function Conversation(props: Props) {
   const sendReady = !needsModel && !tooLong && !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
   const asked = props.approvals[0];
   const browse = useCallback(async (url: string) => {
-    if (!threadId) return;
+    if (!threadId) return void window.ryoni?.openDocumentLink(url);
     const reply = await call({ op: "visual-browser-action", scope: `bot-${threadId}`, action: "new", url });
     if (reply?.visualBrowser) panel.show("browser");
   }, [call, panel.show, threadId]);
@@ -514,7 +514,7 @@ export function Conversation(props: Props) {
             : <OmpActivityGroup items={message.activity} />}
           {bot.id === controllerBotId ? <ControllerAnswer text={message.text} workerIds={message.workerIds} roster={props.roster}
             defaultModel={inheritedModel.model ? modelLabel(inheritedModel.model.provider, inheritedModel.model.id) : modelLabel(props.inherited.provider, props.inherited.model)}
-            open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} sources={readPages(message.activity)} anyLink />}
+            open={props.openWorker} configure={props.configureWorker} /> : message.text && <OmpAnswerBody text={message.text} sources={readPages(message.activity)} />}
           {learned.lines(message.id)}
           {/* ponytail: asks the same words again as a new message. A question with files or pictures is left to the owner. */}
           {message.text && <ReplyActions id={message.id} discuss={props.discuss} remember={remember} text={message.text} quote={appendToDraft}

@@ -21,15 +21,15 @@ const fixture = String.raw`
     { role: "user", id: "question", at: now - 19000, text: "Could you check the focus order in the new menu? Show me how to fix it." },
     { role: "bot", id: "answer", at: now - 8000, model, text: "The menu loses focus when you close it. **Return focus to the trigger** so the next Tab lands on the next control.\n\n### Keep the trigger in reach\n\n~~~ts\nfunction closeMenu() {\n  setOpen(false);\n  trigger.current?.focus();\n}\n~~~\n\n- [x] Escape closes the menu\n- [ ] Verify with a screen reader\n\nSee [Menu](src/Menu.tsx:2) and the [keyboard guide](https://example.org/keyboard?private=value#part).",
       activity: [{ id: "read", name: "read", kind: "tool", state: "complete", summary: "Menu.tsx" },
-      // The turn found the guide, so its link stays a link: one it never read would be plain text.
+      // The turn found the guide, so its link is believed: one it never read stays clickable and says so.
       { id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide", sources: [{ url: "https://example.org/keyboard?private=value", title: "Keyboard guide" }] }] },
     { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
   ];
   if (view === "bot-sources") {
-    // A saved bot reply that read a page and also holds a link a connector added.
-    messages[1].text = "The keyboard guide on example.org says Escape closes a menu.\n\n#32 · [Screenshot 1](https://github.com/user-attachments/assets/abc)";
+    // A saved bot reply that read a page and also holds links no search row lists.
+    messages[1].text = "The keyboard guide on example.org says Escape closes a menu.\n\n#32 · [Screenshot 1](https://github.com/user-attachments/assets/abc) · [keyboard guide](https://example.org/keyboard?page=2#chapter-3) · [DistroWatch 13077](https://distrowatch.com/?newsid=13077)";
     messages[1].activity = [{ id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide",
-      sources: [{ url: "https://example.org/keyboard", title: "Keyboard guide", readAt: new Date(now).toISOString() }] }];
+      sources: [{ url: "https://example.org/keyboard?page=2", title: "Keyboard guide", readAt: new Date(now).toISOString() }] }];
   }
   if (view === "rich") {
     // The real themes hold relative colours, which Mermaid cannot read as they stand.
@@ -579,7 +579,7 @@ async function check(capture) {
       .filter(el => el.clientWidth && el.scrollWidth > el.clientWidth + 1).map(el => el.className));
     assert.deepEqual(overflow, []);
     await click('[aria-label="Open local preview in browser at 127.0.0.1"]');
-    assert.equal(await read(() => window.actions.find(a => a.op === "visual-browser-action").url), "http://127.0.0.1:5173/menu");
+    assert.equal(await read(() => window.actions.find(a => a.op === "visual-browser-action").url), "http://127.0.0.1:5173/menu?test=1#tab");
   }
 
   async function reuseInBot() {
@@ -2105,6 +2105,15 @@ async function check(capture) {
     await find(".bot-message .omp-sources .omp-citation");
     assert.match(await read(() => document.querySelector(".bot-message .omp-sources").textContent), /Sources.*example\.org/);
     assert.ok(await read(() => [...document.querySelectorAll(".bot-message .omp-inline-source")].some(link => link.textContent.includes("Screenshot 1"))), "a link the turn did not read stays a link");
+    const tips = await read(() => Object.fromEntries([...document.querySelectorAll(".bot-message .omp-inline-source")].map(b => [b.textContent.trim(), b.title])));
+    assert.match(tips["DistroWatch 13077"], /Ryoni has not opened this page in this turn/u, "and its tooltip says Ryoni never opened the page");
+    assert.doesNotMatch(tips["keyboard guide"], /has not opened/u, "while a page this turn read is known even by its query");
+    await click('[aria-label="Open DistroWatch 13077 in browser at distrowatch.com"]');
+    assert.equal(await read(() => window.actions.filter(action => action.op === "visual-browser-action").at(-1).url), "https://distrowatch.com/?newsid=13077",
+      "clicking a link the turn never read opens the address the reply wrote, query and all");
+    await click('[aria-label="Open keyboard guide in browser at example.org"]');
+    assert.equal(await read(() => window.actions.filter(action => action.op === "visual-browser-action").at(-1).url), "https://example.org/keyboard?page=2#chapter-3",
+      "and the page it did read opens at the same place, fragment included");
     await picture("bot-sources");
   }
 
