@@ -349,3 +349,45 @@ func BenchmarkThink(b *testing.B) {
 		s.draw()
 	}
 }
+
+// The same words on the same target twice are one mark, and its label then has the free side.
+func TestASecondMarkWithTheSameWordsReplacesTheFirst(t *testing.T) {
+	s := testScene()
+	edge := noteLine{Output: "A", Kind: "box", X: -20, Y: 600, W: 100, H: 40, Text: "Back"}
+	s.annotate(edge)
+	s.annotate(edge)
+	if len(s.notes) != 1 {
+		t.Fatalf("%d marks on a target past the edge", len(s.notes))
+	}
+	s = testScene()
+	field := noteLine{Output: "A", Kind: "box", X: 300, Y: 260, W: 340, H: 48, Text: "From field", In: []int{290, 0, 990, 720},
+		Near: [][]int{{300, 236, 48, 20}, {300, 318, 24, 20}, {300, 345, 340, 48}}}
+	s.annotate(field)
+	s.annotate(field)
+	s.draw()
+	if len(s.notes) != 1 {
+		t.Fatalf("%d marks on one target", len(s.notes))
+	}
+	drawn := 0
+	for name := range s.pictures {
+		if isNote(name) {
+			drawn++
+		}
+	}
+	n := s.notes[0]
+	label := image.Rect(int(n.wordsAt.x), int(n.wordsAt.y), int(n.wordsAt.x+n.words.w)+20, int(n.wordsAt.y+n.words.h)+10)
+	for _, b := range n.Near {
+		if r := image.Rect(b[0], b[1], b[0]+b[2], b[1]+b[3]); label.Overlaps(r) {
+			t.Errorf("the label at %v covers %v", label, r)
+		}
+	}
+	if drawn > 1 {
+		t.Errorf("%d pictures stayed", drawn)
+	}
+	for _, other := range []noteLine{{Output: "A", Kind: "box", X: 300, Y: 260, W: 340, H: 48, Text: "Type Porto"}, {Output: "A", Kind: "box", X: 300, Y: 345, W: 340, H: 48, Text: "From field"}} {
+		s.annotate(other)
+	}
+	if len(s.notes) != 3 {
+		t.Errorf("other words or another target took a mark away: %d left", len(s.notes))
+	}
+}

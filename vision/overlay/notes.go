@@ -13,6 +13,7 @@ import (
 type note struct {
 	noteLine
 	id    int
+	given [4]int  // the target as asked, before it is cut to the screen
 	born  float64 // when the pen touches down, which is later than now while it is on its way
 	life  float64
 	quick float64 // several in a row are drawn faster
@@ -50,8 +51,16 @@ func (s *scene) annotate(l noteLine) {
 		}
 		o = &s.outs[0]
 	}
+	// the same words on the same part again are one mark, and its place is free for the new label
+	s.notes = slices.DeleteFunc(s.notes, func(n *note) bool {
+		same := l.Text != "" && l.Kind != "pen" && n.Kind != "pen" && n.Text == l.Text && n.Output == l.Output && n.given == [4]int{l.X, l.Y, l.W, l.H}
+		if same {
+			delete(s.pictures, n.name())
+		}
+		return same
+	})
 	noteCount++
-	n := &note{noteLine: l, id: noteCount, born: s.now, life: 20, quick: 1, drawn: -1, fade: 1}
+	n := &note{noteLine: l, id: noteCount, given: [4]int{l.X, l.Y, l.W, l.H}, born: s.now, life: 20, quick: 1, drawn: -1, fade: 1}
 	if l.Kind == "write" || l.Kind == "step" {
 		n.life = 60
 	}
