@@ -1354,7 +1354,7 @@ test("no other spelling of a step gets past the rules", async () => {
   for (const role of ["toggle button", "toggle"]) for (const name of ["Like", "Follow"]) stops(name, click(name, role));
   for (const role of ["section", "label", "static", "paragraph", "image", "list item"]) for (const name of ["Continue", "Finish", "OK"]) stops(`${role} ${name}`, click(name, role, { filled: true }));
   for (const name of ["Play", "Next", "Bold", "Reviews", "Size M", "Subtitles"]) assert.equal(click(name), undefined, name);
-  for (const name of ["Compose", "Inbox", "Search flights", "Apply filters", "Continue shopping"]) assert.equal(click(name, "button", { filled: true }), undefined, name);
+  for (const name of ["Compose", "Inbox", "Search flights", "Explore destinations", "Find hotels", "Apply filters", "Continue shopping"]) assert.equal(click(name, "button", { filled: true }), undefined, name);
   for (const name of ["Overwrite", "Replace", "Empty", "Push"]) stops(name, run("click e1", look("org.some.App", [button("e1", name)]), {}, button("e1", name)));
   // addresses
   for (const at of ["https://bücher.de/unsubscribe", "https://me@x.de/unsubscribe", "https://x.de?unsubscribe=1", "x.de/unsubscribe.php", "https://x.de/%75nsubscribe", "https://x.de/a?action=trash", "https://x.de/delete_account", "https://x.de/deleteAccount", "https://x.de/sign-out", "https://x.de/accept-invite", "https://x.de/pay?amount=5", "http://192.168.1.1/reboot", "http://localhost:80/shutdown"]) {

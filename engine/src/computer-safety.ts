@@ -834,7 +834,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
   const closing = filled && !(inBrowser && !inPage) && !webEditor(now.look, front?.title);
-  if (page && presses && closing && (finishes.test(said) || /^download/i.test(said) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|pr|pull request|merge request|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
+  if (page && presses && closing && (finishes.test(said) && !finds.test(said.toLowerCase()) || /^download/i.test(said) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|pr|pull request|merge request|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
   if (page && !now.look.cut && presses && !now.typed && !filled && opensReply.test(said) && !now.look.controls.some(c => takesText(c) && !!c.value?.trim() && !searching(c))) return undefined;
   // A link away from a form that is filled in loses it, so one with a short name is there to send it, in whatever language it says so.
   // "How likely are you to recommend us" goes out at the press of a number
