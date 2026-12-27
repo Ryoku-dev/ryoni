@@ -206,13 +206,17 @@ test("a paragraph names a source by its site or its title, and each is named onc
   assert.deepEqual(citesIn("Firefox 145 release notes, again.", sources, new Set([sources[0].url])), [], "and a page cited once is not cited twice");
 });
 
-test("a link to a page this turn never read or searched is plain text", () => {
+/** The words and tooltip of every link button in an answer, in order. */
+const linkButtons = (html: string) => [...html.matchAll(/class="omp-inline-source"[^>]*title="([^"]*)"[^>]*>([^<]+)</gu)].map(hit => ({ tip: hit[1], label: hit[2] }));
+
+test("a link to a page this turn never read stays clickable and says it was not opened", () => {
   const sources = citedSources(found);
   const html = renderToStaticMarkup(createElement(ShownContext.Provider, { value: { browse() {}, async call() { return undefined; } } }, createElement(OmpAnswerBody, { sources,
     text: "See [the notes](https://mozilla.org/" + "Firefox 145 release notes".length + ") and [the rumour](https://example.net/unread)." })));
-  assert.match(html, /mozilla\.org\/25/u, "a searched page keeps its link");
-  assert.doesNotMatch(html, /example\.net/u, "an unread page loses it");
-  assert.match(html, /the rumour/u, "but the words stay");
+  assert.deepEqual(linkButtons(html), [
+    { label: "the notes", tip: "Open in this chat’s browser · https://mozilla.org/25" },
+    { label: "the rumour", tip: "Open in this chat’s browser · https://example.net/unread · Ryoni has not opened this page in this turn" },
+  ], "a searched page is believed and an unread one is only doubted in its tooltip");
 });
 
 test("a link to this machine stays a link even when the turn read nothing", () => {
@@ -220,24 +224,40 @@ test("a link to this machine stays a link even when the turn read nothing", () =
     createElement(OmpAnswerBody, { sources: [], text: "Open the [preview](http://127.0.0.1:5173/menu) or [docs](http://localhost:3000/). Not [this](http://127.0.0.1.evil.example/)." })));
   assert.match(html, /at 127\.0\.0\.1/u);
   assert.match(html, /at localhost/u);
+  assert.doesNotMatch(html, /has not opened/u, "the dev server the bot started is the project's own page, never an invented one");
   assert.doesNotMatch(html, /evil\.example/u, "a host that only starts like a loopback address is still checked");
 });
 
-test("a turn that read nothing shows every web link as plain text", () => {
+test("a turn that read nothing still links the web address it names", () => {
   const html = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: [], text: "Buy [it](https://invented.example/x) now." }));
-  assert.doesNotMatch(html, /invented\.example/u);
-  assert.match(html, /it/u);
+  assert.deepEqual(linkButtons(html), [{ label: "it", tip: "Open in your browser · https://invented.example/x · Ryoni has not opened this page in this turn" }],
+    "the owner can read the page the answer sent them to, and the tooltip says Ryoni never did");
+  assert.equal(html.replace(/<[^>]*>/gu, " ").replace(/\s+/gu, " ").trim(), "Buy it now.", "the caveat stays in the tooltip, never in the words");
+});
+
+test("every web link a reply lists opens its full address", () => {
+  const html = renderToStaticMarkup(createElement(ShownContext.Provider, { value: { browse() {}, async call() { return undefined; } } },
+    createElement(OmpAnswerBody, { sources: [], text: "- [ryoku.dev](https://ryoku.dev/)\n- [fosswire.org news](https://fosswire.org/news)" })));
+  assert.deepEqual(linkButtons(html), [
+    { label: "ryoku.dev", tip: "Open in this chat’s browser · https://ryoku.dev/ · Ryoni has not opened this page in this turn" },
+    { label: "fosswire.org news", tip: "Open in this chat’s browser · https://fosswire.org/news · Ryoni has not opened this page in this turn" },
+  ], "the labels the owner asked for are buttons on the full addresses behind them");
+});
+
+test("a chat with no browser opens a reply's link outside, with the copy beside it", () => {
+  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: [], text: "Read [the guide](https://example.org/guide)." }));
+  assert.deepEqual(linkButtons(html), [{ label: "the guide", tip: "Open in your browser · https://example.org/guide · Ryoni has not opened this page in this turn" }]);
+  assert.match(html, /class="inline-link-copy"[^>]*aria-label="Copy link example\.org"/u, "copying the address is still one click away");
 });
 
 test("a saved bot reply keeps its chips and every link it holds", () => {
   const rows: OmpActivity[] = [...found, read("notes", { title: "Release notes", readAt: new Date().toISOString() })];
-  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: citedSources(rows), anyLink: true,
+  const html = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: citedSources(rows),
     text: "The release notes on 93.184.216.34 list the fixes.\n\n#12 · [Screenshot 1](https://github.com/user-attachments/assets/abc)" }));
   assert.match(html, /omp-citation/u, "the page the turn read is cited");
   assert.match(html, /class="omp-sources"/u);
-  assert.match(html, /<button[^>]*class="omp-inline-source"[^>]*>Screenshot 1/u, "a link a connector added stays a link");
-  const strict = renderToStaticMarkup(createElement(OmpAnswerBody, { sources: citedSources(rows), text: "See [Screenshot 1](https://github.com/user-attachments/assets/abc) now." }));
-  assert.doesNotMatch(strict, /<button[^>]*class="omp-inline-source"[^>]*>Screenshot 1/u, "without the switch the project chats' rule holds");
+  assert.deepEqual(linkButtons(html), [{ label: "Screenshot 1", tip: "Open in your browser · https://github.com/user-attachments/assets/abc · Ryoni has not opened this page in this turn" }],
+    "a link a connector added, which no search row lists, stays a link");
 });
 
 test("an answer that already links its facts is left alone", () => {
@@ -368,12 +388,12 @@ test("a picture shown from an address is named in words the owner reads", () => 
 const shownWith = (text: string, sources: OmpSource[]) => renderToStaticMarkup(createElement(ShownContext.Provider,
   { value: { browse() {}, async call() { return undefined; } } }, createElement(OmpAnswerBody, { text, sources })));
 
-test("a bare address from a searched page is a link, and one nobody saw stays text", () => {
+test("a bare address from a searched page is a link, and one nobody saw says so", () => {
   const sources = citedSources(found);
   const html = shownWith(`Read ${sources[0].url} and https://example.net/unread today.`, sources);
   assert.match(html, /<button[^>]*class="omp-inline-source"[^>]*>https:\/\/(?:<wbr\/>)?mozilla\.org\/(?:<wbr\/>)?25/u, "the searched page is a button");
-  assert.doesNotMatch(html, /<button[^>]*>https:\/\/(?:<wbr\/>)?example\.net/u, "the unseen one is not");
-  assert.match(html, /example\.net\/unread/u, "but its words stay");
+  assert.match(html, /title="Open in this chat’s browser · https:\/\/mozilla\.org\/25"/u, "and is believed");
+  assert.match(html, /title="[^"]*https:\/\/example\.net\/unread · Ryoni has not opened this page in this turn"/u, "the address nobody saw is a button too, and says it");
 });
 
 test("an answer naming outlets it never opened closes with the page it read and marks the others", () => {

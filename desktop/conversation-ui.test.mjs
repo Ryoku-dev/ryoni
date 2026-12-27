@@ -21,13 +21,13 @@ const fixture = String.raw`
     { role: "user", id: "question", at: now - 19000, text: "Could you check the focus order in the new menu? Show me how to fix it." },
     { role: "bot", id: "answer", at: now - 8000, model, text: "The menu loses focus when you close it. **Return focus to the trigger** so the next Tab lands on the next control.\n\n### Keep the trigger in reach\n\n~~~ts\nfunction closeMenu() {\n  setOpen(false);\n  trigger.current?.focus();\n}\n~~~\n\n- [x] Escape closes the menu\n- [ ] Verify with a screen reader\n\nSee [Menu](src/Menu.tsx:2) and the [keyboard guide](https://example.org/keyboard?private=value#part).",
       activity: [{ id: "read", name: "read", kind: "tool", state: "complete", summary: "Menu.tsx" },
-      // The turn found the guide, so its link stays a link: one it never read would be plain text.
+      // The turn found the guide, so its link is believed: one it never read stays clickable and says so.
       { id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide", sources: [{ url: "https://example.org/keyboard?private=value", title: "Keyboard guide" }] }] },
     { role: "user", id: "follow", at: now - 6000, text: "What about this case?\n~~~sh\n> log.txt\n~~~" },
   ];
   if (view === "bot-sources") {
-    // A saved bot reply that read a page and also holds a link a connector added.
-    messages[1].text = "The keyboard guide on example.org says Escape closes a menu.\n\n#32 · [Screenshot 1](https://github.com/user-attachments/assets/abc)";
+    // A saved bot reply that read a page and also holds links no search row lists.
+    messages[1].text = "The keyboard guide on example.org says Escape closes a menu.\n\n#32 · [Screenshot 1](https://github.com/user-attachments/assets/abc) · [keyboard guide](https://example.org/keyboard) · [Ryoku desktop](https://ryoku.dev/downloads)";
     messages[1].activity = [{ id: "find", name: "web_search", kind: "tool", state: "complete", summary: "keyboard guide",
       sources: [{ url: "https://example.org/keyboard", title: "Keyboard guide", readAt: new Date(now).toISOString() }] }];
   }
@@ -2105,6 +2105,12 @@ async function check(capture) {
     await find(".bot-message .omp-sources .omp-citation");
     assert.match(await read(() => document.querySelector(".bot-message .omp-sources").textContent), /Sources.*example\.org/);
     assert.ok(await read(() => [...document.querySelectorAll(".bot-message .omp-inline-source")].some(link => link.textContent.includes("Screenshot 1"))), "a link the turn did not read stays a link");
+    const tips = await read(() => Object.fromEntries([...document.querySelectorAll(".bot-message .omp-inline-source")].map(b => [b.textContent.trim(), b.title])));
+    assert.match(tips["Ryoku desktop"], /Ryoni has not opened this page in this turn/u, "and its tooltip says Ryoni never opened the page");
+    assert.doesNotMatch(tips["keyboard guide"], /has not opened/u, "while a page this turn read is believed");
+    await click('[aria-label="Open Ryoku desktop in browser at ryoku.dev"]');
+    assert.equal(await read(() => window.actions.filter(action => action.op === "visual-browser-action").at(-1).url), "https://ryoku.dev/downloads",
+      "clicking a link the turn never read opens its own address");
     await picture("bot-sources");
   }
 
