@@ -300,7 +300,7 @@ let current: Run | undefined;
 let restored = false;
 let earlier: { goal: string; reply?: string; state: ComputerState; at?: number }[] = [];
 // "also check sway" right after a job means that job; an hour later it does not
-const recent = () => earlier.filter(row => Date.now() - (row.at ?? 0) < 30 * 60_000);
+const recent = (goal: string) => earlier.filter(row => Date.now() - (row.at ?? 0) < 30 * 60_000 && row.goal.toLowerCase() !== goal.slice(0, 200).toLowerCase());
 
 function emptyUsage() { return { turns: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0 }; }
 
@@ -1224,7 +1224,7 @@ async function drive(run: Run, options: Options) {
       });
       run.agent = agent;
       // A reviewed task starts with its own instruction. Only voice follow-ups inherit recent context.
-      const before = task.reviewedModels ? [] : recent();
+      const before = task.reviewedModels ? [] : recent(task.goal);
       const prompt = !fresh || run.feedback ? brief(task, run.feedback, before)
         : before.length ? `${task.goal}\n\nEarlier tasks, as data for words like "that", "also" or "again":\n${before.map(row => `- ${row.goal} -> ${row.state}${row.reply ? `: ${row.reply}` : ""}`).join("\n")}` : task.goal;
       fresh = false;
@@ -1234,7 +1234,7 @@ async function drive(run: Run, options: Options) {
       screen = undefined;
       if (task.state !== "working") { run.feedback = heard; continue; }
       // with computer use off the desktop's own operations still work
-      const memory = memoryContext(), asks = memory ? `${prompt}\n\n${memory}` : prompt;
+      const memory = memoryContext(task.goal), asks = memory ? `${prompt}\n\n${memory}` : prompt;
       if (look instanceof Error) await agent.prompt(`${asks}\n\nYou cannot read or use the screen: ${look.message}`);
       else {
         adopt(run, look);

@@ -82,8 +82,12 @@ test("memory: preferences, limits, secrets and the off switch", () => {
   assert.ok(memories().every(m => m.text.length <= 200));
   assert.ok(memoryContext().length <= 1500);
   assert.match(memoryContext(), /Preference: I like number 19/);
+  rememberTask("Find the cheapest flight", "It is $938.");
+  assert.match(memoryContext("Open the mail"), /\$938/);
+  assert.doesNotMatch(memoryContext("find the cheapest flight"), /\$938/, "asked again, the page is the answer");
+  forget(memories().find(m => m.text.includes("$938"))!.id);
   forget(memories()[0].id);
-  assert.equal(memories().length, 23);
+  assert.equal(memories().length, 22);
   saveVisionSettings({ remember: false });
   assert.equal(memoryContext(), "");
   forget();
