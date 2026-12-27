@@ -247,6 +247,7 @@ assert.equal(routeLabel("pool:groq/openai/gpt-oss-120b"), "Groq · GPT-OSS 120B 
 assert.equal(routeLabel("pool:kilo/kilo-auto/free"), "Kilo Gateway · free", "a one-model route does not repeat itself");
 assert.equal(routeLabel("pool:deepseek/deepseek-flash"), "DeepSeek · deepseek-flash · paid key", "a route outside the free catalog is one of the owner's keys");
 assert.equal(routeLabel("pool:ember/ember"), "Ryoku Ember · your plan", "an old chat Ember answered through the pool still says so");
+assert.deepEqual(["unsloth/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", "ollama/library/qwen3:8b", "file:My-model"].map(id => modelLabel("this-computer", id)), ["Qwen3 VL 8B Instruct", "qwen3:8b", "My-model"]);
 assert.equal(modelLabel("pool", "auto"), "Ryoni Auto", "the pool model a chat chose is not a route that answered");
 // The reply line cuts the middle part, so the model and the cost stay separate.
 assert.deepEqual(routeParts("pool:groq/openai/gpt-oss-120b"), { provider: "Groq", model: "GPT-OSS 120B", cost: "free" });

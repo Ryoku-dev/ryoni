@@ -158,7 +158,7 @@ act does the work. Its lines run one by one while you write them, and it answers
 click e12            press a control (also: double, right, hover)
 click "Export"       by name, for something an earlier line opens, such as a menu item
 click 640,360 "Send button"   a point of the picture, always with what is there
-set e4 Ada Lovelace  replace a field's text (\\n for a new line; needs no Enter after it)
+set e4 Hello there   replace a field's text (\\n for a new line; needs no Enter after it)
 type hello           type at the caret
 key ctrl+s           a key or shortcut; "key tab 3" repeats
 scroll down 5        also up, left, right
@@ -174,6 +174,7 @@ wait 1               seconds, only for something slow to load
 How to work:
 - Be quick: act at once, without announcing it. Call look with picture only when the listed controls do not say enough, such as colours, a chart or a drawing.
 - For a job of more than about five acts, call plan first with short step titles the owner will read, and tick them off as you go. Call note for anything you need later (numbers, names, file paths): old screens are dropped from your memory, notes are not.
+- Fill in only what the goal, the owner or the screen gives you. Leave a field the job does not need as it is, and never make up a value for one: ask for it.
 - Copy numbers, versions and names exactly as the screen shows them. Never fill one in from memory: the page is the answer.
 - Use the owner's own browser, where they are signed in: bring it to the front, key ctrl+t, type the address, key enter. A site's own search or address beats clicking through menus.
 - Prefer a keyboard shortcut or the clipboard. For a spreadsheet, put tab-separated rows on the clipboard, press ctrl+home and paste (a click on the sheet itself picks a cell in its middle); to reach a cell, type its name into the Name Box. If a paste lands in the wrong place, press ctrl+z before trying again.
@@ -270,6 +271,8 @@ interface Run {
   sure?: boolean;
   // ctrl+l or a new tab put the keys in the browser's address bar
   bar?: boolean;
+  // a mark of Oni's is on the screen
+  drawn?: boolean;
   /** the field that had the keys before that */
   barFrom?: string;
   typed?: string;
@@ -916,12 +919,17 @@ function batchFor(run: Run, id: string): Batch {
   return batch;
 }
 
+// A small model can write all its steps as one line, with "\\n" between them; the text it typed then held the next steps.
+const packed = /\\n(?=(?:click|double|right|hover|set) e\d+\b|key (?:enter|tab|escape|(?:ctrl|alt|shift|super)\+\S+)(?: \d+)?(?:\\n|$))/;
+
 // Queue the lines of an act that are complete. Called again as more arrive.
 function feed(run: Run, batch: Batch, text: string, whole: boolean, hold: number, signal?: AbortSignal) {
   const lines = text.split("\n");
   if (!whole) lines.pop();
-  for (; batch.taken < lines.length; batch.taken++) {
-    const line = lines[batch.taken].trim();
+  const fresh = lines.slice(batch.taken);
+  batch.taken = Math.max(batch.taken, lines.length);
+  for (const written of whole ? fresh.flatMap(line => line.split(packed)) : fresh) {
+    const line = written.trim();
     if (!line) continue;
     run.queue = (run.queue ?? Promise.resolve()).then(async () => {
       if (run.halted || run.task.state !== "working" || run.session !== batch.session || signal?.aborted) { batch.left.push(line); return; }
@@ -982,6 +990,8 @@ function handTools(run: Run, hold: number): AgentTool<any>[] {
       } },
     ...(run.task.mode === "show" ? [{ name: "watch", label: "Watch", description: "Wait until the owner has done the step you drew, then see the screen.", parameters: object({}, []),
       execute: async (_id: string, _params: any, signal?: AbortSignal) => {
+        // "Your turn" over an empty screen tells the owner nothing
+        if (!run.drawn) return textResult("Nothing is drawn, so the owner does not know what to do. Draw it with annotate first, then watch.");
         const before = run.look, end = Date.now() + 180_000;
         for (;;) {
           await sleep(Math.min(hold, 700), signal);
@@ -1012,6 +1022,7 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
       if (refuse || question) await permitted(run, { refuse, ask: question });
       try {
         const result = await tool.execute(id, params, signal, update);
+        if (tool.name === "annotate") run.drawn = params.kind !== "clear";
         if (tool.name === "clipboard") run.clip = typeof params.text === "string" ? params.text : undefined;
         said(run.task, tool.name === "clipboard" ? "clipboard" : `${tool.name} ${JSON.stringify(params).slice(0, 120)}`);
         if (!/^run/.test(tool.name)) return result;
@@ -1141,7 +1152,8 @@ async function drive(run: Run, options: Options) {
     if (!models && !options.connected) await freshModels();
     let choices = nextModels(options.connected ?? connectedProviders());
     const [first] = computerChoices(options.connected ?? connectedProviders());
-    const select = options.select ?? (selectedModel as NonNullable<Options["select"]>);
+    // a model on this computer may have to load first: say that, not "Thinking"
+    const select = options.select ?? ((choice => selectedModel(choice, undefined, text => void publish(task, text || "Thinking"))) as NonNullable<Options["select"]>);
     if (!models || !model) {
       // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does
       if (onlyOwn(choices) && !options.connected && (!task.reviewedModels || task.reviewedModels.includes("ember/ember"))) {

@@ -888,6 +888,19 @@ test("showing how never touches anything", async () => {
   assert.equal((await computerTask("Show me my photos", { ...setup([done("Here.")]), hands: fakeHands([]) })).mode, undefined);
 });
 
+test("it is not the owner's turn before something is drawn", async () => {
+  let seen = "";
+  await computerTask("Show me how to open the menu", { ...setup([turn(fauxToolCall("watch", {})), (context: any) => { seen = said(context); return done("That is how."); }]), hands: fakeHands([], {}, [screen([button("e1", "Open")])]) });
+  assert.match(seen, /Nothing is drawn/);
+});
+
+test("steps packed into one line are still steps, and text keeps its new lines", async () => {
+  const steps: Step[] = [];
+  const form = () => screen([{ ref: "e1", role: "entry", name: "Note", box: [10, 10, 100, 20] }, button("e2", "Next")]);
+  await computerTask("Fill it in", { ...setup([turn(act("set e1 one\\ntwo keys\\nclick e2")), done("Done.")]), hands: fakeHands([], { set: step => void steps.push(step), click: step => void steps.push(step) }, [form(), form(), form(), form()]) });
+  assert.deepEqual(steps.map(step => [step.do, "text" in step ? step.text : undefined]), [["set", "one\ntwo keys"], ["click", undefined]]);
+});
+
 test("steps read the way a person writes them", () => {
   const same = (line: string, step: Step) => assert.deepEqual(parseStep(line), step, line);
   same("click e12", { do: "click", target: { ref: "e12" } });

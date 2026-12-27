@@ -89,7 +89,7 @@ Places are logical pixels of the named output.
 | `{"op":"style",mascot,pointer,size,speed,trail,glow,labels,follow,idle,still,dark}` | How it looks. Any time. It asks the desktop itself for `still` and `dark` |
 | `{"op":"cursor",output,x,y,action,label,box,esc}` | Fly there and do that: click right double move drag scroll key type ask |
 | `{"op":"status",state,title,detail,say,approve,hand,answer,until}` | The pill and the oni's mood |
-| `{"op":"draw",output,kind,x,y,w,h,text,n,size,points,ink}` / `{"op":"erase"}` | Drawings over the screen |
+| `{"op":"draw",output,kind,x,y,w,h,text,n,size,points,ink,near,in,stay}` / `{"op":"erase"}` | Drawings over the screen. Labels and arrows keep off the boxes in `near` and inside the window `in`; with `stay` a mark waits until it is erased or the task ends |
 | `{"op":"still","id":1}` / `{"op":"tuck","id":2}` / `{"op":"go"}` | Hold every animation, or leave the screen, while it is read. Answered with `{"ack":1}` once it is so |
 | `{"op":"demo"}` | A short tour across the screen, for the settings page |
 

@@ -141,6 +141,55 @@ func TestStepLabelsKeepOffOtherMarks(t *testing.T) {
 	}
 }
 
+func TestALabelKeepsOffTheControlsAround(t *testing.T) {
+	s := testScene()
+	button := []int{400, 370, 80, 44}
+	s.annotate(noteLine{Output: "A", Kind: "box", X: 400, Y: 300, W: 340, H: 48, Text: "Write here", Near: [][]int{{400, 300, 340, 48}, button, {400, 268, 70, 22}}})
+	n := s.notes[0]
+	label := image.Rect(int(n.wordsAt.x), int(n.wordsAt.y), int(n.wordsAt.x+n.words.w)+20, int(n.wordsAt.y+n.words.h)+10)
+	for _, b := range n.Near {
+		if r := image.Rect(b[0], b[1], b[0]+b[2], b[1]+b[3]); label.Overlaps(r) {
+			t.Errorf("the label at %v covers %v", label, r)
+		}
+	}
+}
+
+func TestAnArrowCrossesNoOtherMark(t *testing.T) {
+	s := testScene()
+	s.annotate(noteLine{Output: "A", Kind: "box", X: 400, Y: 300, W: 340, H: 48})
+	s.annotate(noteLine{Output: "A", Kind: "arrow", X: 400, Y: 370, W: 80, H: 44, Text: "Send"})
+	box := image.Rect(390, 290, 750, 358)
+	for _, p := range s.notes[1].lines[0] {
+		if image.Pt(int(p.x), int(p.y)).In(box) {
+			t.Fatalf("the arrow crosses the box at %v", p)
+		}
+	}
+}
+
+func TestAGuideMarkWaitsForTheOwner(t *testing.T) {
+	s := testScene()
+	s.setStatus(statusLine{State: "working"})
+	s.annotate(noteLine{Output: "A", Kind: "box", X: 400, Y: 300, W: 340, H: 48, Stay: true})
+	run := func(seconds float64) int {
+		for range int(seconds * 10) {
+			s.step(.1)
+		}
+		return len(s.notes)
+	}
+	if run(170) != 1 {
+		t.Fatal("the mark left while Oni still waited")
+	}
+	s.setStatus(statusLine{State: "done"})
+	if run(5) != 1 || run(20) != 0 {
+		t.Error("after the task it stays a moment, then goes")
+	}
+	s.annotate(noteLine{Output: "A", Kind: "step", X: 400, Y: 300, W: 340, H: 48, N: 1, Text: "Here"})
+	s.setStatus(statusLine{State: "working"})
+	if run(1) != 0 {
+		t.Error("a mark of the last task is still there in the next")
+	}
+}
+
 // VISION_FILM=folder go test -run Film writes pictures to look at.
 func TestFilm(t *testing.T) {
 	dir := os.Getenv("VISION_FILM")

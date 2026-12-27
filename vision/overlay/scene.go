@@ -314,7 +314,14 @@ func (s *scene) setStatus(next statusLine) {
 			s.tilt.v = 11
 		}
 	}
+	ended := next.State == "idle" || next.State == "done" || next.State == "failed"
+	for _, n := range s.notes {
+		if n.Stay && ended {
+			n.life = math.Min(n.life, s.now-n.born+20)
+		}
+	}
 	if next.State == "working" && (was == "" || was == "idle" || was == "done" || was == "failed") {
+		s.erase()
 		s.awake, s.label, s.frame, s.action, s.work, s.aim = false, "", nil, "", nil, nil
 		s.pill.next = false
 	}

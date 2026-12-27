@@ -60,6 +60,12 @@ type noteLine struct {
 	Points [][2]int `json:"points"`
 	Ink    string   `json:"ink"`
 	Edge   string   `json:"edge"`
+	// what is there to read and press around it, for the label to keep off
+	Near [][]int `json:"near"`
+	// the window it is about, for the label to stay in
+	In []int `json:"in"`
+	// it stays until it is erased or the task ends
+	Stay bool `json:"stay"`
 }
 
 type line struct {

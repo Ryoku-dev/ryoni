@@ -30,7 +30,13 @@ type agentNote struct {
 	Points [][2]int `json:"points,omitempty"`
 	Ink    string   `json:"ink,omitempty"`
 	Edge   string   `json:"edge,omitempty"`
-	at     []int    // a listed control's exact place on its output
+	// what is there to read and press around it, for the label to keep off
+	Near [][]int `json:"near,omitempty"`
+	// the window it is about
+	In []int `json:"in,omitempty"`
+	// it waits for the owner to do what it shows
+	Stay bool  `json:"stay,omitempty"`
+	at   []int // a listed control's exact place on its output
 }
 
 // drawNote and eraseNotes are how the overlay is told; tests swap them.
@@ -43,6 +49,15 @@ var drawNote = func(n agentNote) error {
 	}
 	if n.Points != nil {
 		line["points"] = n.Points
+	}
+	if n.Near != nil {
+		line["near"] = n.Near
+	}
+	if n.In != nil {
+		line["in"] = n.In
+	}
+	if n.Stay {
+		line["stay"] = true
 	}
 	overlay.send(line)
 	return nil
@@ -107,8 +122,32 @@ func drawOnShot(note agentNote) (string, error) {
 	if note.Size > 0 {
 		note.Size = max(1, int(math.Round(float64(note.Size)/shot.Scale)))
 	}
-	note.Output = shot.Output
+	note.Output, note.Stay = shot.Output, current().Mode == "guide"
+	if note.Text != "" && note.Kind != "write" {
+		note.Near = around(note)
+	}
+	if w := shot.Window; len(w) == 4 {
+		x, y := shot.logical(w[0], w[1])
+		right, bottom := shot.logical(w[0]+w[2], w[1]+w[3])
+		note.In = []int{x, y, right - x, bottom - y}
+	}
 	return drew, drawNote(note)
+}
+
+// around lists the words and controls a label beside this drawing could cover.
+func around(n agentNote) (near [][]int) {
+	if session.ui == nil {
+		return nil
+	}
+	for _, b := range session.ui.taken {
+		if b[0] > n.X+n.W+400 || b[0]+b[2] < n.X-400 || b[1] > n.Y+n.H+200 || b[1]+b[3] < n.Y-200 {
+			continue
+		}
+		if near = append(near, b); len(near) == 60 {
+			break
+		}
+	}
+	return near
 }
 
 // findOnShot puts a note around words that stand on the newest picture.

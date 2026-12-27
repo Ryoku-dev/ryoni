@@ -3,6 +3,11 @@
 
 /** The provider id chats use for a model Ryoni runs itself. "local" is a server the person runs. */
 export const thisComputer = "this-computer";
+/** "Qwen3 VL 8B Instruct" for "unsloth/Qwen3-VL-8B-Instruct-GGUF:Q4_K_M", where only the id is known. */
+export function localLabel(id: string) {
+  const own = id.replace(/^(?:ollama\/(?:library\/)?|strata\/|file:)/, "");
+  return own !== id ? own : id.replace(/^.*\/|:[^:]*$/g, "").replace(/[-_.]gguf$/i, "").replace(/[-_]+/g, " ");
+}
 /** Models Ollama runs on its own servers for the signed-in account. Kept apart, because nothing about them is local. */
 export const ollamaCloud = "ollama-account";
 

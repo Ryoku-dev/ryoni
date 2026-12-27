@@ -1,5 +1,5 @@
 import { isRyoniDefault, ryoniProviders } from "./harness-api";
-import { thisComputer } from "./local-api";
+import { localLabel, thisComputer } from "./local-api";
 // The model pool: one model in every picker, served by Ryoni's local gateway, which tries the
 // providers below in the owner's order and moves on, unseen, when one fails or runs out.
 
@@ -104,6 +104,7 @@ export function modelLabel(provider: string, id: string) {
   if (provider === "pool" && Object.hasOwn(poolModels, id)) return poolModels[id as PoolModelId].name;
   if (provider === "ember" && id === "ember") return "Ryoku Ember";
   if (isRyoniDefault(provider, id)) return "Ryoni default";
+  if (provider === thisComputer) return localLabel(id);
   return id;
 }
 

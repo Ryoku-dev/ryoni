@@ -55,6 +55,9 @@ func (s *scene) annotate(l noteLine) {
 	if l.Kind == "write" || l.Kind == "step" {
 		n.life = 60
 	}
+	if l.Stay {
+		n.life = math.Inf(1)
+	}
 	n.arrange(o, s.notes)
 	if n.way() != nil && !s.style.Still {
 		if s.penFree > s.now+.6 {
@@ -209,12 +212,17 @@ func (s *scene) aside(n *note, o *outputInfo) (at, side pt) {
 		if l < 0 || t < 0 || l+reach > float64(o.Width) || t+reach > float64(o.Height) {
 			cost += 10
 		}
-		for _, m := range s.notes {
-			hit := func(x, y, w, h float64) {
-				if w > 0 && h > 0 && l < x+w && l+reach > x && t < y+h && t+reach > y {
-					cost++
-				}
+		hit := func(x, y, w, h float64) {
+			if w > 0 && h > 0 && l < x+w && l+reach > x && t < y+h && t+reach > y {
+				cost++
 			}
+		}
+		for _, b := range n.Near {
+			if len(b) == 4 {
+				hit(float64(b[0]), float64(b[1]), float64(b[2]), float64(b[3]))
+			}
+		}
+		for _, m := range s.notes {
 			hit(float64(m.X), float64(m.Y), float64(m.W), float64(m.H))
 			hit(m.wordsAt.x, m.wordsAt.y, m.words.w, m.words.h)
 			if m.Kind == "step" {
@@ -353,31 +361,93 @@ func (n *note) spot(o *outputInfo, others []*note) pt {
 		{x - 190, y - 150}, {x - 190, y + h + 150}, {x + w + 100, y + h + 150},
 	} {
 		at = pt{clamp(at.x, 24, math.Max(24, float64(o.Width)-wide)), clamp(at.y, 24, float64(o.Height)-24)}
-		l, t := at.x-18, at.y-high/2
-		cost := float64(i) * .1
-		over := func(x, y, w, h, by float64) {
-			if w > 0 && h > 0 && l < x+w && l+wide > x && t < y+h && t+high > y {
-				cost += by
-			}
-		}
-		over(x-8, y-8, w+16, h+16, 20)
-		for _, m := range others {
-			if m.Output != n.Output || m.fade < 1 {
-				continue
-			}
-			over(float64(m.X), float64(m.Y), float64(m.W), float64(m.H), 4)
-			over(m.wordsAt.x, m.wordsAt.y, m.words.w+20, m.words.h+10, 6)
-			for _, line := range m.lines {
-				for k := 0; k < len(line); k += 6 {
-					over(line[k].x-3, line[k].y-3, 6, 6, 1)
-				}
-			}
-			if m.Kind == "step" {
-				over(m.badge.x-18, m.badge.y-18, 36, 36, 6)
-			}
-		}
+		cost := float64(i)*.1 + n.covers(others, at.x-18, at.y-high/2, wide, high)
 		if cost < least {
 			best, least = at, cost
+		}
+	}
+	return best
+}
+
+// covers is what a rectangle would hide: the part itself, other marks and their
+// words, and what can be read and pressed around it.
+func (n *note) covers(others []*note, l, t, w, h float64) (cost float64) {
+	over := func(x, y, wide, high, by float64) {
+		if wide > 0 && high > 0 && l < x+wide && l+w > x && t < y+high && t+h > y {
+			cost += by
+		}
+	}
+	over(float64(n.X)-8, float64(n.Y)-8, float64(n.W)+16, float64(n.H)+16, 20)
+	if b := n.In; len(b) == 4 && (l < float64(b[0]) || t < float64(b[1]) || l+w > float64(b[0]+b[2]) || t+h > float64(b[1]+b[3])) {
+		cost += 4
+	}
+	for _, b := range n.Near {
+		if len(b) == 4 {
+			over(float64(b[0]), float64(b[1]), float64(b[2]), float64(b[3]), 3)
+		}
+	}
+	for _, m := range others {
+		if m.Output != n.Output || m.fade < 1 {
+			continue
+		}
+		over(float64(m.X)-8, float64(m.Y)-8, float64(m.W)+16, float64(m.H)+16, 4)
+		over(m.wordsAt.x, m.wordsAt.y, m.words.w+20, m.words.h+10, 6)
+		for _, line := range m.lines {
+			for k := 0; k < len(line); k += 6 {
+				over(line[k].x-3, line[k].y-3, 6, 6, 1)
+			}
+		}
+		if m.Kind == "step" {
+			over(m.badge.x-18, m.badge.y-18, 36, 36, 6)
+		}
+	}
+	return cost
+}
+
+// beside is where a label goes: under its part, or on the side where it hides
+// least. Above comes late: a field has its caption there.
+func (n *note) beside(o *outputInfo, others []*note, words para) (best pt) {
+	x, y, w, h := float64(n.X), float64(n.Y), float64(n.W), float64(n.H)
+	wide, high := words.w+20, words.h+10
+	least := math.Inf(1)
+	for i, at := range []pt{{x, y + h + 18}, {x + w + 34, y + (h-high)/2}, {x, y - 18 - high}, {x - 34 - wide, y + (h-high)/2}} {
+		cost := float64(i) * .1
+		if at.y < 0 || at.y+high+10 > float64(o.Height) || i%2 == 1 && (at.x < 8 || at.x+wide+8 > float64(o.Width)) {
+			cost += 10
+		}
+		at.x = clamp(at.x, 8, math.Max(8, float64(o.Width)-wide-8))
+		for _, line := range n.lines {
+			for _, p := range line {
+				if p.x > at.x && p.x < at.x+wide && p.y > at.y && p.y < at.y+high {
+					cost += .5
+				}
+			}
+		}
+		if cost += n.covers(others, at.x, at.y, wide, high); cost < least {
+			best, least = at, cost
+		}
+	}
+	return best
+}
+
+// arrow comes from the side where it crosses least.
+func (n *note) arrow(o *outputInfo, others []*note) (best []pt) {
+	x, y, w, h := float64(n.X), float64(n.Y), float64(n.W), float64(n.H)
+	in, least := math.Min(w/2, 60), math.Inf(1)
+	for i, a := range [][2]pt{
+		{{x + in, y - 7}, {-66, -74}}, {{x + w - in, y - 7}, {66, -74}}, {{x + w + 8, y + h/2}, {92, -38}},
+		{{x + in, y + h + 7}, {-66, 74}}, {{x + w - in, y + h + 7}, {66, 74}}, {{x - 8, y + h/2}, {-92, -38}},
+	} {
+		line := bow(a[0].add(a[1]), a[0], 14)
+		cost := float64(i) * .1
+		for _, p := range line[:len(line)*4/5] {
+			if p.x < 8 || p.y < 8 || p.x > float64(o.Width)-8 || p.y > float64(o.Height)-8 {
+				cost += 5
+			}
+			cost += n.covers(others, p.x-4, p.y-4, 8, 8)
+		}
+		if cost < least {
+			best, least = line, cost
 		}
 	}
 	return best
@@ -394,16 +464,7 @@ func (n *note) arrange(o *outputInfo, others []*note) {
 	case "underline":
 		n.lines = [][]pt{bow(pt{x - 4, y + h + 4}, pt{x + w + 4, y + h + 4}, -2.5)}
 	case "arrow":
-		to := pt{x + math.Min(w/2, 60), y - 7}
-		from := to.add(pt{-66, -74})
-		if from.x < 8 {
-			from.x = to.x + 66
-		}
-		if from.y < 8 {
-			to.y = y + h + 7
-			from.y = to.y + 74
-		}
-		n.lines = [][]pt{bow(from, to, 14)}
+		n.lines = [][]pt{n.arrow(o, others)}
 	case "pen":
 		var hand []pt
 		for _, p := range n.Points {
@@ -461,11 +522,8 @@ func (n *note) arrange(o *outputInfo, others []*note) {
 		}
 	default:
 		words = layout(n.Text, 14, strong, 340, 5)
-		at = pt{x, y + h + 18}
-		if n.Kind == "note" {
-			at = pt{x, y}
-		} else if at.y+words.h+20 > float64(o.Height) {
-			at.y = y - 28 - words.h
+		if at = (pt{x, y}); n.Kind != "note" {
+			at = n.beside(o, others, words)
 		}
 	}
 	at.x = clamp(at.x, 8, math.Max(8, float64(o.Width)-words.w-28))

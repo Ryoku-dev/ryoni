@@ -140,7 +140,8 @@ type uiSnapshot struct {
 	Refs     map[string]uiRef `json:"-"`
 	Note     string           `json:"note,omitempty"`
 	windowID string
-	cut      bool // something of the window is not listed
+	cut      bool    // something of the window is not listed
+	taken    [][]int // where words and controls stand on the output, the ones left out of the list too
 }
 
 func a11yBus() (*dbus.Conn, error) {
@@ -453,6 +454,9 @@ func readWindow(ctx context.Context, window Window) (uiSnapshot, error) {
 				}
 				el.Off = el.Box == nil && window.Placed && shotErr == nil && window.Output == shot.Output
 			}
+			if at != nil && at[2]*at[3] < 100_000 { // larger is a pane
+				snap.taken = append(snap.taken, wordsIn(el, at))
+			}
 			snap.Elements = append(snap.Elements, el)
 			snap.Refs[el.Ref] = uiRef{Bus: n.node.bus, Path: n.node.path, Name: el.Name, Box: el.Box, At: at}
 		}
@@ -658,6 +662,16 @@ func (s *uiSnapshot) shorten() {
 	}
 }
 
+// wordsIn is the part of a line that has letters: a heading is as wide as its page.
+// ponytail: guessed from the letter count and from the left; ask the app for the
+// text's own extents if a centred heading ever matters.
+func wordsIn(el uiElement, at []int) []int {
+	if el.Role != "heading" && el.Role != "label" && el.Role != "static" {
+		return at
+	}
+	return []int{at[0], at[1], min(at[2], len([]rune(el.Name))*min(at[3], 60)*6/10), at[3]}
+}
+
 // dropRepeats leaves out what costs a line of every reading and says nothing:
 // a caption that repeats the control it names, and a nameless row around the
 // controls listed under it.
@@ -720,6 +734,7 @@ type savedUI struct {
 	Snapshot string           `json:"snapshot"`
 	Window   string           `json:"window,omitempty"`
 	Refs     map[string]uiRef `json:"refs"`
+	taken    [][]int
 }
 
 // A long-lived server keeps what it read to itself. The files are shared, and
@@ -733,13 +748,13 @@ var session struct {
 
 func saveUI(s uiSnapshot) error {
 	if session.own {
-		session.ui = &savedUI{s.Snapshot, s.windowID, s.Refs}
+		session.ui = &savedUI{s.Snapshot, s.windowID, s.Refs, s.taken}
 	}
 	dir, err := agentRuntime()
 	if err != nil {
 		return err
 	}
-	body, err := json.Marshal(savedUI{s.Snapshot, s.windowID, s.Refs})
+	body, err := json.Marshal(savedUI{s.Snapshot, s.windowID, s.Refs, s.taken})
 	if err != nil {
 		return err
 	}
