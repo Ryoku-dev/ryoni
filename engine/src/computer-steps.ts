@@ -213,6 +213,22 @@ export function writtenCall(text: string): { name: "act" | "done"; rest: string 
   return undefined;
 }
 
+/**
+ * Whether the end of a streamed answer repeats one piece over and over, which is how
+ * a small model stuck in a loop looks: it says the same thing until its length limit.
+ * Six copies and more than 400 characters, so a rule of dashes or a short refrain
+ * spoken once or twice still passes. Feed it the answer text and its thinking, never
+ * the words of a tool call, where the owner may have asked for five hundred characters.
+ */
+export function looping(words: string): boolean {
+  const tail = words.slice(-1200); // the longest run of repeats this looks for
+  for (let size = Math.min(200, tail.length); size >= 1; size--) {
+    const piece = tail.slice(-size);
+    if (tail.endsWith(piece.repeat(Math.max(6, Math.floor(400 / size) + 1)))) return true;
+  }
+  return false;
+}
+
 const squash = (text = "") => text.replace(/\s+/g, " ").trim();
 const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
 export const textual = (role: string) => /^(entry|text|text box|search box|password text|terminal|document web|spin button)$/.test(role);

@@ -15,7 +15,7 @@ import { addNote, removeNote } from "./src/vision/notes";
 import { saveVisionSettings, visionSettings } from "./src/vision/settings";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressLevel, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
-import { stepLabel, controlLines, findControl, HandsHeld, lookText, NeedsMouse, parseStep, writtenCall, type Control, type Look, type Step } from "./src/computer-steps";
+import { stepLabel, controlLines, findControl, HandsHeld, looping, lookText, NeedsMouse, parseStep, writtenCall, type Control, type Look, type Step } from "./src/computer-steps";
 
 // what one task leaves behind must not reach the next test's prompt
 saveVisionSettings({ remember: false, agreed: ["anthropic", "openai"] });
@@ -3039,6 +3039,14 @@ test("an act written as words is a call the model never made", () => {
   assert.equal(writtenCall("done but not this"), undefined);
   assert.equal(writtenCall("I am done with the plan."), undefined);
 });
+test("an answer that repeats itself reads as stuck", () => {
+  const stuck = ["a".repeat(420), "ab".repeat(210), "send the note now. ".repeat(30), "line of text\n".repeat(40),
+    "the message field is empty and focused, so I can type".repeat(9)];
+  for (const text of stuck) assert.ok(looping(text), text.slice(0, 40));
+  const fine = ["", "It is 4 pm, see the clock.", "-".repeat(120), "ha".repeat(140), "I tried once, twice, three times, four, five, six.",
+    "send the note now. send the note now. send the note now. send the note now. send the note now. send the note now."];
+  for (const text of fine) assert.ok(!looping(text), text.slice(0, 40));
+});
 test("steps the model wrote as words go back to the tool", async () => {
   const ran: string[] = [], prompts: string[] = [];
   // the Send button itself is the owner's to press, so the steps here end on a plain one
@@ -3074,4 +3082,40 @@ test("done written as words ends with the reply after it", async () => {
   const result = await computerTask("Send it", { ...options, hands: fakeHands([]) });
   assert.equal(result.state, "done");
   assert.equal(result.reply, "The message was sent.");
+});
+test("one answer in a screen task has a length, unless the model thinks", async () => {
+  const sent: any[] = [];
+  const peek = (context: any, opts: any) => { sent.push(opts); return done("Seen."); };
+  const options = setup([peek, peek, peek]);
+  await computerTask("One", { ...options, hands: fakeHands([]) });
+  await computerTask("Two", { ...options, model: { ...options.model, maxTokens: 2048 }, hands: fakeHands([]) });
+  await computerTask("Three", { ...options, model: { ...options.model, reasoning: true }, hands: fakeHands([]) });
+  assert.equal(sent[0].maxTokens, 4096, "a model that does not reason");
+  assert.equal(sent[1].maxTokens, 2048, "its own lower limit stays");
+  assert.equal(sent[2].maxTokens, undefined, "one that reasons is left alone");
+  assert.ok(sent[0].signal, "what the agent asked for still arrives");
+});
+test("an answer cut off by its length is not an ending", async () => {
+  const prompts: string[] = [];
+  const cut = (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText("I will type it into the field now, and then")], { stopReason: "length" }); };
+  const options = setup([cut, cut, (context: any) => { prompts.push(said(context)); return done("Sent."); }]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.match(prompts[1], /ran on without an end/);
+});
+test("an answer that repeats itself is stopped, not cancelled", async () => {
+  const prompts: string[] = [];
+  const stuck = fauxAssistantMessage([fauxText("I will type the message into the field now. ".repeat(60))]);
+  const options = setup([stuck, (context: any) => { prompts.push(said(context)); return done("Sent."); }]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.match(prompts[0], /ran on without an end/);
+  assert.ok(!pills.some(pill => /cancel/i.test(`${pill.state} ${pill.detail}`)), "the owner never sees a cancel");
+});
+test("a step that repeats a character on purpose is not stopped", async () => {
+  const ran: string[] = [];
+  // 600 of one character is what a ruler looks like: it is a tool's words, not an answer
+  const options = setup([fauxAssistantMessage([fauxToolCall("say", { text: "-".repeat(600) })]), done("Typed.")]);
+  const result = await computerTask("Fill the rule", { ...options, hands: fakeHands(ran) });
+  assert.equal(result.state, "done");
 });

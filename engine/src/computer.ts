@@ -21,7 +21,7 @@ import { staysHere, type VisionMode, type VisionPress, type VisionReply, type Vi
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, pressLevel, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
-import { controlAt, findControl, HandsHeld, lookText, markLine, NeedsMouse, parseStep, stepHelp, stepLabel, textual, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
+import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, stepHelp, stepLabel, textual, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop } from "./desktop";
 import { visionHands } from "./vision/hands";
 import { recordTask } from "./vision/history";
@@ -130,6 +130,9 @@ const sessionStepLimit = 40;
 // 15 s; at medium it took three screenshots and asked the owner to sign in (59 s).
 const thinking = (process.env.RYONI_COMPUTER_THINKING ?? "medium") as "low" | "medium" | "high";
 const taskStepLimit = 240;
+// one step of a screen task is a line or two: a model that does not reason has no
+// reason to write 16k tokens, and one that rambles costs 90 s of "Thinking"
+const answerTokens = 4096;
 // what the owner reads when this model cannot work the screen
 const wrongModel = "This model did not use the screen, so nothing changed. Try another one in Settings, Oni Vision.";
 export type { ComputerHands, ComputerResult };
@@ -1197,6 +1200,8 @@ async function drive(run: Run, options: Options) {
         continue;
       }
       let sessionSteps = 0;
+      // an answer that repeats the end of itself needs someone to stop it
+      let spoken = "", looked = 0, rambled = false;
       run.session = {};
       run.batches = new Map();
       run.halted = run.unseen = false;
@@ -1209,9 +1214,12 @@ async function drive(run: Run, options: Options) {
       if (task.state !== "working") continue;
       await publish(task, "Thinking");
       if (task.state !== "working") continue;
+      const stream = models.streamSimple.bind(models);
       const agent = new Agent({
         initialState: { systemPrompt: system, model, thinkingLevel: thinking, tools: [...handTools(run, hold), ...extraTools(run, tools, hold), ...taskTools(run)] },
-        streamFn: models.streamSimple.bind(models),
+        // the model's own lower limit stays; a reasoning one is left alone
+        streamFn: (m: any, context: any, opts: any) => stream(m, context, m.reasoning
+          ? opts : { ...opts, maxTokens: Math.min(answerTokens, opts?.maxTokens ?? m.maxTokens ?? answerTokens) }),
         toolExecution: "sequential",
         transformContext: async (messages: any[]) => keepNewestImages(messages),
         beforeToolCall: async () => {
@@ -1223,8 +1231,17 @@ async function drive(run: Run, options: Options) {
         },
       });
       agent.subscribe(async (event: any) => {
-        if (event.type === "message_start" && event.message?.role === "assistant") run.halted = run.unseen = false;
+        if (event.type === "message_start" && event.message?.role === "assistant") run.halted = run.unseen = false, spoken = "", looked = 0;
         const part = event.type === "message_update" ? event.assistantMessageEvent : undefined;
+        // a stop of its own, not a cancel: the task stays working, and the owner's
+        // pause or cancel still wins because the ending checks the state first
+        if (part?.type === "text_delta" || part?.type === "thinking_delta") {
+          spoken += part.delta;
+          if (spoken.length - looked > 400) { // check every 400 characters, not every one
+            looked = spoken.length;
+            if (looping(spoken)) rambled = true, agent.abort();
+          }
+        }
         if (part?.type === "toolcall_delta" || part?.type === "toolcall_end") {
           const call = part.partial.content[part.contentIndex];
           // lines run as they are written only when no other tool of the message comes first
@@ -1295,6 +1312,17 @@ async function drive(run: Run, options: Options) {
       if (written?.name === "act" && task.mode !== "dry" && task.mode !== "show") {
         if (nudges++ < 2) {
           run.feedback = "You wrote your steps as words and did not call the tool act, so nothing happened on the screen. Call act with them now, or say what you found instead.";
+          continue;
+        }
+        task.state = "failed";
+        task.reply = wrongModel;
+        break;
+      }
+      // an answer cut off by its length, or by the loop stop above, never reached an
+      // end of its own; the steps it wrote are not run here either
+      if (agent.state.messages.filter((m: any) => m.role === "assistant").at(-1)?.stopReason === "length" || rambled) {
+        if (nudges++ < 2) {
+          run.feedback = "Your last answer ran on without an end. Take the next single step with act.";
           continue;
         }
         task.state = "failed";
