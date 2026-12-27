@@ -43,6 +43,8 @@ function start(): Promise<boolean> {
   const retried = forgiven;
   forgiven = false;
   const mine = child = spawn(visionProgram(), ["overlay"], { stdio: ["pipe", "pipe", "ignore"] });
+  // what an older program complained about says nothing about this one
+  why = undefined;
   mine.stdin!.on("error", () => undefined);
   return ready = new Promise<boolean>(resolve => {
     let up = false;

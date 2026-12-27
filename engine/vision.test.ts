@@ -259,3 +259,36 @@ timeout 30 cat >> ${logs}/"$n"
   }
 });
 
+test("a complaint is not kept past the program that made it", async () => {
+  const { RYONI_VISION } = process.env, logs = at("overlay-d");
+  rmSync(logs, { recursive: true, force: true });
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(at("fake-overlay-d"), `#!/bin/sh
+n=$(( $(cat ${at("overlay-d-runs")} 2>/dev/null || echo 0) + 1 ))
+echo $n > ${at("overlay-d-runs")}
+echo '{"event":"ready"}'
+case "$n" in
+1) echo '{"event":"failed","why":"Oni cannot draw on this desktop: the X server closed the connection."}'
+   timeout .3 cat >> ${logs}/"$n" ;;
+2) timeout .4 cat >> ${logs}/"$n" ;;
+esac
+`, { mode: 0o755 });
+  process.env.RYONI_VISION = at("fake-overlay-d");
+  const runs = () => Number(readFileSync(at("overlay-d-runs"), "utf8"));
+  const rest = (ms: number) => new Promise(done => setTimeout(done, ms));
+  const status = (detail: string) => ({ id: "t1", state: "working", pill: "working", title: "Look", goal: "g", detail, updated: 0 });
+  try {
+    assert.ok(await showStatus(status("First look")), "the first overlay starts");
+    for (let i = 0; i < 60 && runs() < 2; i++) { await showStatus(status("Second look")); await rest(20); }
+    assert.equal(runs(), 2, "the one that failed was replaced");
+    let last = status("Third look"), off = false;
+    for (let i = 0; i < 60 && !(off = !await showStatus(last)); i++) { last = status("Third look"); await rest(20); }
+    assert.equal(last.detail, "Third look", "the ended program said nothing, so the task line says nothing");
+  } finally {
+    closeOverlay();
+    process.env.RYONI_VISION = RYONI_VISION;
+    rmSync(at("fake-overlay-d"), { force: true });
+    rmSync(at("overlay-d-runs"), { force: true });
+    rmSync(logs, { recursive: true, force: true });
+  }
+});
