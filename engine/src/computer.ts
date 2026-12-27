@@ -396,6 +396,9 @@ export function brief(task: Pick<Task, "goal" | "heard" | "plan" | "notes" | "lo
 
 const said = (task: Task, line: string) => { task.log.push(line); if (task.log.length > 40) task.log.splice(0, task.log.length - 40); };
 
+// what Oni wrote on the screen can be a code it read, so a mark is kept as its kind and its ref, never its words
+const markLog = (params: any) => `annotate ${String(params?.kind ?? "mark")}${params?.ref === undefined ? "" : ` ${String(params.ref)}`}`;
+
 // what the owner reads while a tool that is not a step runs
 const toolLabels: Record<string, string> = { look: "Looking", annotate: "Drawing", save_screenshot: "Taking a screenshot", clipboard: "Copying", locate: "Looking for it",
   search: "Looking for the quickest way", watch: "Your turn" };
@@ -1025,7 +1028,7 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
   run.mark = draw && (async (params, signal) => {
     await draw.execute("mark", params, signal);
     run.drawn = params.kind !== "clear";
-    said(run.task, `annotate ${JSON.stringify(params).slice(0, 120)}`);
+    said(run.task, markLog(params));
   });
   return own.map(({ asks, refuses, ...tool }) => ({
     ...tool, ...desktopParameters(tool.parameters),
@@ -1042,7 +1045,7 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
         const result = await tool.execute(id, params, signal, update);
         if (tool.name === "annotate") run.drawn = params.kind !== "clear";
         if (tool.name === "clipboard") run.clip = typeof params.text === "string" ? params.text : undefined;
-        said(run.task, tool.name === "clipboard" ? "clipboard" : `${tool.name} ${JSON.stringify(params).slice(0, 120)}`);
+        said(run.task, tool.name === "clipboard" ? "clipboard" : tool.name === "annotate" ? markLog(params) : `${tool.name} ${JSON.stringify(params).slice(0, 120)}`);
         if (!/^run/.test(tool.name)) return result;
         // it can have brought another window to the front
         run.bar = false;

@@ -489,6 +489,28 @@ test("a mark can be a line among the steps", async () => {
   assert.deepEqual(drawn, [{ kind: "circle", ref: "e2", text: "Lowest, $938" }, { kind: "box", x: 10, y: 20, w: 30, h: 40 }]);
 });
 
+// what Oni writes on the screen can be a code it read there, the same reason typed text is kept as a count only
+test("the words of a mark are not kept in the task", async () => {
+  const drawn: any[] = [], prompts: string[] = [];
+  const mark = { name: "annotate", label: "Draw", description: "Draw", parameters: { type: "object", additionalProperties: true, properties: { kind: { type: "string" }, ref: { type: "string" }, text: { type: "string" } } } as any,
+    execute: async (_id: string, params: any) => { drawn.push(params); return { content: [], details: undefined }; } };
+  const options = setup([
+    (context: any) => { prompts.push(said(context)); return turn(act('annotate kind=circle ref=e2 text="code 482019"')); },
+    (context: any) => { prompts.push(said(context)); return turn(fauxToolCall("annotate", { kind: "box", ref: "e1", text: "code 482020" })); },
+    // written as words a mark draws nothing: the task starts a fresh context after it, told only its kept steps
+    (context: any) => fauxAssistantMessage([fauxText('annotate kind=box ref=e1 text="code 482021"')]),
+    (context: any) => { prompts.push(said(context)); return done("Marked."); },
+  ]);
+  const task = await computerTask("Circle it", { ...options, hands: { ...fakeHands([]), tools: async () => [mark] } });
+  assert.equal(task.state, "done");
+  assert.equal(drawn.length, 2, "the step line and the tool both drew, words and all");
+  const lines = prompts[2].split("\\n"), at = lines.findIndex(line => line.includes("Done so far (newest last):"));
+  const kept = lines.slice(at + 1).filter(line => line.startsWith("- ")).join(" ");
+  assert.match(kept, /annotate circle e2/, "the kept step line mark: its kind and its ref");
+  assert.match(kept, /annotate box e1/, "the kept tool mark, the same way");
+  assert.ok(!/482019|482020|482021/.test(kept), "the words of a mark are never kept");
+});
+
 // asked to draw in a canvas app, the agent once dragged closed paths with a
 // rectangle tool and drew nothing; the prompt says how a drawing app takes strokes
 test("the agent is told to draw inside apps with the mouse", async () => {
