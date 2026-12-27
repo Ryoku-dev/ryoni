@@ -3009,6 +3009,20 @@ test("a check that asks for a person is the owner's, at every level", async () =
   assert.match(risk({ do: "type", text: "3412" }, { look: page(...check), focused: answer })?.hand ?? "", /asks for a person/, "typing the answer");
   assert.match(risk({ do: "set", target: { ref: "e8" } }, { look: page(...check) }, answer)?.hand ?? "", /asks for a person/, "filling the answer in");
   assert.match(risk({ do: "drag", path: [[560, 500], [600, 520]] }, { look: page(...check) })?.hand ?? "", /asks for a person/, "a drag of a tile");
+  // the invisible kind of check sits on very many pages and asks nothing, so it holds no key of the page
+  const badge = frame("eb", "reCAPTCHA", [1150, 690, 120, 24]);
+  const typed = (keys: string, ...over: Control[]) => risk({ do: "key", keys }, { look: page(...over) })?.hand ?? "";
+  for (const keys of ["ctrl+l", "ctrl+t", "Page_Down", "Page_Up", "Escape", "a", "space", "Return", "Tab", "Down"]) assert.doesNotMatch(typed(keys, badge), /asks for a person/, `key ${keys} with only a badge`);
+  // with something really asked, the keys that answer it are held and the keys of the page go free
+  for (const keys of ["a", "space", "Return", "Tab", "Down"]) assert.match(typed(keys, badge, tick), /asks for a person/, `key ${keys} while a tick says it`);
+  for (const keys of ["a", "space", "Return", "Tab", "Down"]) assert.match(typed(keys, ...check), /asks for a person/, `key ${keys} in the open puzzle`);
+  for (const keys of ["ctrl+l", "ctrl+t", "Escape", "Page_Down", "Page_Up"]) assert.doesNotMatch(typed(keys, ...check), /asks for a person/, `key ${keys} is the page's own`);
+  // a challenge of the day is no check: the word counts beside the one that says who asks
+  const panel = (role: string, name: string): Control => ({ ref: "ee", role, name, box: [400, 200, 400, 400] });
+  for (const [role, name] of [["dialog", "Daily challenge"], ["document web", "Coding Challenge"], ["frame", "Challenge"], ["alert", "Your puzzle challenge"]] as const) assert.doesNotMatch(press(skip, panel(role, name)), /asks for a person/, `${role}: ${name}`);
+  for (const name of ["Widget containing a Cloudflare security challenge", "Main content of the hCaptcha challenge", "Human verification", "recaptcha challenge expires in two minutes"]) assert.match(press(skip, panel("document web", name)), /asks for a person/, name);
+  assert.doesNotMatch(press(skip, badge), /asks for a person/, "a press of the page beside the badge is free");
+  assert.match(press({ ...skip, box: [1160, 700, 40, 12] }, badge), /asks for a person/, "a press inside the badge itself");
   // naming a check is not being one, and the badge in the corner says nothing is asked
   for (const role of ["link", "heading", "list item", "menu item", "tab"]) assert.doesNotMatch(press({ ...tick, role }), /asks for a person/, `a ${role} about it`);
   assert.doesNotMatch(press({ ...field, name: "How reCAPTCHA works" }, frame("eb", "Protected by reCAPTCHA", [1150, 690, 120, 24])), /asks for a person/, "a badge");

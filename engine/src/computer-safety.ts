@@ -368,10 +368,12 @@ const asksPerson = (text = "") => text.trim().length < 60 && personWords.test(te
 // the one it asks you to hold down, which is the same question as its tick
 const holdsPressed = /press(?:ing)?\s*(?:&|and\s+)?hold|appuyer et maintenir|gedrückt halten|mantener pulsado|mantén presionado|tieni premuto|pressione e segure|mantenha pressionado|ingedrukt houden|przytrzymaj|нажмите и удерживайте/iu;
 // The frame or dialog a check sits in: Google names it "reCAPTCHA" and its puzzle "recaptcha challenge expires in
-// two minutes", hCaptcha and Turnstile say challenge of their own. A badge in the corner only says the page is
-// protected by one, which is nothing to answer, and it is no frame either.
+// two minutes", hCaptcha and Cloudflare say who asks too. The word "challenge" alone is a game of the day, so it
+// counts beside one of these names only. A badge in the corner says the page is protected by one, which is nothing
+// to answer, and it is no frame either.
 const holdsCheck = (c: Control) => /^(?:dialog|alert|frame|document(?: web)?)$/.test(c.role) && !c.off
-  && /captcha|turnstile|challenge|checking your browser/iu.test(c.name ?? "") && !/protected by|powered by|privacy|terms|polic|badge/iu.test(c.name ?? "");
+  && /captcha|turnstile|cloudflare|checking your browser|security challenge|human verification/iu.test(c.name ?? "")
+  && !/protected by|powered by|privacy|terms|polic|badge/iu.test(c.name ?? "");
 // The page itself is named after what it writes about: the first document of a reading is the site, and a page
 // about reCAPTCHA is no check to answer. What comes after it is a frame the page put inside itself.
 const pageSays = (c: Control, all: Control[], at: number) => /^document(?: web)?$/.test(c.role) && all.findIndex(x => /^document(?: web)?$/.test(x.role)) === at;
@@ -466,10 +468,16 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const checks = now.look.controls.filter((c, i) => holdsCheck(c) && !pageSays(c, now.look.controls, i));
   const aims = step.do === "drag" ? [step.path[0], step.path.at(-1)!] : step.do !== "key" && step.do !== "type" && "target" in step && "at" in step.target ? [step.target.at] : [];
   const inCheck = (on?: Control) => checks.some(c => !!c.box && (c === on || !!on?.box && within(c.box!, middle(on.box)) || aims.some(at => within(c.box!, at))));
-  // shortcut: a check the reading gives no box for only holds the keys of a window with no field in focus
+  // What the keys could answer at all: a puzzle that waits for one, or a control on the screen that says it. The
+  // invisible kind of check sits on very many pages and asks nothing, so it leaves the keys alone.
+  const waiting = () => checks.some(c => /challenge|expires/iu.test(c.name ?? ""))
+    || now.look.controls.some(c => !writesAbout.test(c.role) && (asksPerson(c.name) || holdsPressed.test(c.name ?? "")));
+  // and only the keys that can answer it: what is typed, space, enter, the arrows, tab. A chord with ctrl or alt,
+  // escape, page up and down are for the page, whatever is on screen.
+  const canAnswer = step.do !== "key" || !/[+]|^(?:esc\w*|page_?(?:up|down)|prior|next)$/i.test(step.keys);
   const told = (control?.name ?? label).trim();
   const shown = !control || !writesAbout.test(control.role);
-  if (step.do === "key" || step.do === "type" ? inCheck(now.focused) || asksPerson(now.focused?.name) || !now.focused && !!checks.length
+  if (step.do === "key" || step.do === "type" ? inCheck(now.focused) || asksPerson(now.focused?.name) || !now.focused && waiting() && canAnswer
     : step.do !== "hover" && ((shown && asksPerson(told) || shown && !!checks.length && holdsPressed.test(told) || inCheck(control)))) {
     if (step.do === "key" || step.do === "type") return hand("Answer the check on screen: it asks for a person");
     if (shown && asksPerson(told)) return hand(`Tick “${short(told)}”: it asks for a person`, control);
