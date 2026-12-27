@@ -104,14 +104,19 @@ export async function showStatus(shown: HandStatus): Promise<boolean> {
   busy = pill === "working" || pill === "waiting" || pill === "paused";
   if (question !== asking.text) asking = { n: asking.n + 1, text: question };
   last = say && (pill === "done" || pill === "failed") ? say : undefined;
+  // an answer that ended is not shown again to a program started hours later
+  if (!busy) shownLine = undefined;
   if (!busy && !child) return true;
-  shownLine = { op: "status", state: pill, title, detail, say, approve, hand, until, progress, answer: pill === "done" && (say?.length ?? 0) > 60, question: question ? asking.n : 0 };
+  const line = { op: "status", state: pill, title, detail, say, approve, hand, until, progress, answer: pill === "done" && (say?.length ?? 0) > 60, question: question ? asking.n : 0 };
+  if (busy) shownLine = line;
+  const was = child !== undefined;
   if (!await start()) {
     // the task line is where the owner sees that Oni is gone, and why
     if (why) shown.detail = `${detail ? detail + ". " : ""}${plain(why)}`;
     return false;
   }
-  send(shownLine);
+  // one that has just come up was handed the standing line as it came up
+  if (was) send(line);
   settle();
   return true;
 }
@@ -134,4 +139,5 @@ export async function demo() {
   settle(15_000);
 }
 
-export function closeOverlay() { clearTimeout(rest); busy = false; stop(); }
+/** The owner is done with Oni on screen; the next ask starts from nothing. */
+export function closeOverlay() { clearTimeout(rest); busy = false; refusedAt = 0; stop(); }

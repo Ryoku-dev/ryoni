@@ -5,7 +5,7 @@ import test from "node:test";
 import { parseStep } from "./src/computer-steps";
 import { engineHome } from "./src/paths";
 import { visionCheck } from "./src/vision/hands";
-import { closeOverlay, showStatus } from "./src/vision/overlay";
+import { closeOverlay, demo, showStatus } from "./src/vision/overlay";
 import { history, recordTask, removeHistory } from "./src/vision/history";
 import { instant, isBrowser, type Last } from "./src/vision/instant";
 import { forget, memories, memoryContext, notice, rememberTask } from "./src/vision/memory";
@@ -186,9 +186,8 @@ n=$(( $(cat ${at("overlay-runs")} 2>/dev/null || echo 0) + 1 ))
 echo $n > ${at("overlay-runs")}
 echo '{"event":"ready"}'
 case "$n" in
-1) echo '{"event":"failed","why":"Oni cannot draw on this desktop: the X server closed the connection."}'
-   timeout .3 cat >> ${logs}/"$n" ;;
-2) timeout .4 cat >> ${logs}/"$n" ;;
+1|2) echo '{"event":"failed","why":"Oni cannot draw on this desktop: the X server closed the connection."}'
+   timeout .4 cat >> ${logs}/"$n" ;;
 *) timeout 30 cat >> ${logs}/"$n" ;;
 esac
 `, { mode: 0o755 });
@@ -223,3 +222,40 @@ esac
     rmSync(logs, { recursive: true, force: true });
   }
 });
+
+test("a finished task does not reappear on an overlay started later", async () => {
+  const { RYONI_VISION } = process.env, logs = at("overlay-c");
+  rmSync(logs, { recursive: true, force: true });
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(at("fake-overlay-c"), `#!/bin/sh
+n=$(( $(cat ${at("overlay-c-runs")} 2>/dev/null || echo 0) + 1 ))
+echo $n > ${at("overlay-c-runs")}
+echo '{"event":"ready"}'
+timeout 30 cat >> ${logs}/"$n"
+`, { mode: 0o755 });
+  process.env.RYONI_VISION = at("fake-overlay-c");
+  const rest = (ms: number) => new Promise(done => setTimeout(done, ms));
+  const told = (n: number) => { try { return readFileSync(`${logs}/${n}`, "utf8"); } catch { return ""; } };
+  try {
+    await demo().catch(() => undefined);
+    closeOverlay(); // a known-clean start, however the last session ended
+    await rest(300);
+    assert.ok(await showStatus({ id: "t", state: "working", pill: "working", title: "T", goal: "g", detail: "A live look", updated: 0 }));
+    assert.ok(await showStatus({ id: "t", state: "done", pill: "done", title: "T", goal: "g", say: "Here it is", updated: 0 }), "the finished line still reaches the overlay that is up");
+    // the overlay rests and stops; hours later the owner asks for the demo, or Oni starts for company
+    await rest(300);
+    closeOverlay();
+    await demo();
+    for (let i = 0; i < 100 && !told(3).includes('"op":"demo"'); i++) await rest(20);
+    assert.ok(told(3).includes('"op":"style"'), "the new one is styled");
+    assert.ok(!told(3).includes('"op":"status"'), "the old answer is not shown again");
+    assert.equal(told(2).split("A live look").length - 1, 1, "the live status arrived once, not twice");
+  } finally {
+    closeOverlay();
+    process.env.RYONI_VISION = RYONI_VISION;
+    rmSync(at("fake-overlay-c"), { force: true });
+    rmSync(at("overlay-c-runs"), { force: true });
+    rmSync(logs, { recursive: true, force: true });
+  }
+});
+
