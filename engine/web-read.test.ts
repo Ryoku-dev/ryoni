@@ -289,6 +289,7 @@ test("a URL that holds a credential, or is not public, is refused", async () => 
 test("reading uses key shapes rather than the display token heuristic", () => {
   for (const url of ["https://ja.wikipedia.org/wiki/キーボード", "https://ru.wikipedia.org/wiki/Клавиатура",
     "https://zh.wikipedia.org/wiki/机械键盘", "https://example.org/blog/Donaudampfschifffahrtsgesellschaft",
+    "https://example.org/item?code=1234", "https://example.org/item?key=a-minor", "https://example.org/item?area_code=91",
     `https://github.com/nodejs/node/commit/${"0123456789abcdef".repeat(3).slice(0, 40)}`,
     `https://www.notion.so/Guide-${"ab12".repeat(8)}`]) {
     assert.equal(readTarget(url)?.href, new URL(url).href, "an ordinary article or document is readable");

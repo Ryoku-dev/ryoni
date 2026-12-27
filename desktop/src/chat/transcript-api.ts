@@ -155,11 +155,13 @@ export interface OmpTranscriptMessage extends Message {
 // An `sk-` prefix alone is not a key: it also starts product names like SK hynix.
 // Read URLs use only these shapes; display links can also hide likely opaque path tokens.
 const secretPath = /(?:secret|password|token|api[_ -]?key|authorization)["']?\s*[:=]\s*\S+|\b(?:sk-(?:(?:proj|ant)-[\w-]{20,}|[a-z0-9]{20,})|gh[pousr]_\w{12,}|github_pat_\w{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+)|-----BEGIN/iu;
+export const credentialShape = (address: string) => secretPath.test(address);
 // A named parameter is a credential whatever its value: an OAuth code, a signed query, a session id. The shapes
-// above want entropy, so `?code=1` passes them, and it is still a token the reader should not send on. A name is
-// read whole, so `private_token=` counts and `area=` or `qrcode=` do not; a value is also tested on its own.
+// above want entropy, so `?code=1` passes them, and it is still a token the reader should not send on. This one
+// judges a link only, where a false hit costs a shorter address: `?key=a-minor` and `?area_code=91` are ordinary
+// pages to fetch, and read.ts and picks.ts keep refusing on the shapes above alone. A name is read whole, so
+// `private_token=` counts and `area=` or `qrcode=` do not.
 const namedSecret = /(?:^|[?&#])(?:[a-z0-9]+[-_])*(?:signature|sig|token|key|secret|password|passwd|session|credential|code|auth|private)(?:[-_][a-z0-9]+)*=|(?:^|[?&#])x-amz-[a-z0-9_-]+/iu;
-export const credentialShape = (address: string) => secretPath.test(address) || namedSecret.test(address);
 
 function tokenRun(segment: string) {
   for (const { 0: run } of segment.matchAll(/[A-Za-z0-9_-]+/gu)) {
@@ -196,6 +198,9 @@ function publicHttpHost(host: string) {
     && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/iu.test(name);
 }
 
+/** A link is judged on more than a read is: the shapes above, plus a parameter that names a credential. */
+const linkSecret = (address: string) => credentialShape(address) || namedSecret.test(address);
+
 function browserLink(value: unknown, preview: boolean, cut = false) {
   if (typeof value !== "string" || value.length > 2500) return undefined;
   try {
@@ -206,10 +211,10 @@ function browserLink(value: unknown, preview: boolean, cut = false) {
       || url.username || url.password || credentialInLink(url, true)) return undefined;
     // The rest of the address opens as it was written, unless it carries a secret: then it falls back to the
     // page alone. A query value is tested on its own and decoded, because `?next=%74oken%3Dx` is a token.
-    let secret = cut || credentialInLink(url);
+    let secret = cut || credentialInLink(url) || namedSecret.test(url.href);
     for (const part of url.searchParams.values()) {
-      if (credentialShape(part)) { secret = true; break; }
-      try { if (credentialShape(decodeURIComponent(part))) { secret = true; break; } } catch { secret = true; }
+      if (linkSecret(part)) { secret = true; break; }
+      try { if (linkSecret(decodeURIComponent(part))) { secret = true; break; } } catch { secret = true; }
     }
     if (secret) {
       url.search = "";
