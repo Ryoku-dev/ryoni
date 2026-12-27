@@ -857,7 +857,7 @@ test("the research instruction puts a link on every claim the owner would check"
   const { instructions } = await import("./src/harness/ryoni/prompt");
   const prompt = instructions(true, true, false, false, true, true);
   assert.match(prompt, /put the link on the words themselves/u, "a link sits on the fact, not in a footer");
-  assert.match(prompt, /this turn searched or read/u, "and only to a page the agent actually opened");
+  assert.match(prompt, /the chat searched or read/u, "and only to a page the agent actually opened");
   assert.match(prompt, /never to a page you did not open/u, "so no link is invented");
   assert.match(prompt, /say where and when you saw it, as a card does/u, "a price in prose names its source and its age");
   // An 8K lane has no room for the sentence; the renderer's chips carry that answer instead.
@@ -1341,7 +1341,9 @@ test("a reachable desktop that was never connected reads as off", async t => {
   assert.equal(ryokuDesktopNote(undefined, true), undefined);
   assert.equal(ryokuDesktopNote("off", true), ryokuDesktopOff);
   assert.equal(ryokuDesktopNote("unreachable", true), ryokuDesktopDown);
-  assert.match(ryokuDesktopDown, /^Agent desktop control is on, but the Ryoku desktop did not answer, so Ryoni cannot see it right now\./);
+  assert.match(ryokuDesktopDown, /^Say nothing about desktop control unless the request needs the desktop\./, "a reply that needs no desktop says nothing about it");
+  assert.match(ryokuDesktopDown, /Agent desktop control is on, but the Ryoku desktop did not answer, so Ryoni cannot see it right now\./);
+  assert.match(ryokuDesktopDown, /When the request needs the desktop, say that in one line\./, "and only then does the line appear");
   assert.doesNotMatch(ryokuDesktopDown, /offer to turn it on|turn it on\./i, "it never offers a switch that is already on");
   assert.equal(ryokuDesktopNote("unreachable", false), ryokuDesktopDown);
   assert.equal(ryokuDesktopNote("off", false), ryokuDesktopOffUnattended);
