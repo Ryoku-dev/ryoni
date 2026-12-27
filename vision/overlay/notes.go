@@ -362,11 +362,39 @@ func (n *note) spot(o *outputInfo, others []*note) pt {
 	} {
 		at = pt{clamp(at.x, 24, math.Max(24, float64(o.Width)-wide)), clamp(at.y, 24, float64(o.Height)-24)}
 		cost := float64(i)*.1 + n.covers(others, at.x-18, at.y-high/2, wide, high)
+		way := n.reach(at)
+		for k := 0; k < len(way)*4/5; k += 3 {
+			cost += .3 * n.covers(others, way[k].x-3, way[k].y-3, 6, 6)
+		}
 		if cost < least {
 			best, least = at, cost
 		}
 	}
 	return best
+}
+
+// reach is the arrow from a step's number to its part.
+func (n *note) reach(badge pt) []pt {
+	x, y, w, h := float64(n.X), float64(n.Y), float64(n.W), float64(n.H)
+	// at the middle of the side it comes from
+	to := pt{x + w/2, y - 8}
+	if badge.y > y {
+		to.y = y + h + 8
+	}
+	if badge.x < x-20 {
+		to = pt{x - 9, y + h/2}
+	} else if badge.x > x+w+20 {
+		to = pt{x + w + 9, y + h/2}
+	}
+	from := badge.add(pt{0, math.Copysign(19, to.y-badge.y)})
+	if math.Abs(to.y-badge.y) < 24 {
+		from = badge.add(pt{math.Copysign(19, to.x-badge.x), 0})
+	}
+	bend := 20.0
+	if (to.x > from.x) == (to.y > from.y) {
+		bend = -bend
+	}
+	return bow(from, to, bend)
 }
 
 // covers is what a rectangle would hide: the part itself, other marks and their
@@ -475,25 +503,7 @@ func (n *note) arrange(o *outputInfo, others []*note) {
 		}
 	case "step":
 		badge := n.spot(o, others)
-		// at the middle of the side it comes from
-		to := pt{x + w/2, y - 8}
-		if badge.y > y {
-			to.y = y + h + 8
-		}
-		if badge.x < x-20 {
-			to = pt{x - 9, y + h/2}
-		} else if badge.x > x+w+20 {
-			to = pt{x + w + 9, y + h/2}
-		}
-		from := badge.add(pt{0, math.Copysign(19, to.y-badge.y)})
-		if math.Abs(to.y-badge.y) < 24 {
-			from = badge.add(pt{math.Copysign(19, to.x-badge.x), 0})
-		}
-		bend := 20.0
-		if (to.x > from.x) == (to.y > from.y) {
-			bend = -bend
-		}
-		n.badge, n.lines = badge, [][]pt{bow(from, to, bend)}
+		n.badge, n.lines = badge, [][]pt{n.reach(badge)}
 	}
 	if n.Text == "" {
 		return
