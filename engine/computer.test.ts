@@ -1437,6 +1437,9 @@ test("no other spelling of a step gets past the rules", async () => {
     stops(at, run("key enter", look("firefox", [page]), { focused: { role: "entry", name: "Search with Google or enter address", value: at, states: ["focused"] } }));
   }
   for (const at of ["https://x.de/blog/how-to-delete-a-git-branch-safely", "https://www.google.com/search?q=delete+file", "https://github.com/a/b", "firefox", "/home/a/cancel me.txt", "https://x.de/products?sort=price", "https://en.wikipedia.org/wiki/Payment_card"]) assert.equal(run(`open ${at}`, look("firefox", [page])), undefined, at);
+  // a bare host opens as https://host: the hands add the scheme, so the name rule reads it too
+  for (const at of ["unsubscribe.example.com", "opt-in.x.de", "verify.acme.dev"]) stops(at, run(`open ${at}`, look("firefox", [page])));
+  for (const at of ["wikipedia.org", "firefox", "~/notes.txt", "org.gnome.Nautilus", "unsubscribe.txt", "delete"]) assert.equal(run(`open ${at}`, look("firefox", [page])), undefined, at);
   // chat apps by another name, and a low field without one
   for (const app of ["org.gnome.Polari", "hexchat", "im.nheko.Nheko", "org.kde.neochat", "some.new.App"]) stops(app, run("key enter", look(app, [button("e2", "Emoji")]), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 600, 900, 40] } }));
   assert.equal(run("key enter", look("org.gnome.TextEditor", []), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 40, 900, 640] } }), undefined);

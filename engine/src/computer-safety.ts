@@ -156,7 +156,8 @@ export function actingAddress(text = ""): boolean {
     // steam://uninstall/440
     if (says(/^(?!https?:|wss?:|ftp:)[a-z][\w+.-]*:\/\/([^/?#]+)/i.exec(word)?.[1] ?? "")) return true;
     const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|[a-z][\w-]*)([/?#].*)$/iu.exec(word)?.[1];
-    if (/^[a-z][\w+.-]*:\/\//i.test(word) && word.replace(/^[^/]*\/\/(?:[^/?#]*@)?/, "").split(/[/?#:]/)[0].split(".").slice(0, -2).some(label => actingHost.test(label))) return true;
+    // a bare host is opened as https://host, the hands add the scheme themselves: judge the address it becomes
+    if ((/^[a-z][\w+.-]*:\/\//i.test(word) || /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[\/#?].*)?$/i.test(word)) && word.replace(/^[^/]*\/\//, "").replace(/^[^/?#]*@/, "").split(/[/?#:]/)[0].split(".").slice(0, -2).some(label => actingHost.test(label))) return true;
     if (!rest) return false;
     const decoded = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, coded => { try { return decodeURIComponent(coded); } catch { return coded; } }), plain = decoded(decoded(rest));
     const [path, ...queries] = plain.split(/[?&#;]/);
