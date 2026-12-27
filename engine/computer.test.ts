@@ -467,6 +467,17 @@ test("a dropped connection is waited out and the task carries on", async () => {
   assert.match(prompt, /row 1 typed/);
 });
 
+// a flight search stopped at its date picker and waited for the owner
+test("Done under a calendar is not the owner's press", () => {
+  const page: Control = { role: "document web", name: "Flights", box: [0, 0, 1280, 720] }, picker: Control = { ref: "e1", role: "dialog", name: "", box: [400, 300, 500, 400] };
+  const days = Array.from({ length: 20 }, (_, i): Control => ({ ref: `e${i + 5}`, role: "button", name: `January ${i + 1}, 2027`, box: [410 + i % 7 * 40, 340 + Math.floor(i / 7) * 40, 32, 32] }));
+  const finish: Control = { ref: "e2", role: "button", name: "Done.", box: [820, 660, 60, 24] };
+  const press = (controls: Control[]) => risk(parseStep("click e2"), { look: screen(controls, { windows: [{ id: "a1", app: "firefox", title: "Flights", focused: true }] }), filled: true }, finish)?.hand;
+  assert.equal(press([page, picker, ...days, finish]), undefined);
+  assert.ok(press([page, picker, finish]), "a dialog without days can send");
+  assert.ok(press([page, ...days, finish]), "a calendar elsewhere on the page says nothing about it");
+});
+
 // a model wrote its circle among the steps, was told that is no step, and tried the same again until it gave up
 test("a mark can be a line among the steps", async () => {
   const ran: string[] = [], drawn: any[] = [];

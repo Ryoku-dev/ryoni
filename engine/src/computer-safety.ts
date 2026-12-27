@@ -114,6 +114,10 @@ const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|e
 const sections = new Set(("download export library history collection collections categories category topics topic label labels board library discover explore feed home activity notifications profile user channel channels thread threads replies comments " +
   "video videos music song songs audio tracks album playlist queue shuffle repeat loop play lyrics transcript subtitles gallery slideshow carousel theater theatre recommended featured trending popular related " +
   "diff commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage help info learn read inbox messages results load rename freeze it reload quote text increase decrease insert compact fill").split(" "));
+const isDate = (text: string) => !!text.toLowerCase().match(/[\p{L}\p{M}]+/gu)?.every(word => dates.has(word)) && /(?<![\d.,])(?:[0-3]?\d|\d{4}|\d{1,2}:\d\d)(?!\d|[.,]\d)/.test(text);
+/** "Done" under a calendar takes the date, and sends nothing. */
+const takesDate = (look: Look, name: string, at?: Point) => /^done(?:\. search .*)?\.?$/i.test(name) && !!at && look.controls.some(d => d.role === "dialog" && d.box && within(d.box, at)
+  && look.controls.filter(c => c.box && within(d.box!, middle(c.box)) && isDate(c.name ?? "")).length > 13);
 function sendsNothing(name: string, filled = false) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\((?:(?:ctrl|alt|shift|cmd|meta|super|[⌘⌥⇧⌃])[^()]{0,20}|f\d+|[\d.,k+ ]+|.)\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
   if (/^(?:all[ -]in|pick up(?: .*)?|on|off|freeze|time (?:in|out)|(?:open|go) (?:long|short))$/.test(text) || filled && text === "open") return false;
@@ -122,7 +126,7 @@ function sendsNothing(name: string, filled = false) {
   if (cartMore.test(text) || toCart.test(text) || small.test(text) && !(filled && /^add to |^review$/.test(text)) || looksOnly.test(text) && !doesMore.test(text) || finds.test(text) && !doesMore.test(text.replace(/ from [$€£¥₹]\s?[\d.,]+$/, ""))) return true;
   // "List it" puts it up for sale, and to choose a plan can pay for it
   if (/[$€£¥₹]/.test(text) || /^list (?:it|this|that|your|my|the|an?|now|items?|for)(?!\p{L})/u.test(text) || /^(?:choose|select|pick) /.test(text) && doesMore.test(text)) return false;
-  if (words?.every(word => dates.has(word)) && /(?<![\d.,])(?:[0-3]?\d|\d{4}|\d{1,2}:\d\d)(?!\d|[.,]\d)/.test(text)) return true;
+  if (isDate(text)) return true;
   return words ? words.every(word => harmless.has(word) && !(filled && sections.has(word))) : /^(?!\d{1,3}(?:[.,]\d{3})+$)[\d\s:.,/-]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
 }
 // "Write a message", "Message Ana"; "Message", "Your message" and "Message body" stand in forms and mails
@@ -782,7 +786,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if ((step.do === "click" && step.count || 1) > 1 && fileApp.test(front?.app ?? "") && programs.test(name.trim())) return press(`Open ${says}, which is a program,`);
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
   if (risky || [name, label].some(text => /\w\.\w+[/?#]|:\/\//.test(text) && actingAddress(text))) return press(`Press ${says}`);
-  if (control && option(now.look, control)) return undefined;
+  if (control && option(now.look, control) || page && takesDate(now.look, name.trim(), at)) return undefined;
   // who may see it changes with the line itself
   if (page && /menu item/.test(control?.role ?? "") && /^(?:public(?:ly .*)?|everyone|unlisted|any(?:one|body)(?: .*)?)$/i.test(name.trim())) return press(`Press ${says}`);
   if (!control && now.unread) return press(`Press ${says}`);
