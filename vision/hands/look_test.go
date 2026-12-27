@@ -257,6 +257,12 @@ func TestAMarkLandsOnTheControlItIsAbout(t *testing.T) {
 		"e94": {Box: []int{196, 651, 338, 20}},
 		"e95": {Box: []int{222, 622, 35, 16}},
 	}}
+	session.ui.Refs["e30"] = uiRef{Name: "• 9:40 direct, 1 h 58, €62", Box: []int{640, 500, 200, 16}}
+	session.ui.Refs["e2"] = uiRef{Name: "Trains at 9:40 and later", Box: []int{0, 400, 1280, 320}}
+	var listed agentNote
+	if !listed.findListed("9:40 Direct") || listed.X != 640 || listed.findListed("11:15") {
+		t.Errorf("words the picture lost: %+v", listed)
+	}
 	for _, c := range []struct {
 		name string
 		n    agentNote

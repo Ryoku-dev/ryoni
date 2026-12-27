@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -148,6 +149,23 @@ func around(n agentNote) (near [][]int) {
 		}
 	}
 	return near
+}
+
+// findListed takes the smallest listed control with these words in it: small print on a big
+// screen is lost in the picture, and the app still says where it stands.
+func (n *agentNote) findListed(phrase string) bool {
+	if session.ui == nil {
+		return false
+	}
+	size, found := math.MaxInt, false
+	for _, ref := range session.ui.Refs {
+		if len(ref.Box) != 4 || ref.Box[2]*ref.Box[3] >= size || !strings.Contains(strings.ToLower(ref.Name), strings.ToLower(phrase)) {
+			continue
+		}
+		size, found = ref.Box[2]*ref.Box[3], true
+		n.X, n.Y, n.W, n.H, n.at = ref.Box[0], ref.Box[1], ref.Box[2], ref.Box[3], ref.At
+	}
+	return found
 }
 
 // snap puts a mark given as x,y,w,h exactly on the listed control it is about. The reading
