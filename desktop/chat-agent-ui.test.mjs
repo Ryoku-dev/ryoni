@@ -182,10 +182,10 @@ import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { OmpAnswerBody } from "./src/components/chat/transcript";
 window.opened = [];
-window.ryoni = { openDocumentLink: async url => { window.opened.push(url); return true; }, copyText: async () => true };
+window.ryoni = { openDocumentLink: async url => { window.opened.push(url); return true; }, copyText: async value => { window.copied = value; return true; } };
 const host = document.createElement("div");
 document.body.append(host);
-createRoot(host).render(createElement(OmpAnswerBody, { sources: [], text: "Read [the guide](https://example.org/guide) there." }));
+createRoot(host).render(createElement(OmpAnswerBody, { sources: [], text: "Read [the guide](https://example.org/guide?page=2#chapter-3) there." }));
 `;
   const script = `
     ${until}
@@ -198,13 +198,16 @@ createRoot(host).render(createElement(OmpAnswerBody, { sources: [], text: "Read 
     got.copied = await until(() => !!document.querySelector(".inline-link-copy"));
     await read(() => document.querySelector(".inline-link-copy").click());
     got.copyLabel = await read(() => document.querySelector(".inline-link-copy")?.getAttribute("aria-label") ?? null);
+    await until(() => window.copied ?? null);
+    got.copied = await read(() => window.copied);
     done(got);
   `;
   const got = await runFixture(t, { fixture, script, name: "reply-link" });
   assert.equal(got.load, true, "the answer draws its link as a button");
-  assert.equal(got.tip, "Open in your browser · https://example.org/guide · Ryoni has not opened this page in this turn",
+  assert.equal(got.tip, "Open in your browser · https://example.org/guide?page=2#chapter-3 · Ryoni has not opened this page in this turn",
     "a page the turn never read is clickable and says so in the tooltip");
-  assert.deepEqual(got.opened, ["https://example.org/guide"], "clicking it opens the full address");
+  assert.deepEqual(got.opened, ["https://example.org/guide?page=2#chapter-3"], "clicking it opens the whole address the reply wrote");
+  assert.equal(got.copied, "https://example.org/guide?page=2#chapter-3", "the copy beside it copies that same address");
   assert.equal(got.copyLabel, "Copy link example.org", "and the copy sits beside it");
   assert.equal(got.words, "Read the guide there.", "nothing is added to the words");
 });

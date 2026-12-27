@@ -289,7 +289,7 @@ export function Conversation(props: Props) {
   const sendReady = !needsModel && !tooLong && !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
   const asked = props.approvals[0];
   const browse = useCallback(async (url: string) => {
-    if (!threadId) return;
+    if (!threadId) return void window.ryoni?.openDocumentLink(url);
     const reply = await call({ op: "visual-browser-action", scope: `bot-${threadId}`, action: "new", url });
     if (reply?.visualBrowser) panel.show("browser");
   }, [call, panel.show, threadId]);

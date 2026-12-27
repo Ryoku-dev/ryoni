@@ -208,6 +208,7 @@ test("a paragraph names a source by its site or its title, and each is named onc
 
 /** The words and tooltip of every link button in an answer, in order. */
 const linkButtons = (html: string) => [...html.matchAll(/class="omp-inline-source"[^>]*title="([^"]*)"[^>]*>([^<]+)</gu)].map(hit => ({ tip: hit[1], label: hit[2] }));
+const linkTargets = (html: string) => linkButtons(html).map(hit => hit.tip.split(" · ")[1]);
 
 test("a link to a page this turn never read stays clickable and says it was not opened", () => {
   const sources = citedSources(found);
@@ -233,6 +234,33 @@ test("a turn that read nothing still links the web address it names", () => {
   assert.deepEqual(linkButtons(html), [{ label: "it", tip: "Open in your browser · https://invented.example/x · Ryoni has not opened this page in this turn" }],
     "the owner can read the page the answer sent them to, and the tooltip says Ryoni never did");
   assert.equal(html.replace(/<[^>]*>/gu, " ").replace(/\s+/gu, " ").trim(), "Buy it now.", "the caveat stays in the tooltip, never in the words");
+});
+
+test("a link that names one page among many opens that page", () => {
+  const read = [{ url: "https://distrowatch.com/?newsid=13077", title: "DistroWatch Weekly, Issue 13077" }];
+  const html = renderToStaticMarkup(createElement(ShownContext.Provider, { value: { browse() {}, async call() { return undefined; } } },
+    createElement(OmpAnswerBody, { sources: read, text: "- [DistroWatch 13077](https://distrowatch.com/?newsid=13077)\n- [the video](https://www.youtube.com/watch?v=dQw4w9WgXcQ)\n- [the search](https://example.com/search?q=ryoni)" })));
+  assert.deepEqual(linkTargets(html), ["https://distrowatch.com/?newsid=13077", "https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://example.com/search?q=ryoni"],
+    "a query is part of the page the answer named, so it is not thrown away");
+  assert.deepEqual(linkButtons(html).map(hit => hit.tip), [
+    "Open in this chat’s browser · https://distrowatch.com/?newsid=13077",
+    "Open in this chat’s browser · https://www.youtube.com/watch?v=dQw4w9WgXcQ · Ryoni has not opened this page in this turn",
+    "Open in this chat’s browser · https://example.com/search?q=ryoni · Ryoni has not opened this page in this turn",
+  ], "the page this turn read is known by its query, and the two it never saw still say so");
+});
+
+test("a link whose query carries a credential opens the page alone", () => {
+  const html = renderToStaticMarkup(createElement(ShownContext.Provider, { value: { browse() {}, async call() { return undefined; } } },
+    createElement(OmpAnswerBody, { sources: [], text: "[reset](https://account.example/reset?token=abc12345) [file](https://cdn.example/f.zip?X-Amz-Credential=AKIAIOSFODNN7EXAMPLE) [callback](https://login.example/cb?code=xyz) [hidden](https://mail.example/next?go=%74oken%3Dabc12345) [cart](https://shop.example/cart?item=7)" })));
+  assert.deepEqual(linkTargets(html), ["https://account.example/reset", "https://cdn.example/f.zip", "https://login.example/cb", "https://mail.example/next", "https://shop.example/cart?item=7"],
+    "a named credential is cut, and a value hidden behind one encoding is still read as a credential");
+});
+
+test("a plain http page on the public web is a link and opens plainly", () => {
+  const html = renderToStaticMarkup(createElement(ShownContext.Provider, { value: { browse() {}, async call() { return undefined; } } },
+    createElement(OmpAnswerBody, { sources: [], text: "[news](http://example.org/news?d=3) [router](http://192.168.1.1/setup) [share](http://intranet.local/x) [dev](http://127.0.0.1:5173/menu?tab=2)" })));
+  assert.deepEqual(linkTargets(html), ["http://example.org/news?d=3", "http://127.0.0.1:5173/menu?tab=2"],
+    "a name on the public web opens over http, and a private address or a local name stays plain text");
 });
 
 test("every web link a reply lists opens its full address", () => {

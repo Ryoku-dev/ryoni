@@ -155,7 +155,11 @@ export interface OmpTranscriptMessage extends Message {
 // An `sk-` prefix alone is not a key: it also starts product names like SK hynix.
 // Read URLs use only these shapes; display links can also hide likely opaque path tokens.
 const secretPath = /(?:secret|password|token|api[_ -]?key|authorization)["']?\s*[:=]\s*\S+|\b(?:sk-(?:(?:proj|ant)-[\w-]{20,}|[a-z0-9]{20,})|gh[pousr]_\w{12,}|github_pat_\w{12,}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]+)|-----BEGIN/iu;
-export const credentialShape = (address: string) => secretPath.test(address);
+// A named parameter is a credential whatever its value: an OAuth code, a signed query, a session id. The shapes
+// above want entropy, so `?code=1` passes them, and it is still a token the reader should not send on. A name is
+// read whole, so `private_token=` counts and `area=` or `qrcode=` do not; a value is also tested on its own.
+const namedSecret = /(?:^|[?&#])(?:[a-z0-9]+[-_])*(?:signature|sig|token|key|secret|password|passwd|session|credential|code|auth|private)(?:[-_][a-z0-9]+)*=|(?:^|[?&#])x-amz-[a-z0-9_-]+/iu;
+export const credentialShape = (address: string) => secretPath.test(address) || namedSecret.test(address);
 
 function tokenRun(segment: string) {
   for (const { 0: run } of segment.matchAll(/[A-Za-z0-9_-]+/gu)) {
@@ -181,21 +185,45 @@ export function credentialInLink(url: URL, pathOnly = false) {
   } catch { return true; }
 }
 
-function browserLink(value: unknown, preview: boolean) {
+// Plain http opens a public name, never an address written as a number: that is how an owner reaches their own
+// router, and `127.0.0.1.evil.example` is how a page pretends to be the machine next door. The engine refuses to
+// fetch both (publicUrl in engine/src/harness/ryoni/web.ts); loopback stays allowed by the caller above, because
+// it is the dev server this very bot started.
+function publicHttpHost(host: string) {
+  const name = host.replace(/\.$/u, "");
+  return !/^\d{1,3}(?:\.\d{1,3}){3}/u.test(name) && !/[:[\]]/u.test(name)
+    && !/(?:^|\.)(?:localhost|local|internal|test|invalid|onion)$/u.test(name)
+    && /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/iu.test(name);
+}
+
+function browserLink(value: unknown, preview: boolean, cut = false) {
   if (typeof value !== "string" || value.length > 2500) return undefined;
   try {
     const url = new URL(value);
     const local = preview && url.protocol === "http:" && ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-    if ((!local && url.protocol !== "https:") || url.username || url.password || credentialInLink(url, true)) return undefined;
-    url.search = "";
-    url.hash = "";
+    // The path itself is a credential, so there is no safe address left to open: no link, as before.
+    if (url.protocol !== "https:" && !(local || (preview && url.protocol === "http:" && publicHttpHost(url.hostname)))
+      || url.username || url.password || credentialInLink(url, true)) return undefined;
+    // The rest of the address opens as it was written, unless it carries a secret: then it falls back to the
+    // page alone. A query value is tested on its own and decoded, because `?next=%74oken%3Dx` is a token.
+    let secret = cut || credentialInLink(url);
+    for (const part of url.searchParams.values()) {
+      if (credentialShape(part)) { secret = true; break; }
+      try { if (credentialShape(decodeURIComponent(part))) { secret = true; break; } } catch { secret = true; }
+    }
+    if (secret) {
+      url.search = "";
+      url.hash = "";
+    }
     return url.href;
   } catch { return undefined; }
 }
 
 export const ompSourceUrl = (value: unknown) => browserLink(value, false);
-/** Loopback development servers open only when a reader clicks a chat link. */
+/** Loopback development servers and plain http sites open only when a reader clicks a chat link. */
 export const chatBrowserUrl = (value: unknown) => browserLink(value, true);
+/** Words on the screen are not a click: a summary shows the page, never what the page was asked for. */
+export const shownLinkUrl = (value: unknown) => browserLink(value, false, true);
 
 /** Only the project file viewer opens these. The engine also checks the resolved path on disk. */
 export function projectCitation(value?: string, cwd?: string) {
