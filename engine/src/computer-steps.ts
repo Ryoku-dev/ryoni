@@ -176,6 +176,43 @@ export function markLine(line: string): Record<string, unknown> | undefined {
     .map(([, key, quoted, bare]) => [key.toLowerCase(), quoted !== undefined ? unescape(quoted) : /^\d+$/.test(bare) ? Number(bare) : bare]));
 }
 
+/** parseStep without the throw: half of what models write is a step line. */
+const isStep = (line: string) => { try { return !!line.trim() && !!parseStep(line); } catch { return false; } };
+
+/**
+ * A tool call the model wrote out as words instead of making one. act counts
+ * only with a step beside it, so an answer that merely says the word act stays
+ * an answer. A lone done line is not an ending either: what follows it is the
+ * reply the owner should get.
+ */
+export function writtenCall(text: string): { name: "act" | "done"; rest: string } | undefined {
+  // a fence, a quote or a bullet around the call is still the same call
+  const lines = text.split(/\r?\n/).map(line => line.trim().replace(/^[*>#"`]+|[*#"`]+$/g, ""));
+  // written out, a call spells its new lines and its quotes the way the tool sees them
+  const rows = (words: string) => unescape(words.replace(/\\"/g, '"')).split(/\r?\n/).filter(isStep);
+  // in a call written as JSON the steps sit inside its quoted strings
+  const quoted = (words: string) => [...words.matchAll(/"((?:[^"\\]|\\.)*)"/g)].flatMap(part => rows(part[1]));
+  for (let at = 0; at < lines.length; at++) {
+    const line = lines[at];
+    if (/^done[:.]?$/i.test(line)) return { name: "done", rest: lines.slice(at + 1).join("\n").trim() };
+    // act with its steps on the same line is the call, written as words
+    const words = /^act\s+([\s\S]+)$/i.exec(line)?.[1];
+    if (words) {
+      const [step] = rows(words);
+      if (step) return { name: "act", rest: step };
+      continue;
+    }
+    // act alone above its steps, or the call written out: act({...}) or JSON naming act
+    const alone = /^act\b[:({]?$/i.test(line);
+    const json = /^act\s*[({]/.test(line) || /^[({<]/.test(line) && /"name"\s*:\s*"act"/.test(line);
+    if (!alone && !json) continue;
+    const under = lines.slice(at + 1, at + 6).join("\n");
+    const [step] = json ? [...quoted(`${line}\n${under}`), ...rows(under)] : rows(under);
+    if (step) return { name: "act", rest: step };
+  }
+  return undefined;
+}
+
 const squash = (text = "") => text.replace(/\s+/g, " ").trim();
 const same = (a: string, b: string) => a.localeCompare(b, undefined, { sensitivity: "base" }) === 0;
 export const textual = (role: string) => /^(entry|text|text box|search box|password text|terminal|document web|spin button)$/.test(role);

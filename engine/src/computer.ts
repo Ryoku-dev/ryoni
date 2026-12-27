@@ -21,7 +21,7 @@ import { staysHere, type VisionMode, type VisionPress, type VisionReply, type Vi
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, pressLevel, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
-import { controlAt, findControl, HandsHeld, lookText, markLine, NeedsMouse, parseStep, stepHelp, stepLabel, textual, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
+import { controlAt, findControl, HandsHeld, lookText, markLine, NeedsMouse, parseStep, stepHelp, stepLabel, textual, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop } from "./desktop";
 import { visionHands } from "./vision/hands";
 import { recordTask } from "./vision/history";
@@ -130,6 +130,8 @@ const sessionStepLimit = 40;
 // 15 s; at medium it took three screenshots and asked the owner to sign in (59 s).
 const thinking = (process.env.RYONI_COMPUTER_THINKING ?? "medium") as "low" | "medium" | "high";
 const taskStepLimit = 240;
+// what the owner reads when this model cannot work the screen
+const wrongModel = "This model did not use the screen, so nothing changed. Try another one in Settings, Oni Vision.";
 export type { ComputerHands, ComputerResult };
 
 type Models = Pick<ModelRuntime, "getModel" | "streamSimple">;
@@ -1281,6 +1283,24 @@ async function drive(run: Run, options: Options) {
       if (task.state !== "working" || run.feedback) continue;
       if (task.steps > taskStepLimit) { task.state = "failed"; task.reply = "I hit my step limit before finishing."; break; }
       if (sessionSteps > sessionStepLimit) { run.feedback = "(A fresh context: your earlier screenshots are gone. The plan and notes above are what you know.)"; continue; }
+      // writing done as words is what the tool says, so the answer after it is the reply
+      const written = writtenCall(reply);
+      if (written?.name === "done") {
+        task.reply = plain(written.rest) || "Done.";
+        task.state = "done";
+        break;
+      }
+      // an act written as words acted on nothing: it is not an ending, and the
+      // steps are never run here, only the tool may run them
+      if (written?.name === "act" && task.mode !== "dry" && task.mode !== "show") {
+        if (nudges++ < 2) {
+          run.feedback = "You wrote your steps as words and did not call the tool act, so nothing happened on the screen. Call act with them now, or say what you found instead.";
+          continue;
+        }
+        task.state = "failed";
+        task.reply = wrongModel;
+        break;
+      }
       // a plain-text answer while its own plan has open steps is a model
       // stopping early ("I still need to open X"): nudge it on, twice at most
       const open = task.plan.filter(step => !step.done).map(step => step.text);

@@ -15,7 +15,7 @@ import { addNote, removeNote } from "./src/vision/notes";
 import { saveVisionSettings, visionSettings } from "./src/vision/settings";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressLevel, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
-import { stepLabel, controlLines, findControl, HandsHeld, lookText, NeedsMouse, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
+import { stepLabel, controlLines, findControl, HandsHeld, lookText, NeedsMouse, parseStep, writtenCall, type Control, type Look, type Step } from "./src/computer-steps";
 
 // what one task leaves behind must not reach the next test's prompt
 saveVisionSettings({ remember: false, agreed: ["anthropic", "openai"] });
@@ -3012,3 +3012,66 @@ test("once asked, only the providers the owner agreed to get the screen", () => 
   assert.deepEqual(visionSettings().agreed, ["openai", "anthropic"]);
   saveVision({ model: "" });
 }));
+test("an act written as words is a call the model never made", () => {
+  const wrote = [
+    'act\ntype Hello from Oni\nclick "Send"',
+    'I will send it now.\n\nact\ntype Hello from Oni\nclick e31 "Send" ready="The message has been sent."',
+    'act type Hello from Oni click e31 "Send" ready="The message has been sent."',
+    "```\nact\ntype Hello from Oni\nclick e31\n```",
+    'act({ lines: "type Hello from Oni\\nclick e31" })',
+    '{"name": "act", "arguments": { "lines": "type Hello from Oni\\nclick e31" } }',
+    '<tool_call>\n{"name": "act", "arguments": {"lines": "type Hello from Oni\\nclick e31"}}\n</tool_call>',
+    "act:\ntype Hello from Oni",
+  ];
+  for (const text of wrote) assert.equal(writtenCall(text)?.name, "act", text);
+  const said = [
+    "To send it, click Send.",
+    "Press ctrl+s to save, then click Export.",
+    "The act was signed in 1964.",
+    "I had to act on two pages.",
+    "Steps: open the writer, click Send, and say when it is gone.",
+    "act now and the message goes out on its own, type later",
+    "Write to contact@ryoku.dev about the refund.",
+    "1. act on the first page\n2. click Send",
+  ];
+  for (const text of said) assert.equal(writtenCall(text), undefined, text);
+  assert.equal(writtenCall("The task is complete.\n\ndone\nThe message was sent.")?.rest, "The message was sent.");
+  assert.equal(writtenCall("done but not this"), undefined);
+  assert.equal(writtenCall("I am done with the plan."), undefined);
+});
+test("steps the model wrote as words go back to the tool", async () => {
+  const ran: string[] = [], prompts: string[] = [];
+  // the Send button itself is the owner's to press, so the steps here end on a plain one
+  const send = screen([button("e1", "Open", 300), { ref: "e2", role: "entry", name: "Message", states: ["focused"], box: [80, 200, 200, 30] }]);
+  const steps = 'type Hello from Oni\nclick e1 "Open"';
+  const options = setup([
+    (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText(`The message field is empty and focused, so I can type into it.\n\nact\n${steps}`)]); },
+    (context: any) => { prompts.push(said(context)); return turn(act(steps)); },
+    (context: any) => { prompts.push(said(context)); return done("The message is written in the field."); },
+  ]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands(ran, {}, [send]) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "The message is written in the field.");
+  assert.equal(ran[0], 'type "Hello from Oni"');
+  assert.deepEqual(ran.map(row => row.split(" ")[0]), ["type", "click"], "both steps ran, in order");
+  assert.match(prompts[1], /wrote your steps as words and did not call the tool act/);
+});
+test("a model that only writes its steps fails, and does not teach them back", async () => {
+  const ran: string[] = [];
+  const written = fauxAssistantMessage([fauxText('act\ntype Hello from Oni\nclick e31 "Send"')]);
+  let prompt = "";
+  const options = setup([written, written, written, (context: any) => { prompt = said(context); return done("Nope."); }]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands(ran) });
+  assert.equal(result.state, "failed");
+  assert.equal(result.reply, "This model did not use the screen, so nothing changed. Try another one in Settings, Oni Vision.");
+  assert.deepEqual(ran, [], "the steps it wrote were never run");
+  await computerTask("again", { ...options, hands: fakeHands(ran) });
+  assert.match(prompt, /Earlier tasks.*Send it -> failed: This model did not use the screen/s);
+  assert.ok(!prompt.includes("Hello from Oni"), "a failed answer does not hand the model its own written steps");
+});
+test("done written as words ends with the reply after it", async () => {
+  const options = setup([fauxAssistantMessage([fauxText("The task is complete.\n\ndone\nThe message was sent.")])]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "The message was sent.");
+});
