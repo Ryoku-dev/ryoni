@@ -3,8 +3,8 @@
 
 import { strict as assert } from "node:assert";
 import test from "node:test";
-import { describe } from "node:test";
 
+// Simulate the prowlerIdentity function from engine/src/prowl-index.ts
 const idPattern = /^[a-f0-9]{32}$/;
 function prowlerIdentity(project: unknown, worktree: unknown) {
   if (typeof project === "string" && typeof worktree === "string" && idPattern.test(project) && idPattern.test(worktree)) {
@@ -13,6 +13,11 @@ function prowlerIdentity(project: unknown, worktree: unknown) {
   return undefined;
 }
 
+// Simulate the projectList logic from engine/src/prowl.ts
+// The key guard from PR #17:
+//   if (existing?.identity && !identity) continue;
+
+// Helper: synthesize a minimal prowl-status JSON response
 function makeStatus(projects: any[] = []): any {
   return { projects, brain: { projects: [], more: false } };
 }
@@ -32,6 +37,7 @@ function makeBrainProject(
   };
 }
 
+// Inline implementation of the projectList logic (same as engine/src/prowl.ts)
 function projectListFromStatus(
   status: ReturnType<typeof makeStatus>,
   brain: ReturnType<typeof makeStatus>
@@ -84,76 +90,92 @@ function projectListFromStatus(
 
 const CWD = "/tmp/test-cwd";
 
-describe("projectList stale entry identity guard", () => {
-  test("stale entry without identity should NOT overwrite a valid active registration", async () => {
-    const status = makeStatus([
-      { root: "/valid/project", project_id: "a".repeat(32), worktree_id: "0".repeat(32), policy: { memory_enabled: false, sensitive: false, share_reusable: false, excluded: false } },
-    ]);
-    const brain = makeStatus();
-    const worktrees = projectListFromStatus(status, brain);
+test("stale entry without identity should NOT overwrite a valid active registration", async () => {
+  // First, register a valid project (with proper 32-hex IDs)
+  const validProject = makeBrainProject("/valid/project", "a".repeat(32), "0".repeat(32));
+  const worktreesAfterValid = projectListFromStatus(makeStatus(), { projects: [validProject], more: false });
 
-    assert.ok(worktrees.has("/valid/project"), "project should be registered");
-    assert.strictEqual(
-      worktrees.get("/valid/project")?.identity?.project,
-      "a".repeat(32),
-      "valid identity project should be set"
-    );
-    assert.strictEqual(
-      worktrees.get("/valid/project")?.identity?.worktree,
-      "0".repeat(32),
-      "valid identity worktree should be set"
-    );
-  });
+  assert.ok(worktreesAfterValid.has("/valid/project"), "valid project should be registered");
+  assert.strictEqual(
+    worktreesAfterValid.get("/valid/project")?.identity?.project,
+    "a".repeat(32),
+    "valid project identity project should be preserved"
+  );
+  assert.strictEqual(
+    worktreesAfterValid.get("/valid/project")?.identity?.worktree,
+    "0".repeat(32),
+    "valid project identity worktree should be preserved"
+  );
 
-  test("valid registration should still be updated correctly when new valid identity appears", async () => {
-    // Register a project with an initial identity
-    const initialProject = makeBrainProject("/project/a", "a".repeat(32), "0".repeat(32));
-    const worktreesAfterInitial = projectListFromStatus(makeStatus(), { projects: [initialProject], more: false });
+  // Now simulate a stale/broken entry (invalid IDs → prowlerIdentity returns undefined) trying to overwrite
+  const staleProject = makeBrainProject("/valid/project", "", "", { project_id: "", worktree_id: "" });
+  const worktreesAfterStale = projectListFromStatus(
+    makeStatus(),
+    { projects: [validProject, staleProject], more: false }
+  );
 
-    assert.ok(worktreesAfterInitial.has("/project/a"), "project should be registered");
-    assert.strictEqual(
-      worktreesAfterInitial.get("/project/a")?.identity?.project,
-      "a".repeat(32),
-      "initial identity project should be set"
-    );
+  // The stale entry should NOT overwrite the valid registration
+  // Since prowlerIdentity returns undefined for empty/non-hex IDs, !identity is true, so the guard triggers
+  assert.strictEqual(
+    worktreesAfterStale.get("/valid/project")?.identity?.project,
+    "a".repeat(32),
+    "stale entry without valid identity must NOT overwrite valid active entry"
+  );
+  assert.strictEqual(
+    worktreesAfterValid.get("/valid/project")?.identity?.project,
+    "a".repeat(32),
+    "valid entry should still have original identity"
+  );
+});
 
-    // Now register a different project at the same root with a new valid identity
-    const newProject = makeBrainProject("/project/a", "b".repeat(32), "1".repeat(32));
-    const worktreesAfterNew = projectListFromStatus(
-      makeStatus(),
-      { projects: [initialProject, newProject], more: false }
-    );
+test("valid registration should still be updated correctly when new valid identity appears", async () => {
+  // Register a project with an initial identity
+  const initialProject = makeBrainProject("/project/a", "a".repeat(32), "0".repeat(32));
+  const worktreesAfterInitial = projectListFromStatus(makeStatus(), { projects: [initialProject], more: false });
 
-    // The new valid identity should overwrite the old one (since it has a valid identity)
-    assert.strictEqual(
-      worktreesAfterNew.get("/project/a")?.identity?.project,
-      "b".repeat(32),
-      "new valid identity should overwrite old valid identity"
-    );
-  });
+  assert.ok(worktreesAfterInitial.has("/project/a"), "project should be registered");
+  assert.strictEqual(
+    worktreesAfterInitial.get("/project/a")?.identity?.project,
+    "a".repeat(32),
+    "initial identity project should be set"
+  );
 
-  test("entry with valid identity always wins over entry without identity at same root", async () => {
-    // First: entry without valid identity (empty IDs → prowlerIdentity returns undefined)
-    const noIdentityProject = makeBrainProject("/shared/root", "", "", { project_id: "", worktree_id: "" });
-    const worktrees1 = projectListFromStatus(makeStatus(), { projects: [noIdentityProject], more: false });
+  // Now register a different project at the same root with a new valid identity
+  const newProject = makeBrainProject("/project/a", "b".repeat(32), "1".repeat(32));
+  const worktreesAfterNew = projectListFromStatus(
+    makeStatus(),
+    { projects: [initialProject, newProject], more: false }
+  );
 
-    // Root should have no identity after no-identity entry
-    assert.ok(
-      !worktrees1.get("/shared/root")?.identity,
-      "root should have no identity after no-identity entry"
-    );
+  // The new valid identity should overwrite the old one (since it has a valid identity)
+  assert.strictEqual(
+    worktreesAfterNew.get("/project/a")?.identity?.project,
+    "b".repeat(32),
+    "new valid identity should overwrite old valid identity"
+  );
+});
 
-    // Second: entry with valid identity at same root should replace it
-    const withIdentityProject = makeBrainProject("/shared/root", "c".repeat(32), "1".repeat(32));
-    const worktrees2 = projectListFromStatus(
-      makeStatus(),
-      { projects: [noIdentityProject, withIdentityProject], more: false }
-    );
+test("entry with valid identity always wins over entry without identity at same root", async () => {
+  // First: entry without valid identity (empty IDs → prowlerIdentity returns undefined)
+  const noIdentityProject = makeBrainProject("/shared/root", "", "", { project_id: "", worktree_id: "" });
+  const worktrees1 = projectListFromStatus(makeStatus(), { projects: [noIdentityProject], more: false });
 
-    assert.strictEqual(
-      worktrees2.get("/shared/root")?.identity?.project,
-      "c".repeat(32),
-      "valid identity should replace stale no-identity entry"
-    );
-  });
+  // Root should have no identity after no-identity entry
+  assert.ok(
+    !worktrees1.get("/shared/root")?.identity,
+    "root should have no identity after no-identity entry"
+  );
+
+  // Second: entry with valid identity at same root should replace it
+  const withIdentityProject = makeBrainProject("/shared/root", "c".repeat(32), "1".repeat(32));
+  const worktrees2 = projectListFromStatus(
+    makeStatus(),
+    { projects: [noIdentityProject, withIdentityProject], more: false }
+  );
+
+  assert.strictEqual(
+    worktrees2.get("/shared/root")?.identity?.project,
+    "c".repeat(32),
+    "valid identity should replace stale no-identity entry"
+  );
 });
