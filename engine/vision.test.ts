@@ -5,6 +5,7 @@ import test from "node:test";
 import { parseStep } from "./src/computer-steps";
 import { engineHome } from "./src/paths";
 import { visionCheck } from "./src/vision/hands";
+import { closeOverlay, showStatus } from "./src/vision/overlay";
 import { history, recordTask, removeHistory } from "./src/vision/history";
 import { instant, isBrowser, type Last } from "./src/vision/instant";
 import { forget, memories, memoryContext, notice, rememberTask } from "./src/vision/memory";
@@ -173,4 +174,52 @@ test("a reason from the desktop reads as a sentence", async () => {
     const check = await visionCheck();
     assert.deepEqual(check.parts.map(part => part.why), [undefined, "This desktop does not say where your pointer is", "Esc twice and noticing your own mouse need read access"]);
   } finally { process.env.RYONI_VISION = RYONI_VISION; rmSync(at("fake-vision"), { force: true }); }
+});
+
+test("an overlay that dies after showing itself comes back once and says why", async () => {
+  const { RYONI_VISION } = process.env, logs = at("overlay-logs");
+  rmSync(logs, { recursive: true, force: true });
+  mkdirSync(logs, { recursive: true });
+  writeFileSync(at("fake-overlay"), `#!/bin/sh
+[ "$1" = access ] && exit 0
+n=$(( $(cat ${at("overlay-runs")} 2>/dev/null || echo 0) + 1 ))
+echo $n > ${at("overlay-runs")}
+echo '{"event":"ready"}'
+case "$n" in
+1) echo '{"event":"failed","why":"Oni cannot draw on this desktop: the X server closed the connection."}'
+   timeout .3 cat >> ${logs}/"$n" ;;
+2) timeout .4 cat >> ${logs}/"$n" ;;
+*) timeout 30 cat >> ${logs}/"$n" ;;
+esac
+`, { mode: 0o755 });
+  process.env.RYONI_VISION = at("fake-overlay");
+  const runs = () => Number(readFileSync(at("overlay-runs"), "utf8"));
+  const told = (n: number, what: string) => { try { return readFileSync(`${logs}/${n}`, "utf8").includes(what); } catch { return false; } };
+  const rest = (ms: number) => new Promise(done => setTimeout(done, ms));
+  const status = (detail: string) => ({ id: "t1", state: "working", pill: "working", title: "Look", goal: "g", detail, updated: 0 });
+  try {
+    const first = status("First look");
+    assert.ok(await showStatus(first), "the first overlay starts");
+    // it died right after being ready, so the next status may have it again at once
+    const second = status("Second look");
+    for (let i = 0; i < 60 && runs() < 2; i++) { await showStatus(second); await rest(20); }
+    assert.ok(runs() === 2, "the dead overlay was started again");
+    for (let i = 0; i < 60 && !(told(2, '"op":"style"') && told(2, "Second look")); i++) await rest(20);
+    assert.ok(told(2, '"op":"style"'), "the new one is styled again");
+    assert.ok(told(2, "Second look"), "the new one is told the standing status");
+    // that one died inside a second too, which is the loop this must not become
+    let said = false;
+    for (let i = 0; i < 60 && !(said = !await showStatus(status("Third look"))); i++) await rest(20);
+    assert.ok(said, "a second quick death waits like before");
+    const last = status("Fourth look");
+    assert.equal(await showStatus(last), false);
+    assert.equal(runs(), 2, "it is not asked again inside the minute");
+    assert.match(last.detail!, /^Fourth look\. Oni is not on the screen: the X server closed the connection\.$/);
+  } finally {
+    closeOverlay();
+    process.env.RYONI_VISION = RYONI_VISION;
+    rmSync(at("fake-overlay"), { force: true });
+    rmSync(at("overlay-runs"), { force: true });
+    rmSync(logs, { recursive: true, force: true });
+  }
 });
