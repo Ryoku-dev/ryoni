@@ -1079,6 +1079,9 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
 // replies are read aloud and shown in a one-line pill: no markdown marks
 export const plain = (text: string) => text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").trim();
 
+// a model can open its answer with the done tool's own words
+const answer = (text: string) => plain(text).replace(/^done(?:[\s,(]+(?:with\s+)?(?:(?:the|a)\s+)?summary\)?)?\s*:\s*/i, "");
+
 function readyLine(text: unknown) {
   const line = plain(typeof text === "string" ? text : "").replace(/\s+/g, " ").slice(0, 160);
   return line && `${line}${/[.!?。]$/.test(line) ? "" : "."}`;
@@ -1135,7 +1138,7 @@ function taskTools(run: Run): AgentTool<any>[] {
           return textResult(`Not done yet: ${open.join("; ")}. Try each on screen before giving up, then tick them off with plan. If one truly cannot be done, call done again and say why.`);
         }
         const summary = String(params.summary ?? "");
-        task.reply = plain(saidInCall(summary) ?? summary).slice(0, 600);
+        task.reply = answer(saidInCall(summary) ?? summary).slice(0, 600);
         task.state = "done";
         // a batch stops only when every call in it asks to, so end it here
         run.agent?.abort();
@@ -1323,7 +1326,7 @@ async function drive(run: Run, options: Options) {
       // writing done as words is what the tool says, so the answer after it is the reply
       const written = writtenCall(reply);
       if (written?.name === "done") {
-        task.reply = plain(written.rest) || "Done.";
+        task.reply = answer(written.rest) || "Done.";
         task.state = "done";
         break;
       }
@@ -1359,7 +1362,7 @@ async function drive(run: Run, options: Options) {
         continue;
       }
       // the model answered in plain text without calling done: take that as done
-      task.reply = plain(reply) || "Done.";
+      task.reply = answer(reply) || "Done.";
       task.state = "done";
     }
   } catch (error) {

@@ -3355,3 +3355,14 @@ test("a written call that only says something gives its words as the answer", as
     assert.deepEqual(ran, []);
   }
 });
+
+test("the tool's own lead-in is not read to the owner", async () => {
+  const reply = async (response: any) => (await computerTask("Fill in the form", { ...setup([response]), hands: fakeHands([]) })).reply;
+  const plainly = (text: string) => fauxAssistantMessage([fauxText(text)]);
+  for (const lead of ["done with summary: ", "Done with summary:\n", "done: ", "**Done:** ", "done summary: ", "Done (summary): "]) {
+    assert.equal(await reply(plainly(`${lead}The form is filled.`)), "The form is filled.", lead);
+    assert.equal(await reply(done(`${lead}The form is filled.`)), "The form is filled.", lead);
+  }
+  for (const text of ["Done. The form is filled.", "Done, the form is filled.", "Done with the form: two fields were empty.", "The form is done: press Send.", "Done and dusted: it is filled."])
+    assert.equal(await reply(done(text)), text);
+});
