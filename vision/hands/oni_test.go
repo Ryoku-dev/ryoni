@@ -699,6 +699,12 @@ func TestAppsAndLaunch(t *testing.T) {
 	if got := call(t, "launch", map[string]any{"id": "a.desktop"}); got.failed || ran != nil || !slices.Equal(d.focused, []string{"w1"}) {
 		t.Errorf("open already: %+v ran %q focused %q", got, ran, d.focused)
 	}
+	// working in the background it is asked not to touch the desktop: the window it found is the answer
+	configured(t, config{Mode: "background"})
+	ran = nil
+	if got := call(t, "launch", map[string]any{"id": "a.desktop"}); got.failed || ran != nil || !strings.Contains(got.text, "w1") {
+		t.Errorf("open already, in the background: %+v ran %q", got, ran)
+	}
 	_ = os.WriteFile(filepath.Join(dir, "a.desktop"), []byte("[Desktop Entry]\nName=Aaa\nExec=aaa\nCategories=System;TerminalEmulator;\n"), 0o600)
 	appCache.apps = nil
 	if got := call(t, "launch", map[string]any{"id": "a.desktop"}); got.failed || !slices.Equal(ran, []string{"aaa"}) {
