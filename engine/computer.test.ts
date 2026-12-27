@@ -3022,6 +3022,8 @@ test("an act written as words is a call the model never made", () => {
     '{"name": "act", "arguments": { "lines": "type Hello from Oni\\nclick e31" } }',
     '<tool_call>\n{"name": "act", "arguments": {"lines": "type Hello from Oni\\nclick e31"}}\n</tool_call>',
     "act:\ntype Hello from Oni",
+    'act\nlines: |\n  set e30 Hello from Oni\n  click e31 "Send"\n  say "I sent it."',
+    'act lines: "set e30 Hello from Oni\nclick e31 \\"Send\\""',
   ];
   for (const text of wrote) assert.equal(writtenCall(text)?.name, "act", text);
   const said = [
@@ -3036,8 +3038,16 @@ test("an act written as words is a call the model never made", () => {
   ];
   for (const text of said) assert.equal(writtenCall(text), undefined, text);
   assert.equal(writtenCall("The task is complete.\n\ndone\nThe message was sent.")?.rest, "The message was sent.");
+  // an answer that said the result and only then wrote done still said the result
+  assert.equal(writtenCall("I filled in the form.\n\nDone.")?.rest, "I filled in the form.");
   assert.equal(writtenCall("done but not this"), undefined);
   assert.equal(writtenCall("I am done with the plan."), undefined);
+});
+test("done written after the answer keeps that answer", async () => {
+  const options = setup([fauxAssistantMessage([fauxText("I filled in the form.\n\nDone.")])]);
+  const result = await computerTask("Fill it in", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "I filled in the form.");
 });
 test("an answer that repeats itself reads as stuck", () => {
   const stuck = ["a".repeat(420), "ab".repeat(210), "send the note now. ".repeat(30), "line of text\n".repeat(40),

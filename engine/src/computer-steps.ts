@@ -194,11 +194,17 @@ export function writtenCall(text: string): { name: "act" | "done"; rest: string 
   const quoted = (words: string) => [...words.matchAll(/"((?:[^"\\]|\\.)*)"/g)].flatMap(part => rows(part[1]));
   for (let at = 0; at < lines.length; at++) {
     const line = lines[at];
-    if (/^done[:.]?$/i.test(line)) return { name: "done", rest: lines.slice(at + 1).join("\n").trim() };
+    if (/^done[:.]?$/i.test(line)) {
+      // an answer that told the result and only then wrote done still told it
+      return { name: "done", rest: lines.slice(at + 1).join("\n").trim() || lines.slice(0, at).join("\n").trim() };
+    }
     // act with its steps on the same line is the call, written as words
-    const words = /^act\s+([\s\S]+)$/i.exec(line)?.[1];
-    if (words) {
-      const [step] = rows(words);
+    const words = /^act\b[:\s](.*)$/i.exec(line)?.[1];
+    if (words !== undefined) {
+      // the call can also name its argument: act lines: | or act lines: "set e30 ..."
+      const here = words.replace(/^\w+\s*[=:]\s*[|>]*\s*/, ""), named = here !== words;
+      const under = lines.slice(at + 1, at + 6).join("\n");
+      const [step] = [...rows(here), ...(named || !here ? rows(under) : [])];
       if (step) return { name: "act", rest: step };
       continue;
     }
