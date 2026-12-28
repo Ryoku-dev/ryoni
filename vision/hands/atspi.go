@@ -139,6 +139,7 @@ type uiSnapshot struct {
 	App      string           `json:"app"`
 	Window   string           `json:"window"`
 	Elements []uiElement      `json:"elements"`
+	Text     []string         `json:"text,omitempty"` // words of a page that no control says
 	Refs     map[string]uiRef `json:"-"`
 	Note     string           `json:"note,omitempty"`
 	windowID string
@@ -510,6 +511,16 @@ func readWindow(ctx context.Context, window Window) (uiSnapshot, error) {
 		if n.pixels > 1 {
 			pixels = n.pixels
 		}
+		// a widget's box, in the window's own pixels
+		local := func(box []int) []int {
+			at := func(v int) int { return int(math.Round(float64(v) / pixels)) }
+			x, y := at(box[0]), at(box[1])
+			return []int{x - dx + ox, y - dy + oy, at(box[0]+box[2]) - x, at(box[1]+box[3]) - y}
+		}
+		// words out of view are not told; without a place to judge by, all of them are
+		if n.words != "" && (!placed || !window.Placed || shotErr != nil || len(n.box) == 4 && toShot(local(n.box)) != nil) {
+			snap.Text = append(snap.Text, n.words)
+		}
 		if n.listed() {
 			el := uiElement{Ref: "e" + strconv.Itoa(len(snap.Elements)+1), Role: n.role, Name: n.name, Value: n.value, Depth: depth}
 			for bit, label := range stateNames {
@@ -527,14 +538,9 @@ func readWindow(ctx context.Context, window Window) (uiSnapshot, error) {
 			if depth > 0 && (n.role == "dialog" || n.role == "alert") {
 				ox, oy = dialogOrigin(n.box, func(node a11yNode) []int { box, _ := node.extents(ctx, coordScreen); return box }, n.node, frame)
 			}
-			if pixels != 1 && n.box != nil {
-				at := func(v int) int { return int(math.Round(float64(v) / pixels)) }
-				x, y := at(n.box[0]), at(n.box[1])
-				n.box = []int{x, y, at(n.box[0]+n.box[2]) - x, at(n.box[1]+n.box[3]) - y}
-			}
 			var at []int
 			if n.box != nil && placed {
-				n.box[0], n.box[1] = n.box[0]-dx+ox, n.box[1]-dy+oy
+				n.box = local(n.box)
 				if el.Box = toShot(n.box); el.Box != nil {
 					at = within(n.box, window)
 					at[0], at[1] = at[0]+window.X-shot.X, at[1]+window.Y-shot.Y
@@ -559,6 +565,7 @@ func readWindow(ctx context.Context, window Window) (uiSnapshot, error) {
 		walk(menu, 0, 0, 0, 1)
 	}
 	snap.dropRepeats()
+	snap.Text = looseText(snap.Text, snap.Elements)
 	snap.shorten()
 	switch {
 	case snap.cut:
@@ -584,6 +591,8 @@ type uiNode struct {
 	prose      bool    // name is the words it shows
 	pixels     float64 // see pagePixels; 0 as in the widget it is in
 	veiled     bool    // the widget it is in does not show
+	inPage     bool    // it is part of a document
+	words      string  // page text that its name does not say
 }
 
 func (n *uiNode) listed() bool {
@@ -708,13 +717,20 @@ func (n *uiNode) fill(ctx context.Context, top bool) {
 		}
 		n.box, _ = n.node.extents(ctx, coordWindow)
 	}
-	if strings.HasPrefix(n.role, "document") && !top {
+	// Firefox names no status line, alert, quote or landmark: their words are asked for apart
+	document := strings.HasPrefix(n.role, "document")
+	if (n.inPage || document) && !n.prose && !n.states[stateEditable] && n.role != "password text" && (n.name == "" || document || !slices.Contains(actionableRoles, n.role)) {
+		if n.words = strings.TrimSpace(n.node.text(ctx)); n.words != "" && n.box == nil {
+			n.box, _ = n.node.extents(ctx, coordWindow)
+		}
+	}
+	if document && !top {
 		page, _ := n.node.extents(ctx, coordWindow)
 		view, _ := n.in.extents(ctx, coordWindow)
 		n.pixels = pagePixels(page, view)
 	}
 	for _, kid := range n.node.children(ctx) {
-		n.kids = append(n.kids, &uiNode{node: kid, in: n.node})
+		n.kids = append(n.kids, &uiNode{node: kid, in: n.node, inPage: n.inPage || document})
 	}
 }
 
@@ -776,6 +792,23 @@ func (s *uiSnapshot) shorten() {
 			}
 		}
 	}
+}
+
+const looseTextLimit = 200
+
+// looseText keeps each line of page text once, without what a control already says.
+func looseText(words []string, elements []uiElement) []string {
+	seen := map[string]bool{"": true}
+	for _, el := range elements {
+		seen[el.Name] = true
+	}
+	var out []string
+	for _, line := range words {
+		if line = strings.TrimSpace(line); !seen[line] && len(out) < looseTextLimit {
+			seen[line], out = true, append(out, line)
+		}
+	}
+	return out
 }
 
 // wordsIn is the part of a line that has letters: a heading is as wide as its page.

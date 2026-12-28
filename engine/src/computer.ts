@@ -492,7 +492,7 @@ function adopt(run: Run, look: Look, signal?: AbortSignal) {
 }
 
 // a card or a code the owner filled in is not for the model
-const masked = (look: Look): Look => ({ ...look, controls: look.controls.map(c => c.value && (holdsSecret(look, c) || cardNumber(c.value)) ? { ...c, value: "(hidden)" } : c) });
+const masked = (look: Look): Look => ({ ...look, text: look.text?.filter(line => !cardNumber(line)), controls: look.controls.map(c => c.value && (holdsSecret(look, c) || cardNumber(c.value)) ? { ...c, value: "(hidden)" } : c) });
 
 const fieldKey = (control: Control) => `${control.role} ${control.name} ${control.box}`;
 

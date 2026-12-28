@@ -401,3 +401,19 @@ func TestMarkedWordsThatStandTwiceAreRefused(t *testing.T) {
 		t.Errorf("moved onto a control: %+v", got)
 	}
 }
+
+// A page announces its results in status regions and the like, which are no controls.
+func TestLooseTextIsWhatNoControlSays(t *testing.T) {
+	elements := []uiElement{{Role: "label", Name: "Listed already"}}
+	got := looseText([]string{"3 trains found", "Listed already", "  ", "3 trains found", "From €62"}, elements)
+	if want := []string{"3 trains found", "From €62"}; !slices.Equal(got, want) {
+		t.Errorf("loose text is %q, want %q", got, want)
+	}
+	long := make([]string, 900)
+	for i := range long {
+		long[i] = strconv.Itoa(i)
+	}
+	if n := len(looseText(long, nil)); n != looseTextLimit {
+		t.Errorf("a long page gives %d lines", n)
+	}
+}

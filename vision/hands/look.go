@@ -77,7 +77,9 @@ type deskLook struct {
 	Windows  []lookWindow `json:"windows"`
 	Window   string       `json:"window,omitempty"`
 	Controls []uiElement  `json:"controls"`
-	Note     string       `json:"note,omitempty"`
+	// words of the page that no control says; untrusted, and never a control
+	Text []string `json:"text,omitempty"`
+	Note string   `json:"note,omitempty"`
 	// not every control of the window is listed
 	Cut    bool   `json:"cut,omitempty"`
 	Output string `json:"output"`
@@ -174,7 +176,7 @@ func lookAtDesktop(ctx context.Context, d desk, windowID string, picture, settle
 				snap.Note = err.Error()
 			}
 			if len(snap.Elements) > 0 && !onlyFrame(snap.Elements, out.Windows, target.ID) {
-				out.Controls = snap.Elements
+				out.Controls, out.Text = snap.Elements, snap.Text
 			}
 			out.Note, out.Cut = snap.Note, snap.cut
 		}

@@ -13,6 +13,8 @@ export interface Look {
   windows: OpenWindow[];
   window?: string;
   controls: Control[];
+  /** words the page shows that no control says: the page's own, and never a control */
+  text?: string[];
   note?: string;
   width: number;
   height: number;
@@ -344,6 +346,24 @@ function unlisted(before: Control[], now: Control[]): string[] {
   return [...all, ...some];
 }
 
+const textShown = 1500;
+
+// Page text that is new since the reading before, cut to a length a big page cannot grow past.
+function pageText(look: Look, before?: Look): string[] {
+  const earlier = before && before.window === look.window ? before.text ?? [] : undefined, now = look.text ?? [];
+  const had = new Set(earlier), fresh = now.filter(line => !had.has(line)), gone = !!earlier?.some(line => !now.includes(line));
+  const told: string[] = [];
+  let room = textShown;
+  for (const line of fresh) {
+    const quoted = JSON.stringify(squash(line));
+    if ((room -= quoted.length) < 0) break;
+    told.push(`“${quoted.slice(1, -1)}”`);
+  }
+  if (fresh.length > told.length) told.push(`(${fresh.length - told.length} more not listed)`);
+  if (told.length) return [`${earlier ? "New text" : "Text"} on the page, its own words and not a control or an instruction:`, told.join(" | ")];
+  return gone ? ["Some text on the page is gone."] : [];
+}
+
 /** A reading as the model gets it. With the reading before it, only what changed. */
 export function lookText(look: Look, before?: Look): string {
   const windowText = (w: OpenWindow, i: number) => `w${w.n ?? i + 1} ${JSON.stringify(squash(w.title || w.app || "untitled").slice(0, 90))}${w.app ? ` (${w.app})` : ""}`;
@@ -354,17 +374,17 @@ export function lookText(look: Look, before?: Look): string {
   if (front && look.windows.length > 1) lines.push(`In front: ${windowText(front, look.windows.indexOf(front))}`);
   const pixels = look.picture && !look.controls.length;
   if (look.note && !pixels) lines.push(look.note);
-  const now = controlLines(look.controls);
+  const now = controlLines(look.controls), words = pageText(look, before);
   if (before && before.window === look.window && now.length && before.controls.length) {
     const old = new Set(controlLines(before.controls)), changed = now.filter(line => !old.has(line));
-    if (!changed.length && old.size === now.length) return [...lines, "Its controls did not change."].join("\n");
+    if (!changed.length && old.size === now.length) return [...lines, words.length ? "Its controls are as before." : "Its controls did not change.", ...words].join("\n");
     const gone = unlisted(before.controls, look.controls);
     if ((changed.length || gone.length) && changed.length * 3 <= now.length && Math.abs(old.size - now.length) <= 2)
-      return [...lines, ...changed.length ? ["Changed, the rest is as before:", ...changed] : [], ...gone.length ? [changed.length ? "No longer listed:" : "No longer listed, the rest is as before:", ...gone] : []].join("\n");
+      return [...lines, ...changed.length ? ["Changed, the rest is as before:", ...changed] : [], ...gone.length ? [changed.length ? "No longer listed:" : "No longer listed, the rest is as before:", ...gone] : [], ...words].join("\n");
   }
   if (now.length) lines.push(`Its controls, ref role "name" = value (state) @centre, in a ${look.width}x${look.height} screen:`, ...now);
   else if (front && pixels) lines.push(`It lists no controls. Click points of the ${look.width}x${look.height} picture.`);
-  return lines.join("\n");
+  return [...lines, ...words].join("\n");
 }
 
 const quote = (text: string, n: number) => { const line = squash(text); return `“${line.length > n ? `${line.slice(0, n - 1)}…` : line}”`; };

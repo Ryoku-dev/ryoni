@@ -3378,3 +3378,26 @@ test("the tail goes too when the reading after a click still has the field befor
   await computerTask("Fill in the train", { ...options, hands });
   assert.deepEqual(typed, ["Lisbon", "meet me @111,222", "Lisbon @809,308"]);
 });
+
+test("text a page shows that is no control is told when it is new, within bounds", async () => {
+  const search = button("e1", "Search");
+  const before = screen([search]), after = screen([search], { text: ["9:40 direct, 1 h 58, €62", "Pay now"] });
+  assert.match(lookText(after, before), /Its controls are as before\.\nNew text on the page.*\n“9:40 direct, 1 h 58, €62” \| “Pay now”/);
+  assert.doesNotMatch(lookText(after, before), /did not change/);
+  assert.match(lookText(after, after), /did not change/);
+  assert.doesNotMatch(lookText(after, after), /9:40/, "told once");
+  assert.match(lookText(before, after), /Some text on the page is gone/);
+  assert.match(lookText(after), /Text on the page.*\n“9:40/);
+  const long = screen([search], { text: Array.from({ length: 200 }, (_, n) => `row ${n} ${"x".repeat(100)}`) });
+  const told = lookText(long, before);
+  assert.ok(told.length < 2200, String(told.length));
+  assert.match(told, /\(\d+ more not listed\)/);
+  assert.equal(findControl(after.controls, "Pay now"), undefined, "words of the page are no control");
+
+  const prompts: string[] = [];
+  const options = setup([turn(act("click e1")), (context: any) => { prompts.push(said(context)); return done("€62."); }]);
+  const card = "Card 4111 1111 1111 1111";
+  await computerTask("Find the cheapest train", { ...options, hands: fakeHands([], {}, [before, screen([search], { text: ["9:40, €62", card] })]) });
+  assert.match(prompts[0], /New text on the page.*9:40, €62/);
+  assert.doesNotMatch(prompts[0], /4111/);
+});
