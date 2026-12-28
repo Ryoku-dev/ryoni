@@ -1135,7 +1135,8 @@ function extraTools(run: Run, tools: HandTool[], hold: number): AgentTool<any>[]
 export const plain = (text: string) => text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/\*\*|__|`/g, "").replace(/^#+\s*/gm, "").trim();
 
 // a model can open its answer with the done tool's own words
-const answer = (text: string) => plain(text).replace(/^done(?:[\s,(]+(?:with\s+)?(?:(?:the|a)\s+)?summary\)?)?\s*:\s*/i, "");
+const answer = (text: string) => plain(text).replace(/^done(?:[\s,(]+(?:with\s+)?(?:(?:the|a)\s+)?summary\)?)?\s*:\s*/i, "")
+  .replace(/^done\s+with\s+(?:(?:the|a)\s+)?summary\s*["“]([\s\S]*)["”]$/i, "$1");
 
 function readyLine(text: unknown) {
   const line = plain(typeof text === "string" ? text : "").replace(/\s+/g, " ").slice(0, 160);

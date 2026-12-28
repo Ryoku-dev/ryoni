@@ -3373,6 +3373,7 @@ test("the tool's own lead-in is not read to the owner", async () => {
     assert.equal(await reply(plainly(`${lead}The form is filled.`)), "The form is filled.", lead);
     assert.equal(await reply(done(`${lead}The form is filled.`)), "The form is filled.", lead);
   }
+  for (const [open, close] of [['"', '"'], ["“", "”"]]) assert.equal(await reply(done(`done with summary ${open}The form is filled.${close}`)), "The form is filled.");
   for (const text of ["Done. The form is filled.", "Done, the form is filled.", "Done with the form: two fields were empty.", "The form is done: press Send.", "Done and dusted: it is filled."])
     assert.equal(await reply(done(text)), text);
 });
