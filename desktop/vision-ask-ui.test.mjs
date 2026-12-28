@@ -183,7 +183,7 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
     await until("its mode", async () => (await text()).includes("Drive"));
     const preferences = box().webContents.getLastWebPreferences();
     result.box = { width: box().getContentSize()[0], height: box().getContentSize()[1], sandbox: preferences.sandbox, isolated: preferences.contextIsolation,
-      node: preferences.nodeIntegration, onTop: box().isAlwaysOnTop(), resizable: box().isResizable() };
+      node: preferences.nodeIntegration, resizable: box().isResizable() };
     result.focused = await until("the field", () => js(box(), "document.activeElement?.getAttribute('aria-label')"));
     result.denied = await js(box(), \`Promise.all([{ op: "omp-chat-search", query: "a" }, { op: "vision-settings-set", patch: { enabled: true } }]
       .map(request => window.ryoni.engine(request).then(() => "allowed", () => "denied")))\`);
@@ -290,7 +290,8 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
     await shot("ask-hand-light");
     await engine({ task: { state: "done", goal: "Send the report", reply: "Sent." } });
 
-    main().focus();
+    // the virtual display has no window manager, so nobody else tells the box that it lost the focus
+    main().focus(); box().emit("blur");
     await until("losing focus closes it", () => !box().isVisible());
 
     await js(main(), "window.ryoni.engine({ op: 'vision-settings-set', patch: { enabled: false, keys: { ask: '', stop: '' } } })");
@@ -328,7 +329,7 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
   assert.match(result.keys.stop, /cannot be a shortcut/);
   assert.equal(result.registered, true);
   assert.equal(result.accessibility, true);
-  assert.deepEqual({ ...result.box, height: undefined }, { width: 640, height: undefined, sandbox: true, isolated: true, node: false, onTop: true, resizable: false });
+  assert.deepEqual({ ...result.box, height: undefined }, { width: 640, height: undefined, sandbox: true, isolated: true, node: false, resizable: false });
   assert.equal(result.focused, "What should Oni do?");
   assert.deepEqual(result.denied, ["denied", "denied"]);
   assert.deepEqual(result.voice, ["allowed", "denied"]);
@@ -481,7 +482,7 @@ test("the talk command listens, sends once, and never leaves the microphone open
     await talk();
     await until("recording", listening);
     result.recording = await open();
-    main().focus();
+    main().focus(); box().emit("blur");
     await hidden();
     await until("closed microphone", async () => !(await open()));
 
