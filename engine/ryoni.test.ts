@@ -1713,6 +1713,14 @@ test("the Ember row reads the account, and the press is the only thing that turn
   const tookLines = (await readFile(calls, "utf8")).trim().split("\n");
   assert.ok(tookLines.length && tookLines.every(line => line === "account ember"), "the press asks the account only for this computer's key");
   assert.equal(requests.length, 0, "turning Ember on asks Ember nothing");
+  // the message then goes to Ember once, as if Ember had been picked
+  const ember = harnessModels("ryoni").find(row => row.provider === "ember")!;
+  assert.ok(ember, "Ember is in the list after the press");
+  const client = await openChatClient(harnessAdapter("ryoni"), { chat: { id: "chat-ember1", path: join(root, "ember-first.jsonl"), cwd: root },
+    model: ember, instructions: "Be brief.", access: "ask", models: () => harnessModels("ryoni"), remember: () => {} });
+  try { assert.equal(await client.prompt("What is on today?"), "Turn complete."); }
+  finally { await client.close(); }
+  assert.equal(requests.length, 1);
   // a no while the key is asked for
   await harnessRequest({ op: "harness-disconnect", id: "ryoni", provider: "ember" });
   await writeFile(off, '{"off":false}');
@@ -1731,6 +1739,7 @@ test("the Ember row reads the account, and the press is the only thing that turn
   await rm(calls, { force: true });
   assert.deepEqual(await harnessRequest({ op: "ember-offer", take: true }), { emberOffer: "off" });
   assert.equal(await readFile(calls, "utf8").catch(() => ""), "");
+  assert.equal(requests.length, 1, "after a no, Ember is asked nothing");
 });
 
 test("new Ryoni chats prefer Auto over Free without overriding explicit picks", async t => {
