@@ -309,7 +309,7 @@ export function OmpProjectSidebar({ kind = "code", chats, drafts, registered, hi
     </aside>
     {custom && <Overlay open close={() => setCustom(undefined)} title="Snooze until">
       <form className="omp-snooze-form" onSubmit={snoozeCustom}>
-        <label>Wake time<input type="datetime-local" name="wake" required autoFocus /></label>
+        <label>Wake time<input type="datetime-local" name="wake" required data-initial-focus="" /></label>
         {customError && <p role="alert">{customError}</p>}
         <Button type="submit" size="sm">Snooze chat</Button>
       </form>

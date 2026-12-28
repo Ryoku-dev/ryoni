@@ -13,7 +13,7 @@ export function ConfirmBotRemoval({ remove }: { remove: () => void }) {
           <div className="overlay-heading">
             <div>
               <AlertDialog.Title>Delete this bot?</AlertDialog.Title>
-              <AlertDialog.Description>Its chats, tasks and routines will be removed from this workspace.</AlertDialog.Description>
+              <AlertDialog.Description>Its chats, tasks and routines are deleted for good. They do not go to Recently deleted.</AlertDialog.Description>
             </div>
           </div>
           <div className="overlay-footer">

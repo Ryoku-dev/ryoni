@@ -9,6 +9,7 @@ import {
 import { useState } from "react";
 import { botAccess, controllerBotId, settingsBotId, permissionLabels, providerName, formatTime, type ModelSelection, type Bot, type Routine, type Run, type Task, type Thread } from "../model";
 import { runResult } from "../lib/bot-runs";
+import { runResultLine } from "../lib/routine-results";
 import { routineRowWords, routineState, workTasks } from "../lib/bot-routines";
 import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { BotItemStatusIcon } from "../ui/bot-item-icon";
@@ -124,8 +125,11 @@ export function BotHome({ bot, inherited, call, threads, openThread, openChats, 
         <BotPanelSection title="Recent runs" fold={fold("runs")} className="home-section">
           {runs.map(run => {
           const reply = threads.find(item => item.id === run.threadId)?.messages.find(message => message.id === run.id);
-          const note = fromRoutine(run, routines) ? runResult(bot, reply?.activity) : "";
-          return <button key={run.id} className="home-row home-run" onClick={() => openRun(run)} title={note || undefined}>
+          const alone = fromRoutine(run, routines) ? runResult(bot, reply?.activity) : "";
+          // What a routine may not do reads as the reason under a failed run, so the real reason stands there.
+          const why = run.failed ? runResultLine(run, threads) : "";
+          const note = why || alone;
+          return <button key={run.id} className="home-row home-run" onClick={() => openRun(run)} title={[why, alone].filter(Boolean).join("\n") || undefined}>
             {run.failed ? <WarningCircleIcon className="home-run-failed" size={13} /> : <Clock3 size={13} />}
             <span><b>{tasks.find(task => task.id === run.taskId)?.title || "Task run"}</b>{note && <small className="home-run-note">{note}</small>}</span>
             <small>{run.failed ? "Failed" : formatTime(run.at)}</small>

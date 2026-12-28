@@ -1901,7 +1901,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     {learned.dialog}
     {dialog && <Overlay open close={() => setDialog(undefined)} title={dialog === "history" ? "Conversation history" : dialog === "rename" ? "Rename conversation" : dialog === "clear" ? "Clear conversation context" : dialog === "copy" ? "Copy from chat" : "Chat shortcuts"}>
       {dialog === "rename" && <form className="omp-rename" onSubmit={event => { event.preventDefault(); void action("rename", name); }}>
-        <input aria-label="Conversation name" value={name} onChange={event => setName(event.target.value)} maxLength={120} required autoFocus />
+        <input aria-label="Conversation name" value={name} onChange={event => setName(event.target.value)} maxLength={120} required
+          data-initial-focus="" onFocus={event => event.target.select()} />
         <Button type="submit" size="sm" disabled={!name.trim()}>Save name</Button>
       </form>}
       {dialog === "history" && <div className="omp-history">

@@ -2246,6 +2246,17 @@ async function check(capture) {
     await until(() => window.actions.some(a => a.op === "omp-send"));
     const sent = await read(() => window.actions.filter(a => a.op === "omp-chat-action" || a.op === "omp-send").map(a => [a.op, a.action, a.value]));
     assert.deepEqual(sent.map(([op, action, value]) => op === "omp-send" ? op : [action, value]), [["navigate", "follow"], "omp-send"], "sending takes the chat back to that question first");
+    // The menu gives the focus back to its button after the rename box is open.
+    await load("omp,ryoku-dark");
+    await read(() => document.querySelector(".chat-title").focus());
+    web.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
+    web.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
+    await find('.omp-thread-menu [role="menuitem"]');
+    await click('.omp-thread-menu [role="menuitem"]');
+    await find(".omp-rename input");
+    await wait(600);
+    assert.deepEqual(await read(() => [document.activeElement?.getAttribute("aria-label"), getSelection().toString()]), ["Conversation name", "Keyboard navigation"],
+      "the name is selected, ready to be typed over");
     // Renaming to the placeholder text is a real name, not the engine's untitled session.
     await load("omp,ryoku-dark");
     await read(() => {
