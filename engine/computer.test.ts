@@ -3401,3 +3401,41 @@ test("text a page shows that is no control is told when it is new, within bounds
   assert.match(prompts[0], /New text on the page.*9:40, €62/);
   assert.doesNotMatch(prompts[0], /4111/);
 });
+
+// A reading can report the focus late: what is typed after a click belongs to the clicked field too.
+const staleCases = (() => {
+  const field = (ref: string, role: string, name: string, y: number, more: Partial<Control> = {}): Control => ({ ref, role, name, box: [80, y, 300, 30], ...more });
+  const note = field("e1", "entry", "Note", 100), search = field("e2", "entry", "Search", 140), password = field("e3", "password text", "Password", 180);
+  const card = field("e4", "entry", "Card number", 220), message = field("e5", "entry", "Message", 260), terminal = field("e6", "terminal", "Terminal", 300);
+  const box = field("e9", "entry", "Notes", 380, { states: ["multi-line"] });
+  const code = field("e10", "entry", "CVC", 420);
+  const address = field("e7", "combo box", "Search with Google or enter address", 40, { states: ["editable"] }), partly = field("e8", "entry", "Note two", 340, { value: "4111 1111 " });
+  const all = [note, search, password, card, message, terminal, address, partly, box, code];
+  const at = (stale: Control, app = "org.test.app") => screen(all.map(c => c === stale ? { ...c, states: [...c.states ?? [], "focused"] } : c), { windows: [{ id: "a1", app, title: "Test", focused: true }] });
+  return [
+    ["a password after its click, a harmless field still focused", at(note), "click e3\ntype hunter2"],
+    ["the same after a pause", at(note), "click e3\nwait 1\ntype hunter2"],
+    ["typing on after an arrow key", at(note), "click e3\nwait 1\nkey end\nwait 1\ntype hunter2"],
+    ["a harmless field after its click, the password still focused", at(password), "click e1\nwait 1\ntype hunter2"],
+    ["a card's security code", at(note), "click e10\nwait 1\ntype 123"],
+    ["the rest of a card number", at(note), "click e8\nwait 1\ntype 1111 1111"],
+    ["a paste into the password", at(note), "click e3\nwait 1\nkey ctrl+v"],
+    ["enter in a message box, a search box still focused", at(search), "click e5\nwait 1\nkey enter"],
+    ["a command line in a terminal", at(box), "click e6\nwait 1\ntype rm -rf build\\n"],
+    ["a script in the address bar", at(box, "firefox"), "click e7\nwait 1\ntype javascript:alert(1)\\n"],
+    // the click did not move the cursor, and only a new reading can show it
+    ["a click that left the password with the cursor", [at(search), at(password)], "click e1\ntype hunter2"],
+  ] as const;
+})();
+
+test("what is typed after a click is judged for the clicked field as well", async () => {
+  const through: string[] = [];
+  for (const [name, look, lines] of staleCases) {
+    const ran: string[] = [];
+    await computerTask("Fill it in", { ...setup([turn(act(lines)), done("Stopped.")]), hands: fakeHands(ran, {}, [look].flat() as Look[]), wait: 700 });
+    if (ran.some(step => /^type |^key "(?:ctrl\+v|enter)"/.test(step))) through.push(name);
+    computerControl("cancel");
+    await computerSettled();
+  }
+  assert.deepEqual(through, []);
+});

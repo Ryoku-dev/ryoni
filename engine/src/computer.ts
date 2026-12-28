@@ -463,6 +463,16 @@ const focusOf = (look: Look) => {
   return all.find(c => textual(c.role) && !page(c)) ?? all.find(c => !page(c)) ?? all[0];
 };
 
+// a field that takes what is typed: the address bar and a box that suggests are combo boxes
+const typable = (c: Control) => textual(c.role) && c.role !== "document web" || c.role === "combo box" && !!c.states?.includes("editable");
+// the clicked field as this reading has it, with what stands in it by now
+const nowAt = (look: Look, on: Control) => look.controls.find(c => c.role === on.role && c.name === on.name && String(c.box) === String(on.box)) ?? on;
+// the reading names another field than the one last clicked
+const elsewhere = (look: Look, on: Control) => { const focus = focusOf(look); return !!focus && fieldKey(nowAt(look, on)) !== fieldKey(focus); };
+const strictness = (risk?: Risk) => risk?.refuse ? 3 : risk?.hand ? 2 : risk?.ask ? 1 : 0;
+// keys that edit where the cursor is and leave it in its field
+const staysPut = /^(?:shift\+)?(?:.|space|backspace|delete|left|right|up|down|home|end)$|^ctrl\+(?:shift\+)?(?:[acvxyz]|left|right|backspace|delete)$/u;
+
 const count = (look: Look, role: RegExp) => look.controls.filter(c => role.test(c.role) && !c.off).length;
 const fieldOf = (look: Look) => { const on = focusOf(look); return on && textual(on.role) && on.role !== "document web" ? fieldKey(on) : undefined; };
 // It is listed after all, or it gave way to a dialog, another window or a field to fill in.
@@ -473,6 +483,7 @@ const menuAt = (look: Look, sure: boolean, deep = 0): Run["menu"] => ({ sure, de
 function adopt(run: Run, look: Look, signal?: AbortSignal) {
   nameWindows(run, look);
   const same = !!look.picture && look.picture.data === run.look?.picture?.data && look.window === run.look.window;
+  if (run.look && look.window !== run.look.window) run.clicked = undefined;
   run.look = look;
   if (run.menu && menuGone(run.menu, look)) run.menu = undefined;
   run.readAt = Date.now();
@@ -738,7 +749,9 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     // another window can have come to the front, where the same shortcut saves in public or runs
     || step.do === "key" && (Date.now() - run.readAt! > 1000 || run.moved && /(?:ctrl|alt|control|option)\+|^f\d/i.test(step.keys));
   if (!run.look || clipboard || old || (keys || places) && front && front !== run.look.window || step.do === "key" && pressesFocus(step.keys)
-    || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure && Date.now() - run.readAt! < 600) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || run.look.typing && (step.do === "type" || step.do === "key" && /(?:tab|esc|escape)$/i.test(step.keys)))
+    || places || "target" in step && !run.look.controls.length || (step.do === "type" ? !(run.moved && run.sure && Date.now() - run.readAt! < 600) || breaks.test(step.text) : step.do === "key" && /^(?:shift\+)?.$|backspace$|\+d$/iu.test(step.keys)) || run.look.typing && (step.do === "type" || step.do === "key" && /(?:tab|esc|escape)$/i.test(step.keys))
+    // neither the click nor the reading is sure where the keys go
+    || keys && run.moved && !!run.clicked && elsewhere(run.look, run.clicked))
     await takeLook(run, { settle: !!run.moved, picture: (keys || places) && !!run.look?.typing || undefined, clipboard }, signal);
   const asked = step, { press, drive } = visionSettings();
   const judge = async () => {
@@ -769,8 +782,13 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
       if (step.do === "type" && text === step.text) text = untail(text, run.clicked);
       (asked as typeof step).text = step.text = text;
     }
-    const danger = pressLevel(risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, renaming: run.renaming, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, menu: run.menu && (run.menu.sure ? "open" : "maybe"), bar: !!bar, prompt: run.prompt }, control, label), press, look);
-    return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
+    const judged = (focused?: Control) => ({ on: focused, danger: pressLevel(risk(step, { look, unread: !words && !look.controls.length, line, focused, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, renaming: run.renaming, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, menu: run.menu && (run.menu.sure ? "open" : "maybe"), bar: !!bar, prompt: run.prompt }, control, label), press, look) });
+    // A reading can report the focus late: what follows a click belongs to the clicked field too, and the stricter answer holds.
+    const clicked = keys && run.clicked ? nowAt(look, run.clicked) : undefined;
+    let worst = judged(into);
+    if (clicked && (!into || fieldKey(clicked) !== fieldKey(into))) { const other = judged(clicked); if (strictness(other.danger) > strictness(worst.danger)) worst = other; }
+    const danger = worst.danger;
+    return { danger, about: danger?.on ?? (keys ? worst.on : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };
   let first = await judge();
   if (task.mode === "dry") return pointOut(run, step, control, first.danger, hold, signal);
@@ -830,12 +848,13 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   // what was typed can be a code or an address: the saved task keeps only how much
   said(task, "text" in step ? `${step.do === "set" ? `set “${control?.name ?? "a field"}”` : "type"} (${step.text.length} characters)` : line.replace(/(:\/\/[^\s?#]*)[?#]\S*/g, "$1").slice(0, 160));
   if (step.do === "click" || step.do === "focus") {
-    run.focused = run.clicked = control && textual(control.role) ? control : undefined;
+    run.focused = control && textual(control.role) ? control : undefined;
+    run.clicked = control && typable(control) ? control : undefined;
     run.sure = !!run.focused;
     run.aimed = { word: control?.role === "screen text" ? control.name : undefined, label: "at" in step.target ? step.target.label : undefined, window: run.look?.window };
   }
   const into = step.do === "type" ? run.bar && run.look && addressBar(run.look) || run.focused || { role: "", name: run.aimed?.word } : control;
-  if (step.do === "set" || step.do === "type" ? !run.look?.typing && !searching(into!) : clipboard && !run.look?.typing && !(run.focused && searching(run.focused)) || step.do === "click" && /check|radio|combo|option|switch/.test(control?.role ?? "")) task.filled = true;
+  if (step.do === "set" || step.do === "type" ? !run.look?.typing && (!searching(into!) || step.do === "type" && !!run.clicked && !searching(run.clicked)) : clipboard && !run.look?.typing && !(run.focused && searching(run.focused)) || step.do === "click" && /check|radio|combo|option|switch/.test(control?.role ?? "")) task.filled = true;
   if (step.do === "set" ? true : !/^(?:click|focus|type)$/.test(step.do) || step.do === "type" && step.text.includes("\t")) run.sure = false;
   if (step.do === "click" && step.button === "right") {
     const target = step.target, left = [1, 2].map(count => risk({ do: "click", target, count }, { look: run.look!, typed: run.typed, filled: task.filled }, control, "at" in target ? target.label : undefined));
@@ -879,8 +898,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   }
   if (step.do === "key" && /enter|return/i.test(step.keys)) { run.typed = undefined; run.edited = false; }
   if (step.do === "key" && /tab/i.test(step.keys) || step.do === "type" && step.text.includes("\t")) run.focused = undefined;
-  // these move the keys, or may
-  if (step.do !== "click" && step.do !== "focus" && step.do !== "wait" && step.do !== "scroll" && step.do !== "hover" && !(step.do === "type" && !/[\t\n\r]/.test(step.text))) run.clicked = undefined;
+  // these move the cursor, or may
+  if (step.do === "window" || step.do === "open" || step.do === "drag" || step.do === "type" && /[\t\n\r]/.test(step.text) || step.do === "key" && !staysPut.test(chord(step.keys))) run.clicked = undefined;
   run.moved = true;
   if (step.do === "window" || step.do === "open") run.look = run.focused = run.aimed = undefined;
 }
