@@ -240,7 +240,7 @@ case "$line" in *PRESS*'"voice":true'*) echo '{"event":"press","button":"mute"}'
 `, { mode: 0o755 });
   process.env.RYONI_VISION = at("fake-live");
   const lines = () => { try { return readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line)).filter(line => line.op === "status").map(line => [line.state, !!line.voice, line.detail]); } catch { return []; } };
-  const until = async (what: string, check: () => boolean) => { for (let i = 0; i < 100 && !check(); i++) await new Promise(done => setTimeout(done, 20)); assert.ok(check(), `${what}: ${JSON.stringify(lines())}`); };
+  const until = async (what: string, check: () => boolean) => { for (let i = 0; i < 500; i++) { if (check()) return; await new Promise(done => setTimeout(done, 20)); } assert.fail(`${what}: ${JSON.stringify(lines())}`); };
   const task = (pill: string, detail: string) => ({ id: "t1", state: pill, pill, title: "T", goal: "g", detail, updated: 0 });
   try {
     assert.equal(await waitVoice(), false, "nothing to wait for");
@@ -251,9 +251,8 @@ case "$line" in *PRESS*'"voice":true'*) echo '{"event":"press","button":"mute"}'
     await setVoice(true, "more words");
     // the program dies with the microphone open: the sign comes back with what stood there
     await showStatus(task("working", "DIE"));
-    const before = lines().length;
     await showStatus(task("working", "Opening Files")).catch(() => undefined);
-    await until("back again", () => lines().length > before && lines().at(-1)![1] === true);
+    await until("back again", () => lines().some(line => line[2] === "DIE") && lines().at(-1)!.join() === "working,true,Opening Files");
     const pressed = waitVoice();
     await showStatus(task("working", "PRESS"));
     assert.equal(await pressed, false, "Mic off answers at once");
@@ -263,7 +262,7 @@ case "$line" in *PRESS*'"voice":true'*) echo '{"event":"press","button":"mute"}'
     await setVoice(true);
     await showStatus(task("working", "Once more"));
     await showStatus(task("idle", ""));
-    await until("listening after a task", () => lines().at(-1)![0] === "listening");
+    await until("listening after a task", () => lines().slice(-2).map(line => line[0]).join() === "working,listening" && lines().at(-2)![2] === "Once more");
     await setVoice(false);
     await until("and gone", () => lines().at(-1)![0] === "idle");
   } finally {
