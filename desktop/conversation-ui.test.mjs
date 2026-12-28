@@ -94,6 +94,14 @@ const fixture = String.raw`
     window.noDefault = true;
     window.disconnected = true;
   }
+  // Someone with a plan who never chose a model and has none. ember-<state> is a new chat, ember-bot-<state> a bot.
+  const emberView = view.startsWith("ember-"), emberBot = view.startsWith("ember-bot-"), emberState = view.split("-").at(-1);
+  if (emberView) {
+    messages.length = 0;
+    Object.assign(chat, { title: "New conversation", cwd: "/home/tester", local: true, workdir: "/home/tester/Ryoni/First chat" });
+    window.noDefault = true;
+    if (emberBot) Object.assign(bot, { provider: "auto", model: "", harness: undefined });
+  }
   const ws = initialWorkspace();
   ws.bots.push(bot);
   ws.threads.push(thread);
@@ -286,6 +294,29 @@ const fixture = String.raw`
       ompChats: shown(), ompChat: { ...chat, queuedMessages: window.queuedMessages, messages: window.finished ? [...messages, window.finished] : messages, dialogs, busy: !!dialogs.length || !!window.busyTurn, streamParts: dialogs.length ? liveSteps : undefined, connected: true, goal: window.goal, commands: [{ name: "review", description: "Review this project" }] },
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (window.failed) result.ompChat.error = window.failed;
+    if (emberView) {
+      const ember = { harness: "ryoni", provider: "ember", id: "ember", name: "Ryoku Ember", default: true };
+      const on = () => [{ id: "ryoni", installed: true, enabled: true, connections: ["ember"], models: [ember] }];
+      result.harnesses = window.emberOn ? on() : [{ id: "ryoni", installed: true, enabled: true, connections: ["pool"], models: emberState === "own" ? [model] : [] }];
+      result.botModel = window.emberOn ? ember : emberState === "own" ? model : undefined;
+      result.ompChats = window.created ? [chat] : [];
+      if (request.op === "ember-offer" && !request.take) return { ...result, emberOffer: { out: "signed-out", noplan: "no-plan", off: "off", unknown: "unknown" }[emberState] ?? "ready" };
+      if (request.op === "ember-offer") {
+        await new Promise(resolve => setTimeout(resolve, 150));
+        if (window.takeSays) return { ...result, ...window.takeSays };
+        window.emberOn = true;
+        return { ...result, emberOffer: "ready", harnesses: on(), defaultHarness: "ryoni" };
+      }
+      if (request.op === "omp-send") window.failed = window.answerFails;
+      if (request.op === "send") {
+        const sent = { id: "sent", role: "user", text: request.text, at: Date.now() };
+        const failed = { id: "failed", role: "event", failed: true, text: window.answerFails, at: Date.now() };
+        window.state = { ...window.state, threads: window.state.threads.map(t => t.id === request.threadId
+          ? { ...t, messages: window.answerFails ? [sent, failed] : [sent], draft: "" } : t) };
+        return { ...result, workspace: window.state, messageId: "sent" };
+      }
+      if (result.ompChat) result.ompChat = { ...result.ompChat, error: window.failed };
+    }
     if (window.elsewhere) Object.assign(result.ompChat, window.elsewhere);
     if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) await window.slowOpen;
     if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) return { ...result, ompChat: { ...result.ompChat, messages: tall(request.chatId) } };
@@ -443,7 +474,7 @@ const fixture = String.raw`
       };
     }
   }
-  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "agent-fail-stopped", "schedule-mark", "paused-run", "bot-sources"].includes(view) ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" || welcome ? "" : chat.id })]]);
+  const recovery = new Map([["view", JSON.stringify({ activity: ["library", "chats", "speech", "needs-provider", "bot-project", "failed-goal", "watch-report", "report-goal", "old-report", "agent-fail", "agent-fail-paused", "agent-fail-old", "agent-fail-stopped", "schedule-mark", "paused-run", "bot-sources"].includes(view) || emberBot ? "chats" : "omp", chat: view === "empty-goal" || view === "first-send" || welcome || emberView ? "" : chat.id })]]);
   if (view === "goal") {
     recovery.set("side.omp-" + chat.id, JSON.stringify({ kind: "goal", text: "Finish the menu" }));
     ws.ompDrafts = { [chat.id]: "Independent message" };
@@ -1431,6 +1462,68 @@ async function check(capture) {
     await wait(300);
     assert.equal(await read(() => getComputedStyle(document.querySelector(".user-bubble")).fontSize), "17px");
     assert.ok(await read(() => !!document.querySelector(".user-bubble .omp-code-block[data-wrap]")));
+  }
+
+  async function emberFirst() {
+    win.setContentSize(1380, 930);
+    const words = "Ryoku Ember will answer. It comes with your plan. You can choose another model below.";
+    const send = '[aria-label="Send"]';
+    const typeIn = () => read(() => { document.querySelector(".composer .ProseMirror, .omp-composer .ProseMirror, .ProseMirror").focus(); document.execCommand("insertText", false, "What is on today"); });
+    const typed = () => read(() => document.querySelector(".ProseMirror").textContent);
+    const sends = () => read(() => window.actions.filter(a => a.op === "ember-offer" && a.take || ["omp-chat-new", "omp-send", "send"].includes(a.op))
+      .map(a => a.op === "omp-chat-new" ? a.op + " " + a.model?.provider + "/" + a.model?.id : a.op));
+    const says = () => read(words => document.body.innerText.includes(words), words);
+    const press = () => read(s => { const button = document.querySelector(s); button.click(); button.click(); }, send);
+    for (const bot of [""]) {
+      const chat = !bot, label = bot || "chat ";
+      // every other state is today's page: no line, nothing turned on
+      for (const state of ["out", "noplan", "off", "unknown", "own"]) {
+        await load("ember-" + bot + state);
+        await find(".ProseMirror");
+        await typeIn();
+        await wait(400);
+        assert.equal(await says(), false, label + state);
+        if (state !== "own") assert.equal(await read(s => document.querySelector(s)?.disabled ?? true, send), true, label + state + ": Send stays off");
+        assert.deepEqual(await sends(), [], label + state);
+      }
+      await load("ember-" + bot + "ready");
+      await until(words => document.body.innerText.includes(words), words);
+      assert.equal(await read(words => [...document.querySelectorAll('[role="alert"]')].some(el => el.textContent.includes(words)), words), false, "no error look");
+      assert.match(await read(() => document.querySelector('[aria-label^="Model for"]').textContent), /Ember/, label + "the button says Ember");
+      await typeIn();
+      await until(s => document.querySelector(s)?.disabled === false, send);
+      assert.deepEqual(await sends(), [], label + "opening and typing turn nothing on");
+      await press();
+      await wait(2000);
+      assert.deepEqual(await sends(), chat ? ["ember-offer", "omp-chat-new ember/ember", "omp-send"] : ["ember-offer", "send"], label + "two presses turn on once and send once");
+      assert.equal(await says(), false, label + "the line is gone");
+      assert.equal(await typed(), "", label + "sent");
+      if (!chat) assert.deepEqual(await read(() => { const bot = window.state.bots.find(b => b.id === "scout"); return [bot.provider, bot.model]; }), ["auto", ""], "the bot still follows the default");
+
+      for (const [takeSays, sentence] of [[{ emberProblem: "Sign in to your Ryoku Account first." }, "Sign in to your Ryoku Account first."], [{ emberOffer: "off" }, ""]]) {
+        await load("ember-" + bot + "ready");
+        await until(words => document.body.innerText.includes(words), words);
+        await read(said => { window.takeSays = said; }, takeSays);
+        await typeIn();
+        await until(s => document.querySelector(s)?.disabled === false, send);
+        await press();
+        await wait(1200);
+        assert.deepEqual(await sends(), ["ember-offer"], label + "nothing is sent");
+        assert.equal(await typed(), "What is on today", label + "the draft stays");
+        if (sentence) await until(text => document.body.innerText.includes(text), sentence);
+        else assert.equal(await says(), false, label + "turned off: today's page");
+      }
+
+      await load("ember-" + bot + "ready");
+      await until(words => document.body.innerText.includes(words), words);
+      await read(() => { window.answerFails = "Ember isn't available in your country yet."; });
+      await typeIn();
+      await until(s => document.querySelector(s)?.disabled === false, send);
+      await press();
+      await wait(2500);
+      assert.equal(await typed(), "What is on today", label + "a failed first answer gives the words back");
+      assert.ok(await read(() => document.body.innerText.includes("Ember isn't available in your country yet.")), label + "the engine's sentence");
+    }
   }
 
   async function firstProvider() {
@@ -3363,6 +3456,7 @@ async function check(capture) {
   if (want("rich")) await richAnswer();
   if (want("attach")) await attachmentRemove();
   if (want("resend")) await resendAndRetry();
+  if (want("ember")) await emberFirst();
   if (want("end")) await opensAtTheEnd();
   if (want("failed")) await failedTurn();
   if (want("goals")) await goalHere();
@@ -3371,6 +3465,7 @@ async function check(capture) {
   if (process.env.RYONI_ONLY && want("fail")) await agentFailure();
   if (process.env.RYONI_ONLY) { app.exit(); return; }
   await firstDraft();
+  await emberFirst();
   await deleteChats();
   await deleteChats("wallpaper-light");
   await deleteChats("ryoku-dark");

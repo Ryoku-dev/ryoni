@@ -90,15 +90,16 @@ export function useNewChat(call: EngineCall, active: boolean, scope: { kind?: Ch
   const target = harness === "ryoni" ? model : usable?.model;
   // Plan first exists only on Ryoni's own harness and only in Code.
   const planning = plan && kind === "code" && harness === "ryoni";
-  const start = (cwd?: string) => call({
+  const start = (cwd?: string, standIn?: OmpModelRow) => call({
     op: "omp-chat-new", cwd, harness, permission,
-    model: target && { provider: target.provider, id: target.id, name: target.name },
+    model: (standIn ?? target) && { provider: (standIn ?? target)!.provider, id: (standIn ?? target)!.id, name: (standIn ?? target)!.name },
     thinkingLevel: usable?.effort, plan: planning || undefined,
   });
   return {
     harnesses, harness, model, start, permission, setPermission,
     ready: !!status?.installed && status.enabled && !missingModel,
     missingModel,
+    noChoice: harness === "ryoni" && !usable?.model,
     custom: !!usable?.model,
     plan: planning, setPlan, canPlan: kind === "code" && harness === "ryoni",
     choose: (id: HarnessId) => setChoice({ harness: id }),

@@ -31,6 +31,7 @@ import { Button } from "../../ui/button";
 import { InputGroup, InputGroupAddon } from "../../ui/input-group";
 import { Overlay } from "../../ui/overlay";
 import { composerShortcuts, ShortcutList } from "../shortcut-list";
+import { emberFirstModel, emberFirstWords, useEmberFirst } from "./use-ember-first";
 import { emberPlanPage, freeAsksAnswer, harnessNames, isHarness } from "../../harness/harness-api";
 import { HarnessMark } from "../../ui/harness-mark";
 import type { BotSidebarActions } from "../bot-sidebar-group";
@@ -280,6 +281,14 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const composing = !selected;
   const nextChat = useNewChat(call, composing, { kind, project: chatTab ? undefined : draftProject });
   const starting = composing && creating;
+  const ember = useEmberFirst(call, composing && nextChat.noChoice);
+  // what the first message to Ember took with it, until its answer comes or fails
+  const emberSent = useRef<{ chat: string; text: string; media: typeof attachments; references: typeof mentions.selected }>(undefined);
+  async function takeEmber() {
+    const said = await ember.take();
+    if (said.problem) setError(said.problem);
+    return said.on ? emberFirstModel : undefined;
+  }
   const needsProject = composing && !chatTab && !!chats && !activeProject;
   const projectDetails = useProjectFacts(call, composing && !chatTab ? activeProject : undefined);
   // The draft must keep its target even if another folder becomes most recent.
@@ -325,6 +334,17 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const hasMessage = !!draft.trim() || !!attachments.length;
   // A lone "/" only opens the command menu, so the send button stays off until there is more.
   const canSend = hasMessage && (draft.trim() !== "/" || !!attachments.length);
+  // The first answer from Ember failed: what was typed goes back into the box, with what was attached.
+  useEffect(() => {
+    const sent = emberSent.current;
+    if (!sent || busy || !detail || selected !== sent.chat) return;
+    if (!detail.error && !detail.messages.some(message => message.role === "bot" && message.text)) return;
+    emberSent.current = undefined;
+    if (!detail.error || savedDraft.value) return;
+    savedDraft.edit(sent.text);
+    if (sent.references.length) mentions.restore(sent.references);
+    if (sent.media.length) requestAnimationFrame(() => input.current?.captureImages()(sent.media));
+  }, [busy, detail]);
   const canQueue = queueReady && !!draft.trim();
   // Pictures and mentions cannot go mid-reply. Such a message is held and goes when the reply ends.
   const holdable = busy && !queueReady && hasMessage && !tooLong && !intent && !imageDraft.busy && !draft.trimStart().startsWith("/");
@@ -659,7 +679,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   // Create only on Start chat or first send. The initial turn goes straight to
   // the selected harness; a catalog refresh cannot move it to a different chat.
   async function startChat() {
-    if (creatingChat.current || imageDraft.busy || !chats || !nextChat.ready || (!chatTab && !activeProject)) return;
+    if (creatingChat.current || imageDraft.busy || !chats || !(nextChat.ready || ember.offered && hasMessage) || (!chatTab && !activeProject)) return;
     creatingChat.current = true;
     setCreating(true);
     setOpening(draft.trim() || undefined);
@@ -667,7 +687,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     setCommandsOpen(false);
     setModelOpen(false);
     try {
-      const chat = (await nextChat.start(activeProject))?.ompNewChat;
+      const standIn = ember.offered ? await takeEmber() : undefined;
+      if (ember.offered && !standIn) return;
+      const chat = (await nextChat.start(activeProject, standIn))?.ompNewChat;
       if (activeProject && chat) rememberCodeProject(activeProject);
       if (!chat) {
         if (!selectedId.current) setError(`Could not start ${harnessName}. Check the project and harness settings, then try again.`);
@@ -676,6 +698,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       heldSend.current = { chat: chat.id, media: attachments, references: mentions.selected };
       const sent = hasMessage && (await call({ op: "omp-send", chatId: chat.id, text: draft, images: attachments, mentions: mentions.selected }))?.ompChat;
       if (sent) { markWelcomed(); setFirstChat(false); }
+      if (sent && standIn) emberSent.current = { chat: chat.id, text: draft, media: attachments, references: mentions.selected };
       // A failed first turn belongs to the newly opened session. Keep the
       // prompt, its attachment positions and its references available to retry.
       if (!sent && hasMessage) {
@@ -943,14 +966,16 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const currentGoal = chatGoal(bots.workspace.tasks, handoffChat);
   const goalPrompt = detail?.goal?.objective ?? currentGoal?.flow.request;
   async function startGoal(objective: string, budget?: number) {
-    if (commandLock.current || composing && (!nextChat.ready || !chats || creatingChat.current)) return false;
+    if (commandLock.current || composing && (!(nextChat.ready || ember.offered) || !chats || creatingChat.current)) return false;
     commandLock.current = true;
     setCommandPending(true);
     setError("");
     // /goal goes out as a message, so what is attached to the box goes with it. OMP takes the words alone.
     const attached = harness !== "omp" && !intent && (attachments.length || mentions.selected.length) ? { images: attachments, mentions: mentions.selected } : undefined;
     try {
-      const chat = composing ? (await nextChat.start(activeProject))?.ompNewChat : current;
+      const standIn = composing && ember.offered ? await takeEmber() : undefined;
+      if (composing && ember.offered && !standIn) return false;
+      const chat = composing ? (await nextChat.start(activeProject, standIn))?.ompNewChat : current;
       if (!chat) { setError("Could not open the goal’s conversation. Your draft is still here."); return false; }
       const response = await call({ op: "omp-chat-goal", chatId: chat.id, action: "create", objective, budget, botId: intent?.botId || undefined, ...attached });
       const started = !!(response?.taskId || response?.ompChat);
@@ -1734,7 +1759,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             : needsProject ? <AddProject folder={() => void addFolder()} create={() => setProjectSetup("create")} clone={() => setProjectSetup("clone")} github={() => setProjectSetup("github")} />
             : activeProject ? <CodeStart project={activeProject} facts={projectFacts(projectDetails.info, workspaceStatus, projectDetails.notes)}
               recent={(chats ?? []).filter(chat => chat.cwd === activeProject).sort((a, b) => b.updated - a.updated).slice(0, 3)} open={show} /> : null)}
-          {composing && !!nextChat.harnesses.length && !nextChat.ready && <div className="omp-status" role="alert">
+          {ember.offered ? <div className="omp-status" role="status" data-note><InfoIcon size={14} /><span>{emberFirstWords}</span></div>
+            : composing && !!nextChat.harnesses.length && !nextChat.ready && <div className="omp-status" role="alert">
             <CircleAlert size={14} />{nextChat.missingModel
               ? "Choose an available model or add a provider under Ryoni."
               : `${harnessName} is unavailable. Choose another harness or check Settings.`}
@@ -1831,7 +1857,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 <span className="omp-composer-divider" />
                 {composing && <HarnessMenu open={harnessOpen} setOpen={open => { if (open) setCommandsOpen(false); setHarnessOpen(open); }} harness={harness} harnesses={nextChat.harnesses} disabled={creating}
                   choose={id => { nextChat.choose(id); setError(""); }} manage={() => onSettings("harnesses")} />}
-                <ModelPicker call={call} chatId={selected || undefined} started={!!detail?.messages.length} model={model} manage={() => onSettings("harnesses")} modelSettings={() => onSettings("providers")} onPick={pickModel}
+                <ModelPicker call={call} chatId={selected || undefined} started={!!detail?.messages.length} model={ember.offered ? { ...emberFirstModel, harness } : model} manage={() => onSettings("harnesses")} modelSettings={() => onSettings("providers")} onPick={pickModel}
                   forHarness={composing ? harness : undefined} modelLocked={starting} afterReply={busy && !!detail?.connected}
                   defaultLabel="Default model" defaultAction="Use default model" useDefault={composing && nextChat.custom ? () => nextChat.choose(harness) : undefined}
                   credentials={() => onSettings("credentials")} open={modelOpen} focusEffort={focusEffort}
@@ -1854,7 +1880,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                     onActiveChange={setDictating} openSettings={() => onSettings("voice")} />
                   {!intent && (composing ? nextChat.canPlan : harness === "ryoni" && !chatTab) && <PlanToggle on={planOn} disabled={creating || commandPending || busy} change={on => void changePlan(on)} />}
                   {composing ? <Button type={canSend || dictating ? "submit" : "button"} size="sm" aria-label={canSend || dictating ? "Send" : undefined}
-                    disabled={tooLong || creating || imageDraft.busy || !ready || !nextChat.ready} onClick={() => { if (!canSend && !dictating) void startChat(); }}>
+                    disabled={tooLong || creating || imageDraft.busy || !ready || !(nextChat.ready || ember.offered && (canSend || dictating))} onClick={() => { if (!canSend && !dictating) void startChat(); }}>
                     {creating ? "Starting…" : canSend || dictating ? <>Send <ArrowUp /></> : <>Start chat <ArrowRightIcon /></>}
                   </Button> : intent || inlineCommand ? <Button type="submit" size="icon-sm" aria-label={intent ? "Set goal" : "Send"} title={intent ? undefined : `Send to ${harnessName}`}
                     disabled={tooLong || !detail?.connected || (!draft.trim() && !dictating) || commandPending}><ArrowUp /></Button>
