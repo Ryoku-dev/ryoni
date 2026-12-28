@@ -13,10 +13,10 @@ function readShare() {
 
 const shape = (share: number) => `clamp(320px, ${share}%, 100% - 360px)`;
 
-export function useVisualSplit(panel: RefObject<HTMLElement | null>) {
+export function useVisualSplit(panel: RefObject<HTMLElement | null>, surface = false) {
   const [share, setShare] = useState(readShare);
   const [dragging, setDragging] = useState(false);
-  const moving = useRef<{ node: HTMLElement, right: number, width: number, x: number, value: number, frame: number } | null>(null);
+  const moving = useRef<{ node: HTMLElement, start: number, base: number, width: number, x: number, value: number, frame: number } | null>(null);
 
   function limit(percent: number, width: number) {
     const minimum = Math.max(15, 100 * 320 / width);
@@ -34,12 +34,28 @@ export function useVisualSplit(panel: RefObject<HTMLElement | null>) {
     }
   }
 
+  // The panel wears the mark itself. React hears of a drag only with a page view in the panel: a text tab would rebuild its body.
+  function hold(on: boolean) {
+    panel.current?.toggleAttribute("data-resizing", on);
+    setDragging(on && surface);
+  }
+
+  function release() {
+    const drag = moving.current;
+    if (!drag) return;
+    moving.current = null;
+    cancelAnimationFrame(drag.frame);
+    hold(false);
+    // A press that never moved changes nothing.
+    if (drag.x !== drag.start) change(drag.value);
+  }
+
   // A drag writes the width to the panel every frame and leaves React alone until it ends, so the tabs keep their last render.
   function flush() {
     const drag = moving.current;
     if (!drag || !panel.current) return;
     drag.frame = 0;
-    drag.value = limit(100 * (drag.right - drag.x) / drag.width, drag.width);
+    drag.value = limit(drag.base + 100 * (drag.start - drag.x) / drag.width, drag.width);
     panel.current.style.flexBasis = shape(drag.value);
     drag.node.setAttribute("aria-valuenow", String(Math.round(drag.value)));
   }
@@ -61,12 +77,17 @@ export function useVisualSplit(panel: RefObject<HTMLElement | null>) {
     }}
     onPointerDown={event => {
       if (event.button !== 0 || !panel.current) return;
-      const bounds = panel.current.parentElement?.getBoundingClientRect();
-      if (!bounds?.width) return;
+      const width = panel.current.parentElement?.clientWidth;
+      if (!width) return;
       event.currentTarget.setPointerCapture(event.pointerId);
-      setDragging(true);
-      // The chat column does not move while the divider is pulled, so one read of its box serves the whole drag.
-      moving.current = { node: event.currentTarget, right: bounds.right, width: bounds.width, x: event.clientX, value: share, frame: 0 };
+      hold(true);
+      // The width follows the travel from the press, so the grab offset inside the handle stays.
+      const base = limit(share, width);
+      moving.current = { node: event.currentTarget, start: event.clientX, base, width, x: event.clientX, value: base, frame: 0 };
+      // Maximising takes the divider out mid-drag, and then only the window hears the button come up.
+      const end = () => { removeEventListener("pointerup", end); removeEventListener("pointercancel", end); release(); };
+      addEventListener("pointerup", end);
+      addEventListener("pointercancel", end);
     }}
     onPointerMove={event => {
       const drag = moving.current;
@@ -74,13 +95,6 @@ export function useVisualSplit(panel: RefObject<HTMLElement | null>) {
       drag.x = event.clientX;
       if (!drag.frame) drag.frame = requestAnimationFrame(flush);
     }}
-    onLostPointerCapture={() => {
-      const drag = moving.current;
-      moving.current = null;
-      setDragging(false);
-      if (!drag) return;
-      if (drag.frame) cancelAnimationFrame(drag.frame);
-      change(drag.value);
-    }} />;
+    onLostPointerCapture={release} />;
   return { divider, dragging, basis: shape(live) };
 }

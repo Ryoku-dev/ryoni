@@ -13,11 +13,11 @@ function setWidth(value: number, keep = true) {
   if (keep) { root.style.setProperty("--sidebar-width", box); save(widthKey, String(width)); }
 }
 
-let moving: { edge: number, x: number, frame: number } | null = null;
+let moving: { start: number, base: number, x: number, frame: number } | null = null;
 function flush() {
   if (!moving) return;
   moving.frame = 0;
-  setWidth(moving.x - moving.edge, false);
+  setWidth(moving.base + moving.x - moving.start, false);
 }
 
 setWidth(Number(read(widthKey)) || usual);
@@ -47,8 +47,8 @@ export function SidebarResizer() {
       if (event.button !== 0) return;
       event.preventDefault();
       event.currentTarget.setPointerCapture(event.pointerId);
-      // One bounds read for the whole drag: the sidebar's left edge only moves when the sidebar moves.
-      moving = { edge: event.currentTarget.parentElement!.getBoundingClientRect().left, x: event.clientX, frame: 0 };
+      // The width follows the travel from the press, so the grab offset inside the handle stays. One read serves the drag.
+      moving = { start: event.clientX, base: event.currentTarget.parentElement!.getBoundingClientRect().width, x: event.clientX, frame: 0 };
       root.dataset.sidebarDrag = "";
     }}
     onPointerMove={event => {
@@ -58,9 +58,10 @@ export function SidebarResizer() {
     }}
     onLostPointerCapture={() => {
       if (moving?.frame) cancelAnimationFrame(moving.frame);
-      const last = moving ? moving.x - moving.edge : width();
+      // A press that never moved changes nothing.
+      const last = moving && moving.x !== moving.start ? moving.base + moving.x - moving.start : null;
       moving = null;
       delete root.dataset.sidebarDrag;
-      setWidth(last);
+      if (last !== null) setWidth(last);
     }} />;
 }
