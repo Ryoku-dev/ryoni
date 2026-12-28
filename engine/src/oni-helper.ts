@@ -37,12 +37,12 @@ const toolsFailed = new HelperError("tools", "Card Studio tools are unavailable.
 /** What this process's one question has given so far: it decides what running out of free asks leaves behind. */
 const sofar = { app: false, card: false, wrote: false, changed: false };
 
-/** "today at 19:00", "tomorrow at 01:00" or "30 December at 01:00", on this computer's clock. */
+/** "today at 19:00", "tomorrow at 01:00" or "on 30 December at 01:00", on this computer's clock. */
 function localTime(at: number) {
   const then = new Date(at), tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const day = then.toDateString() === new Date().toDateString() ? "today" : then.toDateString() === tomorrow.toDateString() ? "tomorrow"
-    : then.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+    : "on " + then.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
   return `${day} at ${then.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
 }
 

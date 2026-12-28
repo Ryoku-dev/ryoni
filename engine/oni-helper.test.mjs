@@ -1625,7 +1625,7 @@ test("running out says what was left behind, in this computer's time", async () 
     const choose = "Choose another model from the model menu.";
     assert.deepEqual(await error({}, { messages: ask("Hello") }), { error: `You have no free asks left. ${choose}`, code: "free_asks_used" });
     assert.equal((await error({ resetsAt: midnight(10) }, { messages: ask("Hello") })).error,
-      `You have no free asks left. The next one comes back ${new Date(midnight(10)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })} at 00:00, or choose another model from the model menu.`);
+      `You have no free asks left. The next one comes back on ${new Date(midnight(10)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })} at 00:00, or choose another model from the model menu.`);
     assert.equal((await error({}, settingsJob("use settings_show"))).error, `You have no free asks left. Nothing was changed. ${choose}`);
     const card = await error({ left: [0], refuse: 2 }, { messages: ask("use studio_get"), tools, credits: true });
     assert.equal(card.error, `You have no free asks left. What is already changed on the card stays; the rest is not done. ${choose}`);
