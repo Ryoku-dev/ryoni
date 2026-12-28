@@ -431,17 +431,18 @@ test("ryoni without a Ryoku Account asks to sign in instead of failing silently"
 });
 
 // "use studio_x" from the user makes the model call that tool. hold can keep an answer back.
-async function fakeModel(seen, hold = () => undefined) {
+async function fakeModel(seen, hold = () => undefined, account = () => false) {
   const server = createServer((req, res) => {
     let body = "";
     req.on("data", chunk => { body += chunk; }).on("end", async () => {
-      if (req.method !== "POST") return res.end("{}");
+      if (req.method !== "POST") return account(req, res) || res.end("{}");
       const asked = JSON.parse(body);
       seen.push({ ...asked, path: req.url, authorization: req.headers.authorization, kind: req.headers["x-ember-kind-key"], computer: req.headers["x-ember-computer-key"], ask: req.headers["x-ember-ask-key"],
         named: Object.keys(req.headers).filter(name => name.startsWith("x-ember-")),
         // Cloudflare logs the value of a header whose name does not say it is a key
         logged: Object.keys(req.headers).filter(name => name.startsWith("x-ember-") && !name.endsWith("-key")) });
       await hold(asked);
+      if (account(req, res)) return;
       res.writeHead(200, { "content-type": "text/event-stream" });
       const chunk = part => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, ...part }] })}\n\n`;
       const last = asked.messages.at(-1), again = /again (settings_\w+)/.exec(JSON.stringify(asked.messages.filter(row => row.role === "user")))?.[1];
@@ -1444,11 +1445,14 @@ test("every Ember call of one question carries its kind and one id", async () =>
   const server = await fakeModel(seen);
   const hub = await mkdtemp(join(root, "hub-")), mark = "d5".repeat(32);
   await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1 $2" = "account ember" ] && echo '{"key":"emb_fixture_device_key","model":"ember","computer":"${mark}"}'\n`, { mode: 0o700 });
+  // no mark: the server does not count free asks
+  const plain = await mkdtemp(join(root, "hub-"));
+  await writeFile(join(plain, "ryoku-hub"), `#!/bin/sh\n[ "$1 $2" = "account ember" ] && echo '{"key":"emb_fixture_device_key","model":"ember"}'\n`, { mode: 0o700 });
   try {
-    const off = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}` }, extra = { ...off, RYONI_EMBER_JOB_HEADERS: "1" };
+    const extra = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}` }, off = { ...extra, PATH: plain + ":" + root };
     const ember = { harness: "ryoni", provider: "ember", model: "ember" };
     await ryoni({ ...ember, messages: ask("use settings_show"), tools: { kind: "app", app: "settings", context: {} } }, undefined, off);
-    assert.deepEqual(seen.splice(0).map(row => row.named), [[], []], "sent nothing while the switch is off");
+    assert.deepEqual(seen.splice(0).map(row => row.named), [[], []], "sent nothing without the mark");
     const done = await ryoni({ ...ember, messages: ask("use settings_show"), tools: { kind: "app", app: "settings", context: {} } }, undefined, extra);
     assert.equal(done.code, 0, JSON.stringify(done.frames));
     assert.equal(seen.length, 2, "the call and the sentence after it");
@@ -1458,7 +1462,7 @@ test("every Ember call of one question carries its kind and one id", async () =>
     assert.deepEqual(seen.map(row => row.computer), [mark, mark]);
     assert.deepEqual(seen.flatMap(row => row.logged), []);
     await ryoni({ ...ember, messages: ask("hello") }, undefined, extra);
-    assert.equal(seen[2].kind, "chat");
+    assert.equal(seen[2].kind, "helper");
     assert.notEqual(seen[2].ask, seen[0].ask);
     assert.deepEqual(seen.flatMap(row => row.logged), []);
   } finally { server.close(); }
@@ -1535,4 +1539,99 @@ for (const run of on) await run({}, {});
   const status = async (...extra) => (await once(spawn(process.execPath, [probe, ...extra], { env: { RYONI_EXACT: '["settings_find"]' } }), "close"))[0];
   assert.equal(await status(), 0);
   assert.equal(await status("bash"), 3);
+});
+
+// Free asks as the server counts them: after each step `left` says what remains, and `refuse` steps are answered 429.
+async function freeAsks(run) {
+  const state = { left: [], steps: 0, refuse: Infinity, resetsAt: undefined, account: undefined, got: [], refused: undefined };
+  const seen = [];
+  const server = await fakeModel(seen, undefined, (req, res) => {
+    const json = (status, body) => { res.writeHead(status, { "content-type": "application/json" }); res.end(JSON.stringify(body)); return true; };
+    if (req.method !== "POST") {
+      // the availability check asks without an id
+      if (req.headers["x-ember-ask-key"]) state.got.push({ ask: req.headers["x-ember-ask-key"], computer: req.headers["x-ember-computer-key"], authorization: req.headers.authorization });
+      if (state.account) return json(...state.account);
+      const left = state.left[state.steps - 1] ?? 0;
+      return json(200, { active: true, plan: "free", asks: { limit: 10, left, nextAt: 1798502400000, cost: state.steps } });
+    }
+    if (state.refused) return json(...state.refused);
+    if (++state.steps < state.refuse) return false;
+    return json(429, { error: { reason: "free_asks_used", resets_at: state.resetsAt, message: "You have no free asks left. The next one comes back on 29 December at 00:00 UTC." } });
+  });
+  const hub = await mkdtemp(join(root, "hub-"));
+  await writeFile(join(hub, "ryoku-hub"), `#!/bin/sh\n[ "$1" = account ] || exec "${join(root, "ryoku-hub")}" "$@"\necho '{"key":"emb_fixture_device_key","computer":"${"d5".repeat(32)}"}'\n`, { mode: 0o700 });
+  const extra = { PATH: hub + ":" + root, RYOKU_ACCOUNTS_URL: `http://127.0.0.1:${server.address().port}`, RYOKU_SHELL_DIR: "/fixture/shell", TZ: "UTC" };
+  const plain = await mkdtemp(join(root, "hub-"));
+  await writeFile(join(plain, "ryoku-hub"), `#!/bin/sh\n[ "$1" = account ] || exec "${join(root, "ryoku-hub")}" "$@"\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  const unmarked = { PATH: plain + ":" + root };
+  const send = (input, more) => ryoni({ harness: "ryoni", provider: "ember", model: "ember", ...input }, undefined, { ...extra, ...more });
+  const reset = next => { Object.assign(state, { left: [], steps: 0, refuse: Infinity, resetsAt: undefined, account: undefined, refused: undefined }, next); seen.length = 0; state.got.length = 0; };
+  try { await run({ send, reset, state, seen, unmarked }); }
+  finally { server.close(); }
+}
+const settingsJob = content => ({ messages: ask(content), tools: { kind: "app", app: "settings", context: {} }, credits: true });
+const midnight = days => { const day = new Date(); day.setUTCHours(0, 0, 0, 0); day.setUTCDate(day.getUTCDate() + days); return day.getTime(); };
+const numbers = frames => frames.flatMap(frame => frame.credits ? [frame.credits.left] : []);
+const id = "0b9f6c1e-3d1a-4c55-9a0f-2f6f3a1b7c20";
+
+test("a long job counts down while it works, and at none says that nothing was changed", async () => {
+  await freeAsks(async ({ send, reset, state, seen }) => {
+    reset({ left: [3, 2, 1, 0], refuse: 4, resetsAt: midnight(1) });
+    const done = await send({ ...settingsJob("again settings_find"), ask: id });
+    assert.deepEqual(numbers(done.frames), [3, 2, 1, 0], JSON.stringify(done.frames));
+    assert.deepEqual(done.frames.find(frame => frame.credits).credits, { limit: 10, left: 3, nextAt: 1798502400000, cost: 1 });
+    assert.deepEqual(done.frames.at(-1), { error: "You have no free asks left. Nothing was changed. The next one comes back tomorrow at 00:00, or choose another model from the model menu.", code: "free_asks_used", nextAt: midnight(1) });
+    assert.equal(seen.length, 4, "not tried again");
+    assert.deepEqual(seen.map(row => [row.kind, row.ask]), Array(4).fill(["settings", id]));
+    assert.deepEqual(state.got, Array(4).fill({ ask: id, computer: "d5".repeat(32), authorization: "Bearer emb_fixture_device_key" }));
+  });
+});
+
+test("Oni Helper's own question is a helper ask, and a Retry keeps its id", async () => {
+  await freeAsks(async ({ send, reset, seen }) => {
+    for (const [sent, expected] of [[id, id], [id, id], ["not an id", /^(?!not)[0-9a-f-]{36}$/]]) {
+      reset({ left: [7] });
+      const done = await send({ messages: ask("Hello"), ask: sent, credits: true });
+      assert.deepEqual(done.frames.slice(-2), [{ credits: { limit: 10, left: 7, nextAt: 1798502400000, cost: 1 } }, { done: true }], JSON.stringify(done.frames));
+      assert.equal(seen[0].kind, "helper");
+      typeof expected === "string" ? assert.equal(seen[0].ask, expected) : assert.match(seen[0].ask, expected);
+    }
+  });
+});
+
+test("no number is shown unasked, to a payer, from an old server or out of junk", async () => {
+  await freeAsks(async ({ send, reset, state, seen, unmarked }) => {
+    const quiet = async (next, input, more, label) => {
+      reset(next);
+      const done = await send(input, more);
+      assert.deepEqual([done.code, numbers(done.frames)], [0, []], label + JSON.stringify(done.frames));
+    };
+    const hello = { messages: ask("Hello"), credits: true };
+    await quiet({ left: [7] }, { messages: ask("Hello") }, {}, "not asked for");
+    assert.deepEqual(state.got, []);
+    await quiet({ left: [7] }, hello, unmarked, "no mark");
+    assert.deepEqual([state.got, seen.flatMap(row => row.named)], [[], []], "nothing new is sent without the mark");
+    await quiet({ account: [200, { active: true, plan: "ember", asks: null }] }, hello, {}, "payer");
+    await quiet({ account: [200, { active: true, reason: null }] }, hello, {}, "old server");
+    await quiet({ account: [404, {}] }, hello, {}, "no answer");
+    for (const asks of [{ limit: 10, left: 11 }, { limit: 10, left: -1 }, { limit: "10", left: 3 }, { limit: 10, left: 2.5 }, { limit: 10, left: 3, nextAt: "soon" }, { limit: 10 }])
+      await quiet({ account: [200, { active: true, plan: "free", asks }] }, hello, {}, "junk ");
+  });
+});
+
+test("running out says what was left behind, in this computer's time", async () => {
+  await freeAsks(async ({ send, reset }) => {
+    const error = async (next, input) => { reset({ refuse: 1, ...next }); return (await send(input)).frames.at(-1); };
+    const choose = "Choose another model from the model menu.";
+    assert.deepEqual(await error({}, { messages: ask("Hello") }), { error: `You have no free asks left. ${choose}`, code: "free_asks_used" });
+    assert.equal((await error({ resetsAt: midnight(10) }, { messages: ask("Hello") })).error,
+      `You have no free asks left. The next one comes back ${new Date(midnight(10)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })} at 00:00, or choose another model from the model menu.`);
+    assert.equal((await error({}, settingsJob("use settings_show"))).error, `You have no free asks left. Nothing was changed. ${choose}`);
+    const card = await error({ left: [0], refuse: 2 }, { messages: ask("use studio_get"), tools, credits: true });
+    assert.equal(card.error, `You have no free asks left. What is already changed on the card stays; the rest is not done. ${choose}`);
+    const paused = "Free asks are used up for everyone today. Choose another model.";
+    assert.deepEqual(await error({ refused: [429, { error: { reason: "free_asks_paused", message: paused } }] }, { messages: ask("Hello") }), { error: paused, code: "free_asks_paused" });
+    const terms = "Accept the current Account terms at ai.ryoku.dev/account first.";
+    assert.deepEqual(await error({ refused: [403, { error: { reason: "consent_required", message: terms } }] }, { messages: ask("Hello") }), { error: terms, code: "terms" });
+  });
 });

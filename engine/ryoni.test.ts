@@ -1536,11 +1536,12 @@ test("a chat holding Ember stops at the no before its next ask, and goes on when
 
 test("a usable Ember plan is the untouched default, and its refusals say what the server said", { timeout: 60_000 }, async t => {
   let status: object = { active: true, reason: null, resetsAt: Date.UTC(2027, 0, 1) }, refuse: [number, object] | undefined;
-  const asked: string[] = [];
+  const asked: string[] = [], counted: string[] = [];
   const server = createServer((req, res) => {
     req.resume();
     if (req.method === "GET") { res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(status)); return; }
     asked.push(req.url ?? "");
+    counted.push(...Object.keys(req.headers).filter(name => name === "x-ember-kind-key" || name === "x-ember-ask-key"));
     if (refuse) { res.writeHead(refuse[0], { "content-type": "application/json" }).end(JSON.stringify({ error: refuse[1] })); return; }
     res.writeHead(200, { "content-type": "text/event-stream" });
     res.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "From Ember." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
@@ -1558,7 +1559,7 @@ test("a usable Ember plan is the untouched default, and its refusals say what th
   const before = await readFile(saved, "utf8").catch(() => "{}");
   await writeFile(saved, "{}");
   await writeFile(path, JSON.stringify({ members: { kilo: { on: true, models: ["fixture"] } } }));
-  await writeFile(hub, `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  await writeFile(hub, `#!/bin/sh\necho '{"key":"emb_fixture_device_key","computer":"${"d5".repeat(32)}"}'\n`, { mode: 0o700 });
   process.env.RYOKU_ACCOUNTS_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const change = (op: "harness-connect" | "harness-disconnect") => harnessRequest({ op, id: "ryoni", provider: "ember" });
   t.after(async () => {
@@ -1589,6 +1590,8 @@ test("a usable Ember plan is the untouched default, and its refusals say what th
     try { return await client.prompt("Hello.").catch((error: Error) => error.message); } finally { await client.close(); }
   };
   assert.equal(await chat("ember-default"), "From Ember.");
+  // chats, bots and routines are no free ask: only Oni Helper's engine names a kind and an id, also on a computer that sends its mark
+  assert.deepEqual(counted, []);
 
   // the month is used up: still Ember, asked once, with the date and the way to Ryoni Auto
   await now({ active: true, reason: "limit_reached", resetsAt: Date.UTC(2027, 0, 1) });

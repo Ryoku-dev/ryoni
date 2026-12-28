@@ -15,14 +15,15 @@ import { OmpError, openOmp, type OmpClient } from "./harness/omp/client";
 import { harnessEnvironment, jsonProcess } from "./harness/process";
 import { downloads } from "./harness/ryoni/catalog";
 import { account, homeless } from "./harness/ryoni/context";
-import { connectedProviders, connectEmber, EmberOff, emberHint, emberJob, emberRefusal, emberStopped, selectedModel } from "./harness/ryoni/providers";
+import { emberMark } from "./account";
+import { connectedProviders, connectEmber, EmberOff, emberCredits, emberHint, emberJob, emberRefusal, emberSteps, emberStopped, selectedModel } from "./harness/ryoni/providers";
 import { poolModelsFor } from "./harness/ryoni/pool";
 import { runsAtHome } from "./harness/home-model";
 import { thisComputer } from "../../desktop/src/harness/local-api";
 import { poolModels, routeLabel } from "../../desktop/src/harness/pool-api";
 
 class HelperError extends Error {
-  constructor(readonly code: string, message: string) { super(message); }
+  constructor(readonly code: string, message: string, readonly nextAt?: number) { super(message); }
 }
 const invalid = new HelperError("invalid", "Oni Helper could not read this selection. Try a shorter selection or a smaller image.");
 const unavailable = new HelperError("unavailable", "Choose another model from the model menu.");
@@ -32,6 +33,27 @@ const emberSignin = new HelperError("ember-signin", "Sign in to your Ryoku Accou
 const emberOff = new HelperError("ember-off", emberStopped);
 const imagesRequired = new HelperError("images", "Choose a model that accepts images from the model menu.");
 const toolsFailed = new HelperError("tools", "Card Studio tools are unavailable. Update Ryoku and try again.");
+
+/** What this process's one question has given so far: it decides what running out of free asks leaves behind. */
+const sofar = { app: false, card: false, wrote: false, changed: false };
+
+/** "today at 19:00", "tomorrow at 01:00" or "30 December at 01:00", on this computer's clock. */
+function localTime(at: number) {
+  const then = new Date(at), tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const day = then.toDateString() === new Date().toDateString() ? "today" : then.toDateString() === tomorrow.toDateString() ? "tomorrow"
+    : then.toLocaleDateString("en-GB", { day: "numeric", month: "long" });
+  return `${day} at ${then.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function freeAsksUsed(resetsAt: unknown) {
+  const at = typeof resetsAt === "number" && resetsAt > Date.now() && resetsAt < 8.64e15 ? resetsAt : undefined;
+  const left = sofar.app ? " Nothing was changed."
+    : sofar.card && sofar.changed ? " What is already changed on the card stays; the rest is not done." : "";
+  const head = !sofar.app && !left && sofar.wrote ? "You have no free asks left, so the answer stops here." : "You have no free asks left." + left;
+  const next = at ? `The next one comes back ${localTime(at)}, or choose another model from the model menu.` : "Choose another model from the model menu.";
+  return new HelperError("free_asks_used", `${head} ${next}`, at);
+}
 
 // Provider errors may echo the selection or credentials. Only show fixed messages.
 function providerProblem(error: unknown) {
@@ -44,8 +66,10 @@ function providerProblem(error: unknown) {
   const refusal = emberRefusal(reason);
   if (refusal?.reason === "limit_reached")
     return new HelperError("limit", `${refusal.message} Until then, choose Ryoni Auto from the model menu.`);
+  if (refusal?.reason === "free_asks_used") return freeAsksUsed(refusal.resetsAt);
   if (/accept the current account terms|consent_required/i.test(reason))
-    return new HelperError("terms", "Accept the updated Ryoku Ember terms at ai.ryoku.dev/account, then retry.");
+    // a free person has no plan to have terms for, so the server words it
+    return new HelperError("terms", emberMark && refusal ? refusal.message : "Accept the updated Ryoku Ember terms at ai.ryoku.dev/account, then retry.");
   if (/comes with ryoku ember|not_entitled/i.test(reason))
     return new HelperError("entitlement", "Ember comes with Ryoku Ember. See ai.ryoku.dev/pricing or choose another model from the model menu.");
   // Ryoku's own server wrote these for the person, so they carry nothing of the selection.
@@ -194,7 +218,10 @@ async function readRequest() {
     if (!text.trim()) throw invalid;
     return { role, content: app ? homeless(text) : text };
   });
-  return { harness, model, provider, names: names === true, tools: studio, app, message: JSON.stringify(conversation), images };
+  // a Retry keeps its id, so the server counts it as the same ask
+  const ask = typeof data.ask === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.ask) ? data.ask : randomUUID();
+  // only an Oni Helper that asks for them can read the frames
+  return { harness, model, provider, names: names === true, credits: data.credits === true, ask, tools: studio, app, message: JSON.stringify(conversation), images };
 }
 
 type Request = Awaited<ReturnType<typeof readRequest>>;
@@ -218,10 +245,10 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
   // Claude Code and Codex bring tools of their own, and their live list cannot be read first.
   if (app && !jobHarnesses.includes(harness)) throw noToolsModel;
   // Ryoku's server counts one question as one ask, however many calls it takes. An app's job names its own kind.
-  Object.assign(emberJob, { "X-Ember-Kind-Key": request.tools ? "card" : "chat", "X-Ember-Ask-Key": randomUUID() });
+  Object.assign(emberJob, { "X-Ember-Kind-Key": request.tools ? "card" : "helper", "X-Ember-Ask-Key": request.ask });
+  Object.assign(sofar, { app: !!app, card: !!request.tools });
   const args = ["--no-session", "--model", provider + "/" + request.model, "--system-prompt"];
   let streamed = false;
-  let wrote = false;
   // some models write only "…" before a call; an app's job waits for a letter or a number
   let held = app ? "" : undefined;
   let named = "";
@@ -256,7 +283,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
       held = undefined;
     }
     if (delta && !signal.aborted) {
-      wrote = true;
+      sofar.wrote = true;
       emit({ delta });
     }
   }
@@ -273,7 +300,7 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
     opened(model);
     const content = [{ type: "text" as const, text: request.message }, ...request.images];
     for await (const event of modelRuntime.streamSimple(model, { systemPrompt: system, messages: [{ role: "user", content, timestamp: Date.now() }] }, { signal })) {
-      if (event.type === "text_delta" && event.delta && !signal.aborted) { wrote = true; emit({ delta: event.delta }); }
+      if (event.type === "text_delta" && event.delta && !signal.aborted) { sofar.wrote = true; emit({ delta: event.delta }); }
       else if (event.type === "error") failure = problem(event.error.errorMessage);
       else if (event.type === "done") sign(event.message.responseModel);
     }
@@ -313,7 +340,10 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
           // An app's job reports its own steps, the same for every harness.
           if (app) return;
           const name = string(frame.toolName)?.replace(/^mcp__ryoni__/, "");
-          if (name && names.has(name) && !signal.aborted) emit({ tool: name, ok: !frame.isError });
+          if (name && names.has(name) && !signal.aborted) {
+            sofar.changed ||= !frame.isError;
+            emit({ tool: name, ok: !frame.isError });
+          }
         } else if (frame.type === "prompt_result" || frame.type === "response") failure = providerProblem(frame.error) ?? (app ? jobProblem(frame.error) : undefined) ?? failure;
         else receive(frame);
       });
@@ -351,8 +381,8 @@ async function run(request: Request, cwd: string, signal: AbortSignal) {
   if (signal.aborted) throw failure ?? failed;
   if (job?.planned) return;
   // an answer can be a mark or a face; only dots are not one
-  if (held && /[^\s.…]/u.test(held)) { wrote = true; emit({ delta: held }); }
-  if (failure || !wrote && !job?.shown) throw failure ?? (app ? noAnswer : failed);
+  if (held && /[^\s.…]/u.test(held)) { sofar.wrote = true; emit({ delta: held }); }
+  if (failure || !sofar.wrote && !job?.shown) throw failure ?? (app ? noAnswer : failed);
 }
 
 function emit(frame: Frame) {
@@ -410,13 +440,26 @@ export async function oniHelper() {
     const request = await readRequest();
     // Pi and OMP tell the model this folder, so its path never holds the account's name
     const cwd = await mkdtemp(join(tmpdir().toLowerCase().includes(account.toLowerCase()) ? "/tmp" : tmpdir(), "ryoni-oni-"));
+    // What is left, asked after each step, one at a time, beside the answer and never in its way.
+    let counting = Promise.resolve(), told = false;
+    if (request.credits) emberSteps.done = () => {
+      counting = counting.then(async () => {
+        const credits = await emberCredits();
+        if (credits && !told && !process.stdout.destroyed) emit({ credits });
+      }).catch(() => {});
+    };
     try { await run(request, cwd, stop.signal); }
-    finally { await rm(cwd, { recursive: true, force: true }); }
+    finally {
+      // the last number goes out before the answer is called done
+      if (!stop.signal.aborted) await Promise.race([counting, delay(3_000, undefined, { ref: false })]);
+      told = true;
+      await rm(cwd, { recursive: true, force: true });
+    }
     emit({ done: true });
   } catch (error) {
     process.exitCode = 1;
     const problem = error instanceof HelperError ? error : providerProblem(error) ?? failed;
-    if (!process.stdout.destroyed) emit({ error: problem.message, code: problem.code });
+    if (!process.stdout.destroyed) emit({ error: problem.message, code: problem.code, nextAt: problem.nextAt });
   } finally {
     clearTimeout(timeout);
     stop.abort();

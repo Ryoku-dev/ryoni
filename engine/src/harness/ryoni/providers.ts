@@ -196,7 +196,7 @@ const emberNotes: Record<string, string> = {
   account_on_hold: "This account is on hold. Write to contact@ryoku.dev.",
   consent_required: "Accept the current Account terms at ai.ryoku.dev/account first.",
   limit_reached: "This month's Ember allowance is used up.",
-  free_asks_used: "This month's free asks are used up.",
+  free_asks_used: "You have no free asks left.",
   free_asks_paused: "Free asks are used up for everyone right now.",
   free_apps_only: "Free asks work in Ryoku's apps, such as Settings and Files. For Ember in a chat here, get Ryoku Ember.",
 };
@@ -222,13 +222,28 @@ export async function checkEmber() {
 
 /** Headers every Ember call of this process carries, so all calls of one question count as one ask. */
 export const emberJob: Record<string, string> = {};
-/** Off until the privacy page names the kind of job and the ask's id. The page has to be true on the day they are first sent. */
-const sendEmberJob = process.env.RYONI_EMBER_JOB_HEADERS === "1";
-const markHeader = (): Record<string, string> => sendEmberJob && emberMark ? { "X-Ember-Computer-Key": emberMark } : {};
+// The desktop hands out this computer's mark once the server counts free asks. Without it, none of this is sent.
+const markHeader = (): Record<string, string> => emberMark ? { "X-Ember-Computer-Key": emberMark } : {};
+
+/** Oni Helper's hook: one step of its question has finished, and the server has counted it. */
+export const emberSteps: { done?: () => void } = {};
+/** What a free person has left and what this ask took, or nothing when the server does not say. */
+export async function emberCredits() {
+  const ask = emberMark && emberJob["X-Ember-Ask-Key"], key = ask && await accountKey();
+  if (!key) return;
+  try {
+    const reply = await fetch(emberUrl(), { headers: { authorization: `Bearer ${key}`, ...markHeader(), "X-Ember-Ask-Key": ask as string }, signal: AbortSignal.timeout(3000) });
+    const said = record(await reply.json()), { limit, left, nextAt = null, cost = null } = record(said.asks);
+    const whole = (n: unknown): n is number => Number.isSafeInteger(n) && (n as number) >= 0;
+    if (!reply.ok || said.plan !== "free" || !whole(limit) || !whole(left) || left > limit || limit > 1000 ||
+      nextAt !== null && !(whole(nextAt) && nextAt < 8.64e15) || cost !== null && !whole(cost)) return;
+    return { limit, left, nextAt, cost };
+  } catch { /* no number, no frame */ }
+}
 
 // The account server explains a refusal in words meant for the person. pi keeps the raw body, and
 // would retry a used-up month as if it were a busy moment. "busy" stays as it is, to be retried.
-const refusals = new Map<string, { reason: string; message: string }>();
+const refusals = new Map<string, { reason: string; message: string; resetsAt?: unknown }>();
 /** The refusal behind a reply that ended with these words, for callers that word it their own way. */
 export const emberRefusal = (text: string) => refusals.get(text.replace(/^Ryoni: /, ""));
 function emberProblem(raw: string | undefined, auto: boolean) {
@@ -239,7 +254,7 @@ function emberProblem(raw: string | undefined, auto: boolean) {
   if (reason !== "limit_reached") setEmber(false, emberNotes[reason] ?? message);
   const text = reason !== "limit_reached" ? message : `${message} ${auto ? "To keep going until then, choose Ryoni Auto in the model menu."
     : "To keep going until then, add a free provider in Settings › Models and choose Ryoni Auto in the model menu."}`;
-  refusals.set(text, { reason, message });
+  refusals.set(text, { reason, message, resetsAt: body.resets_at });
   return text;
 }
 
@@ -521,10 +536,14 @@ export async function selectedModel(asked?: Choice, effort?: string, say?: (text
         out.end();
         return out;
       }
-      const events = stream(target, context, { ...options, headers: { ...options?.headers, ...(sendEmberJob ? emberJob : {}), ...markHeader() } });
+      const events = stream(target, context, { ...options, headers: { ...options?.headers, ...(emberMark ? emberJob : {}), ...markHeader() } });
       const out = createAssistantMessageEventStream();
       void (async () => {
-        for await (const event of events) out.push(event.type === "error" ? { ...event, error: { ...event.error, errorMessage: emberProblem(event.error.errorMessage, auto) } } : event);
+        for await (const event of events) {
+          // told before the caller hears the step ended, so it can wait for the number
+          if (event.type === "done" || event.type === "error") emberSteps.done?.();
+          out.push(event.type === "error" ? { ...event, error: { ...event.error, errorMessage: emberProblem(event.error.errorMessage, auto) } } : event);
+        }
         out.end();
       })();
       return out;
