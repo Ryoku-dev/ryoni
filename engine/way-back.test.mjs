@@ -50,6 +50,9 @@ const findModels = async () => {
 
 test("the first start renames Ryoni Local in every chat, bot and deleted chat an earlier version saved", { timeout: 90_000 }, async () => {
   await findModels();
+  // nothing is saved before the first change: only on a Ryoku desktop does the start add a bot of its own
+  const { revision, workspace: fresh } = await rpc({ op: "get" });
+  assert.equal((await rpc({ op: "update", revision, workspace: { ...fresh, theme: "light" } })).conflict, false);
   await stop();
   const saved = await read("workspace.json"), [first] = saved.workspace.bots;
   saved.workspace.bots.push({ ...first, id: "private", harness: "ryoni", provider: "pool", model: "local", thinkingLevel: "low" }, { ...first, id: "follows", harness: "ryoni", provider: "pool", model: "" }, { ...first, id: "auto", harness: "ryoni", provider: "pool", model: "auto" });
