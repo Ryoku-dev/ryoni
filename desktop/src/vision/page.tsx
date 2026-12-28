@@ -182,7 +182,7 @@ function Ask({ vision, save, start, pending, openSettings }: {
       {examples[vision.ryoku ? "ryoku" : "linux"].map(text => <li key={text}>
         <button type="button" onClick={() => { setInstruction(text); box.current?.focus(); }}>{text}</button></li>)}
     </ul>
-    <p className="vision-quiet">Quick ones need no model: scroll down, next tab, open Firefox, again.</p>
+    {mayStart(vision) && <p className="vision-quiet">Quick ones need no model: scroll down, next tab, open Firefox, again.</p>}
   </section>;
 }
 

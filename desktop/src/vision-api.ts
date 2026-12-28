@@ -106,7 +106,7 @@ export interface VisionReply {
     settings: VisionSettings;
     /** "provider/id" in the order they are tried, and the one that is taken when none was chosen. `connected`: there are models to choose from. */
     models: { route: string[]; automatic: { provider: string; id: string } | null; connected: boolean;
-      /** Ryoku Ember was chosen by name and is turned off: a task would send nothing and stop. */ emberOff?: boolean };
+      /** Ryoku Ember was chosen by name and is turned off: Start waits, whatever else is connected. */ emberOff?: boolean };
     /** The providers in that route the owner has not agreed to yet, when they were asked before. */
     newRecipients: string[];
     /** This is a Ryoku desktop, and Ryoku's own settings turn computer use off. */

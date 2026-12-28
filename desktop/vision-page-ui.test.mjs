@@ -169,10 +169,10 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     // Ember chosen by name and turned off: the page says so, and names nobody who would get the screen.
     await run("window.ember(true)");
     await until("document.querySelector('.vision-under').innerText.includes('Ryoku Ember is off')");
-    out.off = [await text(".vision-under"), await run("document.querySelector('.vision-composer [type=submit]').disabled")];
+    out.off = [await text(".vision-under"), await run("document.querySelector('.vision-composer [type=submit]').disabled"), await run("!!document.querySelector('.vision-ask > .vision-quiet')")];
     await run("window.ember(false)");
     await until("!document.querySelector('.vision-composer [type=submit]').disabled");
-    out.on = [await text(".vision-under"), await run("document.querySelector('.vision textarea').value")];
+    out.on = [await text(".vision-under"), await run("document.querySelector('.vision textarea').value"), await run("!!document.querySelector('.vision-ask > .vision-quiet')")];
 
     await press("Open Oni Vision", ".desktop-task");
     out.opened = await run("window.opened");
@@ -203,8 +203,8 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
   assert.deepEqual(seen.agreedFirst, ["ember"]);
   assert.match(seen.off[0], /Ryoku Ember is off\. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision\./);
   assert.doesNotMatch(seen.off[0], /Your screen goes to/);
-  assert.equal(seen.off[1], true, "Start waits");
+  assert.deepEqual(seen.off.slice(1), [true, false], "Start waits, and no quick ones are promised");
   assert.match(seen.on[0], /Your screen goes to Ryoku Ember/);
-  assert.equal(seen.on[1], "Open my mail", "what was typed stays");
+  assert.deepEqual(seen.on.slice(1), ["Open my mail", true], "what was typed stays");
   assert.deepEqual(seen.opened, [{ kind: "view", view: "vision" }]);
 });
