@@ -9,7 +9,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
 import { OmpError } from "./src/harness/omp/client";
-import { agentDir, changeProvider, connectedProviders } from "./src/harness/ryoni/providers";
+import { agentDir, changeProvider, connectedProviders, selectedModel } from "./src/harness/ryoni/providers";
 import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
@@ -390,6 +390,7 @@ test("a working task stops at the no with its own sentence and asks nothing more
   writeFileSync(join(bin, "ryoku-hub"), `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
   process.env.PATH = `${bin}:${path}`;
   let asks = 0, pics = 0, frozen: [number, number] = [0, 0], onSecond = () => { }, at = 2;
+  let refuse = 0;
   let script = (n: number): [string, unknown] => n <= 2 ? ["act", { lines: `click e${n}` }] : ["done", { summary: "Both landed." }];
   const outside = createServer((request, response) => {
     let body = "";
@@ -402,6 +403,7 @@ test("a working task stops at the no with its own sentence and asks nothing more
       asks++; pics += (body.match(/image_url/g) ?? []).length;
       // the no lands as this ask is answered, and this ask is the last one that ever arrives
       if (asks === at) frozen = [asks, pics], onSecond();
+      if (refuse) return response.writeHead(refuse, { "content-type": "application/json" }).end(JSON.stringify({ reason: "limit_reached", message: "Your plan's use is up." }));
       const [tool, args] = script(asks);
       answer(tool, args);
     });
@@ -444,6 +446,23 @@ test("a working task stops at the no with its own sentence and asks nothing more
     const first = await computerTask("Open it before the no", { hands: fakeHands([]), reviewedModels: computerSettings().route });
     assert.deepEqual([first.state, first.reply], ["failed", stopped], "the handover keeps the screen from the other model");
     assert.deepEqual([asks, pics], frozen, "ask two never left");
+    // the ask under way at the no is itself refused: the model allowed on the form is not shown the screen either
+    for (refuse of [402, 429]) {
+      asks = pics = 0;
+      ember("harness-connect");
+      const others: string[] = [];
+      const select = async (choice: { provider: string; id: string }) => {
+        if (choice.provider === "ember") return selectedModel(choice) as any;
+        others.push(choice.provider);
+        throw new Error("another model was asked");
+      };
+      const connected = ["ember", "openai"], { route } = computerSettings(connected);
+      assert.deepEqual(route.map(key => key.split("/")[0]), connected, "both are allowed on the form");
+      const late = await computerTask("Open it, refused late", { hands: fakeHands([]), select, connected, expected: null, reviewedModels: route });
+      assert.deepEqual([late.state, late.reply, others], ["failed", stopped, []], `${refuse} after the no`);
+      assert.equal(asks, 1, "only the ask that was under way");
+    }
+    refuse = 0;
     saveComputerModel("");
     // a task paused on Ember, handed back after the no, ends like one that was working; the saved file holds what a restarted engine reads
     asks = pics = 0;

@@ -1135,6 +1135,8 @@ async function drive(run: Run, options: Options) {
         // a refusal before this session acted hands over, also on a resumed
         // task, which keeps its brief and what the owner said
         const said = String((error as Error)?.message);
+        // the answer to a request that was under way at the no can be a refusal too: still nobody takes over
+        if (!options.model && task.model === "ember/ember" && emberTurnedOff()) throw new Error(emberStoppedTask);
         const next = !options.model && sessionSteps === 0 && (refused.test(said) || emberRefusal(said)) ? choices.shift() : undefined;
         // a pause or a lost connection is not the model's refusal
         if (!next) throw !options.model && chosenComputerModel() && (refused.test(said) || emberRefusal(said)) ? new Error(refusal(model, said)) : error;
