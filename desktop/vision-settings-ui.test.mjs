@@ -6,6 +6,7 @@ import { runFixture } from "./electron-fixture.mjs";
 const fixture = `
   import { createRoot } from "react-dom/client";
   import { AppSettings } from "./src/components/app-settings";
+  import { SpeechProvider } from "./src/components/read-aloud";
   import { initialWorkspace } from "./src/fixtures";
   import { settingsSections } from "./src/lib/settings-pages";
   import { visionViewOf } from "./src/vision/settings";
@@ -40,17 +41,20 @@ const fixture = `
     if (request.op === "vision-notes-add") return { visionNotes: s.notes = [...s.notes, { app: request.app, name: request.name, notes: [{ id: "m", text: request.text }] }] };
     return {};
   };
-  const known = { engine, copyText: async text => { s.copied = text; return true; }, runtime: async () => ({ version: "0.9.0" }) };
+  const known = { engine, speechAvailable: async () => !!s.reader, copyText: async text => { s.copied = text; return true; }, runtime: async () => ({ version: "0.9.0" }) };
   window.ryoni = new Proxy(known, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
   const models = [{ provider: "ember", id: "ember", name: "Ryoku Ember" }];
   const call = async () => ({ harnesses: [{ id: "ryoni", enabled: true, installed: true, connections: ["ember"], models }], providers: [], ompModelPicker: { rows: models, total: 1 } });
   window.__rows = settingsSections.find(page => page.id === "vision").rows.map(([row]) => [row, visionViewOf(row)]);
   const query = new URLSearchParams(location.search);
   if (!query.has("light")) document.documentElement.classList.add("dark");
-  createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}>
+  const root = createRoot(document.getElementById("root"));
+  const render = scope => root.render(<TooltipProvider delay={0}><SpeechProvider scope={scope} notice={() => {}}>
     <AppSettings workspace={{ ...initialWorkspace(), preferences: {} }} close={() => { s.closed = true; }} change={() => {}} call={call}
       welcome={() => {}} credentialsChanged={() => {}} initialSection="vision" />
-  </TooltipProvider>);
+  </SpeechProvider></TooltipProvider>);
+  render("start");
+  window.__installReader = () => { s.reader = true; render("installed"); };
 `;
 
 // The page-side helpers every step uses.
@@ -92,6 +96,11 @@ test("Oni Vision settings save at once, hold every row the search names, and put
       const drive = one('input[name="vision-mode"][value="drive"]');
       out.drive = { off: drive.disabled, why: drive.closest("label").textContent, mode: one('input[name="vision-mode"]:checked').value };
 
+      const speak = () => ({ off: one("#vision-speak").disabled, words: row("vision-speak").textContent });
+      out.mute = speak();
+      window.__installReader(); await wait(100);
+      out.reads = speak();
+
       const ask = () => row("vision-key-ask").querySelector("button");
       ask().click(); await wait(50);
       press(ask(), { key: "Escape", code: "Escape" }); await wait(100);
@@ -130,6 +139,10 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.equal(result.drive.off, true);
   assert.match(result.drive.why, /Let Oni use the mouse and keyboard/);
   assert.equal(result.drive.mode, "background", "the mode the engine saved is the one shown");
+  assert.equal(result.mute.off, true, "a switch that could not make a sound is not offered");
+  assert.match(result.mute.words, /Install espeak-ng/);
+  assert.equal(result.reads.off, false);
+  assert.doesNotMatch(result.reads.words, /Install/);
   assert.deepEqual(result.escape, { closed: false, open: true }, "Escape while recording leaves Settings open");
   assert.deepEqual(result.keys.sent, { keys: { ask: "Super+Alt+O", stop: "", talk: "" } });
   assert.equal(result.keys.shown, "Super + Alt + O");

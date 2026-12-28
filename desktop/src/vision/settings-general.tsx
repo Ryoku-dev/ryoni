@@ -5,6 +5,7 @@ import type { VisionCheck, VisionMode, VisionSettings } from "../vision-api";
 import { modelLabel } from "../harness/pool-api";
 import { ModelPicker } from "../components/chat/model-picker";
 import { CopyControl } from "../components/chat/message-code";
+import { useSpeech } from "../components/read-aloud";
 import { RyokuSettingsButton } from "../components/chat/message-link";
 import { BotPortrait } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
@@ -139,6 +140,7 @@ const commands = [["Open the ask box", "ryoni --oni-vision"], ["Stop Oni", "ryon
 
 export function General({ page, call, navigate, checked }: { page: Page; call: EngineCall; navigate: (page: string) => void; checked: Checked }) {
   const { settings, errors, save } = page;
+  const canSpeak = useSpeech().available;
   return <>
     <Status page={page} checked={checked} />
 
@@ -161,10 +163,10 @@ export function General({ page, call, navigate, checked }: { page: Page; call: E
     <SettingsGroup>
       <Model page={page} call={call} navigate={navigate} />
       <Row id="vision-speak" htmlFor="vision-speak" label="Speak answers" error={errors["vision-speak"]}
-        help="Microphone, language and the reading voice are in Voice settings.">
+        help={canSpeak ? "Microphone, language and the reading voice are in Voice settings." : "Install espeak-ng and start Ryoni again to hear answers."}>
         <span className="vision-controls">
           <Button type="button" size="sm" variant="outline" onClick={() => navigate("voice")}>Voice settings</Button>
-          <Switch id="vision-speak" checked={settings.speak} onCheckedChange={speak => void save({ speak }, "vision-speak")} />
+          <Switch id="vision-speak" checked={settings.speak} disabled={!canSpeak && !settings.speak} onCheckedChange={speak => void save({ speak }, "vision-speak")} />
         </span>
       </Row>
     </SettingsGroup>
