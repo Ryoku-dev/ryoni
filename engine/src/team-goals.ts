@@ -1,6 +1,6 @@
 import { dayKey, weekday } from "../../desktop/src/lib/calendar";
-import { newRoutine, newTask, replaceById, takesTasks, type Routine, type Task, type Workspace } from "../../desktop/src/model";
-import { activeGoal, goalTasks, type TeamBrief, type TeamGoal, type TeamGoalLimits, type TeamRequest } from "../../desktop/src/team-api";
+import { newRoutine, newTask, replaceById, takesTasks, type Bot, type Routine, type Task, type Workspace } from "../../desktop/src/model";
+import { activeGoal, goalTasks, teamBot, type TeamBrief, type TeamGoal, type TeamGoalLimits, type TeamRequest } from "../../desktop/src/team-api";
 import { OmpError } from "./harness/omp/client";
 import { clean, teamPost } from "./worker-teams";
 import { cleanupDelay } from "./team-lifecycle";
@@ -126,7 +126,13 @@ export function structured(text: string) {
   throw new OmpError("Controller returned an unreadable decision. Resume to request it again.");
 }
 
-export function readPlan(goal: TeamGoal, reply: string) {
+export function readPlan(goal: TeamGoal, reply: string, bots: Bot[]) {
+  const named = (text: unknown) => clean(text, 200).toLowerCase();
+  // planners like to write the name, two workers with one name stay an error
+  const byName = (who: unknown) => {
+    const found = named(who) ? goal.members.filter(m => named(teamBot(bots, m.botId)?.name) === named(who)) : [];
+    return found.length === 1 ? found[0] : undefined;
+  };
   const plan = structured(reply);
   const summary = clean(plan.summary, 2600);
   const tasks: Task[] = [];
@@ -135,9 +141,9 @@ export function readPlan(goal: TeamGoal, reply: string) {
     const phase = clean(row?.name, 80);
     if (!phase || !Array.isArray(row.tasks) || !row.tasks.length) throw new OmpError("A phase has no assignments. Resume to replan.");
     for (const data of row.tasks) {
-      const member = goal.members.find(m => !m.research && m.botId === data?.botId);
+      const member = goal.members.find(m => m.botId === data?.botId) ?? byName(data?.botId);
       const title = clean(data?.title, 110), detail = clean(data?.instructions, 5000), criteria = clean(data?.criteria, 1800);
-      if (!member || !title || !detail || !criteria || tasks.length >= 48) throw new OmpError("Controller must assign each step to an available worker with review criteria.");
+      if (!member || member.research || !title || !detail || !criteria || tasks.length >= 48) throw new OmpError("Controller must assign each step to an available worker with review criteria.");
       const effort = Number.isInteger(data.effort) && data.effort >= 1 && data.effort <= 5 ? data.effort : 1;
       tasks.push({ ...newTask(member.botId), title, detail, assignment: { goalId: goal.id, phase, criteria, effort, research: false, attempts: 0 } });
     }

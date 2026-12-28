@@ -71,7 +71,7 @@ export function finishTurn(ws: Workspace, turn: TeamTurn, answer: string, error:
   try {
     if (error) throw new OmpError(error);
     if (turn.kind === "plan") {
-      const { summary, tasks } = readPlan(goal, answer);
+      const { summary, tasks } = readPlan(goal, answer, ws.bots);
       goal.plan = summary;
       team.posts.push(teamPost("plan", summary, controllerBotId, goal.id));
       next = schedulePhases({ ...ws, tasks: [...ws.tasks, ...tasks] }, goal);

@@ -85,13 +85,34 @@ test("paced assignments appear in the calendar, stay gated, pause, resume and ca
   assert.throws(() => f.control("resume"));
 });
 
+test("a plan may name a worker by its name, never a researcher or one of two with the same name", () => {
+  const f = setup(), bots = f.state().bots, bot = (id: string) => bots.find(row => row.id === id)!;
+  const planned = (who: string) => {
+    f.plan.phases[0].tasks[0].botId = who;
+    return readPlan(f.goal(), JSON.stringify(f.plan), bots).tasks[0].botId;
+  };
+  assert.equal(planned(bot(f.first).name), f.first);
+  assert.equal(planned(` ${bot(f.first).name.toUpperCase()} `), f.first);
+  assert.throws(() => planned(bot(f.researcher).name), /available worker/);
+  assert.throws(() => planned("nobody"), /available worker/);
+  bot(f.second).name = bot(f.first).name;
+  assert.throws(() => planned(bot(f.first).name), /available worker/);
+  assert.equal(planned(f.first), f.first);
+
+  const team = setup();
+  team.plan.phases[1].tasks[0].botId = team.state().bots.find(row => row.id === team.second)!.name;
+  team.start();
+  assert.equal(team.goal().status, "active");
+  assert.equal(team.tasks()[2].botId, team.second);
+});
+
 test("a missing verdict, a researcher assigned implementation and a self-assignment cannot pass review", () => {
   const f = setup();
   assert.throws(() => readReview('{"accepted":"false"}'));
   assert.throws(() => readReview("Looks good"));
   for (const id of ["controller", f.researcher, "missing"]) {
     f.plan.phases[0].tasks[0].botId = id;
-    assert.throws(() => readPlan(f.goal(), JSON.stringify(f.plan)));
+    assert.throws(() => readPlan(f.goal(), JSON.stringify(f.plan), f.state().bots));
   }
   f.turn("research", f.researcher, "Report");
   f.turn("review", "controller", "Maybe");
