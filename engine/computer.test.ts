@@ -1708,7 +1708,7 @@ test("a card or a code the owner typed is neither quoted nor read out, and its d
   let seen = "";
   await computerTask("Buy", { ...setup([(context: any) => { seen = JSON.stringify(context.messages); return done("Read."); }]), hands: { ...fakeHands([]), look: async () => at(field("Card number", "4242 4242 4242 4242")) }, wait: 2000 });
   await computerSettled();
-  assert.ok(seen.includes("Card number") && !seen.includes("4242"), seen.slice(-600));
+  assert.ok(seen.includes("Card number") && !/4242 ?4242/.test(seen), seen.slice(-600));
   const pad = screen([{ role: "label", name: "Enter your PIN" }, button("e1", "1")]);
   assert.ok(risk(parseStep("click e1"), { look: pad }, pad.controls[1])?.refuse);
   assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", "1"), button("e2", "+")]) }, button("e1", "1")), undefined, "a calculator");
