@@ -10,6 +10,8 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, freshModels, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, saveVision, taskTitle, visionState, watchComputer, type ComputerHands } from "./src/computer";
 import { OmpError } from "./src/harness/omp/client";
 import { agentDir, changeProvider, connectedProviders, emberTurnedOff, selectedModel } from "./src/harness/ryoni/providers";
+import { setPaid } from "./src/harness/ryoni/pool";
+import { paidEmptyNote } from "../desktop/src/harness/pool-api";
 import { closeHands, visionHands } from "./src/vision/hands";
 import { history, removeHistory } from "./src/vision/history";
 import { forget, memories } from "./src/vision/memory";
@@ -3459,10 +3461,11 @@ test("with no reviewed list, a chosen model nobody agreed to asks nobody else", 
   const task = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["openai", "ember"] });
   assert.deepEqual([task.state, picked], ["failed", []], "Ember is agreed to, but nobody steps in behind a chosen model");
   assert.match(task.reply, /Nobody may see your screen yet/);
-  // Ryoni Paid with nothing left in the pool is answered by Ember, as in chats
+  // Ryoni Paid with no paid provider on stops, and does not send the screen to Ember in its place
   saveVision({ model: "pool/paid" });
-  assert.equal((await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["ember"] })).state, "done");
-  assert.deepEqual(picked, ["ember/ember"]);
+  setPaid([]);
+  const paid = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["ember"] });
+  assert.deepEqual([paid.state, paid.reply, picked], ["failed", paidEmptyNote, []], "Ember is connected and agreed, and asks nothing");
 }));
 
 // A no in Settings › Models is never undone to reach Ember: a model on this computer goes
@@ -3505,17 +3508,63 @@ test("after a no the page is not told Ember connects itself", async () => {
       assert.deepEqual(await state(), [["ember/ember"], ["ember"], true], "while Ember may run, a task connects it by itself");
       writeFileSync(said, JSON.stringify({ off: true }));
       assert.deepEqual(await state(), [[], [], false], "after a no Ember is not added to connected, to the route or to the new readers");
-      assert.equal((await visionState([])).models.emberOff, false, "nobody chose Ember by name");
+      assert.equal((await visionState([])).models.off, undefined, "nobody chose Ember by name");
       saveVision({ model: "ember/ember" });
-      for (const connected of [[], ["anthropic"]]) assert.equal((await visionState(connected)).models.emberOff, true, "chosen by name and off: the page says so");
+      for (const connected of [[], ["anthropic"]]) assert.equal((await visionState(connected)).models.off, "ember", "chosen by name and off: the page says so");
       writeFileSync(said, JSON.stringify({ off: false }));
-      assert.equal((await visionState(["ember"])).models.emberOff, false);
+      assert.equal((await visionState(["ember"])).models.off, undefined);
     });
   } finally {
     before === undefined ? rmSync(said, { force: true }) : writeFileSync(said, before);
     process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; rmSync(bin, { recursive: true, force: true });
   }
 });
+
+// Ryoni Paid promises only what the owner pays for. With no paid provider on it stops before the first look, whatever
+// else is connected, and a paid one turned on later is taken up by the next task on its own.
+test("Ryoni Paid with no paid provider on asks nobody and sees nothing", () => vision({ agreed: ["ember", "pool"] }, async () => {
+  const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
+  const { models, model, ...options } = setup([done("Seen.")]);
+  const ran: string[] = [], picked: string[] = [];
+  let looks = 0;
+  const eyes = fakeHands(ran);
+  // the pictures are taken through look, so a counted one says whether the screen was seen at all
+  const hands: ComputerHands = { ...eyes, look: async () => { looks++; return eyes.look(); } };
+  const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: models, model }; };
+  const task = (extra: object = {}) => computerTask("Play Track 47", { ...options, hands, select, connected: ["ember"], ...extra });
+  const pool = (members: object) => writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members }));
+  const paying = [{ id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000 }] }];
+  const on = () => { setPaid(paying); pool({ openai: { on: true, key: "fixture-key" } }); };
+  const off = () => { setPaid([]); pool({ openai: { on: false } }); };
+  try {
+    saveVision({ model: "pool/paid" });
+    off();
+    // the task from a chat or from voice, and the one the page or the ask box started with the list it showed
+    for (const extra of [[], [{ reviewedModels: ["ember/ember"] }]]) {
+      const { state, reply } = await task(extra);
+      assert.deepEqual([state, reply, looks, picked, ran], ["failed", paidEmptyNote, 0, [], []], "the sentence, nobody asked, no look, nothing done");
+    }
+    assert.equal((await visionState(["ember"])).models.off, "paid", "the page is told why nothing starts, with Ember connected and agreed");
+    // turned on later: the next task runs on it, and this commit changes nothing about the choice itself
+    on();
+    assert.equal((await visionState(["ember"])).models.off, undefined, "the read picks up a paid provider that came on");
+    assert.deepEqual([(await task({ connected: ["pool", "ember"] })).state, picked], ["done", ["pool/paid"]], "the paid one takes the task");
+    off();
+    assert.deepEqual([(await task()).state, (await visionState(["ember"])).models.off], ["failed", "paid"], "turned off again, it stops again");
+    // a task given back after a pause keeps the paid model it began with, whatever was turned off meanwhile
+    on();
+    const rest = setup([turn(fauxToolCall("ask", { question: "Which one?" })), done("Seen.")]);
+    const waited = await computerTask("Play Track 47", { ...rest, hands, select: async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: rest.models, model: rest.model }; }, connected: ["ember"], wait: 2000 });
+    assert.equal(waited.state, "paused");
+    off();
+    const seen = [picked.length, looks];
+    computerControl("resume");
+    await computerSettled();
+    assert.deepEqual([computerStatus()?.state, picked.slice(seen[0])], ["done", []], "handed back, nobody new was asked");
+  } finally {
+    before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
+  }
+}));
 
 // With a model on this computer in hand, as the page has it once it asked: that model is no mark for an older
 // Ryoni, it goes on when Ember is off, and it does not hide a provider that only waits for the owner's yes.

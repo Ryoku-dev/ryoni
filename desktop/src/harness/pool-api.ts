@@ -121,6 +121,9 @@ export const poolModels: Record<PoolModelId, { name: string; tiers: PoolTier[]; 
   local: { name: "Ryoni Local", tiers: [], blurb: "A model on this computer. Free, private, and works offline." },
 };
 
+// one sentence, read by the engine and the page alike: the failed task, the ask, the settings row
+export const paidEmptyNote = "Ryoni Paid has no paid provider on. Add one in Ryoni Settings, or choose another model for computer use.";
+
 export interface PoolMemberStatus {
   id: string;
   name: string;

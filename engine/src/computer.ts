@@ -13,9 +13,11 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { localModels, localPick } from "./local/local";
 import { accountKey, checkEmber, connectedProviders, connectEmber, EmberOff, emberRefusal, emberTurnedOff, emberUsable, selectedModel } from "./harness/ryoni/providers";
+import { paidConfigured, paidLearned } from "./harness/ryoni/pool";
+import { readyModels } from "./harness/registry";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import { isRyoniLocal, ollamaCloud, thisComputer } from "../../desktop/src/harness/local-api";
-import { modelLabel } from "../../desktop/src/harness/pool-api";
+import { modelLabel, paidEmptyNote } from "../../desktop/src/harness/pool-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { OmpError } from "./harness/omp/client";
 import { staysHere, type VisionMode, type VisionPress, type VisionReply, type VisionTask } from "../../desktop/src/vision-api";
@@ -86,7 +88,8 @@ export async function visionState(connected = connectedProviders()): Promise<Non
   return {
     settings: visionSettings(),
     models: { route: shownRoute(connected).map(modelKey), automatic: computerChoices(connected, "")[0] ?? null, connected: !!connected.length,
-      emberOff: emberTurnedOff() && savedComputerModel() === "ember/ember" },
+      /** Why no model can take the task: Ember chosen by name and off, or Paid chosen with no paid provider on. */
+      off: emberTurnedOff() && savedComputerModel() === "ember/ember" ? "ember" : await paidIsEmpty() ? "paid" : undefined },
     newRecipients: [...new Set(computerChoices(connected).filter(choice => !allowed(choice)).map(choice => choice.provider))],
     ryoku: !!await desktop(), ryokuOff: await ryokuOff(),
   };
@@ -137,6 +140,13 @@ function nextModels(connected: string[]) {
 const emberIsOff = `Ryoku Ember is off, so no model was shown your screen. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision.`;
 // a task that was already running when Ember went off stops with this, never taken over by another model
 const emberStoppedTask = "Ryoku Ember was turned off, so this task stopped. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision.";
+// Right after a start the paid providers are not named yet: feedPool writes them once the runtime has been read.
+// A judgement about Paid waits for that one read; a read that fails says nothing, so the usual answers stand.
+async function paidIsEmpty() {
+  if (chosenComputerModel() !== "pool/paid") return false;
+  if (!paidLearned()) await readyModels("ryoni").catch(() => undefined);
+  return paidLearned() && !paidConfigured();
+}
 
 /** What the next task uses, or what it would use once the owner says yes to it. */
 function shownRoute(connected: string[]) {
@@ -1279,8 +1289,11 @@ async function drive(run: Run, options: Options) {
   // the first message already shows the screen, read while a model is chosen
   const reading = () => timed(task, "look", run.hands.look({ window: run.work })).catch(error => error as Error);
   begin(run);
-  let screen: Promise<Look | Error> | undefined = reading();
+  let screen: Promise<Look | Error> | undefined;
   try {
+    // Paid promises only what the owner pays for: it is judged before the first look, so no picture is taken
+    if (!options.models && !options.model && await paidIsEmpty()) throw new Error(paidEmptyNote);
+    screen = reading();
     if ((options.quick ?? !options.model) && !task.mode && !task.log.length && await quickly(run, screen, options.hold ?? 1500)) return;
     let { models, model } = options;
     // a paused task handed back after the no ends like one that was running: it stopped, failed

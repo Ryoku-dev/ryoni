@@ -431,7 +431,8 @@ export async function probe(): Promise<HarnessProbe> {
   try {
     await importPi();
     const config = readProviders(), own = [...new Set([...providerIds(config), ...signedIn()])];
-    if (!own.length && !localConfigured() && !(await poolModelsFor()).length) return { installed: true, connections: [], models: [] };
+    // with nothing but Ember or a model here there is no paid provider either: name that, or a chosen Ryoni Paid is never judged
+    if (!own.length && !localConfigured() && !(await poolModelsFor()).length) { setPaid([]); return { installed: true, connections: [], models: [] }; }
     const [catalog, { getSupportedThinkingLevels, clampThinkingLevel }] = await Promise.all([runtime(config), loadModels()]);
     if (config.ember) await checkEmber();
     const pooled = !!(await poolModelsFor()).length, usable = config.ember && emberUsable();

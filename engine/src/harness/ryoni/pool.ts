@@ -28,8 +28,12 @@ export function setupPool(agentDir: string, savedKey: typeof keyOf) { dir = agen
 const free = new Map(poolCatalog.map(item => [item.id, item]));
 // the paid lane is every provider connected in Settings › Models, fed by providers.ts
 let paid = new Map<string, PoolCatalogProvider>();
+// the names arrive with the first read of the runtime, so before that a paid provider is unknown, not missing
+let paidFed = false;
+export const paidLearned = () => paidFed;
 export type PaidMember = { id: string; name: string; subscription: boolean; gateway?: string; keyless?: boolean; models: PoolCatalogModel[] };
 export function setPaid(list: PaidMember[]) {
+  paidFed = true;
   for (const { id, name } of list) learnedNames.set(id, name);
   paid = new Map(list.map(item => [item.id, { id: item.id, name: item.name, tier: "paid" as const, ryoni: item.id, subscription: item.subscription || undefined,
     keyless: item.keyless || undefined, baseUrl: item.gateway ?? "", models: item.models }]));
@@ -830,6 +834,9 @@ export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
 
 /** Something in the pool could serve, without asking for keys. */
 export const poolConfigured = () => Object.entries(readPool().members).some(([id, member]) => member.on && (member.key || catalogById.get(id)?.ryoni || catalogById.get(id)?.keyless) && catalogById.has(id));
+
+/** Something in the pool could serve Ryoni Paid: a paid member is on, as routesFor(["paid"]) would find it. */
+export const paidConfigured = () => Object.entries(readPool().members).some(([id, member]) => member.on && catalogById.get(id)?.tier === "paid");
 
 /** The pool's models for pi, when at least one provider can serve them. */
 export async function poolModelsFor(): Promise<{ id: PoolModelId; name: string; context: number }[]> {

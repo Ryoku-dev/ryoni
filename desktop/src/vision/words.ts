@@ -1,5 +1,5 @@
 import { providerName } from "../model";
-import { modelLabel } from "../harness/pool-api";
+import { modelLabel, paidEmptyNote } from "../harness/pool-api";
 import { staysHere, type VisionCheck, type VisionMode } from "../vision-api";
 
 export const modeNames: Record<VisionMode, string> = { drive: "Drive", background: "Background", guide: "Guide", dry: "Dry run" };
@@ -22,6 +22,9 @@ export function modelName(key?: string, automatic?: { provider: string; id: stri
 }
 
 export const emberIsOff = "Ryoku Ember is off. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision.";
+
+/** Why no task starts, in the words of its reason. */
+export const offNote = (off: "ember" | "paid") => off === "paid" ? paidEmptyNote : emberIsOff;
 
 const recipient = (id: string) => id === "ember" ? "Ryoku Ember" : id === "pool" ? "Ryoni Auto" : providerName(id);
 const list = new Intl.ListFormat("en");

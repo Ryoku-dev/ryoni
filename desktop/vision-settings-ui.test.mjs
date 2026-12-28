@@ -20,7 +20,7 @@ const fixture = `
   const s = window.__s = { settings, sent: [], refuse: "",
     memory: [{ id: "1", kind: "preference", text: "I prefer dark mode", at: 1 }, { id: "2", kind: "task", text: "Sort the Downloads folder by type -> Done, 41 files moved.", at: 2 }],
     notes: [{ app: "thunderbird", name: "Thunderbird", notes: [{ id: "n", text: "Sign emails with just my first name" }] }] };
-  const vision = () => ({ settings: structuredClone(s.settings), models: { route: ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" }, connected: true, emberOff: s.emberOff },
+  const vision = () => ({ settings: structuredClone(s.settings), models: { route: ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" }, connected: true, off: s.paid ? "paid" : s.emberOff ? "ember" : undefined },
     newRecipients: ["anthropic"], ryokuOff: false, ryoku: false });
   const check = { desktop: "niri", backend: "wayland", parts: ["screen", "pointer", "keyboard", "controls", "windows", "stop", "overlay", "follow", "words"]
     .map(id => id === "follow" ? { id, ok: false, why: "niri does not say where your pointer is." } : { id, ok: true }) };
@@ -147,6 +147,12 @@ test("Oni Vision settings save at once, hold every row the search names, and put
       one("#vision-trail").click(); await wait(100);
       await tab("Safety and privacy");
       out.emberOff = row("vision-recipients").textContent;
+      // the same state for Ryoni Paid with no paid provider on, with the sentence about Ryoni Settings
+      window.__s.emberOff = false; window.__s.paid = true;
+      await tab("Look");
+      one("#vision-trail").click(); await wait(100);
+      await tab("Safety and privacy");
+      out.paid = row("vision-recipients").textContent;
       return out;
     })()\`));` });
 
@@ -175,4 +181,6 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.deepEqual(result.search, { tab: "Safety and privacy", pulsed: true });
   assert.match(result.emberOff, /Ryoku Ember is off\. Turn it on in Settings › Models/);
   assert.doesNotMatch(result.emberOff, /Go to/);
+  assert.match(result.paid, /Ryoni Paid has no paid provider on\. Add one in Ryoni Settings, or choose another model for computer use\./);
+  assert.doesNotMatch(result.paid, /Go to|Ryoku Ember|Turn it on in Settings/);
 });

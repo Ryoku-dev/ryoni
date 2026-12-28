@@ -72,6 +72,8 @@ function Ask() {
   const settings = vision?.settings;
   const route = vision?.models.route;
   const noModel = route?.length === 0;
+  // the same waiting as on the page: while no model can take the task nothing starts here either
+  const startable = !vision || mayStart(vision);
   const words = live ? added : text;
   const setWords = live ? setAdded : setText;
 
@@ -155,7 +157,7 @@ function Ask() {
     const wish = input.current?.value.trim();
     if (!wish) return;
     if (expected) void run({ op: "computer-task", text: wish, expected, wait: 0 }, () => setAdded(""));
-    else if (settings && route?.length) void run({ op: "computer-task", text: wish, wait: 0, expected: null, reviewedModels: route, mode: settings.mode }, () => {
+    else if (settings && route?.length && startable) void run({ op: "computer-task", text: wish, wait: 0, expected: null, reviewedModels: route, mode: settings.mode }, () => {
       setText("");
       window.ryoni?.visionAskClose();
     });
@@ -266,7 +268,7 @@ function Ask() {
               {modeNames[settings.mode]}<CaretDownIcon weight="bold" />
             </Button>}
             <span className="vision-ask-hint">{settings && !modes ? modeAbout[settings.mode] : ""}</span>
-            <Button size="sm" type="submit" disabled={pending || !words.trim() || !route}>Start</Button>
+            <Button size="sm" type="submit" disabled={pending || !words.trim() || !route || !startable}>Start</Button>
           </>}
         </footer>
       </form>

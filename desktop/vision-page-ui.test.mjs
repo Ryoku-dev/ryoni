@@ -19,7 +19,7 @@ const fixture = `
     pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: false, follow: false, draw: true, privateApp: "", history: true, agreed: [] };
   const past = { id: "old", goal: "Find the biggest file", mode: "background", state: "done", reply: "It is a 1 GB image.", model: "ember/ember", trail: ["Opened Files"], steps: 1, at: Date.now(), ms: 9000,
     clocks: { look: 1000, think: 5000, act: 3000, owner: 0 } };
-  let history = [past], fresh = [], emberOff = false;
+  let history = [past], fresh = [], emberOff = false, paidOff = false;
   window.actions = [];
   window.opened = [];
   // a frame may come between the preview leaving the page and React's late cleanup
@@ -43,7 +43,7 @@ const fixture = `
     watchComputer: receive => { window.computer = receive; receive(null); return () => {}; },
     engine: async request => {
       window.actions.push(request);
-      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true, emberOff }, newRecipients: fresh, ryokuOff: false, ryoku: false };
+      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true, off: paidOff ? "paid" : emberOff ? "ember" : undefined }, newRecipients: fresh, ryokuOff: false, ryoku: false };
       if (request.op === "vision-settings") return { vision };
       if (request.op === "vision-settings-set") {
         Object.assign(settings, request.patch);
@@ -61,6 +61,7 @@ const fixture = `
   };
   window.forget = () => { settings.agreed = []; fresh = ["ember"]; window.dispatchEvent(new Event("focus")); };
   window.ember = off => { emberOff = off; window.dispatchEvent(new Event("focus")); };
+  window.paid = off => { paidOff = off; window.dispatchEvent(new Event("focus")); };
   window.newRecipient = () => { fresh = ["openai"]; window.dispatchEvent(new Event("focus")); };
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}><DesktopTasks enabled>
     <div style={{ display: "flex", height: "100%" }}>
@@ -174,6 +175,13 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     await until("!document.querySelector('.vision-composer [type=submit]').disabled");
     out.on = [await text(".vision-under"), await run("document.querySelector('.vision textarea').value"), await run("!!document.querySelector('.vision-ask > .vision-quiet')")];
 
+    // Ryoni Paid chosen with no paid provider on: the same state with another sentence.
+    await run("window.paid(true)");
+    await until("document.querySelector('.vision-under').innerText.includes('Ryoni Paid has no paid provider on')");
+    out.paid = [await text(".vision-under"), await run("document.querySelector('.vision-composer [type=submit]').disabled"), await run("document.querySelectorAll('.vision-under button').length")];
+    await run("window.paid(false)");
+    await until("!document.querySelector('.vision-composer [type=submit]').disabled");
+
     await press("Open Oni Vision", ".desktop-task");
     out.opened = await run("window.opened");
     done(out);
@@ -206,5 +214,8 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
   assert.deepEqual(seen.off.slice(1), [true, false], "Start waits, and no quick ones are promised");
   assert.match(seen.on[0], /Your screen goes to Ryoku Ember/);
   assert.deepEqual(seen.on.slice(1), ["Open my mail", true], "what was typed stays");
+  assert.match(seen.paid[0], /Ryoni Paid has no paid provider on\. Add one in Ryoni Settings, or choose another model for computer use\./);
+  assert.doesNotMatch(seen.paid[0], /Ryoku Ember|Your screen goes to|Turn it on in Settings/);
+  assert.deepEqual(seen.paid.slice(1), [true, 1], "Start waits for the paid reason too, and Change leads to another model");
   assert.deepEqual(seen.opened, [{ kind: "view", view: "vision" }]);
 });
