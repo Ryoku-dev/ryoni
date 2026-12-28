@@ -11,10 +11,10 @@ import { HarnessMark } from "../ui/harness-mark";
 import { ModelPicker } from "./chat/model-picker";
 import "./bot-model-access.css";
 
-export function useResolvedBotModel(call: EngineCall, value: ModelSelection, inherited?: ModelSelection, botId?: string, enabled = true) {
+export function useResolvedBotModel(call: EngineCall, value: ModelSelection, inherited?: ModelSelection, botId?: string, enabled = true, again = 0) {
   const choice = value.provider === "auto" && inherited ? inherited : value;
   const { harness, provider, model } = choice;
-  const key = JSON.stringify([botId, harness, provider, model]);
+  const key = JSON.stringify([botId, harness, provider, model, again]);
   const [result, setResult] = useState<{ key: string; model?: OmpChatModel }>();
   useEffect(() => {
     if (!enabled) return;

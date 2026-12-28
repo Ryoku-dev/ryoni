@@ -1474,7 +1474,7 @@ async function check(capture) {
       .map(a => a.op === "omp-chat-new" ? a.op + " " + a.model?.provider + "/" + a.model?.id : a.op));
     const says = () => read(words => document.body.innerText.includes(words), words);
     const press = () => read(s => { const button = document.querySelector(s); button.click(); button.click(); }, send);
-    for (const bot of [""]) {
+    for (const bot of ["", "bot-"]) {
       const chat = !bot, label = bot || "chat ";
       // every other state is today's page: no line, nothing turned on
       for (const state of ["out", "noplan", "off", "unknown", "own"]) {

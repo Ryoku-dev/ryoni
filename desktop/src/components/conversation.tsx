@@ -16,6 +16,7 @@ import { ChatComposerInput, type ComposerInputHandle } from "./chat-composer-inp
 import { VoiceComposerControl, type VoiceSubmitHandle } from "./voice-composer-control";
 import { ChatAccessMenu, type ChatAccessChoice } from "./chat-access-menu";
 import type { OmpImage } from "../chat-images-api";
+import { emberFirstModel, emberFirstWords, useEmberFirst } from "./chat/use-ember-first";
 import { OfferRyoniAuto, useResolvedBotModel } from "./model-fields";
 import { BotMovedNotice } from "./bot-moved-notice";
 import type { VisualBrowserPreferences } from "../visual-browser-api";
@@ -56,7 +57,7 @@ import {
 } from "@phosphor-icons/react";
 import { Fragment, lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { modelLabel } from "../harness/pool-api";
-import { freeAsksAnswer } from "../harness/harness-api";
+import { freeAsksAnswer, isRyoniDefault } from "../harness/harness-api";
 import { botAccess, chatMessageLimit, controllerBotId, doctorBotId, settingsBotId, takesTasks, providerName, formatTime, type Attachment, type Bot, type ModelSelection, type Message, type Task, type Thread } from "../model";
 import { doctorSaved, doctorStart } from "../integrations/ryoku/doctor-bot";
 import { settingsStart } from "../integrations/ryoku/settings-bot";
@@ -184,8 +185,20 @@ export function Conversation(props: Props) {
     return () => { active = false; };
   }, [doctor, props.call]);
   const showDefault = bot.provider === "auto" || (bot.id === controllerBotId && props.roster.some(worker => worker.provider === "auto"));
-  const inheritedModel = useResolvedBotModel(props.call, props.inherited, undefined, bot.provider === "auto" ? bot.id : undefined, showDefault && !props.settingsOpen);
+  // Ember was turned on from here, so the default is read again
+  const [emberTaken, setEmberTaken] = useState(0);
+  const inheritedModel = useResolvedBotModel(props.call, props.inherited, undefined, bot.provider === "auto" ? bot.id : undefined, showDefault && !props.settingsOpen, emberTaken);
   const needsModel = bot.provider === "auto" && !inheritedModel.model;
+  const noDefault = !props.inherited.model || props.inherited.provider === "auto" || isRyoniDefault(props.inherited.provider, props.inherited.model);
+  const ember = useEmberFirst(props.call, needsModel && noDefault && !inheritedModel.loading && !props.settingsOpen);
+  /** Before anything goes out: turns Ember on when it stands in. False: send nothing. */
+  async function emberOn() {
+    if (!ember.offered) return true;
+    const said = await ember.take();
+    if (said.problem) props.notice(said.problem);
+    if (said.on) setEmberTaken(times => times + 1);
+    return !!said.on;
+  }
   const viewport = useRef<HTMLDivElement>(null);
   const readingThread = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -286,7 +299,23 @@ export function Conversation(props: Props) {
   const imageDraft = useChatImages(thread?.id ?? "", composer);
   const hasDraft = !!(draft.value.trim() || thread?.files.length || imageDraft.images.length);
   const tooLong = draft.value.length > chatMessageLimit;
-  const sendReady = !needsModel && !tooLong && !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
+  const sendReady = (!needsModel || ember.offered) && !tooLong && !!thread && !busy && !props.sending && !imageDraft.busy && !changingAccess;
+  // what the first message to Ember took with it, until its answer comes or fails
+  const emberSent = useRef<{ thread: string; id: string; text: string; files: Thread["files"]; media: typeof imageDraft.images; references: typeof mentions.selected }>(undefined);
+  useEffect(() => {
+    const sent = emberSent.current;
+    if (!sent || busy || thread?.id !== sent.thread) return;
+    const from = thread.messages.findIndex(message => message.id === sent.id);
+    const after = from < 0 ? [] : thread.messages.slice(from + 1);
+    const failed = after.some(message => message.role === "event" && message.failed);
+    if (!failed && !after.some(message => message.role === "bot" && message.text)) return;
+    emberSent.current = undefined;
+    if (!failed || draft.value) return;
+    draft.edit(sent.text);
+    if (sent.files.length) props.onFiles(sent.files);
+    if (sent.references.length) mentions.restore(sent.references);
+    if (sent.media.length) requestAnimationFrame(() => composer.current?.captureImages()(sent.media));
+  }, [busy, thread]);
   const asked = props.approvals[0];
   const browse = useCallback(async (url: string) => {
     if (!threadId) return void window.ryoni?.openDocumentLink(url);
@@ -431,7 +460,11 @@ export function Conversation(props: Props) {
       draft.clear(draft.value);
       return;
     }
+    const standsIn = ember.offered;
+    if (!await emberOn()) return;
+    const kept = standsIn && !goalCommand && thread ? { thread: thread.id, text: draft.value, files: thread.files, media: outgoing, references: mentions.selected } : undefined;
     const sent = await props.onSend(goalCommand?.[1] ?? draft.value, mentions.selected, outgoing, !!goalCommand);
+    if (kept && typeof sent === "string") emberSent.current = { ...kept, id: sent };
     if (sent) {
       if (spoken && typeof sent === "string" && currentThread.current === threadId) setAwaitingReply(sent);
       draft.clear(draft.value);
@@ -576,7 +609,7 @@ export function Conversation(props: Props) {
               {doctor && lastCheck && <p className="doctor-last">{lastCheck}</p>}
               {!thread ? <Button variant="outline" onClick={props.onNew}><Plus /> New conversation</Button> :
                 <div className="bot-starter-actions">
-                  {doctor && !away && <Button size="sm" variant="outline" disabled={!sendReady} onClick={() => void props.onSend(doctorStart.text, [], [], false)}>
+                  {doctor && !away && <Button size="sm" variant="outline" disabled={!sendReady} onClick={async () => { if (await emberOn()) void props.onSend(doctorStart.text, [], [], false); }}>
                     <StethoscopeIcon /> {doctorStart.check}</Button>}
                   {!start && (bot.id === controllerBotId ? <Button size="sm" variant="outline" onClick={props.createBot}><Plus /> Create a bot</Button>
                     : <Button size="sm" variant="outline" onClick={() => remember("")}><BrainIcon /> Add a preference</Button>)}
@@ -621,7 +654,7 @@ export function Conversation(props: Props) {
         {asked ? <ConversationApprovalNotice key={asked.id} inline approval={asked} count={props.approvals.length} call={call} onApproved={props.onApproved} />
           : waiting && <LiveTurnStatus key={thread?.id} output={waiting} />}
         {needsModel && thread && !busy && !props.settingsOpen && <div className="bot-model-start">
-          {inheritedModel.loading ? <span role="status">Checking available models…</span>
+          {ember.offered ? <span role="status">{emberFirstWords}</span> : inheritedModel.loading ? <span role="status">Checking available models…</span>
             : <OfferRyoniAuto call={props.call} setup={{ providers: props.providers, models: () => setModelOpen(true) }}
               choose={({ harness, provider, model }) => props.onModel({ harness, provider, id: model })} />}
         </div>}
@@ -682,7 +715,7 @@ export function Conversation(props: Props) {
               {thread && <Button type="button" size="icon-sm" variant={panel.state.open ? "secondary" : "ghost-muted"} aria-label="Side panel" title="Side panel"
                 aria-expanded={panel.state.open} aria-controls="visual-workspace" onClick={() => panel.toggle()}><SidebarSimpleIcon className="-scale-x-100" /></Button>}
               <span className="omp-composer-divider" />
-              <ModelPicker call={props.call} forHarness="ryoni" model={bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model, name: modelLabel(bot.provider, bot.model) || "Provider default" } : inheritedModel.model}
+              <ModelPicker call={props.call} forHarness="ryoni" model={bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model, name: modelLabel(bot.provider, bot.model) || "Provider default" } : ember.offered ? { ...emberFirstModel, harness: "ryoni" } : inheritedModel.model}
                 onPick={async ({ harness, provider, id }) => { props.onModel({ harness, provider, id }); return true; }}
                 modelEffort={{ value: bot.thinkingLevel, change: async thinkingLevel => {
                   const model = bot.provider !== "auto" ? { harness: bot.harness, provider: bot.provider, id: bot.model } : inheritedModel.model;
