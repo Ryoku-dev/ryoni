@@ -32,6 +32,8 @@
 @media (min-width: 761px) {
   .sidebar { overflow: clip; transition: flex-basis var(--layout-move) var(--layout-curve), border-width var(--layout-move) var(--layout-curve), visibility 0s; }
   .sidebar > :not(.sidebar-resizer) { min-width: calc(var(--sidebar-width, 272px) - 1px); }
+  /* A drag sets a new width every frame; the slide would keep the content a beat behind the pointer. */
+  :root[data-sidebar-drag] .sidebar { transition: none; }
   :root[data-sidebar=closed] .sidebar { flex-basis: 0; border-inline-end-width: 0; visibility: hidden; pointer-events: none;
     transition: flex-basis var(--layout-move) var(--layout-curve), border-width var(--layout-move) var(--layout-curve), visibility 0s linear var(--layout-move); }
 }

@@ -107,8 +107,11 @@ export function FindInChat({ content, onJump }: { content: RefObject<HTMLElement
   const [found, setFound] = useState({ at: 0, total: 0 });
   const input = useRef<HTMLInputElement>(null);
   const before = useRef<HTMLElement | null>(null);
+  const pending = useRef(0);
 
   function search(term: string, at: number) {
+    // A queued centre from the previous match must not land after this one.
+    cancelAnimationFrame(pending.current);
     const ranges = term && content.current ? findRanges(content.current, term) : [];
     const index = ranges.length ? (at + ranges.length) % ranges.length : 0;
     setFound({ at: index, total: ranges.length });
@@ -119,7 +122,14 @@ export function FindInChat({ content, onJump }: { content: RefObject<HTMLElement
     onJump();
     const parent = current.startContainer.parentElement;
     for (let fold = parent?.closest("details"); fold; fold = fold.parentElement?.closest("details")) fold.open = true;
-    parent?.scrollIntoView({ block: "center", behavior: "instant" });
+    // A turn kept out of layout until it comes near has no box inside to aim at, so bring the turn in first
+    // and centre the match once it is laid out.
+    const turn = parent?.closest(".bot-message, .user-message") || parent;
+    turn?.scrollIntoView({ block: "center", behavior: "instant" });
+    if (parent && turn !== parent) pending.current = requestAnimationFrame(() => {
+      // the turn only gets its inner boxes after a frame near the viewport, so give it one before aiming
+      pending.current = requestAnimationFrame(() => parent.scrollIntoView({ block: "center", behavior: "instant" }));
+    });
   }
   function close() {
     setOpen(false);

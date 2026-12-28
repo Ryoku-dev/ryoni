@@ -115,7 +115,7 @@ export function RightPanel({ panel, choices, launch = panel.show, title, render,
 }) {
   const { state, tab } = panel;
   const floating = useFloatingBrowser();
-  const split = useVisualSplit(floating.panel);
+  const split = useVisualSplit(floating.panel, tab?.kind === "browser" || tab?.kind === "computer" || tab?.kind === "machine");
   const strip = useRef<HTMLDivElement>(null);
   const dragged = useRef("");
   const mini = floating.active && tab?.kind === "browser";
@@ -134,7 +134,7 @@ export function RightPanel({ panel, choices, launch = panel.show, title, render,
   // Text-heavy tabs stay mounted, so a half-read diff or an unsent question survives a switch.
   const kept = state.tabs.filter(item => item.id === active || ["diff", "files", "side"].includes(item.kind));
   return <aside ref={floating.panel} className="visual-workspace right-panel" data-floating={mini || undefined} data-surface={tab?.kind}
-    data-resizing={split.dragging || undefined} data-expanded={expanded || undefined} data-leaving={leaving || undefined} data-still={still || undefined} aria-label="Side panel" id="visual-workspace"
+    data-expanded={expanded || undefined} data-leaving={leaving || undefined} data-still={still || undefined} aria-label="Side panel" id="visual-workspace"
     style={mini ? floating.style : { flexBasis: split.basis }}>
     {!mini && !expanded && split.divider}
     <header className="visual-panel-header right-panel-strip">

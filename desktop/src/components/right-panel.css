@@ -47,7 +47,9 @@ kbd { font: 500 11px/1 var(--font-sans, inherit); color: var(--muted); }
 .panel-empty svg { color: var(--subtle); }
 
 .diff-panel, .side-chat, .terminal-panel { display: flex; flex-direction: column; min-width: 0; }
-.diff-file { border-bottom: 1px solid var(--line); }
+/* A file far above or below the scroll keeps the box it last had and skips layout, so a divider drag costs the
+   files on screen. See the same rule for chat turns in styles.css. */
+.diff-file { content-visibility: auto; contain-intrinsic-size: auto 400px; overflow-clip-margin: 4px; border-bottom: 1px solid var(--line); }
 .diff-file > header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 8px; height: 34px; padding-inline-end: 8px; background: var(--paper); font-size: 12px; }
 .diff-file > header > button[aria-expanded] { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; padding-inline-start: 10px; text-align: start; }
 .diff-file > header > button[aria-expanded]:hover { background: var(--hover); }
