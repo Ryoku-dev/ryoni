@@ -45,7 +45,7 @@ test("the app launcher hands vision arguments straight to the app", () => {
       return run.stdout.trim().split("\n");
     };
     // a command or a link to the vision page must reach the app as it stands, never as a bot name
-    for (const arg of ["--oni-vision", "--oni-vision-stop", "ryoni://vision"]) {
+    for (const arg of ["--oni-vision", "--oni-vision-stop", "--oni-vision-talk", "ryoni://vision"]) {
       assert.deepEqual(sent(arg), [`ARG ${join(bundle, "desktop")}`, `ARG ${arg}`], `${arg} reaches the app`);
     }
     assert.deepEqual(sent("mybot"), [`ARG ${join(bundle, "desktop")}`, "ARG --bot=mybot", "ARG --thread="], "an ordinary bot keeps the old form");

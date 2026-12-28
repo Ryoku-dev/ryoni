@@ -348,10 +348,113 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
   assert.equal(result.dictated, "Open the file manager");
   assert.equal(result.newProvider.box, false);
   assert.deepEqual(result.complaints, []);
-  assert.deepEqual(result.off, { accessibility: false, registered: false, keys: { ask: "", stop: "" }, task: result.off.task, pause: "passed", box: false });
+  assert.deepEqual(result.off, { accessibility: false, registered: false, keys: { ask: "", stop: "", talk: "" }, task: result.off.task, pause: "passed", box: false });
   assert.match(result.off.task, /Turn on Oni Vision first\./);
   assert.equal(result.onAgain, true);
   assert.ok(engine.state.requests.length);
+});
+
+test("the talk command listens, sends once, and never leaves the microphone open", async t => {
+  const { engine, start } = await stage(t);
+  engine.state.settings.speak = false;
+  engine.state.settings.keys.talk = "Super+Alt+T";
+  await engine.save();
+  const result = await start(`
+    await until("the main window", () => main()?.webContents.getURL().endsWith("index.html") && !main().webContents.isLoading());
+    result.registered = globalShortcut.isRegistered("Super+Alt+T");
+    ipcMain.removeHandler("ryoni:voice-transcribe");
+    ipcMain.handle("ryoni:voice-transcribe", () => "Open the file manager");
+    const talk = () => command("--oni-vision-talk");
+    const listening = () => js(box(), "!!document.querySelector('[aria-label=\\"Finish recording\\"]')");
+    const idle = () => js(box(), "!!document.querySelector('[aria-label=\\"Dictate\\"]')");
+    // Every stream the page opens is kept, and "slow" holds the next one until the test lets it through.
+    const watch = () => js(box(), \`(() => {
+      const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      window.streams = [];
+      navigator.mediaDevices.getUserMedia = async options => {
+        if (window.missing) throw new DOMException("none", "NotFoundError");
+        if (window.slow) await new Promise(go => { window.go = go; });
+        const stream = await real(options);
+        window.streams.push(stream);
+        return stream;
+      };
+    })()\`);
+    const open = () => js(box(), "window.streams.flatMap(s => s.getTracks()).filter(t => t.readyState === 'live').length");
+    const opened = () => js(box(), "window.streams.length");
+    const hidden = () => until("hidden", () => !box().isVisible());
+
+    await talk();
+    await until("not set up", async () => box()?.isVisible() && (await text()).includes("Dictation is not set up"));
+    result.unset = await js(box(), "!!document.querySelector('.voice-control')");
+    box().webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    await hidden();
+
+    await js(main(), "localStorage.setItem('ryoni.voice.v1', JSON.stringify({ enabled: true, device: 'auto', shortcut: 'toggle' }))");
+    await until("dictation on", idle);
+    await watch();
+
+    // Pressed twice before the microphone has opened.
+    await js(box(), "window.slow = true");
+    await talk();
+    await until("opening", async () => (await text()).includes("Opening mic"));
+    await talk();
+    await wait(200);
+    await js(box(), "window.slow = false; window.go()");
+    await until("given up", idle);
+    result.early = { opened: await opened(), open: await open(), tasks: (await asked("computer-task")).length, shown: box().isVisible() };
+
+    // Closing the box stops the microphone.
+    await talk();
+    await until("recording", listening);
+    result.recording = await open();
+    main().focus();
+    await hidden();
+    await until("closed microphone", async () => !(await open()));
+
+    await talk();
+    await until("recording again", async () => box().isVisible() && await listening());
+    await wait(600);
+    await talk();
+    await until("sent", async () => (await asked("computer-task")).length);
+    await hidden();
+    await wait(300);
+    result.sent = (await asked("computer-task")).map(r => r.text);
+    result.after = await open();
+
+    // No microphone: the box says so.
+    await js(box(), "window.missing = true");
+    await talk();
+    await until("no microphone", async () => (await text()).includes("microphone is unavailable"));
+    box().hide();
+
+    // Two presses before a new box has loaded take each other back.
+    box().destroy();
+    await until("gone", () => !box());
+    app.emit("second-instance", {}, ["--oni-vision-talk"]);
+    app.emit("second-instance", {}, ["--oni-vision-talk"]);
+    await until("the new box", async () => box()?.isVisible() && await idle());
+    await wait(500);
+    result.twice = await idle();
+    done();
+    app.exit();
+  `);
+
+  assert.equal(result.error, undefined);
+  assert.equal(result.registered, true);
+  assert.equal(result.unset, false);
+  assert.deepEqual(result.early, { opened: 1, open: 0, tasks: 0, shown: true });
+  assert.equal(result.recording, 1);
+  assert.deepEqual(result.sent, ["Open the file manager"]);
+  assert.equal(result.after, 0);
+  assert.equal(result.twice, true);
+
+  // Started by the command itself, with no Ryoni open, it listens at once.
+  const cold = await start(`
+    await until("listening", () => box()?.isVisible() && js(box(), "!!document.querySelector('[aria-label=\\"Finish recording\\"]')"));
+    result.windows = all().map(win => win.getTitle());
+    done();
+    app.exit();`, ["--oni-vision-talk"]);
+  assert.deepEqual(cold, { windows: ["Oni Vision"] });
 });
 
 test("the command line opens only the box, stops a task with no window open, and keeps what Ryoku had allowed", async t => {
@@ -389,7 +492,7 @@ test("the launcher passes Oni Vision's commands on", async t => {
   for (const folder of ["bin", "electron"]) await mkdir(join(root, folder));
   for (const file of ["ryoku-ryoni", "runtime.sh"]) await writeFile(join(root, "bin", file), await readFile(join(desktop, "../bin", file)), { mode: 0o755 });
   await writeFile(join(root, "electron/electron"), "#!/bin/sh\nshift\necho \"$@\"\n", { mode: 0o755 });
-  for (const argument of ["--oni-vision", "--oni-vision-stop", "ryoni://vision"]) {
+  for (const argument of ["--oni-vision", "--oni-vision-stop", "--oni-vision-talk", "ryoni://vision"]) {
     const { stdout } = await run(join(root, "bin/ryoku-ryoni"), [argument], { env: { PATH: "/usr/bin:/bin", HOME: root, RYONI_ENGINE_HOME: root } });
     assert.equal(stdout.trim(), argument);
   }

@@ -47,7 +47,7 @@ export function VoiceTake({ capture }: { capture: ReturnType<typeof useVoiceCapt
 }
 
 export type DictationTarget = Pick<ComposerInputHandle, "captureText" | "focus">;
-export type VoiceSubmitHandle = { finalize: (submit: () => void) => boolean };
+export type VoiceSubmitHandle = { finalize: (submit: () => void) => boolean; start: () => void };
 
 export function VoiceComposerControl({ ref, composer, disabled, openSettings, onActiveChange, label = "Dictate message", project }: {
   ref?: Ref<VoiceSubmitHandle>;
@@ -67,16 +67,6 @@ export function VoiceComposerControl({ ref, composer, disabled, openSettings, on
   const root = useRef<HTMLDivElement>(null);
   const held = useRef(false);
   const afterTake = useRef<(() => void) | undefined>(undefined);
-  useImperativeHandle(ref, () => ({
-    finalize(submit) {
-      if (afterTake.current) return true;
-      afterTake.current = submit;
-      if (finish()) return true;
-      afterTake.current = undefined;
-      return false;
-    },
-  }), [finish]);
-
   useEffect(() => { onActiveChange?.(phase !== "idle"); }, [onActiveChange, phase]);
   useEffect(() => () => onActiveChange?.(false), [onActiveChange]);
 
@@ -97,6 +87,17 @@ export function VoiceComposerControl({ ref, composer, disabled, openSettings, on
       submit?.();
     });
   }, [begin, composer, openSettings, prefs.enabled, stop]);
+
+  useImperativeHandle(ref, () => ({
+    finalize(submit) {
+      if (afterTake.current) return true;
+      afterTake.current = submit;
+      if (finish()) return true;
+      afterTake.current = undefined;
+      return false;
+    },
+    start,
+  }), [finish, start]);
 
   useEffect(() => {
     function keydown(event: KeyboardEvent) {

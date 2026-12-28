@@ -1,4 +1,4 @@
-// Oni Vision's part of the main process: its on switch, the ask box, two shortcuts and spoken answers.
+// Oni Vision's part of the main process: its on switch, the ask box, three shortcuts and spoken answers.
 import { execFile, spawn, type ChildProcess } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, globalShortcut, ipcMain, screen, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { ryokuHere } from "./ryoku.mjs";
 
-type Keys = { ask: string; stop: string };
+type Keys = { ask: string; stop: string; talk: string };
 type Settings = { enabled?: unknown; speak?: unknown; keys?: Partial<Keys> };
 type Task = { id?: string; state?: string; question?: string; reply?: string };
 
@@ -57,11 +57,11 @@ export function registerVision(host: {
   open(): void;
   restarting(): boolean;
 }) {
-  let box: BrowserWindow | undefined, ready = false, wanted = false, say: string | undefined;
+  let box: BrowserWindow | undefined, ready = false, wanted = false, listen = false, say: string | undefined;
   let idle: NodeJS.Timeout | undefined, retry: NodeJS.Timeout | undefined;
   let watcher: ChildProcess | undefined, task: Task | null | undefined, heard: string | undefined, fresh = true;
   let on = false, bound = "", quitting = false;
-  let keys: Promise<Keys> = Promise.resolve({ ask: "", stop: "" });
+  let keys: Promise<Keys> = Promise.resolve({ ask: "", stop: "", talk: "" });
 
   const send = (value: object) => { if (box && ready && !box.isDestroyed()) box.webContents.send("ryoni:vision-ask", value); };
   const fromBox = (event: IpcMainEvent | IpcMainInvokeEvent) =>
@@ -132,7 +132,7 @@ export function registerVision(host: {
     win.on("closed", () => {
       if (box !== win) return;
       box = undefined;
-      ready = wanted = false;
+      ready = wanted = listen = false;
       clearTimeout(idle);
       sync();
     });
@@ -148,10 +148,11 @@ export function registerVision(host: {
     send({ type: "open" });
     win.show();
     win.focus();
+    if (listen) { listen = false; send({ type: "talk" }); }
   }
 
   function hide() {
-    wanted = false;
+    wanted = listen = false;
     if (!box?.isVisible()) return;
     box.hide();
     send({ type: "close" });
@@ -172,10 +173,23 @@ export function registerVision(host: {
     if (!app.isReady()) return;
     if (!visionOn()) { hide(); host.open(); return; }
     if (wanted || box?.isVisible()) { hide(); return; }
+    open();
+  }
+
+  function open() {
     clearTimeout(idle);
     wanted = !ready;
     if (!box) create();
     else if (ready) show();
+  }
+
+  function talk() {
+    if (!app.isReady()) return;
+    if (!visionOn()) { hide(); host.open(); return; }
+    if (box?.isVisible()) { send({ type: "talk" }); return; }
+    // A second press while the box is still loading takes the first one back, so nothing records.
+    listen = !listen;
+    if (!wanted) open();
   }
 
   function stop() {
@@ -184,10 +198,10 @@ export function registerVision(host: {
   }
 
   function bind(next: Partial<Keys> = {}) {
-    const pair = JSON.stringify([next.ask ?? "", next.stop ?? ""]);
+    const chosen = JSON.stringify([next.ask ?? "", next.stop ?? "", next.talk ?? ""]);
     // Registering again can make the desktop ask the owner again.
-    if (pair === bound) return;
-    bound = pair;
+    if (chosen === bound) return;
+    bound = chosen;
     globalShortcut.unregisterAll();
     const one = (wish: string | undefined, press: () => void) => {
       if (!wish) return "";
@@ -196,8 +210,9 @@ export function registerVision(host: {
           ? "ok" : "Another app already uses these keys. Choose other ones.";
       } catch { return "These keys cannot be a shortcut. Choose other ones."; }
     };
-    const taken = { ask: one(next.ask, toggle), stop: one(next.stop, stop) };
-    keys = deaf().then(deafened => deafened ? { ask: next.ask ? noShortcuts : "", stop: next.stop ? noShortcuts : "" } : taken);
+    const taken = { ask: one(next.ask, toggle), stop: one(next.stop, stop), talk: one(next.talk, talk) };
+    keys = deaf().then(deafened => deafened
+      ? { ask: next.ask ? noShortcuts : "", stop: next.stop ? noShortcuts : "", talk: next.talk ? noShortcuts : "" } : taken);
   }
 
   ipcMain.handle("ryoni:vision-keys", event => {
@@ -221,6 +236,7 @@ export function registerVision(host: {
 
   return {
     toggle,
+    talk,
     stop,
     sync,
     contents: () => box?.webContents,

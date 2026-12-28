@@ -177,9 +177,10 @@ function presentTarget(target?: RyoniLaunchTarget) {
   window?.focus();
 }
 
-/** The two commands people bind in their compositor. */
+/** The commands people bind in their compositor. */
 function visionCommand(args: string[]) {
   if (args.includes("--oni-vision-stop")) vision.stop();
+  else if (args.includes("--oni-vision-talk")) vision.talk();
   else if (args.includes("--oni-vision")) vision.toggle();
   else return false;
   return true;

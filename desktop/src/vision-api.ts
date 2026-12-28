@@ -53,7 +53,7 @@ export interface VisionSettings {
   speak: boolean;
 
   /** Accelerators such as "Super+Alt+O", or "" for none. */
-  keys: { ask: string; stop: string };
+  keys: { ask: string; stop: string; talk: string };
   /** The providers the owner agreed to send the screen to. No other gets it, so nothing is sent before they were asked. */
   agreed: string[];
 }

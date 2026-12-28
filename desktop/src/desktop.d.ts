@@ -14,7 +14,7 @@ import type { CloudVoiceCredential } from "../electron/voice-credentials.mjs";
 import type { EnvironmentCatalog, RemoteFolderList, RemoteFolderRequest, SshCheck, SshDraft, SshProfile, SshPrompt } from "./ssh-environment-api";
 
 declare global {
-  type VisionAskEvent = { type: "open" | "close" | "quiet" }
+  type VisionAskEvent = { type: "open" | "close" | "quiet" | "talk" }
     /** task is undefined when the engine cannot be reached. */
     | { type: "task"; task?: import("./engine-api").ComputerResult | null }
     | { type: "say"; text: string };
@@ -49,7 +49,7 @@ declare global {
       watchRyokuLook?(receive: (status?: import("./integrations/ryoku/ryoku-native-api").RyokuNativeStatus) => void): () => void;
       watchComputer(receive: (task?: import("./engine-api").ComputerResult | null) => void): () => void;
       /** How each Oni Vision shortcut stands: "" unset, "ok", or why the desktop will not send it. */
-      visionKeys(): Promise<{ ask: string; stop: string }>;
+      visionKeys(): Promise<{ ask: string; stop: string; talk: string }>;
       /** For the ask box alone, as are the calls below it. */
       onVisionAsk(receive: (event: VisionAskEvent) => void): () => void;
       visionAskReady(): Promise<void>;

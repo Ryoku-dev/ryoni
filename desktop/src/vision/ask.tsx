@@ -12,7 +12,7 @@ import { BotPortrait } from "../ui/bot-portrait";
 import { Button } from "../ui/button";
 import { TooltipProvider } from "../ui/tooltip";
 import { mayStart, type VisionMode, type VisionReply } from "../vision-api";
-import { updateVoicePreferences } from "../voice-input";
+import { updateVoicePreferences, useVoicePreferences } from "../voice-input";
 import { modeAbout, modeNames } from "./words";
 import "../styles.css";
 import "./ask.css";
@@ -52,6 +52,8 @@ function Ask() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [told, setTold] = useState<string>();
+  const [talks, setTalks] = useState(0);
+  const dictates = useVoicePreferences().enabled;
   const root = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const modeButton = useRef<HTMLButtonElement>(null);
@@ -91,6 +93,7 @@ function Ask() {
         if (event.task !== undefined) setTask(event.task);
       } else if (event.type === "say") setSay({ text: event.text });
       else if (event.type === "quiet") setSay(undefined);
+      else if (event.type === "talk") setTalks(count => count + 1);
       else {
         visible.current = event.type === "open";
         setShown(last => ({ now: event.type === "open", times: last.times + (event.type === "open" ? 1 : 0) }));
@@ -157,6 +160,13 @@ function Ask() {
       window.ryoni?.visionAskClose();
     });
   }
+
+  // The talk shortcut: the first press listens, the next one sends what was said.
+  useEffect(() => {
+    if (!talks) return;
+    if (!dictates) setError("Dictation is not set up. Turn it on in Ryoni's Voice settings.");
+    else if (!pending && !voice.current!.finalize(send)) voice.current!.start();
+  }, [talks]);
 
   function submit(event: FormEvent) {
     event.preventDefault();

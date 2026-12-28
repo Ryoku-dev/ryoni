@@ -29,7 +29,7 @@ export const visionDefaults: VisionSettings = {
   draw: true, seeDrawings: true, seeOni: false,
   press: "owner", countdown: 0, tolerance: "standard",
   privateApp: "", hideManagers: true, remember: true, history: true, speak: false,
-  keys: { ask: "", stop: "" }, agreed: [],
+  keys: { ask: "", stop: "", talk: "" }, agreed: [],
 };
 
 /** What Ryoku's own settings say about computer use. The file outlives a removed Ryoku, so callers ask whether Ryoku is here. */
@@ -92,8 +92,8 @@ export function visionSettings(): VisionSettings {
   // whoever chose a model here reads today's name, whatever an earlier Ryoni wrote
   for (const [name, fits] of Object.entries(fields)) if (fits(saved[name])) settings[name] = name === "model" ? plainModel(saved[name]) : saved[name];
   const key = (value: unknown) => { try { return accelerator(value); } catch { return ""; } };
-  const stop = key(keys.stop), ask = key(keys.ask);
-  settings.keys = { ask: ask === stop ? "" : ask, stop };
+  const stop = key(keys.stop), ask = key(keys.ask), talk = key(keys.talk);
+  settings.keys = { ask: ask === stop ? "" : ask, stop, talk: talk === stop || talk === ask ? "" : talk };
   return held(settings as unknown as VisionSettings);
 }
 
@@ -103,7 +103,7 @@ export function saveVisionSettings(patch: unknown): VisionSettings {
   for (const [name, value] of Object.entries(patch)) {
     if (name === "keys") {
       for (const [which, keys] of Object.entries(record(value))) {
-        if (which !== "ask" && which !== "stop") throw new Error(`There is no shortcut called ${which}.`);
+        if (which !== "ask" && which !== "stop" && which !== "talk") throw new Error(`There is no shortcut called ${which}.`);
         next.keys[which] = accelerator(keys);
       }
       if (!value || typeof value !== "object") throw new Error("Write a shortcut like Super+Alt+O.");
@@ -111,7 +111,8 @@ export function saveVisionSettings(patch: unknown): VisionSettings {
     else if (!fields[name as Field](value)) throw new Error(name === "model" ? "Choose a model as provider/id." : `That is not a value for ${name}.`);
     else Object.assign(next, { [name]: value });
   }
-  if (next.keys.ask && next.keys.ask === next.keys.stop) throw new Error("Each shortcut needs its own keys.");
+  const used = Object.values(next.keys).filter(Boolean);
+  if (new Set(used).size < used.length) throw new Error("Each shortcut needs its own keys.");
   const file = record(readJson("computer-settings.json")), saved = held(next), chosen = record(patch).enabled !== undefined || flag(file.enabled);
   // saving a pointer or an agreement must not uncover the model an earlier Ryoni needed
   const keep = record(patch).model === undefined && typeof file.model === "string" && behind.test(file.model) ? file.model : undefined;

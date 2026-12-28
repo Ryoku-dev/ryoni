@@ -106,7 +106,7 @@ function chord(event: KeyboardEvent) {
   return [event.metaKey && "Super", event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", key].filter(Boolean).join("+");
 }
 
-function Shortcut({ page, which, label, help }: { page: Page; which: "ask" | "stop"; label: string; help: string }) {
+function Shortcut({ page, which, label, help }: { page: Page; which: "ask" | "stop" | "talk"; label: string; help: string }) {
   const [recording, setRecording] = useState(false);
   const id = `vision-key-${which}`, keys = page.settings.keys[which];
   const save = (next: string) => void page.save({ keys: { ...page.settings.keys, [which]: next } }, id);
@@ -135,7 +135,7 @@ function Shortcut({ page, which, label, help }: { page: Page; which: "ask" | "st
   </Row>;
 }
 
-const commands = [["Open the ask box", "ryoni --oni-vision"], ["Stop Oni", "ryoni --oni-vision-stop"]] as const;
+const commands = [["Open the ask box", "ryoni --oni-vision"], ["Stop Oni", "ryoni --oni-vision-stop"], ["Talk to Oni", "ryoni --oni-vision-talk"]] as const;
 
 export function General({ page, call, navigate, checked }: { page: Page; call: EngineCall; navigate: (page: string) => void; checked: Checked }) {
   const { settings, errors, save } = page;
@@ -173,6 +173,7 @@ export function General({ page, call, navigate, checked }: { page: Page; call: E
     <SettingsGroup>
       <Shortcut page={page} which="ask" label="Open the ask box" help="Ask Oni from any app." />
       <Shortcut page={page} which="stop" label="Stop Oni" help="Pauses what Oni is doing." />
+      <Shortcut page={page} which="talk" label="Talk to Oni" help="Press to speak, press again to start." />
       <div className="vision-commands">
         <p>Esc twice while Oni works stops it too, where the desktop allows it. To set the keys in your compositor’s own config, run these.</p>
         {commands.map(([name, command]) => <div key={command}>

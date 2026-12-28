@@ -70,7 +70,7 @@ export const settingsSections: SettingsDestination[] = [
       ["vision-mode", "How Oni works", "drive background guide dry run mode"], ["vision-drive", "Let Oni use the mouse and keyboard", "allow consent control input"],
       ["vision-pace", "Pace", "careful normal fast speed"], ["vision-model", "Model for computer use", "automatic model provider ember"],
       ["vision-speak", "Speak answers", "voice read aloud text to speech microphone"], ["vision-key-ask", "Open the ask box", "shortcut keys hotkey keybind"],
-      ["vision-key-stop", "Stop Oni", "shortcut keys hotkey keybind escape panic"], ["vision-demo", "Show it on my screen", "preview demo try tour"],
+      ["vision-key-stop", "Stop Oni", "shortcut keys hotkey keybind escape panic"], ["vision-key-talk", "Talk to Oni", "shortcut keys hotkey keybind push to talk voice microphone dictation"], ["vision-demo", "Show it on my screen", "preview demo try tour"],
       ["vision-mascot", "Oni", "mascot character jelly pet buddy"], ["vision-pointer", "Pointer", "cursor tail jelly glass classic arrow"],
       ["vision-size", "Size", "small large bigger cursor oni"], ["vision-speed", "Pointer speed", "cursor slow fast"], ["vision-trail", "Trail", "cursor drops effect"],
       ["vision-glow", "Light up the screen edge", "glow border working"], ["vision-labels", "Say what it is doing", "labels caption bubble status"],

@@ -27,7 +27,12 @@ test("settings keep the old model and survive a bad file", () => {
   assert.equal(saveVisionSettings({ pace: "fast" }).model, "provider/id");
   assert.equal(statSync(at("computer-settings.json")).mode & 0o777, 0o600);
   put("computer-settings.json", '{"pace":"warp","countdown":-1,"trail":false,"keys":{"ask":"a","stop":"ctrl+alt+s"}}');
-  assert.deepEqual(visionSettings(), { ...visionDefaults, trail: false, keys: { ask: "", stop: "Ctrl+Alt+S" } });
+  assert.deepEqual(visionSettings(), { ...visionDefaults, trail: false, keys: { ask: "", stop: "Ctrl+Alt+S", talk: "" } });
+  // saved before there was a talk key, or edited by hand to repeat another one
+  put("computer-settings.json", '{"keys":{"ask":"Super+Alt+O","stop":"Super+Alt+S"}}');
+  assert.deepEqual(visionSettings().keys, { ask: "Super+Alt+O", stop: "Super+Alt+S", talk: "" });
+  put("computer-settings.json", '{"keys":{"ask":"Super+Alt+O","stop":"Super+Alt+S","talk":"super+alt+o"}}');
+  assert.deepEqual(visionSettings().keys, { ask: "Super+Alt+O", stop: "Super+Alt+S", talk: "" });
   put("computer-settings.json", "{oops");
   assert.deepEqual(visionSettings(), visionDefaults);
   saveVisionSettings({});
@@ -65,6 +70,8 @@ test("bad patches and key rules", () => {
   assert.equal(saveVisionSettings({ keys: { ask: "alt+super+o" } }).keys.ask, "Super+Alt+O");
   assert.throws(() => saveVisionSettings({ keys: { stop: "Super+Alt+O" } }), /Each shortcut needs its own keys/);
   assert.equal(saveVisionSettings({ keys: { stop: "Super+Escape" }, mascot: "", model: "" }).keys.ask, "Super+Alt+O");
+  for (const talk of ["Super+Alt+O", "super+escape"]) assert.throws(() => saveVisionSettings({ keys: { talk } }), /Each shortcut needs its own keys/);
+  assert.deepEqual(saveVisionSettings({ keys: { talk: "Super+Alt+T" } }).keys, { ask: "Super+Alt+O", stop: "Super+Escape", talk: "Super+Alt+T" });
 });
 
 test("memory: preferences, limits, secrets and the off switch", () => {

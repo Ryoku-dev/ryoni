@@ -61,6 +61,9 @@ passwords and card numbers stay the owner's at every level.
 
     ryoni --oni-vision         opens or closes the ask box
     ryoni --oni-vision-stop    pauses the task, also when no Ryoni window is open
+    ryoni --oni-vision-talk    opens the ask box and listens; run again, it starts the task with what you said
+
+To hold a key while you talk, bind the talk command to both the press and the release of that key (`bind` and `bindr` in Hyprland).
 
 ## Hands
 

@@ -15,7 +15,7 @@ const fixture = `
   const settings = { enabled: true, mode: "drive", drive: true, pace: "normal", model: "", mascot: "crown", pointer: "tail", size: "normal",
     pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: true, follow: false, draw: true, seeDrawings: true, seeOni: false,
     press: "owner", countdown: 0, tolerance: "standard", privateApp: "", hideManagers: true, remember: true, history: true, speak: false,
-    keys: { ask: "", stop: "" }, agreed: ["ember"] };
+    keys: { ask: "", stop: "", talk: "" }, agreed: ["ember"] };
   const s = window.__s = { settings, sent: [], refuse: "",
     memory: [{ id: "1", kind: "preference", text: "I prefer dark mode", at: 1 }, { id: "2", kind: "task", text: "Sort the Downloads folder by type -> Done, 41 files moved.", at: 2 }],
     notes: [{ app: "thunderbird", name: "Thunderbird", notes: [{ id: "n", text: "Sign emails with just my first name" }] }] };
@@ -100,6 +100,7 @@ test("Oni Vision settings save at once, hold every row the search names, and put
       press(ask(), { key: "Meta", code: "MetaLeft", metaKey: true });
       press(ask(), { key: "o", code: "KeyO", metaKey: true, altKey: true }); await wait(100);
       out.keys = { sent: window.__s.sent.at(-1).patch, shown: ask().textContent };
+      out.talk = row("vision-key-talk").textContent + [...document.querySelectorAll(".vision-commands code")].map(code => code.textContent);
 
       await tab("Memory");
       button(row("vision-remember").parentElement, "Delete all").click(); await wait(100);
@@ -124,8 +125,9 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.match(result.drive.why, /Let Oni use the mouse and keyboard/);
   assert.equal(result.drive.mode, "background", "the mode the engine saved is the one shown");
   assert.deepEqual(result.escape, { closed: false, open: true }, "Escape while recording leaves Settings open");
-  assert.deepEqual(result.keys.sent, { keys: { ask: "Super+Alt+O", stop: "" } });
+  assert.deepEqual(result.keys.sent, { keys: { ask: "Super+Alt+O", stop: "", talk: "" } });
   assert.equal(result.keys.shown, "Super + Alt + O");
+  assert.match(result.talk, /^Talk to Oni.*ryoni --oni-vision-talk/);
   assert.equal(result.beforeConfirm, 2, "nothing goes before the confirm");
   assert.equal(result.afterConfirm, 0);
   assert.deepEqual(result.search, { tab: "Safety and privacy", pulsed: true });
