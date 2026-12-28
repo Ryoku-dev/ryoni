@@ -6,7 +6,7 @@ import { ChoiceSelect } from "../ui/choice-select";
 import { Overlay } from "../ui/overlay";
 import { SettingsGroup } from "../ui/settings-group";
 import { ask, Choices, Row, Toggle, type Page } from "./settings-parts";
-import { offNote, recipients, screenHelp } from "./words";
+import { offNote, picturesWait, recipients, screenHelp } from "./words";
 
 export type App = { id: string; name: string };
 
@@ -69,7 +69,7 @@ function Recipients({ page }: { page: Page }) {
         onClick={() => void save({ agreed: [] }, "vision-recipients")}>Ask me again</Button>
     </Row>
     <div className="settings-row vision-note">
-      {added && <p data-tone="attention">New since you agreed: {added}. Oni asks before it sends anything there.</p>}
+      {added && settings.agreed.length > 0 && <p data-tone="attention">{picturesWait(vision) || `New since you agreed: ${added}. Oni asks before it sends anything there.`}</p>}
       <p>{settings.agreed.length ? `You agreed to ${recipients(vision, settings.agreed) || "a model on this computer"}.` : "You have not been asked yet. Oni asks before the first task."}</p>
     </div>
   </SettingsGroup>;

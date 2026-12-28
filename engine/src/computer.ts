@@ -93,7 +93,9 @@ export async function visionState(connected = connectedProviders()): Promise<Non
     models: { route, automatic: computerChoices(connected, "")[0] ?? null, connected: !!connected.length,
       /** Why no model can take the task: Ember chosen by name and off, or a chosen pool with nothing of its kind on. */
       off, ...(asked.length ? { readers: asked } : {}) },
-    newRecipients: [...new Set(computerChoices(connected).filter(choice => !allowed(choice)).map(choice => choice.provider))],
+    newRecipients: [...new Set([...computerChoices(connected).filter(choice => !allowed(choice)).map(choice => choice.provider),
+      // a paid provider whose picture still waits for a yes of its own
+      ...asked.flatMap(reader => reader.asks && reader.id ? [reader.id] : [])])],
     ryoku: !!await desktop(), ryokuOff: await ryokuOff(),
   };
 }
@@ -166,7 +168,8 @@ async function readers(route: string[]) {
     const row = models.find(model => `${model.provider}/${model.id}` === `${provider}/${id}`);
     return !row || row.image !== false;
   };
-  const out: { key: string; name?: string; picture: boolean }[] = [];
+  const out: { key: string; name?: string; picture: boolean; id?: string; asks?: true }[] = [];
+  const agreed = visionSettings().agreed;
   for (const key of route) {
     if (staysHere(key)) continue;
     const [provider, ...rest] = key.split("/"), lane = rest[0] as PoolModelId;
@@ -175,7 +178,7 @@ async function readers(route: string[]) {
       continue;
     }
     // a pool with no readers of its own is one reader: what the pool's own model says about pictures
-    const laneReaders = poolReaders(lane, sees).map(reader => ({ key, ...reader }));
+    const laneReaders = poolReaders(lane, sees, id => agreed.includes(`pool.${id}`)).map(reader => ({ key, ...reader }));
     out.push(...laneReaders.length ? laneReaders : [{ key, picture: sees("pool", lane) }]);
   }
   return out;
@@ -313,6 +316,8 @@ interface Task {
   reviewedModels?: string[];
   /** the pool's providers when this task chose its model: the ones the page had named */
   members?: PoolMembers;
+  /** the paid providers allowed a picture when this task began */
+  pictures?: string[];
   usage: ComputerResult["usage"];
 }
 

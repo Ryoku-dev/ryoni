@@ -13,7 +13,7 @@ const fixture = `
   import { parseLaunchLink } from "./electron/chat-links-api.mts";
   import "./src/styles.css";
 
-  window.recipients = keys => recipients({ settings: { model: "" }, models: { route: keys, automatic: null, connected: true } }, keys);
+  window.recipients = (keys, model = "") => recipients({ settings: { model }, models: { route: keys, automatic: null, connected: true } }, keys);
   // the sentences are functions of the state, so they can be spoken here without a rendered page
   window.sentences = (route, readers) => { const vision = { settings: { model: route[0] }, models: { route, automatic: null, connected: true,
     ...(readers ? { readers } : {}) } }; return [screenGoes(vision), worksGoes(vision, route), screenHelp(vision)]; };
@@ -22,7 +22,7 @@ const fixture = `
     pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: false, follow: false, draw: true, privateApp: "", history: true, agreed: [] };
   const past = { id: "old", goal: "Find the biggest file", mode: "background", state: "done", reply: "It is a 1 GB image.", model: "ember/ember", trail: ["Opened Files"], steps: 1, at: Date.now(), ms: 9000,
     clocks: { look: 1000, think: 5000, act: 3000, owner: 0 } };
-  let history = [past], fresh = [], emberOff = false, paidOff = false, freeOff = false;
+  let history = [past], fresh = [], emberOff = false, paidOff = false, freeOff = false, readers;
   window.actions = [];
   window.opened = [];
   // a frame may come between the preview leaving the page and React's late cleanup
@@ -46,7 +46,7 @@ const fixture = `
     watchComputer: receive => { window.computer = receive; receive(null); return () => {}; },
     engine: async request => {
       window.actions.push(request);
-      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true, off: paidOff ? "paid" : freeOff ? "free" : emberOff ? "ember" : undefined }, newRecipients: fresh, ryokuOff: false, ryoku: false };
+      const vision = { settings: { ...settings }, models: { route: [readers ? "pool/paid" : "ember/ember"], readers, automatic: null, connected: true, off: paidOff ? "paid" : freeOff ? "free" : emberOff ? "ember" : undefined }, newRecipients: fresh, ryokuOff: false, ryoku: false };
       if (request.op === "vision-settings") return { vision };
       if (request.op === "vision-settings-set") {
         Object.assign(settings, request.patch);
@@ -66,6 +66,8 @@ const fixture = `
   window.ember = off => { emberOff = off; window.dispatchEvent(new Event("focus")); };
   window.paid = off => { paidOff = off; window.dispatchEvent(new Event("focus")); };
   window.free = off => { freeOff = off; window.dispatchEvent(new Event("focus")); };
+  window.pictureWaits = () => { settings.agreed = ["ember", "pool"]; fresh = ["pool.openai"]; readers = [{ key: "pool/paid", id: "pool.openai", name: "OpenAI", picture: true, asks: true }]; window.dispatchEvent(new Event("focus")); };
+  window.pictureDone = () => { fresh = []; readers = undefined; window.dispatchEvent(new Event("focus")); };
   window.newRecipient = () => { fresh = ["openai"]; window.dispatchEvent(new Event("focus")); };
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}><DesktopTasks enabled>
     <div style={{ display: "flex", height: "100%" }}>
@@ -161,6 +163,17 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     await until("!document.querySelector('.vision-new')");
     out.agreed = (await sent("vision-settings-set")).at(-1).patch.agreed;
 
+    // a paid provider that has the text and waits for its picture: the page says both, and Start does not wait
+    await run("window.pictureWaits()");
+    await until("document.querySelector('.vision-new')?.innerText.includes('OpenAI')");
+    await type("What should Oni do?", "Open my mail");
+    out.pictureWaits = [await text(".vision-under"), await text(".vision-new p"), await run("document.querySelector('.vision-composer [type=submit]').disabled")];
+    await press("Allow");
+    await until("!document.querySelector('.vision-new')");
+    out.agreedPicture = (await sent("vision-settings-set")).at(-1).patch.agreed;
+    await run("window.pictureDone()");
+    await until("document.querySelector('.vision-under').innerText.includes('Ryoku Ember')");
+
     // Nobody was agreed to yet: Start waits for that.
     await run("window.forget()");
     await until("!!document.querySelector('.vision-new')");
@@ -206,6 +219,11 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     out.over = await run("[['A'], ['A', 'B'], ['A', 'B', 'C']].map(names => window.sentences(['pool/auto'], [{ key: 'pool/auto', name: 'Groq', picture: false }, ...names.map(name => ({ key: 'pool/auto', name, picture: true }))])[0].split(' drawn. ')[1])");
     out.twice = await run("window.sentences(['pool/auto', 'openai/gpt-6-luna'], [{ key: 'pool/auto', name: 'Groq', picture: false }, { key: 'pool/auto', name: 'OpenAI', picture: false }, { key: 'openai/gpt-6-luna', picture: true }])");
     out.firstPicture = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'Anthropic', picture: true }, { key: 'pool/paid', name: 'OpenAI', picture: false }])");
+    // a paid member whose picture still waits for its own yes counts as text where the page says what goes now, and as a picture where it says what allowing would mean
+    out.named = await run("[['pool.openai'], ['pool.closed'], ['pool', 'pool.openai', 'pool.anthropic'], ['pool', 'pool.openai', 'pool.closed'], ['pool', 'pool/paid', 'pool.openai', 'pool.openai']].map(keys => window.recipients(keys, 'pool/paid'))");
+    out.poolWaits = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'OpenAI', picture: true, id: 'pool.openai', asks: true }, { key: 'pool/paid', name: 'Anthropic', picture: true, id: 'pool.anthropic', asks: true }])");
+    out.poolOne = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'OpenAI', picture: true, id: 'pool.openai' }, { key: 'pool/paid', name: 'Anthropic', picture: true, id: 'pool.anthropic', asks: true }])");
+    out.poolAll = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'OpenAI', picture: true, id: 'pool.openai' }, { key: 'pool/paid', name: 'Anthropic', picture: true, id: 'pool.anthropic' }])");
 
     await press("Open Oni Vision", ".desktop-task");
     out.opened = await run("window.opened");
@@ -231,6 +249,9 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
   assert.equal(seen.removed, "old");
   assert.match(seen.newLine, /New since you agreed: OpenAI/);
   assert.deepEqual(seen.agreed, ["ember", "openai"]);
+  assert.match(seen.pictureWaits[0], /The text of the app .* go to OpenAI\. It gets no picture/);
+  assert.deepEqual(seen.pictureWaits.slice(1), ["OpenAI gets no pictures of your screen until you allow it.", false]);
+  assert.ok(seen.agreedPicture.includes("pool.openai"));
   assert.match(seen.firstTime, /pictures of your screen .* go to Ryoku Ember\. Nothing is sent until you allow it/);
   assert.equal(seen.waits, true);
   assert.deepEqual(seen.agreedFirst, ["ember"]);
@@ -246,6 +267,13 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
   assert.doesNotMatch(seen.free[0], /paid provider|Ryoku Ember|Your screen goes to/);
   assert.equal(seen.free[1], true, "Start waits for the free reason too");
   const TEXT = "text of the app Oni works in and the titles of your open windows";
+  assert.equal(seen.poolWaits[0], `The ${TEXT} go to OpenAI and Anthropic. They get no picture, so Oni can miss what is only drawn.`,
+    "while every paid member waits for its own yes the screen goes nowhere");
+  assert.equal(seen.poolWaits[1], "While Oni works, pictures of your screen and the text of the app in use go to OpenAI and Anthropic.", "what allowing would mean still names the picture");
+  assert.match(seen.poolWaits[2], /OpenAI and Anthropic get no picture, only the/, "the help counts both as words only");
+  assert.equal(seen.poolOne[0], `Your screen goes to OpenAI while Oni works. Anthropic gets no picture, only the ${TEXT}.`, "one of two allowed says who sees");
+  assert.equal(seen.poolAll[0], "Your screen goes to OpenAI and Anthropic while Oni works.", "both allowed get the picture sentence");
+  assert.deepEqual(seen.named, ["OpenAI", "Closed", "Ryoni Paid, OpenAI, and Anthropic", "Ryoni Paid, OpenAI, and Closed", "Ryoni Paid and OpenAI"], "every provider once, also one that is off");
   assert.deepEqual(seen.quiet, [
     `The ${TEXT} go to OpenAI and Anthropic. They get no picture, so Oni can miss what is only drawn.`,
     `OpenAI and Anthropic get no picture, only the ${TEXT}.`,

@@ -9,7 +9,7 @@ import { modelLabel, poolCatalog, routeLabel, routeParts } from "../desktop/src/
 import { transcriptEntry } from "./src/chat/transcript";
 import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
-import { leftFromHeaders, logDirect, opened, poolAvoid, poolChain, poolConfigured, poolForceClear, poolMembers, poolModelsFor, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool, taskFailure } from "./src/harness/ryoni/pool";
+import { leftFromHeaders, logDirect, noteDirect, opened, poolAvoid, poolChain, poolConfigured, poolForceClear, poolMembers, poolModelsFor, setPaid, outputCap, poolReaders, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool, taskFailure } from "./src/harness/ryoni/pool";
 
 // a failed check ends the run: node:test would wait for the fake providers for good
 process.prependListener("uncaughtException", error => { console.error(error); process.exit(1); });
@@ -483,8 +483,8 @@ cerebras.baseUrl = good.url;
 await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key_2" });
 
 // 7. subscriptions are called directly: the chain hands them to their own client, never the gateway
-setPaid([{ id: "anthropic", name: "Anthropic", subscription: true, models: [{ id: "claude-sonnet-5-5", name: "Sonnet", context: 200_000 }] },
-  { id: "deepseek", name: "DeepSeek", subscription: false, gateway: good.url, models: [{ id: "deepseek-flash", name: "Flash", context: 128_000 }] }]);
+setPaid([{ id: "anthropic", name: "Anthropic", subscription: true, models: [{ id: "claude-sonnet-5-5", name: "Sonnet", context: 200_000, image: true }] },
+  { id: "deepseek", name: "DeepSeek", subscription: false, gateway: good.url, models: [{ id: "deepseek-flash", name: "Flash", context: 128_000, image: true }] }]);
 for (const item of [groq, cerebras]) item.baseUrl = good.url;
 setupPool(dir, async id => id === "deepseek" ? "sk-test-key" : undefined);
 await poolRequest({ op: "pool-set", provider: "anthropic", on: true });
@@ -504,6 +504,25 @@ assert.deepEqual(poolChain("paid", {}), [], "nobody is not everybody");
 await poolRequest({ op: "pool-set", provider: "anthropic", on: false });
 assert.deepEqual(poolChain("paid", { anthropic: true, deepseek: false }), [{ kind: "gateway", only: ["deepseek"] }], "one turned off is gone, and the rest is still written out");
 await poolRequest({ op: "pool-set", provider: "anthropic", on: true });
+// 7a. in a chosen Ryoni Paid a picture needs a yes of its own
+const sight = (provider: string) => provider === "deepseek";
+await poolRequest({ op: "pool-set", provider: "deepseek", models: ["deepseek-flash", "deepseek-chat"] });
+assert.deepEqual(poolChain("paid", undefined, sight), [{ kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5", picture: false },
+  { kind: "direct", provider: "deepseek", model: "deepseek-flash" }, { kind: "gateway", only: ["deepseek"] }],
+  "a subscription without its own yes answers with text only, and the models that do not read pictures stay at the gateway");
+await poolRequest({ op: "pool-set", provider: "deepseek", direct: true, models: ["deepseek-flash"] });
+assert.deepEqual(poolChain("paid", undefined, sight), [{ kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5", picture: false },
+  { kind: "direct", provider: "deepseek", model: "deepseek-flash" }], "a member its own client calls is asked once");
+await poolRequest({ op: "pool-set", provider: "deepseek", direct: false });
+assert.deepEqual(poolChain("paid", undefined, sight), [{ kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5", picture: false },
+  { kind: "direct", provider: "deepseek", model: "deepseek-flash" }], "a member that gave every model away asks nothing at the gateway");
+assert.deepEqual(poolReaders("paid", () => true, sight), [{ id: "pool.anthropic", name: "Anthropic", picture: true, asks: true }, { id: "pool.deepseek", name: "DeepSeek", picture: true }],
+  "the page names each paid member, and the one whose picture waits for a yes");
+await poolRequest({ op: "pool-order", order: ["deepseek", "cerebras", "anthropic", "groq"] });
+assert.deepEqual(poolChain("paid", undefined, sight).map(step => step.kind === "direct" ? `${step.provider}/${step.model}${step.picture === false ? " text" : ""}` : `gateway:${step.only}`),
+  ["deepseek/deepseek-flash", "anthropic/claude-sonnet-5-5 text"], "and its place stays in another order too");
+await poolRequest({ op: "pool-order", order: ["cerebras", "anthropic", "deepseek", "groq"] });
+assert.deepEqual(poolChain("auto", undefined, sight), poolChain("auto"), "the same rule asked of Ryoni Auto changes nothing");
 const status = (await poolRequest({ op: "pool" })).pool!.members.find(item => item.id === "anthropic")!;
 assert.ok(status.direct && status.subscription && !status.gateway, "a subscription shows as direct");
 // the gateway serves only the members it was asked for
@@ -513,11 +532,12 @@ assert.ok(served.ok && served.route.provider.id === "deepseek");
 // a failing direct step moves on unseen; the chat keeps its pool model and learns who answered
 const { createAssistantMessageEventStream } = await import("@earendil-works/pi-ai");
 const target = { id: "auto", name: "Auto", api: "openai-completions", provider: "pool", baseUrl: url } as never;
-const calls: string[] = [];
+const calls: string[] = [], given: [string, number][] = [];
 const answer = (text: string) => ({ role: "assistant", content: [{ type: "text", text }], api: "anthropic-messages", provider: "anthropic", model: "x", stopReason: "stop",
   usage: { input: 5, output: 2 }, timestamp: 0 }) as never;
-const stream = (model: { id: string; provider: string }, _: unknown, options?: { onResponse?: (r: { status: number; headers: Record<string, string> }) => void; maxRetries?: number; apiKey?: string }) => {
+const stream = (model: { id: string; provider: string }, context: unknown, options?: { onResponse?: (r: { status: number; headers: Record<string, string> }) => void; maxRetries?: number; apiKey?: string }) => {
   calls.push(`${model.provider}:${model.id}:${options?.maxRetries ?? "own"}:${options?.apiKey ?? "own key"}`);
+  given.push([model.provider, JSON.stringify(context).split('"type":"image"').length - 1]);
   const out = createAssistantMessageEventStream();
   queueMicrotask(() => {
     if (model.provider === "anthropic") {
@@ -538,6 +558,14 @@ for await (const event of failover({ target, context: { messages: [] }, options:
   model: (provider, id) => ({ ...(target as object), provider, id }) as never, create: createAssistantMessageEventStream })) seen.push(event);
 assert.deepEqual(calls, ["anthropic:claude-sonnet-5-5:0:own key", "pool:auto~deepseek,groq:own:pool-token"], "the subscription never gets the pool's token");
 assert.deepEqual(seen.map(event => event.type), ["text_delta", "done"], "the failed attempt never reaches the chat");
+// a step that carries no picture hands the client none, in the question or in a tool's answer: some send what they are given
+const image = { type: "image", data: "x", mimeType: "image/png" };
+const shot = { messages: [{ role: "user", content: [{ type: "text", text: "look" }, image] }, { role: "toolResult", toolCallId: "1", toolName: "look", isError: false, content: [image] }] } as never;
+calls.length = given.length = 0;
+for await (const event of failover({ target, context: shot, options: { apiKey: "pool-token" } as never, stream: stream as never,
+  steps: [{ kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5", picture: false }, { kind: "direct", provider: "deepseek", model: "deepseek-flash" }],
+  model: (provider, id) => ({ ...(target as object), provider, id, input: ["text", "image"] }) as never, create: createAssistantMessageEventStream })) seen.push(event);
+assert.deepEqual(given, [["anthropic", 0], ["deepseek", 2]], "the one without a yes is handed no picture, the one with it keeps its own");
 const usage = (await poolRequest({ op: "pool" })).pool!.members.find(item => item.id === "anthropic")!;
 assert.equal(usage.left?.[0]?.label, "% of the 5-hour window");
 assert.equal(usage.left?.[0]?.remaining, 0);
@@ -595,6 +623,14 @@ assert.deepEqual(trimmed.map(item => [item.id, item.api, item.models.map(model =
 assert.equal(trimmed[0].models[0].image, true);
 assert.deepEqual(newestFirst([{ id: "claude-sonnet-4-6" }, { id: "gpt-6" }, { id: "claude-sonnet-5-5" }, { id: "gpt-6.2" }]).map(item => item.id),
   ["gpt-6.2", "gpt-6", "claude-sonnet-5-5", "claude-sonnet-4-6"]);
+// a paid provider without credit is not asked again at every step of a task because one behind it may see the screen
+setPaid(["broke", "seer"].map(id => ({ id, name: id, subscription: false, gateway: good.url, models: [{ id: "m", name: "M", context: 128_000, image: true }] })));
+for (const provider of ["broke", "seer"]) await poolRequest({ op: "pool-set", provider, on: true });
+await poolRequest({ op: "pool-order", order: ["broke", "seer"] });
+const seer = (provider: string) => provider === "seer", atSeer = { kind: "direct", provider: "seer", model: "m" }, atBroke = { kind: "gateway", only: ["broke"] };
+assert.deepEqual(poolChain("paid", undefined, seer), [atBroke, atSeer]);
+noteDirect("broke", "m", 402, undefined, 1, "no credit");
+assert.deepEqual(poolChain("paid", undefined, seer), [atSeer, atBroke], "it waits at the end while it rests");
 setPaid([]);
 setupPool(dir, async () => undefined);
 

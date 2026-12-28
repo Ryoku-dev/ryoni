@@ -892,7 +892,9 @@ const directRoutes = (tiers: PoolTier[], config: Config): Route[] => config.orde
   return chosenModels(provider, member).map(model => ({ provider, model, key: "" }));
 });
 
-export type ChainStep = { kind: "gateway"; only: string[] } | { kind: "direct"; provider: string; model: string };
+export type ChainStep = { kind: "gateway"; only: string[] } | { kind: "direct"; provider: string; model: string; picture?: false };
+/** Whether the owner said yes to this provider seeing the screen */
+export type Allowed = (provider: string) => boolean;
 /** Who could answer on a pool model at one moment: true for a member its own client calls, false for one at the gateway.
  *  Given to poolChain, nobody else is asked, and a member called in the other way since then is left out. */
 export type PoolMembers = Record<string, boolean>;
@@ -900,35 +902,71 @@ export function poolMembers(model: string): PoolMembers {
   const { members } = readPool(), { tiers } = poolModels[Object.hasOwn(poolModels, model) ? model as PoolModelId : "free"];
   return Object.fromEntries(tiers.flatMap(laneIds).map(id => [id, isDirect(catalogById.get(id)!, members[id])]));
 }
-/** The order a Ryoni chat tries its pool: runs of gateway members go to the gateway together, direct members one model at a time. */
-export function poolChain(model: string, began?: PoolMembers): ChainStep[] {
+/** One rule for the page and the request: the model is known to read pictures */
+const readsPictures = (provider: string, model: string) => catalogById.get(provider)?.models.some(row => row.id === model && row.image) === true;
+/** The models of one member that may be looked at */
+const pictureModels = (member: string, tiers: PoolTier[], config: Config, allowed?: Allowed) => {
+  const provider = catalogById.get(member), entry = config.members[member];
+  if (!provider || !allowed || !tiers.includes(provider.tier) || entry?.on === false || !allowed(member)) return [];
+  return chosenModels(provider, entry).filter(model => readsPictures(member, model));
+};
+
+/** The order a Ryoni chat tries its pool: gateway members in runs, direct members one model at a time */
+export function poolChain(model: string, began?: PoolMembers, allowed?: Allowed): ChainStep[] {
   const id = Object.hasOwn(poolModels, model) ? model as PoolModelId : "free", config = readPool(), steps: ChainStep[] = [];
+  // only Ryoni Paid asks for a yes by name
+  const rule = id === "paid" ? allowed : undefined, tiers = poolModels[id].tiers;
   state();
-  const direct = new Set(directRoutes(poolModels[id].tiers, config).map(route => route.provider.id));
-  if (!direct.size && !began) return [{ kind: "gateway", only: [] }];
-  const now = Date.now(), later: ChainStep[] = [];
+  const routes = directRoutes(tiers, config);
+  const direct = new Set(routes.map(route => route.provider.id));
+  const seen = new Map<string, string[]>();
   for (const member of config.order) {
-    const provider = catalogById.get(member);
-    if (!provider || !poolModels[id].tiers.includes(provider.tier) || config.members[member]?.on === false) continue;
+    const models = pictureModels(member, tiers, config, rule);
+    if (models.length) seen.set(member, models);
+  }
+  if (!direct.size && !seen.size && !began) return [{ kind: "gateway", only: [] }];
+  const now = Date.now(), later: ChainStep[] = [];
+  const send = (provider: string, model: string, picture: boolean) => {
+    const route = { provider: catalogById.get(provider)!, model, key: "" };
+    ((resting(route)?.until ?? 0) > now ? later : steps).push({ kind: "direct", provider, model, ...(picture ? {} : { picture: false }) });
+  };
+  for (const member of config.order) {
+    const provider = catalogById.get(member), entry = config.members[member];
+    if (!provider || !tiers.includes(provider.tier) || entry?.on === false) continue;
     if (began && began[member] !== direct.has(member)) continue;
+    // a direct member is asked by its own client; only the rest is lifted out of a gateway run
+    const promoted = direct.has(member) ? undefined : seen.get(member);
+    for (const model of promoted ?? []) send(member, model, true);
     if (!direct.has(member)) {
+      if (promoted && !chosenModels(provider, entry).some(model => !promoted.includes(model))) continue;
+      // alone in its run the gateway would ask a resting member again at every step
+      if (rule && chosenModels(provider, entry).every(model => (resting({ provider, model, key: "" })?.until ?? 0) > now)) { later.push({ kind: "gateway", only: [member] }); continue; }
       const last = steps.at(-1);
       if (last?.kind === "gateway") last.only.push(member); else steps.push({ kind: "gateway", only: [member] });
       continue;
     }
     // a resting direct member waits at the end, like a resting route at the gateway
-    for (const route of directRoutes(poolModels[id].tiers, config).filter(route => route.provider.id === member))
-      ((resting(route)?.until ?? 0) > now ? later : steps).push({ kind: "direct", provider: member, model: route.model });
+    for (const route of routes.filter(route => route.provider.id === member)) send(member, route.model, !rule || rule(member) && readsPictures(member, route.model));
   }
   return [...steps, ...later];
 }
 
-/** Who a task on this pool model asks, and whether a picture goes along. Read off poolChain, the chain that sends: only a direct step whose model reads pictures carries one. */
-export function poolReaders(model: PoolModelId, seesPictures: (provider: string, model: string) => boolean): { name: string; picture: boolean }[] {
-  const picture = new Map<string, boolean>();
-  for (const step of poolChain(model)) if (step.kind === "direct") picture.set(step.provider, !!picture.get(step.provider) || seesPictures(step.provider, step.model));
+/** Whether one step of the chain carries a picture */
+const carries = (step: ChainStep, sees: (provider: string, model: string) => boolean) =>
+  step.kind === "direct" && step.picture !== false && sees(step.provider, step.model);
+
+/** Who a task on this pool model asks, read off the chain that sends */
+export function poolReaders(model: PoolModelId, seesPictures: (provider: string, model: string) => boolean, allowed?: Allowed): { name: string; picture: boolean; id?: string; asks?: true }[] {
+  const rule = model === "paid" ? allowed : undefined, view = rule ? readsPictures : seesPictures;
+  const names = (chain: ChainStep[]) => new Set(chain.filter(step => carries(step, view)).flatMap(step => step.kind === "direct" ? [step.provider] : []));
+  const asked = names(poolChain(model, undefined, rule));
+  // what a yes would open
+  const once = rule ? names(poolChain(model, undefined, () => true)) : asked;
   const ids = new Set(poolModels[model].tiers.flatMap(laneIds));
-  return readPool().order.filter(id => ids.has(id)).map(id => ({ name: catalogById.get(id)!.name, picture: !!picture.get(id) }));
+  return readPool().order.filter(id => ids.has(id)).map(id => ({
+    ...(rule ? { id: `pool.${id}` } : {}), name: catalogById.get(id)!.name, picture: once.has(id),
+    ...(once.has(id) && !asked.has(id) ? { asks: true as const } : {}),
+  }));
 }
 
 type Tested = { ok: boolean; text: string; headers?: Headers };

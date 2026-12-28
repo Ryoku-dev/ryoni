@@ -10,7 +10,7 @@ import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { History } from "./history";
 import { VisionPreview } from "./preview";
-import { modeAbout, modeNames, offNote, partNames, recipients, screenGoes, worksGoes } from "./words";
+import { modeAbout, modeNames, offNote, partNames, picturesWait, recipients, screenGoes, worksGoes } from "./words";
 import "./page.css";
 
 type Vision = NonNullable<VisionReply["vision"]>;
@@ -127,6 +127,7 @@ function Ask({ vision, save, start, pending, openSettings }: {
 
   const { settings, models: { route }, newRecipients } = vision;
   const newNames = recipients(vision, newRecipients) || newRecipients.join(", ");
+  const waits = picturesWait(vision);
   const chosen = settings.privateApp;
   const blocked = pending || !mayStart(vision) || disconnected;
   // Read from the box: dictation may have added words since this was rendered.
@@ -170,12 +171,12 @@ function Ask({ vision, save, start, pending, openSettings }: {
         <button type="button" onClick={() => openSettings("vision")}>Change</button></p>
         : !route.length ? <p>{needsModel(vision)}
         <button type="button" onClick={() => openSettings(modelPage(vision))}>Choose a model</button></p>
-        : !newRecipients.length && <p>{screenGoes(vision)}
+        : (!newRecipients.length || waits) && <p>{screenGoes(vision)}
           <button type="button" onClick={() => openSettings("vision")}>Change</button></p>}
     </div>
     {!vision.models.off && !!newRecipients.length && <div className="vision-new" role="status">
-      <p>{mayStart(vision) ? <>New since you agreed: {newNames}. Your screen is not sent there until you allow it.</>
-        : <>{worksGoes(vision, newRecipients)} Nothing is sent until you allow it.</>}</p>
+      <p>{waits || (mayStart(vision) ? <>New since you agreed: {newNames}. Your screen is not sent there until you allow it.</>
+        : <>{worksGoes(vision, newRecipients)} Nothing is sent until you allow it.</>)}</p>
       <Button size="sm" variant="outline" onClick={() => save({ agreed: [...new Set([...settings.agreed, ...newRecipients])] })}>Allow</Button>
     </div>}
     <ul className="vision-examples" aria-label="Examples">
@@ -267,7 +268,7 @@ export function VisionPage({ environment, settingsOpen, openSettings }: {
           </section>
             : !vision ? !loadError && <p className="vision-quiet" role="status">Opening Oni Vision…</p>
             : !vision.settings.enabled ? <Welcome vision={vision} openSettings={openSettings}
-              turnOn={() => void save({ enabled: true, agreed: [...new Set(vision.models.route.map(key => key.split("/")[0]))] })
+              turnOn={() => void save({ enabled: true, agreed: [...new Set([...vision.models.route.map(key => key.split("/")[0]), ...vision.newRecipients])] })
                 .then(ok => ok && setChecking(true))} />
             : vision.ryokuOff ? <section className="vision-away">
               <p>Ryoku’s own settings turn computer use off. Turn it on there, then come back.</p>

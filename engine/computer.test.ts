@@ -3608,26 +3608,36 @@ test("Ryoni Free with no free provider on asks nobody and sees nothing", () => v
 }));
 
 // The readers the page speaks for a chosen Ryoni Paid are the pool's own: only providers that are
-// on, in the pool's order, with the catalog's name, and a picture only where the pool would send one.
+// on, in the pool's order, with the catalog's name, and, for Ryoni Paid, what its picture waits for.
 // Ryoni Free and Auto name theirs the same way.
 test("a chosen Ryoni Paid names the paid providers that are on, in the pool's order", () => vision({ agreed: ["pool"] }, async () => {
   const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
   const paying: [object, object] = [
-    { id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000 }] },
-    { id: "anthropic", name: "Anthropic", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "claude-haiku-5-5", name: "Haiku", context: 200000 }] }];
-  const pool = (order: string[], on: string[], direct: string[] = []) => writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, order, members: Object.fromEntries(order.map(id => [id, { on: on.includes(id), key: "fixture-key", ...(direct.includes(id) ? { direct: true } : {}) }])) }));
+    { id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000, image: true }] },
+    { id: "anthropic", name: "Anthropic", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "claude-haiku-5-5", name: "Haiku", context: 200000, image: true }] }];
+  const pool = (order: string[], on: string[], direct: string[] = [], models: Record<string, string[]> = {}) => writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, order, members: Object.fromEntries(order.map(id => [id, { on: on.includes(id), key: "fixture-key", ...(direct.includes(id) ? { direct: true } : {}), ...(models[id] ? { models: models[id] } : {}) }])) }));
   const asked = async (lane: string) => ((await visionState(["pool"])).models.readers ?? []).filter(reader => reader.key === lane);
+  mkdirSync(agentDir, { recursive: true });
   try {
     setPaid(paying as any);
     saveComputerModel("pool/paid");
     pool(["anthropic", "openai"], ["openai"]);
-    assert.deepEqual(await asked("pool/paid"), [{ key: "pool/paid", name: "OpenAI", picture: false }], "gateway only, the one turned off is left out");
+    assert.deepEqual(await asked("pool/paid"), [{ asks: true, id: "pool.openai", key: "pool/paid", name: "OpenAI", picture: true }], "gateway only, the one turned off is left out, and its picture waits for a yes of its own");
     pool(["anthropic", "openai"], ["openai", "anthropic"]);
-    assert.deepEqual(await asked("pool/paid"), [{ key: "pool/paid", name: "Anthropic", picture: false }, { key: "pool/paid", name: "OpenAI", picture: false }], "both gateways, in the pool's order");
+    assert.deepEqual(await asked("pool/paid"), [{ asks: true, id: "pool.anthropic", key: "pool/paid", name: "Anthropic", picture: true }, { asks: true, id: "pool.openai", key: "pool/paid", name: "OpenAI", picture: true }], "both gateways, in the pool's order");
     pool(["openai", "anthropic"], ["openai", "anthropic"], ["openai"]);
-    assert.deepEqual(await asked("pool/paid"), [{ key: "pool/paid", name: "OpenAI", picture: true }, { key: "pool/paid", name: "Anthropic", picture: false }], "the direct one goes first and gets the picture, one nobody can look up counts as one that sees");
+    assert.deepEqual(await asked("pool/paid"), [{ asks: true, id: "pool.openai", key: "pool/paid", name: "OpenAI", picture: true }, { asks: true, id: "pool.anthropic", key: "pool/paid", name: "Anthropic", picture: true }], "the direct one goes first");
     pool(["anthropic", "openai"], ["openai", "anthropic"], ["openai"]);
-    assert.deepEqual(await asked("pool/paid"), [{ key: "pool/paid", name: "Anthropic", picture: false }, { key: "pool/paid", name: "OpenAI", picture: true }], "both kinds hold in the other order too");
+    assert.deepEqual(await asked("pool/paid"), [{ asks: true, id: "pool.anthropic", key: "pool/paid", name: "Anthropic", picture: true }, { asks: true, id: "pool.openai", key: "pool/paid", name: "OpenAI", picture: true }], "both kinds hold in the other order too");
+    // a yes of its own takes the mark off that reader, and only a picture still waiting is new
+    saveVisionSettings({ agreed: ["pool", "pool.openai"] });
+    assert.deepEqual(await asked("pool/paid"), [{ asks: true, id: "pool.anthropic", key: "pool/paid", name: "Anthropic", picture: true }, { id: "pool.openai", key: "pool/paid", name: "OpenAI", picture: true }], "the one agreed to asks no more");
+    assert.deepEqual((await visionState(["pool"])).newRecipients, ["pool.anthropic"], "only the picture that still waits");
+    // a paid model nobody knows reads no pictures: text, and no yes is asked for it
+    saveVisionSettings({ agreed: ["pool"] });
+    pool(["anthropic", "openai"], ["openai", "anthropic"], [], { openai: ["nobody-knows"] });
+    assert.deepEqual(await asked("pool/paid"), [{ asks: true, id: "pool.anthropic", key: "pool/paid", name: "Anthropic", picture: true }, { id: "pool.openai", key: "pool/paid", name: "OpenAI", picture: false }], "one nobody knows is text and asks for no yes");
+    assert.deepEqual((await visionState(["pool"])).newRecipients, ["pool.anthropic"], "one that gets no picture is not new");
     saveComputerModel("pool/auto");
     pool(["anthropic", "openai"], ["anthropic"]);
     assert.deepEqual(await asked("pool/auto"), [{ key: "pool/auto", name: "Anthropic", picture: false }], "Ryoni Auto names its members too");

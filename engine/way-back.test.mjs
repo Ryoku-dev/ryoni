@@ -222,8 +222,8 @@ process.stdin.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\\n"))
     for (const reader of readers.filter(reader => reader.key === key)) {
       const way = reader.name ? asked[reader.name] : path;
       if (way === undefined || !hits(way).length) continue;
-      const sent = hits(way).some(row => row.picture);
-      assert.equal(reader.picture, sent, `${name}: the page says ${reader.name ?? reader.key} ${reader.picture ? "gets a picture" : "gets none"}, the ${way} request ${sent ? "carried one" : "carried none"}`);
+      const sent = hits(way).some(row => row.picture), told = reader.picture && !reader.asks;
+      assert.equal(told, sent, `${name}: the page says ${reader.name ?? reader.key} ${told ? "gets a picture" : "gets none"}, the ${way} request ${sent ? "carried one" : "carried none"}`);
     }
     return readers;
   };
@@ -232,7 +232,7 @@ process.stdin.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\\n"))
   await rpc({ op: "harness-connect", id: "ryoni", provider: "custom.mine", name: "Mine", baseUrl: `${there}/mine/v1`, models: ["sees"], contextWindow: 65536, apiKey: "sk_made_up" });
   await rpc({ op: "pool-set", provider: "custom.mine", on: true });
   await start({ enabled: true, agreed: ["pool"], model: "pool/paid" });
-  assert.deepEqual((await one("gateway", "pool/paid", "/mine/v1", { Mine: "/mine/v1" })).filter(reader => reader.key === "pool/paid"), [{ key: "pool/paid", name: "Mine", picture: false }]);
+  assert.deepEqual((await one("gateway", "pool/paid", "/mine/v1", { Mine: "/mine/v1" })).filter(reader => reader.key === "pool/paid"), [{ key: "pool/paid", id: "pool.custom.mine", name: "Mine", picture: false }]);
   // the same lane with a provider called by its own client: a picture-reading model goes untouched to it, a gateway member behind it is asked after
   await stop();
   // a saved models.dev list whose newest model reads pictures: as OpenAI's or Anthropic's own rows, at this server's address.
@@ -248,7 +248,28 @@ process.stdin.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\\n"))
   await writeFile(join(home, "harness", "ryoni", "pool.json"), JSON.stringify({ ...order, order: ["neura", "custom.yours"] }));
   await start({ enabled: true, agreed: ["pool"], model: "pool/paid" });
   assert.deepEqual((await one("direct", "pool/paid", "/neura/v1", { neura: "/neura/v1", Yours: "/yours/v1" })).filter(reader => reader.key === "pool/paid"),
-    [{ key: "pool/paid", name: "neura", picture: true }, { key: "pool/paid", name: "Yours", picture: false }]);
+    [{ key: "pool/paid", id: "pool.neura", name: "neura", picture: true, asks: true }, { key: "pool/paid", id: "pool.custom.yours", name: "Yours", picture: false }]);
+  // the old yes was about text: only one for this provider brings it a picture, whichever way it is called
+  const agree = agreed => rpc({ op: "vision-settings-set", patch: { agreed } }), pictures = () => hits("/neura/v1").map(row => row.picture);
+  assert.deepEqual((await rpc({ op: "vision-settings" })).vision.newRecipients, ["pool.neura"]);
+  for (const direct of [true, false]) {
+    await rpc({ op: "pool-set", provider: "neura", direct });
+    await agree(["pool"]);
+    await one("no yes of its own", "pool/paid", "/neura/v1", { neura: "/neura/v1" });
+    assert.deepEqual(pictures(), [false], "text alone");
+    await agree(["pool", "pool.neura"]);
+    await one("a yes of its own", "pool/paid", "/neura/v1", { neura: "/neura/v1" });
+    assert.deepEqual(pictures(), [true]);
+  }
+  // given in the middle it waits for the next task, taken back it counts at once
+  await agree(["pool"]);
+  midTask = () => agree(["pool", "pool.neura"]);
+  await one("yes in the middle", "pool/paid", "/neura/v1");
+  assert.deepEqual(pictures(), [false, false]);
+  midTask = () => agree(["pool"]);
+  await one("no in the middle", "pool/paid", "/neura/v1");
+  assert.deepEqual(pictures(), [true, false]);
+  await rpc({ op: "pool-set", provider: "neura", direct: true });
   // One provider is turned on and one is asked directly from now on, both after the page spoke: a task that already
   // runs asks neither, also when the one it began with refuses.
   midTask = async () => {

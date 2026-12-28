@@ -6,7 +6,7 @@ import { isRyoniLocal, localLabel, thisComputer } from "./local-api";
 export type PoolTier = "free" | "paid";
 export type PoolModelId = "free" | "auto" | "paid" | "local";
 
-export interface PoolCatalogModel { id: string; name: string; context: number }
+export interface PoolCatalogModel { id: string; name: string; context: number; /** reads pictures, as far as we know */ image?: boolean }
 export interface PoolCatalogProvider {
   id: string;
   name: string;

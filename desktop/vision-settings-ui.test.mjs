@@ -177,6 +177,9 @@ test("Oni Vision settings save at once, hold every row the search names, and put
       one("#vision-trail").click(); await wait(100);
       await tab("Safety and privacy");
       out.firstPicture = row("vision-recipients").textContent;
+      out.agreedNote = row("vision-recipients").parentElement.textContent;
+      button(row("vision-recipients"), "Ask me again").click(); await wait(100);
+      out.nobodyNote = row("vision-recipients").parentElement.textContent;
       return out;
     })()\`));` });
 
@@ -214,4 +217,7 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.match(result.firstQuiet, /Go to Anthropic and Ryoku Ember while Oni works, with the text of the app in use\./, "a reader that gets a picture joins the names it goes to");
   assert.match(result.firstQuiet, /OpenAI gets no picture, only the text/);
   assert.equal(result.firstPicture, result.firstQuiet, "the row speaks both kinds whichever one is asked first");
+  assert.match(result.agreedNote, /New since you agreed: /);
+  assert.match(result.nobodyNote, /You have not been asked yet\./);
+  assert.doesNotMatch(result.nobodyNote, /New since you agreed/, "nothing is new to someone who agreed to nothing");
 });

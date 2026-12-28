@@ -45,7 +45,7 @@ export function failover({ target, context, options, stream, steps, model, creat
       const held: AssistantMessageEvent[] = [];
       let live = false, failed: AssistantMessage | undefined, done: AssistantMessage | undefined;
       try {
-        const inner = stream(physical, context, {
+        const inner = stream(physical, direct && step.picture === false ? withoutPictures(context) : context, {
           ...options,
           // the member's own key or sign-in, never the pool's
           ...(direct ? { apiKey: undefined } : {}),
@@ -90,5 +90,9 @@ export function failover({ target, context, options, stream, steps, model, creat
   })();
   return out;
 }
+
+// not every client looks at what a model reads before it sends: Radius does not
+const withoutPictures = (context: Context): Context => ({ ...context, messages: context.messages.map(message => Array.isArray(message.content)
+  ? { ...message, content: (message.content as { type: string }[]).map(part => part.type === "image" ? { type: "text", text: "(picture left out)" } : part) } as typeof message : message) });
 
 const poolId = (id: string): PoolModelId => id === "auto" || id === "paid" ? id : "free";
