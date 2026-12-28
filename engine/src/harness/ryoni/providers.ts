@@ -11,7 +11,7 @@ import { engineHome } from "../../paths";
 import { rememberSecret } from "../../secret-mask";
 import { record, string, list, type Choice, type HarnessProbe } from "../adapter";
 import { OmpError } from "../omp/client";
-import { poolChain, poolConfigured, poolModelsFor, poolRevision, readPool, setDirectTester, setPaid, setupPool, startPool } from "./pool";
+import { poolChain, poolConfigured, poolMembers, poolModelsFor, poolRevision, readPool, setDirectTester, setPaid, setupPool, startPool, type PoolMembers } from "./pool";
 import { downloads, extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
 import { poolModels } from "../../../../desktop/src/harness/pool-api";
 import { failover } from "./pool-direct";
@@ -471,8 +471,9 @@ const roomy = <T extends { contextWindow: number }>(target: T): T => target.cont
 export const emberHint = "Ryoku Ember is not part of Ryoni Auto, Free or Paid. Choose it in the model menu to use your plan.";
 
 /** `say` hears what a model on this computer is waiting for, like being loaded. `code` puts an end to its long thinking.
+ * `task` keeps the pool's members it began with: one turned on meanwhile is not asked in it.
  * `emberStop` is the sentence work holding an Ember model reads when Ember is turned off under it; a computer task says its own. */
-export async function selectedModel(asked?: Choice, effort?: string, say?: (text?: string) => void, code = false, emberStop = emberStopped) {
+export async function selectedModel(asked?: Choice, effort?: string, say?: (text?: string) => void, code = false, emberStop = emberStopped, task?: { members?: PoolMembers }) {
   const config = readProviders(), choice = asked && renamedLocal(asked), own = isRyoniLocal(choice?.provider, choice?.id);
   const connect = "Connect a provider in Settings › Models and choose a model.";
   // asked for Ember after the no: read the stop sentence, not "connect a provider"
@@ -493,8 +494,9 @@ export async function selectedModel(asked?: Choice, effort?: string, say?: (text
     for (const [id, key] of Object.entries(config)) if (typeof key === "string" && key !== "account" && id !== "local" && !signedIn().includes(id) && modelRuntime.getProvider(id))
       await modelRuntime.setRuntimeApiKey(id, key).catch(() => undefined);
     const { createAssistantMessageEventStream } = await loadModels();
+    if (task) task.members ??= poolMembers(choice.id);
     modelRuntime.streamSimple = (target, context, options) => target.provider !== "pool" ? stream(target, context, options)
-      : failover({ target, context, options, stream, steps: poolChain(target.id), hint: ember && emberUsable() !== false ? emberHint : undefined, model: (id: string, modelId: string) => modelRuntime.getModel(id, modelId), create: createAssistantMessageEventStream });
+      : failover({ target, context, options, stream, steps: poolChain(target.id, task?.members), hint: ember && emberUsable() !== false ? emberHint : undefined, model: (id: string, modelId: string) => modelRuntime.getModel(id, modelId), create: createAssistantMessageEventStream });
   }
   else if (provider === "ember") {
     const stream = modelRuntime.streamSimple.bind(modelRuntime), auto = !!modelRuntime.getModel("pool", "auto");

@@ -14,6 +14,8 @@ const root = await mkdtemp(join(tmpdir(), "ryoni-way-back-")), home = join(root,
 const asked = [];
 // what a chat request carried, per path: did a picture of the screen go along?
 const bodies = [];
+// what happens while the first ask of a task is being answered; from then on that provider refuses
+let midTask, refused;
 let ollama = true;
 const outside = createServer(async (request, response) => {
   let body = ""; for await (const part of request) body += part;
@@ -25,6 +27,13 @@ const outside = createServer(async (request, response) => {
   if (path.startsWith("/api/") || request.method === "GET") return json({ active: true });
   bodies.push({ path, picture: /image_url|"type":"image"/.test(body) });
   asked.push(path.includes("ember") ? "Ember" : "this computer");
+  if (refused && path.startsWith(refused)) return response.writeHead(402, { "content-type": "application/json" }).end(`{"error":{"message":"Insufficient credit"}}`);
+  if (midTask) {
+    const change = midTask; midTask = undefined;
+    await change();
+    const look = { index: 0, id: "one", type: "function", function: { name: "look", arguments: "{}" } };
+    return response.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", tool_calls: [look] }, finish_reason: "tool_calls" }] })}\n\ndata: [DONE]\n\n`);
+  }
   response.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content: "Yes." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 });
 await new Promise(resolve => outside.listen(0, "127.0.0.1", resolve));
@@ -240,6 +249,18 @@ process.stdin.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\\n"))
   await start({ enabled: true, agreed: ["pool"], model: "pool/paid" });
   assert.deepEqual((await one("direct", "pool/paid", "/neura/v1", { neura: "/neura/v1", Yours: "/yours/v1" })).filter(reader => reader.key === "pool/paid"),
     [{ key: "pool/paid", name: "neura", picture: true }, { key: "pool/paid", name: "Yours", picture: false }]);
+  // One provider is turned on and one is asked directly from now on, both after the page spoke: a task that already
+  // runs asks neither, also when the one it began with refuses.
+  midTask = async () => {
+    refused = "/neura/v1";
+    await rpc({ op: "pool-set", provider: "custom.mine", on: true });
+    await rpc({ op: "pool-set", provider: "custom.yours", direct: true });
+  };
+  bodies.length = 0;
+  const { computerTask: late } = await rpc({ op: "computer-task", text: "What is on the screen?", wait: 25_000 });
+  assert.deepEqual([late.state, bodies.filter(row => !row.path.startsWith("/neura/v1")).map(row => row.path)], ["failed", []], late.reply);
+  assert.match(late.reply, /^Ryoni Paid did not finish this task\./);
+  refused = undefined;
   // Ryoku Ember answers by its own client and sees pictures: the page says so, and the request carries the screen
   await rpc({ op: "harness-disconnect", id: "ryoni", provider: "custom.mine" });
   await rpc({ op: "harness-disconnect", id: "ryoni", provider: "custom.yours" });

@@ -9,7 +9,7 @@ import { modelLabel, poolCatalog, routeLabel, routeParts } from "../desktop/src/
 import { transcriptEntry } from "./src/chat/transcript";
 import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
-import { leftFromHeaders, logDirect, opened, poolAvoid, poolChain, poolConfigured, poolForceClear, poolModelsFor, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool, taskFailure } from "./src/harness/ryoni/pool";
+import { leftFromHeaders, logDirect, opened, poolAvoid, poolChain, poolConfigured, poolForceClear, poolMembers, poolModelsFor, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool, taskFailure } from "./src/harness/ryoni/pool";
 
 // a failed check ends the run: node:test would wait for the fake providers for good
 process.prependListener("uncaughtException", error => { console.error(error); process.exit(1); });
@@ -496,6 +496,14 @@ const chain = poolChain("auto");
 assert.deepEqual(chain.slice(0, 2), [{ kind: "gateway", only: ["cerebras"] }, { kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5" }]);
 assert.deepEqual(chain[2].kind === "gateway" && chain[2].only.slice(0, 2), ["deepseek", "groq"]);
 assert.equal(chain.length, 3);
+// a task asks the members it began with and nobody else: not one turned on later, and not one that is called in the other way now
+assert.deepEqual(poolMembers("paid"), { anthropic: true, deepseek: false });
+assert.deepEqual(poolChain("paid", { deepseek: false }), [{ kind: "gateway", only: ["deepseek"] }], "written out by name");
+assert.deepEqual(poolChain("paid", { anthropic: true, deepseek: true }), [{ kind: "direct", provider: "anthropic", model: "claude-sonnet-5-5" }]);
+assert.deepEqual(poolChain("paid", {}), [], "nobody is not everybody");
+await poolRequest({ op: "pool-set", provider: "anthropic", on: false });
+assert.deepEqual(poolChain("paid", { anthropic: true, deepseek: false }), [{ kind: "gateway", only: ["deepseek"] }], "one turned off is gone, and the rest is still written out");
+await poolRequest({ op: "pool-set", provider: "anthropic", on: true });
 const status = (await poolRequest({ op: "pool" })).pool!.members.find(item => item.id === "anthropic")!;
 assert.ok(status.direct && status.subscription && !status.gateway, "a subscription shows as direct");
 // the gateway serves only the members it was asked for

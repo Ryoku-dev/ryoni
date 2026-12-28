@@ -13,7 +13,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { localModels, localPick } from "./local/local";
 import { accountKey, checkEmber, connectedProviders, connectEmber, EmberOff, emberRefusal, emberTurnedOff, emberUsable, selectedModel } from "./harness/ryoni/providers";
-import { freeConfigured, paidConfigured, paidLearned, poolReaders, taskFailure } from "./harness/ryoni/pool";
+import { freeConfigured, paidConfigured, paidLearned, poolReaders, taskFailure, type PoolMembers } from "./harness/ryoni/pool";
 import { readyModels } from "./harness/registry";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import { isRyoniLocal, ollamaCloud, thisComputer } from "../../desktop/src/harness/local-api";
@@ -311,6 +311,8 @@ interface Task {
   steps: number;
   model?: string;
   reviewedModels?: string[];
+  /** the pool's providers when this task chose its model: the ones the page had named */
+  members?: PoolMembers;
   usage: ComputerResult["usage"];
 }
 
@@ -1340,7 +1342,7 @@ async function drive(run: Run, options: Options) {
     let choices = nextModels(options.connected ?? connectedProviders());
     const [first] = computerChoices(options.connected ?? connectedProviders());
     // a model on this computer may have to load first: say that, not "Thinking"
-    const select = options.select ?? ((choice: Choice) => selectedModel(choice, undefined, text => void publish(task, text || "Thinking"), false, emberStoppedTask));
+    const select = options.select ?? ((choice: Choice) => selectedModel(choice, undefined, text => void publish(task, text || "Thinking"), false, emberStoppedTask, task));
     if (!models || !model) {
       // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does. One that still waits for the owner's yes is connected
       if (onlyOwn(first ? [first] : []) && !options.connected && (!task.reviewedModels || task.reviewedModels.includes("ember/ember"))) {

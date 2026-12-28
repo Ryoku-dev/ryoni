@@ -893,16 +893,24 @@ const directRoutes = (tiers: PoolTier[], config: Config): Route[] => config.orde
 });
 
 export type ChainStep = { kind: "gateway"; only: string[] } | { kind: "direct"; provider: string; model: string };
+/** Who could answer on a pool model at one moment: true for a member its own client calls, false for one at the gateway.
+ *  Given to poolChain, nobody else is asked, and a member called in the other way since then is left out. */
+export type PoolMembers = Record<string, boolean>;
+export function poolMembers(model: string): PoolMembers {
+  const { members } = readPool(), { tiers } = poolModels[Object.hasOwn(poolModels, model) ? model as PoolModelId : "free"];
+  return Object.fromEntries(tiers.flatMap(laneIds).map(id => [id, isDirect(catalogById.get(id)!, members[id])]));
+}
 /** The order a Ryoni chat tries its pool: runs of gateway members go to the gateway together, direct members one model at a time. */
-export function poolChain(model: string): ChainStep[] {
+export function poolChain(model: string, began?: PoolMembers): ChainStep[] {
   const id = Object.hasOwn(poolModels, model) ? model as PoolModelId : "free", config = readPool(), steps: ChainStep[] = [];
   state();
   const direct = new Set(directRoutes(poolModels[id].tiers, config).map(route => route.provider.id));
-  if (!direct.size) return [{ kind: "gateway", only: [] }];
+  if (!direct.size && !began) return [{ kind: "gateway", only: [] }];
   const now = Date.now(), later: ChainStep[] = [];
   for (const member of config.order) {
     const provider = catalogById.get(member);
     if (!provider || !poolModels[id].tiers.includes(provider.tier) || config.members[member]?.on === false) continue;
+    if (began && began[member] !== direct.has(member)) continue;
     if (!direct.has(member)) {
       const last = steps.at(-1);
       if (last?.kind === "gateway") last.only.push(member); else steps.push({ kind: "gateway", only: [member] });
