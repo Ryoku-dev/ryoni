@@ -20,7 +20,7 @@ const fixture = `
   const s = window.__s = { settings, sent: [], refuse: "",
     memory: [{ id: "1", kind: "preference", text: "I prefer dark mode", at: 1 }, { id: "2", kind: "task", text: "Sort the Downloads folder by type -> Done, 41 files moved.", at: 2 }],
     notes: [{ app: "thunderbird", name: "Thunderbird", notes: [{ id: "n", text: "Sign emails with just my first name" }] }] };
-  const vision = () => ({ settings: structuredClone(s.settings), models: { route: s.route ?? ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" }, connected: true, off: s.paid ? "paid" : s.free ? "free" : s.emberOff ? "ember" : undefined, paid: s.names, textOnly: s.quiet },
+  const vision = () => ({ settings: structuredClone(s.settings), models: { route: s.route ?? ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" }, connected: true, off: s.paid ? "paid" : s.free ? "free" : s.emberOff ? "ember" : undefined, ...(s.readers ? { readers: s.readers } : {}) },
     newRecipients: ["anthropic"], ryokuOff: false, ryoku: false });
   const check = { desktop: "niri", backend: "wayland", parts: ["screen", "pointer", "keyboard", "controls", "windows", "stop", "overlay", "follow", "words"]
     .map(id => id === "follow" ? { id, ok: false, why: "niri does not say where your pointer is." } : { id, ok: true }) };
@@ -159,12 +159,24 @@ test("Oni Vision settings save at once, hold every row the search names, and put
       one("#vision-trail").click(); await wait(100);
       await tab("Safety and privacy");
       out.free = row("vision-recipients").textContent;
-      // and the row when one name is told words only: the sentence, exactly as the page speaks it
-      window.__s.free = false; window.__s.route = ["pool/paid", "ember/ember"]; window.__s.names = ["OpenAI", "Anthropic"]; window.__s.quiet = ["pool/paid"];
+      // and the row when the pool names are told: all words only, and both kinds in both orders
+      window.__s.free = false; window.__s.route = ["pool/paid", "ember/ember"];
+      const told = (list) => { window.__s.readers = list; };
+      told([{ key: "pool/paid", name: "OpenAI", picture: false }, { key: "pool/paid", name: "Anthropic", picture: false }]);
       await tab("Look");
       one("#vision-trail").click(); await wait(100);
       await tab("Safety and privacy");
       out.quiet = row("vision-recipients").textContent;
+      told([{ key: "pool/paid", name: "OpenAI", picture: false }, { key: "pool/paid", name: "Anthropic", picture: true }]);
+      await tab("Look");
+      one("#vision-trail").click(); await wait(100);
+      await tab("Safety and privacy");
+      out.firstQuiet = row("vision-recipients").textContent;
+      told([{ key: "pool/paid", name: "Anthropic", picture: true }, { key: "pool/paid", name: "OpenAI", picture: false }]);
+      await tab("Look");
+      one("#vision-trail").click(); await wait(100);
+      await tab("Safety and privacy");
+      out.firstPicture = row("vision-recipients").textContent;
       return out;
     })()\`));` });
 
@@ -197,6 +209,9 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.doesNotMatch(result.paid, /Go to|Ryoku Ember|Turn it on in Settings/);
   assert.match(result.free, /Ryoni Free has no free provider on\. Add one in Ryoni Settings, or choose another model for computer use\./);
   assert.doesNotMatch(result.free, /Go to|Ryoku Ember|paid provider/);
-  assert.match(result.quiet, /OpenAI and Anthropic get no picture, only the text of the app Oni works in and the titles of your open windows\./);
   assert.match(result.quiet, /Go to Ryoku Ember while Oni works, with the text of the app in use\./);
+  assert.match(result.quiet, /OpenAI and Anthropic get no picture, only the text of the app Oni works in and the titles of your open windows\./, "the reader names are what the row speaks");
+  assert.match(result.firstQuiet, /Go to Anthropic and Ryoku Ember while Oni works, with the text of the app in use\./, "a reader that gets a picture joins the names it goes to");
+  assert.match(result.firstQuiet, /OpenAI gets no picture, only the text/);
+  assert.equal(result.firstPicture, result.firstQuiet, "the row speaks both kinds whichever one is asked first");
 });

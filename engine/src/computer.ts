@@ -13,11 +13,11 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { localModels, localPick } from "./local/local";
 import { accountKey, checkEmber, connectedProviders, connectEmber, EmberOff, emberRefusal, emberTurnedOff, emberUsable, selectedModel } from "./harness/ryoni/providers";
-import { freeConfigured, paidConfigured, paidLearned, paidNames, taskFailure } from "./harness/ryoni/pool";
+import { freeConfigured, paidConfigured, paidLearned, poolReaders, taskFailure } from "./harness/ryoni/pool";
 import { readyModels } from "./harness/registry";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import { isRyoniLocal, ollamaCloud, thisComputer } from "../../desktop/src/harness/local-api";
-import { freeEmptyNote, modelLabel, paidEmptyNote } from "../../desktop/src/harness/pool-api";
+import { freeEmptyNote, modelLabel, paidEmptyNote, type PoolModelId } from "../../desktop/src/harness/pool-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { OmpError } from "./harness/omp/client";
 import { staysHere, type VisionMode, type VisionPress, type VisionReply, type VisionTask } from "../../desktop/src/vision-api";
@@ -87,12 +87,12 @@ export async function visionState(connected = connectedProviders()): Promise<Non
   if (onlyOwn(computerChoices(connected)) && !emberTurnedOff() && await accountKey()) connected = [...connected, "ember"];
   const route = shownRoute(connected).map(modelKey);
   const off = emberTurnedOff() && savedComputerModel() === "ember/ember" ? "ember" : await emptyLane();
-  const quiet = await textOnly(route);
+  const asked = await readers(route);
   return {
     settings: visionSettings(),
     models: { route, automatic: computerChoices(connected, "")[0] ?? null, connected: !!connected.length,
       /** Why no model can take the task: Ember chosen by name and off, or a chosen pool with nothing of its kind on. */
-      off, ...(chosenComputerModel() === "pool/paid" ? { paid: paidNames() } : {}), ...(quiet.length ? { textOnly: quiet } : {}) },
+      off, ...(asked.length ? { readers: asked } : {}) },
     newRecipients: [...new Set(computerChoices(connected).filter(choice => !allowed(choice)).map(choice => choice.provider))],
     ryoku: !!await desktop(), ryokuOff: await ryokuOff(),
   };
@@ -156,11 +156,29 @@ async function emptyLane(): Promise<"paid" | "free" | undefined> {
   return paidLearned() && !paidConfigured() ? "paid" : undefined;
 }
 
-// Which models of the route read no picture, by what the model itself says. One that is not found counts as one that does.
+// Who outside this computer a task on the route asks, in the order they are asked, and whether a picture of the screen goes along.
 // Only the first page after a start waits here, for the read that every start makes anyway.
-async function textOnly(route: string[]) {
-  const models = route.every(staysHere) ? [] : await readyModels("ryoni").catch(() => []);
-  return route.filter(key => models.some(row => `${row.provider}/${row.id}` === key && row.image === false));
+async function readers(route: string[]) {
+  if (route.every(staysHere)) return [];
+  const models = await readyModels("ryoni").catch(() => []);
+  // a model nobody can look up counts as one that gets the picture
+  const sees = (provider: string, id: string) => {
+    const row = models.find(model => `${model.provider}/${model.id}` === `${provider}/${id}`);
+    return !row || row.image !== false;
+  };
+  const out: { key: string; name?: string; picture: boolean }[] = [];
+  for (const key of route) {
+    if (staysHere(key)) continue;
+    const [provider, ...rest] = key.split("/"), lane = rest[0] as PoolModelId;
+    if (provider !== "pool" || lane !== "free" && lane !== "auto" && lane !== "paid") {
+      out.push({ key, picture: sees(provider, rest.join("/")) });
+      continue;
+    }
+    // a pool with no readers of its own is one reader: what the pool's own model says about pictures
+    const laneReaders = poolReaders(lane, sees).map(reader => ({ key, ...reader }));
+    out.push(...laneReaders.length ? laneReaders : [{ key, picture: sees("pool", lane) }]);
+  }
+  return out;
 }
 
 /** What the next task uses, or what it would use once the owner says yes to it. */

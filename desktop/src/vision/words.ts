@@ -27,45 +27,44 @@ export const emberIsOff = "Ryoku Ember is off. Turn it on in Settings › Models
 export const offNote = (off: "ember" | "paid" | "free") => off === "ember" ? emberIsOff : off === "paid" ? paidEmptyNote : freeEmptyNote;
 
 const list = new Intl.ListFormat("en");
+const either = new Intl.ListFormat("en", { type: "disjunction" });
 type Vision = NonNullable<VisionReply["vision"]>;
 const TEXT = "text of the app Oni works in and the titles of your open windows";
 
-/** The names these recipient keys reach, without repeats. */
-const names = (vision: Vision, keys: string[]) => [...new Set(keys.filter(key => !staysHere(key)).flatMap(key => {
-  const [provider, ...rest] = key.split("/");
-  if (provider !== "pool") return [provider === "ember" ? "Ryoku Ember" : providerName(provider)];
-  // a pool names itself; a chosen Ryoni Paid says who it sends to, while the pool knows it
-  if (rest[0] === "paid") return vision.models.paid?.length ? vision.models.paid : [poolModels.paid.name];
-  if (rest[0] === "free" || rest[0] === "auto") return [poolModels[rest[0]].name];
+/** What a key is called when the engine names no provider inside it. */
+const nameOf = (vision: Vision, key: string) => {
+  const [provider, model] = key.split("/");
+  if (provider !== "pool") return provider === "ember" ? "Ryoku Ember" : providerName(provider);
+  if (model === "free" || model === "auto" || model === "paid") return poolModels[model].name;
   const [chosen, id] = vision.settings.model.split(/\/(.*)/s);
-  return [poolModels[poolModelOf(chosen, id ?? "") ?? "auto"].name];
-}))];
-
-/** Who outside this computer these provider ids or "provider/model" keys reach, as words. "" for nobody. */
-export const recipients = (vision: Vision, keys: string[]) => list.format(names(vision, keys));
-
-/** Whether this key reaches only models that see no picture. A model the page was not told about gets pictures. */
-const wordsOnly = (vision: Vision, key: string) => {
-  const on = vision.models.textOnly ?? [];
-  if (on.includes(key)) return true;
-  if (key.includes("/")) return false;
-  const here = vision.models.route.filter(model => model.split("/")[0] === key);
-  return !!here.length && here.every(model => on.includes(model));
+  return poolModels[poolModelOf(chosen, id ?? "") ?? "auto"].name;
 };
 
-/** The names these keys reach, split by whether a picture goes with them. */
+/** Who these "provider/model" keys or bare provider ids reach, in the order they are asked. One the engine said nothing about gets pictures. */
+const readers = (vision: Vision, keys: string[]) => keys.filter(key => !staysHere(key)).flatMap(key => {
+  const known = (vision.models.readers ?? []).filter(reader => key.includes("/") ? reader.key === key : reader.key.split("/")[0] === key);
+  return known.length ? known.map(reader => ({ name: reader.name ?? nameOf(vision, key), picture: reader.picture })) : [{ name: nameOf(vision, key), picture: true }];
+});
+
+/** Who outside this computer these provider ids or "provider/model" keys reach, as words. "" for nobody. */
+export const recipients = (vision: Vision, keys: string[]) => list.format(new Set(keys.filter(key => !staysHere(key))
+  .flatMap(key => key.includes("/") ? readers(vision, [key]).map(reader => reader.name) : nameOf(vision, key))));
+
+/** The names these keys reach, split by whether a picture goes with them, and whether the first one asked gets it. A provider asked twice, once with a picture, gets one. */
 const reach = (vision: Vision, keys: string[]) => {
-  const remote = keys.filter(key => !staysHere(key));
-  return { words: names(vision, remote.filter(key => wordsOnly(vision, key))), pictures: names(vision, remote.filter(key => !wordsOnly(vision, key))) };
+  const asked = readers(vision, keys), all = [...new Set(asked.map(reader => reader.name))];
+  const seen = new Set(asked.filter(reader => reader.picture).map(reader => reader.name));
+  return { words: all.filter(name => !seen.has(name)), pictures: all.filter(name => seen.has(name)), first: seen.has(all[0]) };
 };
 
 const noPicture = (who: string[]) => `${list.format(who)} ${who.length > 1 ? "get" : "gets"} no picture, only the ${TEXT}.`;
 
 /** The ask box: where the screen goes while Oni works, and what the ones that see no picture get instead. */
 export const screenGoes = (vision: Vision) => {
-  const { words, pictures } = reach(vision, vision.models.route);
+  const { words, pictures, first } = reach(vision, vision.models.route);
   if (!words.length) return pictures.length ? `Your screen goes to ${list.format(pictures)} while Oni works.` : "Your screen stays on this computer.";
-  const over = pictures.length ? ` If ${list.format(pictures)} ${pictures.length > 1 ? "take over, they get" : "takes over, it gets"} your screen.` : "";
+  if (first) return `Your screen goes to ${list.format(pictures)} while Oni works. ${noPicture(words)}`;
+  const over = pictures.length ? ` If ${either.format(pictures)} takes over, it gets your screen.` : "";
   return `The ${TEXT} go to ${list.format(words)}. ${words.length > 1 ? "They get" : "It gets"} no picture, so Oni can miss what is only drawn.${over}`;
 };
 

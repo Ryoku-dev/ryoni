@@ -107,8 +107,8 @@ export interface VisionReply {
     /** "provider/id" in the order they are tried, and the one that is taken when none was chosen. `connected`: there are models to choose from. */
     models: { route: string[]; automatic: { provider: string; id: string } | null; connected: boolean;
       /** Why Start waits, whatever else is connected: "ember" chosen by name and turned off, "paid" or "free" chosen with nothing of that kind on. */ off?: "ember" | "paid" | "free";
-      /** The paid providers a chosen Ryoni Paid sends to, in the pool's order. */ paid?: string[];
-      /** The route keys whose model reads words, not pictures. */ textOnly?: string[] };
+      /** Who outside this computer a task asks, in the order they are asked, and whether a picture of the screen goes along. `key` is the route key, "pool/paid" or "ember/ember"; `name` is there only for a provider inside a pool. */
+      readers?: { key: string; name?: string; picture: boolean }[] };
     /** The providers in that route the owner has not agreed to yet, when they were asked before. */
     newRecipients: string[];
     /** This is a Ryoku desktop, and Ryoku's own settings turn computer use off. */

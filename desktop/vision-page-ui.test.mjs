@@ -15,8 +15,8 @@ const fixture = `
 
   window.recipients = keys => recipients({ settings: { model: "" }, models: { route: keys, automatic: null, connected: true } }, keys);
   // the sentences are functions of the state, so they can be spoken here without a rendered page
-  window.sentences = (route, paid, textOnly) => { const vision = { settings: { model: route[0] }, models: { route, automatic: null, connected: true,
-    ...(paid ? { paid } : {}), ...(textOnly ? { textOnly } : {}) } }; return [screenGoes(vision), worksGoes(vision, route), screenHelp(vision)]; };
+  window.sentences = (route, readers) => { const vision = { settings: { model: route[0] }, models: { route, automatic: null, connected: true,
+    ...(readers ? { readers } : {}) } }; return [screenGoes(vision), worksGoes(vision, route), screenHelp(vision)]; };
   window.links = [parseLaunchLink("ryoni://vision"), parseLaunchLink("ryoni://view/vision")];
   const settings = { enabled: false, mode: "drive", drive: true, pace: "normal", model: "", mascot: "crown", pointer: "tail", size: "normal",
     pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: false, follow: false, draw: true, privateApp: "", history: true, agreed: [] };
@@ -194,10 +194,18 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     await until("!document.querySelector('.vision-composer [type=submit]').disabled");
 
     // who gets words only, who gets the picture: the same sentences in all three places
-    out.quiet = await run("window.sentences(['pool/paid'], ['OpenAI', 'Anthropic'], ['pool/paid'])");
-    out.oneQuiet = await run("window.sentences(['pool/paid'], ['OpenAI'], ['pool/paid'])");
-    out.someQuiet = await run("window.sentences(['pool/paid', 'ember/ember'], ['OpenAI', 'Anthropic'], ['pool/paid'])");
-    out.plain = await run("window.sentences(['ember/ember'], undefined, undefined)");
+    out.quiet = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'OpenAI', picture: false }, { key: 'pool/paid', name: 'Anthropic', picture: false }])");
+    out.oneQuiet = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'OpenAI', picture: false }])");
+    out.someQuiet = await run("window.sentences(['pool/paid', 'ember/ember'], [{ key: 'pool/paid', name: 'OpenAI', picture: false }, { key: 'pool/paid', name: 'Anthropic', picture: false }])");
+    out.plain = await run("window.sentences(['ember/ember'], undefined)");
+    // both kinds, in both orders: who is asked first is who the screen goes to
+    out.firstQuiet = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'OpenAI', picture: false }, { key: 'pool/paid', name: 'Anthropic', picture: true }])");
+    // three: both that get a picture are named together. Asked twice, once with a picture, counts as with one
+    out.three = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'Anthropic', picture: true }, { key: 'pool/paid', name: 'OpenAI', picture: false }, { key: 'pool/paid', name: 'xAI', picture: true }])");
+    // who may take over: one, two and three names, never all at once
+    out.over = await run("[['A'], ['A', 'B'], ['A', 'B', 'C']].map(names => window.sentences(['pool/auto'], [{ key: 'pool/auto', name: 'Groq', picture: false }, ...names.map(name => ({ key: 'pool/auto', name, picture: true }))])[0].split(' drawn. ')[1])");
+    out.twice = await run("window.sentences(['pool/auto', 'openai/gpt-6-luna'], [{ key: 'pool/auto', name: 'Groq', picture: false }, { key: 'pool/auto', name: 'OpenAI', picture: false }, { key: 'openai/gpt-6-luna', picture: true }])");
+    out.firstPicture = await run("window.sentences(['pool/paid'], [{ key: 'pool/paid', name: 'Anthropic', picture: true }, { key: 'pool/paid', name: 'OpenAI', picture: false }])");
 
     await press("Open Oni Vision", ".desktop-task");
     out.opened = await run("window.opened");
@@ -251,5 +259,16 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     "Your screen goes to Ryoku Ember while Oni works.",
     "While Oni works, pictures of your screen and the text of the app in use go to Ryoku Ember.",
     "Go to Ryoku Ember while Oni works, with the text of the app in use."], "as today when nobody is words-only");
+  assert.deepEqual(seen.firstQuiet, [
+    `The ${TEXT} go to OpenAI. It gets no picture, so Oni can miss what is only drawn. If Anthropic takes over, it gets your screen.`,
+    `While Oni works, pictures of your screen and the text of the app in use go to Anthropic. OpenAI gets no picture, only the ${TEXT}.`,
+    `Go to Anthropic while Oni works, with the text of the app in use. OpenAI gets no picture, only the ${TEXT}.`], "the first one asked gets words: the old sentence stands");
+  assert.equal(seen.three[0], `Your screen goes to Anthropic and xAI while Oni works. OpenAI gets no picture, only the ${TEXT}.`);
+  assert.deepEqual(seen.over, ["If A takes over, it gets your screen.", "If A or B takes over, it gets your screen.", "If A, B, or C takes over, it gets your screen."]);
+  assert.equal(seen.twice[0], `The ${TEXT} go to Groq. It gets no picture, so Oni can miss what is only drawn. If OpenAI takes over, it gets your screen.`);
+  assert.deepEqual(seen.firstPicture, [
+    `Your screen goes to Anthropic while Oni works. OpenAI gets no picture, only the ${TEXT}.`,
+    `While Oni works, pictures of your screen and the text of the app in use go to Anthropic. OpenAI gets no picture, only the ${TEXT}.`,
+    `Go to Anthropic while Oni works, with the text of the app in use. OpenAI gets no picture, only the ${TEXT}.`], "the first one asked gets the picture: it is named as the screen's home");
   assert.deepEqual(seen.opened, [{ kind: "view", view: "vision" }]);
 });

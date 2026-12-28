@@ -854,21 +854,19 @@ export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
 /** Something in the pool could serve, without asking for keys. */
 export const poolConfigured = () => Object.entries(readPool().members).some(([id, member]) => member.on && (member.key || catalogById.get(id)?.ryoni || catalogById.get(id)?.keyless) && catalogById.has(id));
 
-/** The names of the providers in the pool that could serve one tier, in its order. */
-const laneNames = (tier: PoolTier) => {
+/** The providers in the pool that could serve one tier, in its order. */
+const laneIds = (tier: PoolTier) => {
   const { order, members } = readPool();
-  return order.flatMap(id => {
+  return order.filter(id => {
     const provider = catalogById.get(id), member = members[id];
-    return provider?.tier === tier && member?.on && (member.key || provider.ryoni || provider.keyless) ? [provider.name] : [];
+    return provider?.tier === tier && member?.on && (member.key || provider.ryoni || provider.keyless);
   });
 };
-
-export const paidNames = () => laneNames("paid");
 /** Something in the pool could serve Ryoni Paid: a paid member is on, as routesFor(["paid"]) would find it. */
-export const paidConfigured = () => paidNames().length > 0;
+export const paidConfigured = () => laneIds("paid").length > 0;
 
 /** Something in the pool could serve Ryoni Free. The free providers are known without the first read. */
-export const freeConfigured = () => laneNames("free").length > 0;
+export const freeConfigured = () => laneIds("free").length > 0;
 
 /** The pool's models for pi, when at least one provider can serve them. */
 export async function poolModelsFor(): Promise<{ id: PoolModelId; name: string; context: number }[]> {
@@ -915,6 +913,14 @@ export function poolChain(model: string): ChainStep[] {
       ((resting(route)?.until ?? 0) > now ? later : steps).push({ kind: "direct", provider: member, model: route.model });
   }
   return [...steps, ...later];
+}
+
+/** Who a task on this pool model asks, and whether a picture goes along. Read off poolChain, the chain that sends: only a direct step whose model reads pictures carries one. */
+export function poolReaders(model: PoolModelId, seesPictures: (provider: string, model: string) => boolean): { name: string; picture: boolean }[] {
+  const picture = new Map<string, boolean>();
+  for (const step of poolChain(model)) if (step.kind === "direct") picture.set(step.provider, !!picture.get(step.provider) || seesPictures(step.provider, step.model));
+  const ids = new Set(poolModels[model].tiers.flatMap(laneIds));
+  return readPool().order.filter(id => ids.has(id)).map(id => ({ name: catalogById.get(id)!.name, picture: !!picture.get(id) }));
 }
 
 type Tested = { ok: boolean; text: string; headers?: Headers };

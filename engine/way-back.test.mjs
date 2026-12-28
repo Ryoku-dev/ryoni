@@ -12,6 +12,8 @@ import { after, test } from "node:test";
 const root = await mkdtemp(join(tmpdir(), "ryoni-way-back-")), home = join(root, "engine");
 // An Ollama with one model and the account server with Ember, both here: who was asked to answer?
 const asked = [];
+// what a chat request carried, per path: did a picture of the screen go along?
+const bodies = [];
 let ollama = true;
 const outside = createServer(async (request, response) => {
   let body = ""; for await (const part of request) body += part;
@@ -21,6 +23,7 @@ const outside = createServer(async (request, response) => {
   if (path === "/api/tags") return json({ models: [{ name: "tiny:1b", size: 1e8, digest: "ab" }] });
   if (path === "/api/show") return json({ capabilities: ["completion", "tools"], model_info: { "general.architecture": "tiny", "tiny.context_length": 65536, "tiny.block_count": 4, "tiny.embedding_length": 512, "tiny.attention.head_count": 4 } });
   if (path.startsWith("/api/") || request.method === "GET") return json({ active: true });
+  bodies.push({ path, picture: /image_url|"type":"image"/.test(body) });
   asked.push(path.includes("ember") ? "Ember" : "this computer");
   response.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content: "Yes." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 });
@@ -162,8 +165,8 @@ test("just after a start, Ryoni Paid waits for the first read, and a read that f
     import { readFileSync, writeFileSync } from "node:fs";
     const file = process.argv[2], broken = process.argv[3] === "broken", good = readFileSync(file, "utf8");
     if (broken) writeFileSync(file, JSON.stringify({ ember: "account", "custom.mine": {} }));
-    const { off, textOnly } = (await visionState(["ember"])).models;
-    if (process.argv[3] === "page") { process.stdout.write(JSON.stringify({ off, textOnly }), () => process.exit()); await new Promise(() => {}); }
+    const { off, readers } = (await visionState(["ember"])).models;
+    if (process.argv[3] === "page") { process.stdout.write(JSON.stringify({ off, readers }), () => process.exit()); await new Promise(() => {}); }
     const look = async () => { writeFileSync(file, good); return { windows: [{ id: "a1", app: "files", title: "Files", focused: true }], window: "a1", controls: [], width: 100, height: 100 }; };
     const task = await computerTask("Tell me what is there", { wait: 20_000, quick: false, hands: { guide: async () => "", look, act: async () => "ok", tools: async () => [], status: async () => {} } });
     process.stdout.write(JSON.stringify({ off, state: task.state, note: task.reply === paidEmptyNote, reply: task.reply }), () => process.exit());
@@ -177,10 +180,75 @@ test("just after a start, Ryoni Paid waits for the first read, and a read that f
   assert.deepEqual([waited.off, waited.state, waited.note], ["paid", "failed", true], waited.reply);
   assert.deepEqual([failed.off, failed.state], [undefined, "failed"], failed.reply);
   assert.deepEqual(asked, [], "nobody was asked");
-  // the first page also says at once that the pool's models get no picture
+  // the first page already names the free provider that is on, and says it gets no picture
   await save("harness/ryoni/pool.json", { token: `ryoni-pool-${"0".repeat(40)}`, members: { groq: { on: true, key: "gsk_made_up" } }, order: ["groq"] });
   await save("computer-settings.json", { enabled: true, agreed: ["ember", "pool"], model: "pool/free" });
-  assert.deepEqual(await start("page"), { textOnly: ["pool/free"] });
+  assert.deepEqual(await start("page"), { readers: [{ key: "pool/free", name: "Groq", picture: false }] });
+});
+
+// The page and the sending must name the same readers: a provider is promised a picture only when the request a
+// task really makes carries one. One stand-in server plays the member gateways and Ryoku Ember alike, and a
+// little program in the temp folder answers for Oni Vision, so every task starts from a look with a picture.
+test("the vision page and the picture a task sends agree, gateway, direct and subscription", { timeout: 150_000 }, async () => {
+  const hands = join(root, "oni-vision");
+  await writeFile(hands, `#!/usr/bin/env node
+if (process.argv[2] !== "hands") process.exit(1);
+let buf = ""; const send = m => process.stdout.write(JSON.stringify(m) + "\\n");
+const png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+process.stdin.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\\n")) >= 0) { const line = buf.slice(0, i); buf = buf.slice(i + 1); if (!line.trim()) continue; const m = JSON.parse(line); if (m.id === undefined) continue;
+  if (m.method === "initialize") send({ jsonrpc: "2.0", id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "standin", version: "1" } } });
+  else if (m.method === "tools/list") send({ jsonrpc: "2.0", id: m.id, result: { tools: [] } });
+  else if (m.method === "tools/call") send({ jsonrpc: "2.0", id: m.id, result: { content: m.params.name === "look" ? [{ type: "text", text: JSON.stringify({ windows: [{ id: "a1", app: "files", title: "Files", focused: true }], window: "a1", controls: [], width: 100, height: 100 }) }, { type: "image", data: png, mimeType: "image/png" }] : [{ type: "text", text: "ok" }] } });
+  else send({ jsonrpc: "2.0", id: m.id, result: {} }); } });
+`, { mode: 0o700 });
+  env.RYONI_VISION = hands;
+  const save = (name, value) => writeFile(join(home, name), JSON.stringify(value));
+  const hits = path => bodies.filter(row => row.path.startsWith(path));
+  const one = async (name, key, path, asked = {}) => {
+    const readers = (await rpc({ op: "vision-settings" })).vision.models.readers ?? [];
+    bodies.length = 0;
+    const { computerTask } = await rpc({ op: "computer-task", text: "What is on the screen?", wait: 25_000 });
+    assert.equal(computerTask?.state, "done", `${name}: the task ended: ${computerTask?.state}`);
+    assert.ok(hits(path).length, `${name}: the answer came to the stand-in server`);
+    for (const reader of readers.filter(reader => reader.key === key)) {
+      const way = reader.name ? asked[reader.name] : path;
+      if (way === undefined || !hits(way).length) continue;
+      const sent = hits(way).some(row => row.picture);
+      assert.equal(reader.picture, sent, `${name}: the page says ${reader.name ?? reader.key} ${reader.picture ? "gets a picture" : "gets none"}, the ${way} request ${sent ? "carried one" : "carried none"}`);
+    }
+    return readers;
+  };
+  const start = async settings => { await stop(); await save("computer-settings.json", settings); await rpc({ op: "get" }); };
+  // a paid member that answers at its own gateway: the gateway request carries no picture, and the page says none
+  await rpc({ op: "harness-connect", id: "ryoni", provider: "custom.mine", name: "Mine", baseUrl: `${there}/mine/v1`, models: ["sees"], contextWindow: 65536, apiKey: "sk_made_up" });
+  await rpc({ op: "pool-set", provider: "custom.mine", on: true });
+  await start({ enabled: true, agreed: ["pool"], model: "pool/paid" });
+  assert.deepEqual((await one("gateway", "pool/paid", "/mine/v1", { Mine: "/mine/v1" })).filter(reader => reader.key === "pool/paid"), [{ key: "pool/paid", name: "Mine", picture: false }]);
+  // the same lane with a provider called by its own client: a picture-reading model goes untouched to it, a gateway member behind it is asked after
+  await stop();
+  // a saved models.dev list whose newest model reads pictures: as OpenAI's or Anthropic's own rows, at this server's address.
+  // It is written before the process reads the list the first time, or the connect would not find the provider.
+  await save("harness/ryoni/models-dev.json", { at: Date.now(), providers: [{ id: "neura", name: "Neura", api: `${there}/neura/v1`,
+    models: [{ id: "one", name: "One", context: 65536, output: 8192, reasoning: false, image: true, cost: { input: 1, output: 1 }, released: "2026-06-01" }] }] });
+  await rpc({ op: "harness-connect", id: "ryoni", provider: "custom.yours", name: "Yours", baseUrl: `${there}/yours/v1`, models: ["sees"], contextWindow: 65536, apiKey: "sk_made_up" });
+  await rpc({ op: "harness-connect", id: "ryoni", provider: "neura", apiKey: "sk_made_up" });
+  await rpc({ op: "pool-set", provider: "custom.mine", on: false });
+  await rpc({ op: "pool-set", provider: "custom.yours", on: true });
+  await rpc({ op: "pool-set", provider: "neura", on: true, direct: true });
+  const order = JSON.parse(await readFile(join(home, "harness", "ryoni", "pool.json"), "utf8"));
+  await writeFile(join(home, "harness", "ryoni", "pool.json"), JSON.stringify({ ...order, order: ["neura", "custom.yours"] }));
+  await start({ enabled: true, agreed: ["pool"], model: "pool/paid" });
+  assert.deepEqual((await one("direct", "pool/paid", "/neura/v1", { neura: "/neura/v1", Yours: "/yours/v1" })).filter(reader => reader.key === "pool/paid"),
+    [{ key: "pool/paid", name: "neura", picture: true }, { key: "pool/paid", name: "Yours", picture: false }]);
+  // Ryoku Ember answers by its own client and sees pictures: the page says so, and the request carries the screen
+  await rpc({ op: "harness-disconnect", id: "ryoni", provider: "custom.mine" });
+  await rpc({ op: "harness-disconnect", id: "ryoni", provider: "custom.yours" });
+  await save("harness/ryoni/pool.json", { token: `ryoni-pool-${"0".repeat(40)}`, members: {} });
+  await save("harness/ryoni/providers.json", { ember: "account" });
+  await start({ enabled: true, agreed: ["ember", "pool"], model: "ember/ember" });
+  const ember = await one("ember", "ember/ember", "/v1/ember");
+  assert.deepEqual(ember.filter(reader => reader.key === "ember/ember"), [{ key: "ember/ember", picture: true }]);
+  delete env.RYONI_VISION;
 });
 
 // The answer about Ryoku Ember must land whole. The old save opened ember.json first and wrote after, so a disk

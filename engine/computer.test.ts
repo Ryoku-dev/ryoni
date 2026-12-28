@@ -3607,30 +3607,43 @@ test("Ryoni Free with no free provider on asks nobody and sees nothing", () => v
   }
 }));
 
-// The names the page speaks for a chosen Ryoni Paid are the pool's own: only providers that are
-// on, in the pool's order, with the catalog's name. Nothing is said while another lane is chosen.
+// The readers the page speaks for a chosen Ryoni Paid are the pool's own: only providers that are
+// on, in the pool's order, with the catalog's name, and a picture only where the pool would send one.
+// Ryoni Free and Auto name theirs the same way.
 test("a chosen Ryoni Paid names the paid providers that are on, in the pool's order", () => vision({ agreed: ["pool"] }, async () => {
   const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
   const paying: [object, object] = [
     { id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000 }] },
     { id: "anthropic", name: "Anthropic", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "claude-haiku-5-5", name: "Haiku", context: 200000 }] }];
-  const pool = (order: string[], on: string[]) => writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, order, members: { openai: { on: on.includes("openai"), key: "fixture-key" }, anthropic: { on: on.includes("anthropic"), key: "fixture-key" } } }));
+  const pool = (order: string[], on: string[], direct: string[] = []) => writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, order, members: Object.fromEntries(order.map(id => [id, { on: on.includes(id), key: "fixture-key", ...(direct.includes(id) ? { direct: true } : {}) }])) }));
+  const asked = async (lane: string) => ((await visionState(["pool"])).models.readers ?? []).filter(reader => reader.key === lane);
   try {
     setPaid(paying as any);
     saveComputerModel("pool/paid");
     pool(["anthropic", "openai"], ["openai"]);
-    assert.deepEqual((await visionState(["pool"])).models.paid, ["OpenAI"], "the one turned off is left out");
+    assert.deepEqual(await asked("pool/paid"), [{ key: "pool/paid", name: "OpenAI", picture: false }], "gateway only, the one turned off is left out");
     pool(["anthropic", "openai"], ["openai", "anthropic"]);
-    assert.deepEqual((await visionState(["pool"])).models.paid, ["Anthropic", "OpenAI"], "both, in the pool's order");
+    assert.deepEqual(await asked("pool/paid"), [{ key: "pool/paid", name: "Anthropic", picture: false }, { key: "pool/paid", name: "OpenAI", picture: false }], "both gateways, in the pool's order");
+    pool(["openai", "anthropic"], ["openai", "anthropic"], ["openai"]);
+    assert.deepEqual(await asked("pool/paid"), [{ key: "pool/paid", name: "OpenAI", picture: true }, { key: "pool/paid", name: "Anthropic", picture: false }], "the direct one goes first and gets the picture, one nobody can look up counts as one that sees");
+    pool(["anthropic", "openai"], ["openai", "anthropic"], ["openai"]);
+    assert.deepEqual(await asked("pool/paid"), [{ key: "pool/paid", name: "Anthropic", picture: false }, { key: "pool/paid", name: "OpenAI", picture: true }], "both kinds hold in the other order too");
     saveComputerModel("pool/auto");
-    assert.equal((await visionState(["pool"])).models.paid, undefined, "no names while a lane other than paid is chosen");
+    pool(["anthropic", "openai"], ["anthropic"]);
+    assert.deepEqual(await asked("pool/auto"), [{ key: "pool/auto", name: "Anthropic", picture: false }], "Ryoni Auto names its members too");
+    pool(["anthropic", "openai"], ["openai", "anthropic"], ["openai"]);
+    assert.deepEqual(await asked("pool/auto"), [{ key: "pool/auto", name: "Anthropic", picture: false }, { key: "pool/auto", name: "OpenAI", picture: true }], "a direct one is named, with its picture");
+    pool(["openai", "groq", "gemini", "cerebras"], ["openai", "groq", "cerebras"], ["openai"]);
+    assert.deepEqual((await asked("pool/auto")).map(reader => [reader.name, reader.picture]), [["OpenAI", true], ["Groq", false], ["Cerebras", false]], "in the saved order, also when a paid one was put before a free one");
+    saveComputerModel("pool/free");
+    assert.deepEqual((await asked("pool/free")).map(reader => [reader.name, reader.picture]), [["Groq", false], ["Cerebras", false]], "Ryoni Free names the free ones that are on, and no paid one");
   } finally {
     before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
     saveComputerModel(""); setPaid([]);
   }
 }));
 
-// textOnly is read off the model itself: the pool's models name themselves while a provider's
+// readers are read off the model itself: the pool's models name themselves while a provider's
 // picture model beside them does not, and a model the runtime does not have counts as one that gets pictures.
 test("a text-only route model is named from its own input, beside one that sees pictures", () => vision({ agreed: ["pool", "openai"] }, async () => {
   const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
@@ -3641,9 +3654,10 @@ test("a text-only route model is named from its own input, beside one that sees 
     await readyModels("ryoni"); // the read takes in the pool and OpenAI as models, each with its own input
     const v = await visionState(["pool", "openai"]);
     assert.ok(v.models.route.includes("pool/auto") && v.models.route.includes("openai/gpt-6-luna"), "both on the route: " + v.models.route.join(" "));
-    assert.deepEqual(v.models.textOnly, ["pool/auto"], "the pool has no image in its input; OpenAI's model has one");
+    assert.deepEqual((v.models.readers ?? []).filter(reader => reader.key === "pool/auto"), [{ key: "pool/auto", name: "Groq", picture: false }], "Groq answers at the gateway, which sends no picture");
+    assert.deepEqual((v.models.readers ?? []).filter(reader => reader.key === "openai/gpt-6-luna"), [{ key: "openai/gpt-6-luna", picture: true }], "OpenAI's model has one");
     saveComputerModel("ollama-account/nothing:cloud"); // a model the runtime never heard of
-    assert.equal((await visionState(["pool", "openai"])).models.textOnly, undefined, "not found counts as one that gets pictures");
+    assert.deepEqual((await visionState(["pool", "openai"])).models.readers?.filter(reader => reader.key === "ollama-account/nothing:cloud"), [{ key: "ollama-account/nothing:cloud", picture: true }], "not found counts as one that gets pictures");
   } finally {
     before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
     saveComputerModel("");
