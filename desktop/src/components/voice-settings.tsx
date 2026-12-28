@@ -12,7 +12,8 @@ import { SpokenReplies } from "./spoken-replies";
 import { VoiceProjectDictionary } from "./voice-project-dictionary";
 import { CloudVoiceSettings, cloudVoiceLabels } from "./cloud-voice-settings";
 
-const languages = [["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["zh", "Chinese"]];
+const languages = [["en", "English"], ["es", "Spanish"], ["fr", "French"], ["de", "German"], ["it", "Italian"], ["pt", "Portuguese"], ["ja", "Japanese"], ["zh", "Chinese"],
+  ["ar", "Arabic"], ["hi", "Hindi"], ["ko", "Korean"], ["ru", "Russian"]];
 
 function VoicePlayback({ source }: { source: string }) {
   const player = useRef<HTMLAudioElement>(null);

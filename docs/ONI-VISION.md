@@ -59,6 +59,9 @@ passwords and card numbers stay the owner's at every level.
 
 ## From a shortcut
 
+Set the keys in Settings. On Ryoku they become Ryoku shortcuts, listed in Ryoku Settings too, and they also start a closed Ryoni.
+On another Hyprland or niri desktop, bind these commands yourself:
+
     ryoni --oni-vision         opens or closes the ask box
     ryoni --oni-vision-stop    pauses the task, also when no Ryoni window is open
     ryoni --oni-vision-talk    opens the ask box and listens; run again, it starts the task with what you said

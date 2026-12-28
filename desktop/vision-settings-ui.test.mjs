@@ -41,7 +41,7 @@ const fixture = `
     if (request.op === "vision-notes-add") return { visionNotes: s.notes = [...s.notes, { app: request.app, name: request.name, notes: [{ id: "m", text: request.text }] }] };
     return {};
   };
-  const known = { engine, speechAvailable: async () => !!s.reader, copyText: async text => { s.copied = text; return true; }, runtime: async () => ({ version: "0.9.0" }) };
+  const known = { engine, speechAvailable: async () => !!s.reader, visionKeys: async () => ({ ask: "ok", stop: "", talk: "Ryoku already uses these keys." }), copyText: async text => { s.copied = text; return true; }, runtime: async () => ({ version: "0.9.0" }) };
   window.ryoni = new Proxy(known, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
   const models = [{ provider: "ember", id: "ember", name: "Ryoku Ember" }];
   const call = async () => ({ harnesses: [{ id: "ryoni", enabled: true, installed: true, connections: ["ember"], models }], providers: [], ompModelPicker: { rows: models, total: 1 } });
@@ -111,6 +111,12 @@ test("Oni Vision settings save at once, hold every row the search names, and put
       out.keys = { sent: window.__s.sent.at(-1).patch, shown: ask().textContent };
       out.talk = row("vision-key-talk").textContent + [...document.querySelectorAll(".vision-commands code")].map(code => code.textContent);
 
+      out.works = !row("vision-key-ask").querySelector("[role=alert]");
+      const talk = row("vision-key-talk").querySelector("button");
+      talk.click(); await wait(50);
+      press(talk, { key: "q", code: "KeyQ", metaKey: true }); await wait(150);
+      out.deadKey = row("vision-key-talk").querySelector("[role=alert]")?.textContent;
+
       await tab("Memory");
       button(row("vision-remember").parentElement, "Delete all").click(); await wait(100);
       out.beforeConfirm = window.__s.memory.length;
@@ -145,6 +151,8 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.doesNotMatch(result.reads.words, /Install/);
   assert.deepEqual(result.escape, { closed: false, open: true }, "Escape while recording leaves Settings open");
   assert.deepEqual(result.keys.sent, { keys: { ask: "Super+Alt+O", stop: "", talk: "" } });
+  assert.equal(result.works, true);
+  assert.equal(result.deadKey, "Ryoku already uses these keys.", "a saved key that cannot work says so");
   assert.equal(result.keys.shown, "Super + Alt + O");
   assert.match(result.talk, /^Talk to Oni.*ryoni --oni-vision-talk/);
   assert.equal(result.beforeConfirm, 2, "nothing goes before the confirm");

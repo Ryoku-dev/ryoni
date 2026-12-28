@@ -110,8 +110,16 @@ function chord(event: KeyboardEvent) {
 function Shortcut({ page, which, label, help }: { page: Page; which: "ask" | "stop" | "talk"; label: string; help: string }) {
   const [recording, setRecording] = useState(false);
   const id = `vision-key-${which}`, keys = page.settings.keys[which];
+  // saved is not the same as working: the desktop can refuse the keys
+  const [refused, setRefused] = useState("");
+  useEffect(() => {
+    let here = true;
+    setRefused("");
+    if (keys) void window.ryoni?.visionKeys?.().then(all => { if (here && all[which] !== "ok") setRefused(all[which]); }).catch(() => {});
+    return () => { here = false; };
+  }, [keys, which]);
   const save = (next: string) => void page.save({ keys: { ...page.settings.keys, [which]: next } }, id);
-  return <Row id={id} label={label} help={recording ? "Press the keys together. Escape leaves it as it was." : help} error={page.errors[id]}>
+  return <Row id={id} label={label} help={recording ? "Press the keys together. Escape leaves it as it was." : help} error={page.errors[id] || refused}>
     <span className="vision-controls">
       <Button type="button" size="sm" variant="secondary" data-recording={recording || undefined}
         aria-label={recording ? `${label}: press keys` : keys ? `${label}: ${keys}. Change` : `${label}: set shortcut`}

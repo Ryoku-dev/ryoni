@@ -43,6 +43,31 @@ async function deaf() {
   { timeout: 4000 }, error => resolve(!!error)));
 }
 
+const commands: Keys = { ask: "ryoni --oni-vision", stop: "ryoni --oni-vision-stop", talk: "ryoni --oni-vision-talk" };
+const which = ["ask", "stop", "talk"] as const;
+const keysyms: Record<string, string> = { Space: "space", Enter: "Return", PageUp: "Page_Up", PageDown: "Page_Down", Plus: "plus",
+  Minus: "minus", "-": "minus", Equal: "equal", "=": "equal", Comma: "comma", ",": "comma", Period: "period", ".": "period",
+  Slash: "slash", "/": "slash", Backslash: "backslash", "\\": "backslash", ";": "semicolon", "'": "apostrophe",
+  "[": "bracketleft", "]": "bracketright", "`": "grave" };
+
+/** Ryoku binds the keys in whichever compositor runs, and they also start a closed Ryoni. Undefined when it cannot. */
+async function ryokuKeys(before: Partial<Keys>, next: Partial<Keys>): Promise<Keys | undefined> {
+  const hub = (verb: "add" | "remove", name: keyof Keys, wish: string) => new Promise<string>(resolve => execFile("ryoku-hub",
+    ["desktop", "keybind", verb, wish.split("+").map(part => keysyms[part] ?? part).join(" + "), commands[name]],
+    { timeout: 15_000 }, (error, _out, said) => resolve(error ? said || error.message : "")));
+  // all the old ones first, so that two shortcuts can trade keys
+  for (const name of which) if (before[name] && before[name] !== next[name]) await hub("remove", name, before[name]);
+  const taken: Keys = { ask: "", stop: "", talk: "" };
+  for (const name of which) {
+    if (!next[name]) continue;
+    const refused = await hub("add", name, next[name]);
+    const owner = /is already used by (.+)/.exec(refused)?.[1];
+    if (refused && !owner) return undefined;
+    taken[name] = owner ? `Ryoku already uses these keys for “${owner.trim()}”. Choose other ones.` : "ok";
+  }
+  return taken;
+}
+
 const width = 640;
 // Long enough that the next press is instant, short enough not to hold a renderer all day.
 const keep = 5 * 60_000;
@@ -201,8 +226,16 @@ export function registerVision(host: {
     const chosen = JSON.stringify([next.ask ?? "", next.stop ?? "", next.talk ?? ""]);
     // Registering again can make the desktop ask the owner again.
     if (chosen === bound) return;
+    const [ask, stopping, talking] = JSON.parse(bound || "[]") as string[];
     bound = chosen;
     globalShortcut.unregisterAll();
+    if (!ryokuHere()) { keys = own(next); return; }
+    // one change at a time, and only the newest may fall back to the app's own keys
+    keys = keys.then(() => ryokuKeys({ ask, stop: stopping, talk: talking }, next))
+      .then(taken => taken ?? (bound === chosen ? own(next) : { ask: "", stop: "", talk: "" }));
+  }
+
+  function own(next: Partial<Keys>): Promise<Keys> {
     const one = (wish: string | undefined, press: () => void) => {
       if (!wish) return "";
       try {
@@ -211,7 +244,7 @@ export function registerVision(host: {
       } catch { return "These keys cannot be a shortcut. Choose other ones."; }
     };
     const taken = { ask: one(next.ask, toggle), stop: one(next.stop, stop), talk: one(next.talk, talk) };
-    keys = deaf().then(deafened => deafened
+    return deaf().then(deafened => deafened
       ? { ask: next.ask ? noShortcuts : "", stop: next.stop ? noShortcuts : "", talk: next.talk ? noShortcuts : "" } : taken);
   }
 

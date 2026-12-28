@@ -354,6 +354,47 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
   assert.ok(engine.state.requests.length);
 });
 
+test("on Ryoku the keys go into Ryoku's own shortcuts, and a refusal is said", async t => {
+  const { root, engine, start } = await stage(t);
+  engine.state.settings.keys = { ask: "Super+Alt+O", stop: "Super+Alt+/", talk: "" };
+  await engine.save();
+  const log = join(root, "hub.log");
+  await writeFile(join(root, "bin/ryoku-shell"), "#!/bin/sh\n", { mode: 0o755 });
+  await writeFile(join(root, "bin/ryoku-hub"), `#!/bin/sh
+    printf '%s|' "$@" >> '${log}'; echo >> '${log}'
+    case "$3 $4" in
+      "add Super + Q") echo "keybind: Super + Q is already used by Close window" >&2; exit 1;;
+      "add Super + F9") echo "no compositor" >&2; exit 1;;
+    esac`, { mode: 0o755 });
+  const result = await start(`
+    await until("the main window", () => main()?.webContents.getURL().endsWith("index.html") && !main().webContents.isLoading());
+    const keys = () => js(main(), "window.ryoni.visionKeys()");
+    const set = next => js(main(), "window.ryoni.engine({ op: 'vision-settings-set', patch: { keys: " + JSON.stringify(next) + " } })").then(keys);
+    result.first = await keys();
+    result.twice = globalShortcut.isRegistered("Super+Alt+O");
+    result.traded = await set({ ask: "Super+Alt+/", stop: "Super+Alt+O", talk: "" });
+    result.refused = await set({ ask: "Super+Q", stop: "", talk: "" });
+    result.fallback = await set({ ask: "Super+F9", stop: "", talk: "" });
+    result.own = globalShortcut.isRegistered("Super+F9");
+    done();
+    app.exit();
+  `);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.first, { ask: "ok", stop: "ok", talk: "" });
+  assert.equal(result.twice, false, "one press must not open and close the box");
+  assert.deepEqual(result.traded, { ask: "ok", stop: "ok", talk: "" });
+  assert.match(result.refused.ask, /already uses these keys for “Close window”/);
+  assert.deepEqual([result.fallback.ask, result.own], ["ok", true], "a Ryoku that cannot bind leaves it to the app");
+  const line = (verb, keys, command) => `desktop|keybind|${verb}|${keys}|${command}|`;
+  const ask = "ryoni --oni-vision", stop = "ryoni --oni-vision-stop";
+  assert.deepEqual((await readFile(log, "utf8")).trim().split("\n"), [
+    line("add", "Super + Alt + O", ask), line("add", "Super + Alt + slash", stop),
+    line("remove", "Super + Alt + O", ask), line("remove", "Super + Alt + slash", stop),
+    line("add", "Super + Alt + slash", ask), line("add", "Super + Alt + O", stop),
+    line("remove", "Super + Alt + slash", ask), line("remove", "Super + Alt + O", stop), line("add", "Super + Q", ask),
+    line("remove", "Super + Q", ask), line("add", "Super + F9", ask)]);
+});
+
 test("the talk command listens, sends once, and never leaves the microphone open", async t => {
   const { engine, start } = await stage(t);
   engine.state.settings.speak = false;
