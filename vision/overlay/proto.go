@@ -12,6 +12,8 @@ type style struct {
 	Labels  bool   `json:"labels"`
 	Follow  bool   `json:"follow"`
 	Idle    bool   `json:"idle"`
+	// only the pill, the drawings and the edge light show
+	Hidden bool `json:"hidden"`
 	// the desktop asks for less motion
 	Still bool `json:"still"`
 	Dark  bool `json:"dark"`

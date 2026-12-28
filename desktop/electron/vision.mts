@@ -84,6 +84,7 @@ export function registerVision(host: {
 }) {
   let box: BrowserWindow | undefined, ready = false, wanted = false, listen = false, say: string | undefined;
   let idle: NodeJS.Timeout | undefined, retry: NodeJS.Timeout | undefined;
+  let holding: ChildProcess | undefined;
   let watcher: ChildProcess | undefined, task: Task | null | undefined, heard: string | undefined, fresh = true;
   let on = false, bound = "", quitting = false;
   let keys: Promise<Keys> = Promise.resolve({ ask: "", stop: "", talk: "" });
@@ -217,6 +218,16 @@ export function registerVision(host: {
     if (!wanted) open();
   }
 
+  /** The held talk key was let go. A box that was still loading then goes on listening, as after a tap. */
+  function talked() { if (box?.isVisible()) send({ type: "talked" }); }
+
+  // bin/ryoku-ryoni does this for a key the compositor binds.
+  function talkKey() {
+    if (holding) return;
+    talk();
+    holding = execFile(process.env.RYONI_VISION || "oni-vision", ["held"], error => { holding = undefined; if (!error) talked(); });
+  }
+
   function stop() {
     send({ type: "quiet" });
     void host.engine({ op: "computer-control", action: "pause" }).catch(() => undefined);
@@ -243,7 +254,7 @@ export function registerVision(host: {
           ? "ok" : "Another app already uses these keys. Choose other ones.";
       } catch { return "These keys cannot be a shortcut. Choose other ones."; }
     };
-    const taken = { ask: one(next.ask, toggle), stop: one(next.stop, stop), talk: one(next.talk, talk) };
+    const taken = { ask: one(next.ask, toggle), stop: one(next.stop, stop), talk: one(next.talk, talkKey) };
     return deaf().then(deafened => deafened
       ? { ask: next.ask ? noShortcuts : "", stop: next.stop ? noShortcuts : "", talk: next.talk ? noShortcuts : "" } : taken);
   }
@@ -270,6 +281,7 @@ export function registerVision(host: {
   return {
     toggle,
     talk,
+    talked,
     stop,
     sync,
     contents: () => box?.webContents,

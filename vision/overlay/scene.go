@@ -264,6 +264,9 @@ func (s *scene) cursor(e cursorLine) {
 	s.pen, s.side = nil, pt{}
 	s.wake(o)
 	s.acted, s.action, s.label, s.way, s.esc = s.now, e.Action, e.Label, e.Way, e.Esc
+	if s.style.Hidden {
+		s.tip = to // nobody sees a flight, so nothing waits for one
+	}
 	if far := to.sub(s.tip).len(); far > 1.5 {
 		length := clamp(.13+far/3400, .15, .40)
 		if e.Action == "ask" {
@@ -372,6 +375,9 @@ func (s *scene) face() string {
 
 // here says whether the oni should be beside the pointer, and whether the pointer itself shows.
 func (s *scene) here() (oni, arrow bool) {
+	if s.style.Hidden {
+		return false, false
+	}
 	if s.resting() {
 		return s.style.Idle && (s.style.Follow && s.owner != nil), false
 	}
@@ -555,6 +561,10 @@ func (s *scene) draw() map[string]*picture {
 		return s.pictures
 	}
 	s.drawGlow()
+	if s.style.Hidden {
+		s.pill.draw()
+		return s.pictures
+	}
 	s.drawFrame()
 	s.drawRipples()
 	s.drawScroll()

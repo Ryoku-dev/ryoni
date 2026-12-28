@@ -14,7 +14,7 @@ const fixture = `
   import "@fontsource-variable/ibm-plex-sans";
   import "./src/styles.css";
   const settings = { enabled: true, mode: "drive", drive: true, pace: "normal", model: "", mascot: "crown", pointer: "tail", size: "normal",
-    pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: true, follow: false, draw: true, seeDrawings: true, seeOni: false,
+    pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: true, follow: false, draw: true, seeDrawings: true, seeOni: false, show: true,
     press: "owner", countdown: 0, tolerance: "standard", privateApp: "", hideManagers: true, remember: true, history: true, speak: false,
     keys: { ask: "", stop: "", talk: "" }, agreed: ["ember"] };
   const s = window.__s = { settings, sent: [], refuse: "",

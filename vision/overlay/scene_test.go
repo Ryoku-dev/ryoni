@@ -54,6 +54,35 @@ func flatten(s *scene, ground color.Color) *image.RGBA {
 	return out
 }
 
+// "Show Oni and its pointer" off: the pill with Stop stays, and no action waits for a flight.
+func TestHiddenLeavesThePill(t *testing.T) {
+	s := testScene()
+	look := s.style
+	look.Hidden = true
+	s.restyle(look)
+	s.setStatus(statusLine{State: "working", Title: "Filling in a form"})
+	s.cursor(cursorLine{Output: "A", X: 900, Y: 200, Action: "click", Label: "Click", Box: []int{850, 180, 100, 40}})
+	if s.flying != nil {
+		t.Error("a hidden pointer flew")
+	}
+	run(s, .3)
+	seen := s.draw()
+	for name := range seen {
+		if name != "pill" && name[0] != '~' {
+			t.Errorf("%s is drawn", name)
+		}
+	}
+	if seen["pill"] == nil {
+		t.Error("the pill with Stop is gone")
+	}
+	look.Hidden = false
+	s.restyle(look)
+	run(s, .5)
+	if s.draw()["oni"] == nil {
+		t.Error("Oni does not come back")
+	}
+}
+
 // What is drawn round something goes evenly round all of it.
 func TestARingGoesRoundItsTarget(t *testing.T) {
 	for _, q := range [][4]float64{{300, 200, 340, 22}, {40, 50, 18, 18}, {500, 300, 60, 200}} {

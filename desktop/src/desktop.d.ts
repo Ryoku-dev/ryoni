@@ -14,7 +14,7 @@ import type { CloudVoiceCredential } from "../electron/voice-credentials.mjs";
 import type { EnvironmentCatalog, RemoteFolderList, RemoteFolderRequest, SshCheck, SshDraft, SshProfile, SshPrompt } from "./ssh-environment-api";
 
 declare global {
-  type VisionAskEvent = { type: "open" | "close" | "quiet" | "talk" }
+  type VisionAskEvent = { type: "open" | "close" | "quiet" | "talk" | "talked" }
     /** task is undefined when the engine cannot be reached. */
     | { type: "task"; task?: import("./engine-api").ComputerResult | null }
     | { type: "say"; text: string };

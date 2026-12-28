@@ -496,6 +496,19 @@ test("the talk command listens, sends once, and never leaves the microphone open
     result.sent = (await asked("computer-task")).map(r => r.text);
     result.after = await open();
 
+    // A held key: letting go sends, and letting go with nothing recording does nothing.
+    const before = (await asked("computer-task")).length;
+    await engine({ task: { id: "t1", state: "done", goal: "x", reply: "Done." } });
+    await talk();
+    await until("recording while held", async () => box().isVisible() && await listening());
+    await wait(600);
+    await command("--oni-vision-talked");
+    await until("sent on letting go", async () => (await asked("computer-task")).length > before);
+    await hidden();
+    await command("--oni-vision-talked");
+    await wait(300);
+    result.held = { sent: (await asked("computer-task")).length - before, open: await open(), shown: box().isVisible() };
+
     // No microphone: the box says so.
     await js(box(), "window.missing = true");
     await talk();
@@ -521,6 +534,7 @@ test("the talk command listens, sends once, and never leaves the microphone open
   assert.equal(result.recording, 1);
   assert.deepEqual(result.sent, ["Open the file manager"]);
   assert.equal(result.after, 0);
+  assert.deepEqual(result.held, { sent: 1, open: 0, shown: false });
   assert.equal(result.twice, true);
 
   // Started by the command itself, with no Ryoni open, it listens at once.

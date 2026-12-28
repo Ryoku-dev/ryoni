@@ -32,8 +32,8 @@ export function onVisionPress(run: typeof onPress) { onPress = run; }
 const send = (line: Record<string, unknown>) => { child?.stdin?.write(`${JSON.stringify(line)}\n`); };
 
 function style(settings: VisionSettings) {
-  const { mascot, pointer, size, pointerSpeed: speed, trail, glow, labels, follow, idle } = settings;
-  send({ op: "style", mascot, pointer, size, speed, trail, glow, labels, follow, idle });
+  const { mascot, pointer, size, pointerSpeed: speed, trail, glow, labels, follow, idle, show } = settings;
+  send({ op: "style", mascot, pointer, size, speed, trail, glow, labels, follow, idle, hidden: !show });
 }
 
 function start(): Promise<boolean> {

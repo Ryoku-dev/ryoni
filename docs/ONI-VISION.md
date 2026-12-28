@@ -66,7 +66,9 @@ On another Hyprland or niri desktop, bind these commands yourself:
     ryoni --oni-vision-stop    pauses the task, also when no Ryoni window is open
     ryoni --oni-vision-talk    opens the ask box and listens; run again, it starts the task with what you said
 
-To hold a key while you talk, bind the talk command to both the press and the release of that key (`bind` and `bindr` in Hyprland).
+Hold the talk key while you speak and let go to start, or press it once to speak and again to start. Bind only the press:
+most compositors do not tell when a shortcut is let go, so `oni-vision held` asks the kernel which key is still down. That
+needs the `input` group too; without it, press twice.
 
 ## Hands
 
@@ -92,7 +94,7 @@ Places are logical pixels of the named output.
 
 | Line in | Meaning |
 |---|---|
-| `{"op":"style",mascot,pointer,size,speed,trail,glow,labels,follow,idle,still,dark}` | How it looks. Any time. It asks the desktop itself for `still` and `dark` |
+| `{"op":"style",mascot,pointer,size,speed,trail,glow,labels,follow,idle,hidden,still,dark}` | How it looks. Any time. `hidden` leaves the pill, the drawings and the edge light. It asks the desktop itself for `still` and `dark` |
 | `{"op":"cursor",output,x,y,action,label,box,esc}` | Fly there and do that: click right double move drag scroll key type ask |
 | `{"op":"status",state,title,detail,say,approve,hand,answer,until}` | The pill and the oni's mood |
 | `{"op":"draw",output,kind,x,y,w,h,text,n,size,points,ink,near,in,stay}` / `{"op":"erase"}` | Drawings over the screen. Labels and arrows keep off the boxes in `near` and inside the window `in`; with `stay` a mark waits until it is erased or the task ends |

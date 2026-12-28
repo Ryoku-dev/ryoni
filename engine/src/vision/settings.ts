@@ -24,7 +24,7 @@ export function writeJson(name: string, value: unknown) {
 export const record = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 export const visionDefaults: VisionSettings = {
-  enabled: false, mode: "drive", drive: true, pace: "normal", model: "",
+  enabled: false, mode: "drive", drive: true, pace: "normal", model: "", show: true,
   mascot: "crown", pointer: "tail", size: "normal", pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: false, follow: false,
   draw: true, seeDrawings: true, seeOni: false,
   press: "owner", countdown: 0, tolerance: "standard",
@@ -47,7 +47,7 @@ const one = (...values: unknown[]) => (value: unknown) => values.includes(value)
 const fields: Record<Field, (value: unknown) => boolean> = {
   enabled: flag, mode: one("drive", "background", "guide", "dry"), drive: flag, pace: one("careful", "normal", "fast"),
   model: v => typeof v === "string" && v.length <= 200 && (!v || /^[a-z0-9_.-]+\/[\w.:@/-]+$/i.test(v)),
-  mascot: one("", ...characterIds), pointer: one("tail", "jelly", "glass", "classic"), size: one("small", "normal", "large"),
+  show: flag, mascot: one("", ...characterIds), pointer: one("tail", "jelly", "glass", "classic"), size: one("small", "normal", "large"),
   pointerSpeed: one("slow", "normal", "fast"), trail: flag, glow: flag, labels: flag, idle: flag, follow: flag,
   draw: flag, seeDrawings: flag, seeOni: flag,
   press: one("owner", "ask", "auto"), countdown: v => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 3600,

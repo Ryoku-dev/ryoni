@@ -28,6 +28,11 @@ func main() {
 		}
 	case "apps":
 		_ = json.NewEncoder(os.Stdout).Encode(hands.Apps())
+	case "held":
+		// the talk key: 0 once it is let go after being held, 1 for a tap
+		if !hands.Held() {
+			os.Exit(1)
+		}
 	case "check":
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
@@ -36,7 +41,7 @@ func main() {
 		desktop, backend := hands.Desktop()
 		_ = json.NewEncoder(os.Stdout).Encode(map[string]any{"desktop": desktop, "backend": backend, "parts": parts})
 	default:
-		fmt.Fprintln(os.Stderr, "usage: oni-vision hands | overlay | check | apps | access")
+		fmt.Fprintln(os.Stderr, "usage: oni-vision hands | overlay | check | apps | access | held")
 		os.Exit(2)
 	}
 }

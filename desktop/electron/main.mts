@@ -181,6 +181,7 @@ function presentTarget(target?: RyoniLaunchTarget) {
 function visionCommand(args: string[]) {
   if (args.includes("--oni-vision-stop")) vision.stop();
   else if (args.includes("--oni-vision-talk")) vision.talk();
+  else if (args.includes("--oni-vision-talked")) vision.talked();
   else if (args.includes("--oni-vision")) vision.toggle();
   else return false;
   return true;
@@ -343,6 +344,9 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else if (process.argv.includes("--oni-vision-stop")) {
   execFile(launcher, ["vision-stop"], { timeout: 12_000 }, () => app.quit());
+} else if (process.argv.includes("--oni-vision-talked")) {
+  // the Ryoni that was listening is gone
+  app.quit();
 } else {
   app.on("second-instance", (_event, args) => { if (!visionCommand(args)) presentTarget(getTarget(args)); });
   app.on("open-url", (event, value) => {

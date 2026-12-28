@@ -52,6 +52,9 @@ export function Look({ page }: { page: Page }) {
   const picked = mascot ? `${botCharacters[mascot].name}, ${botCharacters[mascot].kind.toLowerCase()}` : "Just the pointer";
   return <>
     <Stage page={page} />
+    <SettingsGroup>
+      <Toggle page={page} id="vision-show" name="show" label="Show Oni and its pointer" help="Off leaves only the status with Stop, so nothing covers your work." />
+    </SettingsGroup>
 
     <h2 className="settings-subtitle">Oni <small>{picked}</small></h2>
     <SettingsGroup data-setting="vision-mascot">

@@ -254,6 +254,7 @@ function paint(x: CanvasRenderingContext2D, scene: Scene, look: Look, art: Retur
       x.globalAlpha = 1; x.fillStyle = fade; x.fillRect(...box);
     }
   }
+  if (!settings.show) return;
   if (scene.frame) {
     const t = scene.now - scene.frame.at, alpha = clamp(t / .14, 0, 1) * clamp((1.5 - t) / .35, 0, 1);
     const grow = 5 + 9 * (1 - clamp(t / .22, 0, 1)) ** 3, { x: fx, y: fy, w, h } = scene.frame;
@@ -374,7 +375,7 @@ export function VisionPreview({ settings, className }: { settings: VisionSetting
   useEffect(() => { redraw.current(); }, [settings]);
 
   return <div ref={stage} className={className ? `vision-preview ${className}` : "vision-preview"} role="img"
-    aria-label={`Preview of Oni filling in a short form${settings.mascot ? "" : " with the pointer alone"}`}>
+    aria-label={`Preview of Oni filling in a short form${!settings.show ? ", without showing itself" : settings.mascot ? "" : " with the pointer alone"}`}>
     <div className="vision-preview-window">
       <div className="vision-preview-bar"><span>Trains</span><i /><i /><i /></div>
       <div className="vision-preview-form">

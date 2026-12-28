@@ -45,9 +45,18 @@ test("the app launcher hands vision arguments straight to the app", () => {
       return run.stdout.trim().split("\n");
     };
     // a command or a link to the vision page must reach the app as it stands, never as a bot name
-    for (const arg of ["--oni-vision", "--oni-vision-stop", "--oni-vision-talk", "ryoni://vision"]) {
+    for (const arg of ["--oni-vision", "--oni-vision-stop", "ryoni://vision"]) {
       assert.deepEqual(sent(arg), [`ARG ${join(bundle, "desktop")}`, `ARG ${arg}`], `${arg} reaches the app`);
     }
+    // the talk key: a tap talks, a held key also says when it was let go, and its repeats do nothing
+    mkdirSync(join(bundle, "runtime"));
+    const talk = held => {
+      writeFileSync(join(bundle, "runtime/oni-vision"), `#!/bin/sh\n${held}\n`, { mode: 0o755 });
+      return sent("--oni-vision-talk").filter(line => line.startsWith("ARG --"));
+    };
+    assert.deepEqual(talk("sleep .3; exit 1"), ["ARG --oni-vision-talk"], "a tap");
+    assert.deepEqual(talk(`sleep .3; for i in 1 2 3; do XDG_RUNTIME_DIR= "${join(bundle, "bin/ryoku-ryoni")}" --oni-vision-talk; done`),
+      ["ARG --oni-vision-talk", "ARG --oni-vision-talked"], "held, with three repeats");
     assert.deepEqual(sent("mybot"), [`ARG ${join(bundle, "desktop")}`, "ARG --bot=mybot", "ARG --thread="], "an ordinary bot keeps the old form");
   } finally {
     rmSync(bundle, { recursive: true, force: true });

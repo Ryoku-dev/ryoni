@@ -52,7 +52,7 @@ function Ask() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [told, setTold] = useState<string>();
-  const [talks, setTalks] = useState(0);
+  const [talks, setTalks] = useState({ times: 0, over: false });
   const dictates = useVoicePreferences().enabled;
   const root = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -95,7 +95,8 @@ function Ask() {
         if (event.task !== undefined) setTask(event.task);
       } else if (event.type === "say") setSay({ text: event.text });
       else if (event.type === "quiet") setSay(undefined);
-      else if (event.type === "talk") setTalks(count => count + 1);
+      else if (event.type === "talk") setTalks(last => ({ times: last.times + 1, over: false }));
+      else if (event.type === "talked") setTalks(last => ({ times: last.times + 1, over: true }));
       else {
         visible.current = event.type === "open";
         setShown(last => ({ now: event.type === "open", times: last.times + (event.type === "open" ? 1 : 0) }));
@@ -163,10 +164,11 @@ function Ask() {
     });
   }
 
-  // The talk shortcut: the first press listens, the next one sends what was said.
+  // The talk shortcut: the first press listens, the next one or letting go of a held key sends what was said.
   useEffect(() => {
-    if (!talks) return;
-    if (!dictates) setError("Dictation is not set up. Turn it on in Ryoni's Voice settings.");
+    if (!talks.times) return;
+    if (talks.over) voice.current?.finalize(send);
+    else if (!dictates) setError("Dictation is not set up. Turn it on in Ryoni's Voice settings.");
     else if (!pending && !voice.current!.finalize(send)) voice.current!.start();
   }, [talks]);
 

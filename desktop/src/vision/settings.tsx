@@ -14,7 +14,7 @@ import "./settings.css";
 
 export type VisionView = "general" | "look" | "safety" | "memory";
 const views: Record<Exclude<VisionView, "general">, string> = {
-  look: "demo mascot pointer size speed trail glow labels idle follow draw see-drawings see-oni",
+  look: "demo show mascot pointer size speed trail glow labels idle follow draw see-drawings see-oni",
   safety: "press countdown tolerance private managers recipients",
   memory: "remember notes history intro",
 };

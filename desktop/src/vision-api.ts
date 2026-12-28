@@ -23,6 +23,8 @@ export interface VisionSettings {
   /** "provider/id", or "" for automatic. */
   model: string;
 
+  /** Oni and its pointer on screen. Off leaves the status with Stop, and the drawings. */
+  show: boolean;
   /** An oni's id, or "" for the pointer alone. */
   mascot: BotCharacter | "";
   pointer: VisionPointer;
