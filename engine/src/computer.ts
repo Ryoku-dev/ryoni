@@ -273,6 +273,8 @@ interface Run {
   words?: Promise<Control[] | undefined>;
   read?: string[];
   focused?: Control;
+  // the field last clicked, while nothing since moved the keys
+  clicked?: Control;
   // the last steps only clicked, set or typed in this field, so the keys still go there
   sure?: boolean;
   // ctrl+l or a new tab put the keys in the browser's address bar
@@ -761,7 +763,12 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     const bar = run.bar && !left ? addressBar(look) : undefined;
     const into = bar && (step.do !== "key" || !pressesFocus(step.keys) || run.typed?.trim() && bar.value?.includes(run.typed.trim()) && !run.focused?.value?.includes(run.typed.trim())) ? bar : run.focused;
     // cleaned before it is judged, so what is judged is what gets typed
-    if (step.do === "set" || step.do === "type") (asked as typeof step).text = step.text = untail(step.text, step.do === "set" ? control : into);
+    if (step.do === "set" || step.do === "type") {
+      let text = untail(step.text, step.do === "set" ? control : into);
+      // a reading can report the focus late, so the field just clicked counts as well
+      if (step.do === "type" && text === step.text) text = untail(text, run.clicked);
+      (asked as typeof step).text = step.text = text;
+    }
     const danger = pressLevel(risk(step, { look, unread: !words && !look.controls.length, line, focused: into, aimed: here ? run.aimed : undefined, mayType: here && run.mayType, typed: run.typed, renaming: run.renaming, filled: task.filled, edited: run.edited, clip, digits: run.digits, menuOf: run.menuOf, menu: run.menu && (run.menu.sure ? "open" : "maybe"), bar: !!bar, prompt: run.prompt }, control, label), press, look);
     return { danger, about: danger?.on ?? (keys ? into : control), line, clip, window: look.window, controls: line === undefined ? look.controls : [{ role: "screen text", name: line }] };
   };
@@ -823,7 +830,7 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   // what was typed can be a code or an address: the saved task keeps only how much
   said(task, "text" in step ? `${step.do === "set" ? `set “${control?.name ?? "a field"}”` : "type"} (${step.text.length} characters)` : line.replace(/(:\/\/[^\s?#]*)[?#]\S*/g, "$1").slice(0, 160));
   if (step.do === "click" || step.do === "focus") {
-    run.focused = control && textual(control.role) ? control : undefined;
+    run.focused = run.clicked = control && textual(control.role) ? control : undefined;
     run.sure = !!run.focused;
     run.aimed = { word: control?.role === "screen text" ? control.name : undefined, label: "at" in step.target ? step.target.label : undefined, window: run.look?.window };
   }
@@ -872,6 +879,8 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
   }
   if (step.do === "key" && /enter|return/i.test(step.keys)) { run.typed = undefined; run.edited = false; }
   if (step.do === "key" && /tab/i.test(step.keys) || step.do === "type" && step.text.includes("\t")) run.focused = undefined;
+  // these move the keys, or may
+  if (step.do !== "click" && step.do !== "focus" && step.do !== "wait" && step.do !== "scroll" && step.do !== "hover" && !(step.do === "type" && !/[\t\n\r]/.test(step.text))) run.clicked = undefined;
   run.moved = true;
   if (step.do === "window" || step.do === "open") run.look = run.focused = run.aimed = undefined;
 }

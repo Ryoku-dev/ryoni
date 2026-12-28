@@ -3366,3 +3366,15 @@ test("the tool's own lead-in is not read to the owner", async () => {
   for (const text of ["Done. The form is filled.", "Done, the form is filled.", "Done with the form: two fields were empty.", "The form is done: press Send.", "Done and dusted: it is filled."])
     assert.equal(await reply(done(text)), text);
 });
+
+test("the tail goes too when the reading after a click still has the field before focused", async () => {
+  const typed: string[] = [];
+  const from = (focused: boolean): Control => ({ ref: "e24", role: "entry", name: "From", box: [709, 220, 200, 20], states: focused ? ["focused"] : [] });
+  const to: Control = { ref: "e26", role: "entry", name: "To", box: [709, 298, 200, 20] };
+  // a page reports the focus late: From still has it in every reading after To was clicked
+  const hands = fakeHands([], { type: step => { typed.push(step.text); } }, [screen([from(true), to])]);
+  const options = setup([turn(act("click e26\nwait 1\ntype Lisbon (selected) @809,308")),
+    turn(act("click e26\nwait 1\ntype meet me @111,222\nkey tab\ntype Lisbon @809,308")), done("Filled.")]);
+  await computerTask("Fill in the train", { ...options, hands });
+  assert.deepEqual(typed, ["Lisbon", "meet me @111,222", "Lisbon @809,308"]);
+});
