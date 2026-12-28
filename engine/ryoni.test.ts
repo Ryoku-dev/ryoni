@@ -1449,11 +1449,12 @@ test("Ember stays out of the pool and answers for it only when nothing else can"
   assert.deepEqual(harnessModels("ryoni").map(names), ["ember/ember"], "no Ryoni Auto, Free or Paid is offered on Ember's account");
   assert.equal(names(await firstModel("ryoni")), "ember/ember");
   assert.equal(names((await selectedModel(auto)).model), "ember/ember", "a saved chat on Auto keeps answering");
-  assert.equal(names((await selectedModel({ provider: "pool", id: "paid" })).model), "ember/ember");
+  await assert.rejects(selectedModel({ provider: "pool", id: "paid" }), /Ryoni Paid has no paid provider on/, "Ryoni Paid never turns into Ember");
   await assert.rejects(selectedModel({ provider: "pool", id: "free" }), /provider/, "Ryoni Free never spends a plan");
   const shared = { harness: "ryoni", provider: "pool", model: "auto" } as const;
   for (const model of ["auto", ""]) assert.equal(names(await botHarnessModel("ryoni", "pool", model)), "ember/ember", "bots and Controller keep answering");
   assert.equal(await botHarnessModel("ryoni", "pool", "free"), undefined);
+  assert.equal(await botHarnessModel("ryoni", "pool", "paid"), undefined);
   assert.equal(names((await workerModels(shared)).defaultModel), "ember/ember", "Controller sees the model its bots really use");
 
   const chat = (id: string) => openChatClient(harnessAdapter("ryoni"), { chat: { id, cwd: root, path: join(root, `${id}.jsonl`) },

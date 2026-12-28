@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { emberStandsIn, ryoniProviders, type HarnessRequest, type RyoniProvider } from "../../../../desktop/src/harness/harness-api";
+import { emberStandsIn, noPaidProvider, ryoniProviders, type HarnessRequest, type RyoniProvider } from "../../../../desktop/src/harness/harness-api";
 import { sdkModule } from "./sdk";
 import { fileCredentials } from "./signin-store";
 import { importPiSignIns } from "./signin";
@@ -485,7 +485,7 @@ export async function selectedModel(asked?: Choice, effort?: string, say?: (text
   const modelRuntime = await runtime(config);
   const ember = modelRuntime.getModel("ember", "ember");
   const model = modelRuntime.getModel(choice.provider, choice.id) ?? (emberStandsIn(choice.provider, choice.id) ? ember : undefined);
-  if (!model) throw new OmpError(own ? "No model on this computer is turned on. Add one in Settings › Local models." : choice.provider === "pool" ? connect : fromLocal(choice.provider) ? "This model is turned off, or no longer on this computer. Look in Settings › Local models, or choose another one." : "Choose an available model for Ryoni.");
+  if (!model) throw new OmpError(own ? "No model on this computer is turned on. Add one in Settings › Local models." : choice.provider === "pool" ? choice.id === "paid" ? noPaidProvider : connect : fromLocal(choice.provider) ? "This model is turned off, or no longer on this computer. Look in Settings › Local models, or choose another one." : "Choose an available model for Ryoni.");
   const provider = model.provider as RyoniProvider;
   // a subscription signed in from Settings wins over a saved key
   const key = keyOf(config, provider);

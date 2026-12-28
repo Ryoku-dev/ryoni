@@ -5,10 +5,11 @@ export const harnessNames: Record<HarnessId, string> = {
   omp: "OMP", ryoni: "Ryoni", claude: "Claude Code", codex: "Codex", opencode: "OpenCode", pi: "Pi", "little-coder": "little-coder", acp: "ACP agents",
 };
 
-/** Ember is never in the pool. Connected, it still answers a choice of Ryoni Auto or Paid that has
- *  no provider left. Ryoni Free stays without: it promises never to use a plan. So does Ryoni Local,
- *  which promises that nothing leaves this computer. */
-export const emberStandsIn = (provider: string, id: string) => provider === "pool" && id !== "free" && id !== "local";
+/** Ember is never in the pool. Connected, it still answers a choice of Ryoni Auto that has no provider
+ *  left. Ryoni Free, Paid and Local stay without: each one says who may answer. */
+export const emberStandsIn = (provider: string, id: string) => provider === "pool" && !["free", "paid", "local"].includes(id);
+/** What stands in a chat, a bot and its scheduled work while Ryoni Paid has nobody to ask. */
+export const noPaidProvider = "Ryoni Paid has no paid provider on. Add one in Settings › Models, or choose another model from the model menu.";
 
 /** The bot default nobody has touched: Ember while the account can use it, otherwise Ryoni Auto.
  *  It has an id of its own, so a person who picks Ryoni Auto keeps Ryoni Auto. */

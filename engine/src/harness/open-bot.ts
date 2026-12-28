@@ -1,5 +1,6 @@
 import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
+import { noPaidProvider } from "../../../desktop/src/harness/harness-api";
 import type { ModelSelection } from "../../../desktop/src/model";
 import { openChatClient, type ChatClientOptions } from "./chat-client";
 import { newChatId, readChat } from "./chat-file";
@@ -14,7 +15,7 @@ export async function openBotChat(choice: ModelSelection, directory: string, cwd
   const harness = "ryoni" as const;
   refuseOtherHarness(choice.harness);
   const model = await botHarnessModel(harness, choice.provider, choice.model);
-  if (!model) throw new OmpError("Choose an available model in Bot settings.");
+  if (!model) throw new OmpError(choice.provider === "pool" && choice.model === "paid" ? noPaidProvider : "Choose an available model in Bot settings.");
   const files = await Promise.all((await readdir(directory)).filter(name => name.endsWith(".jsonl")).map(async name => {
     const path = join(directory, name);
     return { path, at: (await lstat(path)).mtimeMs };
