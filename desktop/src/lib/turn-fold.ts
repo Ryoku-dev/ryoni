@@ -123,7 +123,8 @@ export function foldRepeated(items: readonly OmpActivity[], least = 3): (OmpActi
     while (end < items.length && first.kind === "tool" && first.name !== "ryoni_prowl" && sameStep(first, items[end])) end++;
     const run = items.slice(at, end);
     at = end;
-    if (run.length < least || run.some(row => shows(row) || row.children?.length || row.state === "running")) {
+    // A folded run reads as one tick, so a step you refused keeps its own row.
+    if (run.length < least || run.some(row => shows(row) || row.denied || row.children?.length || row.state === "running")) {
       rows.push(...run);
       continue;
     }

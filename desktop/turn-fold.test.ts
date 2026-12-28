@@ -336,6 +336,13 @@ test("a denied step is a row that says Denied by you", () => {
   assert.equal(stays(tool("ran")), false);
 });
 
+test("steps you refused are not folded behind one tick", () => {
+  const no = (id: string): OmpActivity => ({ ...tool(id, "denied"), summary: "rm -rf build", denied: true });
+  assert.equal(foldRepeated([no("a"), no("b"), no("c")]).length, 3, "each no keeps its own row");
+  const ran = (id: string): OmpActivity => ({ ...tool(id), summary: "rm -rf build" });
+  assert.equal(foldRepeated([ran("a"), ran("b"), no("c")]).length, 3, "a refused step is not one of the times it ran");
+});
+
 test("a failed Doctor or workspace row hides the sandbox and tool names", () => {
   assert.equal(failureReason("ryoni_doctor", "this sandbox may only read /home"), "Doctor could not run here");
   assert.equal(failureReason("ryoni_doctor", "ENOENT: no such file or directory, open '/x/y'"), "Doctor could not run here");
