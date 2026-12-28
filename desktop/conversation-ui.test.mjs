@@ -2232,10 +2232,20 @@ async function check(capture) {
     await until(() => document.querySelector(".ProseMirror")?.textContent.startsWith("What about this case?"));
     await wait(1500);
     assert.ok(await read(() => document.querySelector(".ProseMirror")?.textContent.includes("Keep this draft")), "the owner's draft stays below the question");
-    const edit = await read(() => window.actions.find(a => a.op === "omp-chat-action"));
-    assert.deepEqual([edit.action, edit.value], ["navigate", "follow"], "Edit and resend rewinds to that message");
+    const rows = () => read(() => document.querySelectorAll('[aria-label="Edit and resend"]').length);
+    const whole = await rows();
+    assert.ok(await read(() => !window.actions.some(a => a.op === "omp-chat-action")), "the conversation stays whole while the question is changed");
+    await read(() => [...document.querySelectorAll(".omp-status button")].find(b => b.textContent === "Cancel").click());
+    await until(() => document.querySelector(".ProseMirror")?.textContent === "Keep this draft");
+    assert.equal(await rows(), whole, "Cancel leaves every message and gives the draft back");
+    await read(() => [...document.querySelectorAll('[aria-label="Edit and resend"]')].at(-1).click());
+    await until(() => document.querySelector(".ProseMirror")?.textContent.startsWith("What about this case?"));
     assert.equal(await read(() => document.querySelector(".omp-session-title")?.innerText.split("\n")[0]), "Keyboard navigation", "and after Edit and resend");
     assert.ok(await read(() => !window.actions.some(a => a.op === "omp-send")), "nothing is sent until the owner sends it");
+    await click('.composer-tools button[type=submit]');
+    await until(() => window.actions.some(a => a.op === "omp-send"));
+    const sent = await read(() => window.actions.filter(a => a.op === "omp-chat-action" || a.op === "omp-send").map(a => [a.op, a.action, a.value]));
+    assert.deepEqual(sent.map(([op, action, value]) => op === "omp-send" ? op : [action, value]), [["navigate", "follow"], "omp-send"], "sending takes the chat back to that question first");
     // Renaming to the placeholder text is a real name, not the engine's untitled session.
     await load("omp,ryoku-dark");
     await read(() => {

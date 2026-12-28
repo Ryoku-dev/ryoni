@@ -18,6 +18,7 @@ import {
   GitForkIcon as GitFork, PaperclipIcon as Paperclip, GitDiffIcon, ListChecksIcon, TerminalWindowIcon,
   NotePencilIcon as SquarePen, SidebarSimpleIcon as PanelLeft, SidebarSimpleIcon as PanelRight, SquareIcon as Square,
   CrosshairIcon as Target, XIcon as X, ArrowCounterClockwiseIcon,
+  PencilSimpleIcon,
 } from "@phosphor-icons/react";
 import { DropdownMenu as Menu } from "radix-ui";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -215,6 +216,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const goalAnchor = useRef<HTMLElement>(null);
   const agentsAnchor = useRef<HTMLElement>(null);
   const [history, setHistory] = useState<OmpHistoryEntry[]>();
+  // A question being written again. The chat stays whole until it is sent; `before` is what the box held.
+  const [rewrite, setRewrite] = useState<{ chat: string; id: string; before: string }>();
   const scroll = useRef<HTMLDivElement>(null);
   const readingThread = useRef<HTMLDivElement>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -308,6 +311,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   // What changed in the project folder since the last message went out, for Undo changes. `ask` opens the confirmation.
   const [turnUndo, setTurnUndo] = useState<{ chat: string; changes: TurnChanges; ask?: boolean }>();
   const auxiliaryComposer = !!intent;
+  const rewriting = rewrite && rewrite.chat === selected && !composing ? rewrite : undefined;
   const questions = detail?.questions ?? [];
   const inlineCommand = /^\s*\/(?:btw|goal)(?:\s|$)/i.test(draft);
   const imageDraft = useChatImages(identity, input);
@@ -1193,7 +1197,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       composerForm.current?.requestSubmit();
     })) return;
     if (!hasMessage) return;
-    if (queueAction && canQueue) { dropHeldSend(); await queue(queueAction); return; }
+    if (queueAction && canQueue && !rewriting) { dropHeldSend(); await queue(queueAction); return; }
     if (intent && draft.trim()) {
       follow.current = true;
       const success = await setGoal("create", draft.trim());
@@ -1216,6 +1220,12 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     setCommandsOpen(false);
     follow.current = true;
     try {
+      if (rewriting) {
+        const back = await action("navigate", rewriting.id);
+        if (!back) return;
+        claimReplacement(back);
+        setRewrite(undefined);
+      }
       heldSend.current = { chat: selected, media: attachments, references: mentions.selected };
       const response = await call({ op: "omp-send", chatId: selected, text: draft, images: attachments, mentions: mentions.selected });
       if (response?.ompChat) {
@@ -1303,11 +1313,18 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     return response?.ompChat?.replacement;
   }
 
-  async function editAndResend(message: OmpTranscriptMessage) {
-    const response = await action("navigate", message.id);
-    if (!response) return;
-    const question = claimReplacement(response) || message.text;
-    updateDraft(draft.trim() ? `${question}\n\n${draft}` : question);
+  function editAndResend(message: OmpTranscriptMessage) {
+    // What was already typed stays below the question, also after a reload.
+    const typed = rewriting?.before ?? chatDraft.value;
+    setRewrite({ chat: selected, id: message.id, before: typed });
+    chatDraft.edit(typed.trim() ? `${message.text}\n\n${typed}` : message.text);
+    requestAnimationFrame(() => input.current?.focus());
+  }
+
+  function keepAsItWas() {
+    if (!rewriting) return;
+    chatDraft.edit(rewriting.before);
+    setRewrite(undefined);
     requestAnimationFrame(() => input.current?.focus());
   }
 
@@ -1374,6 +1391,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       event.preventDefault(); selectCommand(commands[cursor]); return;
     }
     // Escape stops the reply, as in a terminal agent. An open menu takes the key first, and Continue brings a stopped turn back.
+    if (event.key === "Escape" && rewriting && !busy && !dictating) { event.preventDefault(); keepAsItWas(); return; }
     if (event.key === "Escape" && busy && detail?.connected && !stopping && !queuePending && !intent && !dictating) { event.preventDefault(); void stopCurrentTurn(); return; }
     if (event.key === "Enter" && !event.shiftKey) {
       const mode = event.altKey ? (queueMode === "steer" ? "follow_up" : "steer") : queueMode;
@@ -1652,7 +1670,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 const { message } = row;
                 if (message.role === "user") return <div className="user-message" data-prompt-target={!!focusedPrompt && focusedPrompt === message.promptId || undefined} id={`message-${message.id}`} key={row.key}><div className="user-bubble" id={message.promptId ? `prompt-${message.promptId}` : undefined}>
                   {message.skill && <SentSkill {...message.skill} />}<SentReferences references={message.references} /><SentChatImages images={message.images} chatId={selected} />{message.text && <PromptText text={message.text} />}
-                </div><PromptActions at={message.at} text={message.text} reuse={appendToDraft} edit={rewindable(message) ? () => void editAndResend(message) : undefined}
+                </div><PromptActions at={message.at} text={message.text} reuse={appendToDraft} edit={rewindable(message) ? () => editAndResend(message) : undefined}
                   reference={message.promptId ? { kind: "omp", id: selected, prompt: message.promptId } : undefined} /></div>;
                 if (message.goalDone) return <details className="omp-goal-done" key={row.key}>
                     <summary><Target size={13} aria-hidden="true" /><span>{message.text}</span><ChevronDown size={12} className="omp-result-chevron" /></summary>
@@ -1733,6 +1751,10 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             }}>Retry</Button>}
             {failedTurn && <Button variant="outline" size="compact" disabled={sending}
               onClick={() => void (failedTurn === "Continue" ? sendPlain(failedTurn) : tryAgain(failedTurn))}>Retry</Button>}
+          </div>}
+          {rewriting && <div className="omp-status" role="status" data-note>
+            <PencilSimpleIcon size={14} /><span>You are changing an earlier question. When you send it, it takes the place of that question and everything after it.</span>
+            <Button variant="outline" size="compact" disabled={sending} onClick={keepAsItWas}>Cancel</Button>
           </div>}
           {activeDialog && <div className="omp-active-dialog"><OmpDialogView key={activeDialog.id} dialog={activeDialog} ryoni={harness === "ryoni"}
             answer={async answer => {
