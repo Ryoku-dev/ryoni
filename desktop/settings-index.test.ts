@@ -119,6 +119,7 @@ test("search finds Usage, and a word like approve finds the row about approval",
   assert.equal(row("approve")?.row, "privacy-access", "approve finds the approval row");
   assert.ok(hit("displays").some(item => item.id === "browser-computer"), "displays finds the screen page");
   assert.ok(hit("ember").length > 0);
+  for (const words of ["pictures of your screen", "who gets your screen"]) assert.equal(row(words)?.row, "vision-recipients", words);
 });
 
 test("the Usage page shows plan left and spend", async () => {
