@@ -236,7 +236,7 @@ test("while Live listens the pill says so, and its button ends it at once", asyn
 [ "$1" = access ] && exit 0
 echo '{"event":"ready"}'
 while read -r line; do echo "$line" >> ${log}
-case "$line" in *PRESS*) echo '{"event":"press","button":"mute"}';; *DIE*) exit 1;; esac; done
+case "$line" in *PRESS*'"voice":true'*) echo '{"event":"press","button":"mute"}';; *DIE*) exit 1;; esac; done
 `, { mode: 0o755 });
   process.env.RYONI_VISION = at("fake-live");
   const lines = () => { try { return readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line)).filter(line => line.op === "status").map(line => [line.state, !!line.voice, line.detail]); } catch { return []; } };
