@@ -116,7 +116,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
     const usage = { ...tally, totalTokens: tally.input + tally.output + tally.cacheRead + tally.cacheWrite, cost: { total: spent?.cost ?? 0 } };
     if (!options.ephemeral || !stopReason || stopReason === "stop")
       emit({ type: "message_end", messageId: current.id, message: { role: "assistant", content: current.blocks, ...(spent ? { usage } : {}), ...(routed ? { responseModel: routed } : {}) } });
-    if (!blocks.length) return;
+    // A stopped reply is kept even with no words in it: it is what marks the turn as stopped.
+    if (!blocks.length && stopReason !== "aborted") return;
     heardLast = 0;
     const used = spent, served = routed;
     spent = undefined; routed = undefined;
@@ -191,6 +192,8 @@ export async function openChatClient(adapter: HarnessAdapter, options: ChatClien
   async function finish(result: { error?: string; aborted?: boolean }) {
     if (!streaming) return;
     dismiss();
+    // Stop before the first word: there is no reply yet to carry the mark.
+    if (result.aborted && stopping && !reply) current();
     flush(result.aborted ? "aborted" : result.error !== undefined ? "error" : "stop");
     reclaimSteering();
     writeHeard();

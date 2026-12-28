@@ -124,6 +124,22 @@ test("one chat file goes from harness to harness and each reads only what it mis
   assert.equal(Buffer.byteLength(first), Buffer.byteLength(JSON.stringify(slot)));
 });
 
+test("Stop before the first word still marks the turn as stopped", async () => {
+  const { openChatClient } = await import("./src/harness/chat-client");
+  const { readChat } = await import("./src/harness/chat-file");
+  const { composeTranscript, transcriptEntry } = await import("./src/chat/transcript");
+  const harness = scripted("claude"), path = join(root, "no-word.jsonl");
+  const client = await openChatClient(harness.adapter, { chat: { id: "chat-noword", path, cwd: root }, instructions: "", models: () => [], remember: () => {} });
+  const turn = client.prompt("A long one");
+  const refused = assert.rejects(turn, /stopped this turn/);
+  while (!harness.told.length) await new Promise(resolve => setTimeout(resolve, 5));
+  await client.request("abort_and_restore_queue");
+  await refused;
+  const rows = composeTranscript((await readChat(path)).branch.flatMap((entry, at) => transcriptEntry(entry, "x", at) ?? []));
+  assert.deepEqual(rows.map(row => [row.role, row.text, row.stopped]), [["user", "A long one", true]]);
+  await client.close();
+});
+
 test("a message taken while an answer is written does not hide the answer, and says which queued message it was", async () => {
   const { openChatClient } = await import("./src/harness/chat-client");
   const { heardQueued } = await import("./src/bot-live");
