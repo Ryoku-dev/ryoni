@@ -287,6 +287,7 @@ const fixture = String.raw`
       botModel: window.noDefault ? undefined : model, harnesses: [{ id: "ryoni", installed: true, enabled: true, models: window.disconnected ? [] : [model] }], botHome: "/workspace/scout" };
     if (window.failed) result.ompChat.error = window.failed;
     if (window.elsewhere) Object.assign(result.ompChat, window.elsewhere);
+    if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) await window.slowOpen;
     if (mode === "tall" && ["omp-connect", "omp-chat"].includes(request.op)) return { ...result, ompChat: { ...result.ompChat, messages: tall(request.chatId) } };
     if (request.op === "omp-chat-search") return { ...result, ompMessageHits: [{ chatId: chat.id, title: chat.title, cwd: chat.cwd,
       text: "…rotate the falcon key before Friday", prompt: "a".repeat(32) }], ompSearchPartial: true };
@@ -2280,6 +2281,16 @@ async function check(capture) {
       const left = await read(() => { const pane = document.querySelector(".conversation-scroll"); return [pane.scrollHeight - pane.clientHeight, pane.scrollHeight - pane.clientHeight - pane.scrollTop]; });
       assert.ok(left[0] > 1000 && left[1] < 44, "a chat opens at its last message, not at " + left);
     }
+    // A chat never opened in this window, while its engine takes its time.
+    await load("tall,ryoku-dark");
+    await until(() => document.querySelector('[data-chat-id="next-chat"]'));
+    await read(() => { window.slowOpen = new Promise(done => { window.openNow = done; }); });
+    await click('[data-chat-id="next-chat"]');
+    await wait(400);
+    assert.deepEqual(await read(() => [document.querySelector(".empty-chat")?.innerText.trim(), document.querySelectorAll(".empty-chat-starters").length]), ["Opening this chat…", 0],
+      "a chat on its way is not called empty");
+    await read(() => window.openNow());
+    await until(() => !document.querySelector(".empty-chat") && document.querySelector(".reading-thread .user-bubble"));
   }
 
   async function failedTurn() {

@@ -1710,7 +1710,8 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 <Button size="sm" variant="ghost-muted" className="turn-undo" onClick={() => void readTurnUndo(true)}>
                   <ArrowCounterClockwiseIcon />{turnUndo.changes.redo ? "Redo changes" : "Undo changes"}</Button>}
               {!welcome && !opening && !messages.length && !goalPrompt && !queuedUser && !showLive && !busy && !waiting && <div className="empty-chat">
-                {detail?.error ? <h2>Connection unavailable</h2> : <>
+                {/* An engine starting another chat can take seconds to answer, and this one may be full. */}
+                {!detail ? <p role="status">Opening this chat…</p> : detail.error ? <h2>Connection unavailable</h2> : <>
                   <h2>What should this chat do?</h2>
                   <p>Ask a question, or start from one of these.</p>
                   <div className="empty-chat-starters">
