@@ -537,6 +537,8 @@ const scenes = [
   // Not a drag: what the paint containment rule must still allow, and the same pixels with the rule on and off.
   { name: "the transcript and the diff stay usable", scene: "diff", behaviour: true, wheel: 150,
     states: ["rest", "hover", "focus", "user", "find", "code", "table", "diff", "diff-focus"] },
+  // Last, because it leaves the divider somewhere else.
+  { name: "a flick on the divider ends at the pointer", scene: "diff", el: ".visual-split", mode: "split", from: 1, to: -60, flick: true },
 ];
 
 // RESIZE_DIAG=1 adds runs that hide one part of the scene, to say which part pays for a frame.
@@ -683,6 +685,21 @@ test("a divider drag pays for one frame of work, not one per pointer event", asy
         const armed = await web.executeJavaScript("__arm(" + JSON.stringify(spec) + ")");
         let probe = "";
         const safely = async (fn, ...args) => { try { return await read(fn, ...args); } catch (error) { probe = await read(() => window.__err || String(error && error.message)); return null; } };
+        if (spec.flick) {
+          const wide = () => read(() => document.querySelector("#visual-workspace").getBoundingClientRect().width);
+          const from = await wide();
+          await send("Input.dispatchMouseEvent", { type: "mousePressed", x: armed.x, y: armed.y, button: "left", clickCount: 1, buttons: 1 });
+          await wait(60);
+          // One task for the move and the release, so no frame can be drawn between them.
+          await read((sel, x) => {
+            const node = document.querySelector(sel);
+            for (const type of ["pointermove", "pointerup"]) node.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: window.__pid, clientX: x }));
+          }, spec.el, armed.x + spec.to - spec.from);
+          await send("Input.dispatchMouseEvent", { type: "mouseReleased", x: armed.x, y: armed.y, button: "left", buttons: 0 });
+          await wait(200);
+          record({ name: spec.name, scene: spec.scene, flick: { moved: await wide() - from, travel: spec.from - spec.to } });
+          continue;
+        }
         // Park the engine's answers first, so a render counted against the press is the press and not late data.
         await read(() => { window.hold = true; });
         // A press on the handle without movement must not move the edge by the offset inside the handle.
@@ -767,6 +784,10 @@ test("a divider drag pays for one frame of work, not one per pointer event", asy
     if (row.name.startsWith("diag:")) continue;   // a diagnostic run only answers what part of the scene costs a frame
     if (row.behaviour) continue;   // not a drag: checked against the same run with the rule off, below
     assert.ok(!row.error, row.name + ": " + row.error);
+    if (row.flick) {
+      assert.ok(Math.abs(row.flick.moved - row.flick.travel) <= 2, row.name + ": the panel grew " + row.flick.moved + "px for " + row.flick.travel + "px of pointer travel");
+      continue;
+    }
     if (row.press) {
       // A click on the handle is not a resize: it holds the offset of the press instead of jumping to it.
       assert.equal(row.press.moved, row.press.edge, row.name + ": a press without moving shifted the edge " + (row.press.moved - row.press.edge) + "px");

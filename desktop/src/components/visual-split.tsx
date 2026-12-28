@@ -43,8 +43,10 @@ export function useVisualSplit(panel: RefObject<HTMLElement | null>, surface = f
   function release() {
     const drag = moving.current;
     if (!drag) return;
-    moving.current = null;
+    // The last move may not have had its frame yet, so it is drawn now.
     cancelAnimationFrame(drag.frame);
+    flush();
+    moving.current = null;
     hold(false);
     // A press that never moved changes nothing.
     if (drag.x !== drag.start) change(drag.value);
