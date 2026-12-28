@@ -8,8 +8,9 @@ export const taskGroups = [["ask", "Needs you"], ["work", "Working"], ["next", "
 export type TaskGroup = typeof taskGroups[number][0];
 
 export const plain = (text = "") => text.replace(/```[\s\S]*?```/g, " ")
-  // marks go, but my_file_name, 2 * 3 and a > b stay as they were written
-  .replace(/`+/g, "").replace(/^[ \t]*(?:#+|>+|\*(?=[ \t]))[ \t]*/gm, "").replace(/(?<![\p{L}\p{N}])(\*{1,3}|_{1,3})(?=\S)(.+?)(?<=\S)\1(?![\p{L}\p{N}])/gu, "$2").replace(/\*\*+/g, "").replace(/\s+/g, " ").trim();
+  // marks go, but my_file_name, __init__.py, src/**/*.ts, 2 * 3 and a > b stay as they were written.
+  // A pair reaches 400 characters at most: without an end, a long line of lone marks took seconds.
+  .replace(/`+/g, "").replace(/^[ \t]*(?:#+|>+|\*(?=[ \t]))[ \t]*/gm, "").replace(/(?<![\p{L}\p{N}/])((?<!\*)\*{1,3}(?!\*)|(?<!_)_{1,3}(?!_))(?=[^\s/])(.{1,400}?)(?<=[^\s/])\1(?!\.?[\p{L}\p{N}]|\/)/gu, "$2").replace(/(?<!\/)\*\*+(?!\/)/g, "").replace(/\s+/g, " ").trim();
 
 /** The command or question itself, without the lines around it. */
 export const askedFor = (approval: ConversationApproval) => {

@@ -82,6 +82,10 @@ test("a recent run shows Done or Failed and the first line of what came back", (
 test("a preview drops the marks and keeps what was written, and a command is shown as it will run", async () => {
   const { askedFor, plain } = await import("./src/lib/task-view");
   assert.equal(plain("## Done\n**Moved** _it_ to my_file_name.py, 2 * 3 > 5"), "Done Moved it to my_file_name.py, 2 * 3 > 5");
+  assert.equal(plain("Changed __init__.py, **/*.ts and **src/**/*.tsx**. **Done.** _Now_ rest"), "Changed __init__.py, **/*.ts and src/**/*.tsx. Done. Now rest");
+  const began = performance.now();
+  plain("a *b _c ".repeat(8_000));
+  assert.ok(performance.now() - began < 2_000, "a long line of lone marks is read at once");
   assert.equal(plain("> quoted\n* one\n* `ryoni_ask_owner` *.tmp"), "quoted one ryoni_ask_owner *.tmp");
   assert.equal(askedFor({ detail: "Allow tool: bash\nCommand: rm -rf build/*_old > /dev/null", target: "x" } as never), "rm -rf build/*_old > /dev/null");
 });
