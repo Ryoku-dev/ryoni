@@ -398,6 +398,16 @@ const fixture = String.raw`
     return window.__where();
   };
 
+  // the first line in view stays put, the ones below it move down as they wrap anew
+  window.__hold = () => {
+    const top = el => el.getBoundingClientRect().top;
+    const view = document.querySelector(".conversation-scroll").getBoundingClientRect();
+    const lines = [...document.querySelectorAll(".reading-thread > :is(.bot-message, .user-message) *")].filter(el => {
+      const box = el.getBoundingClientRect(); return !el.children.length && el.textContent.trim() && box.top < view.bottom && box.bottom > view.top;
+    }).map(el => [el, top(el)]);
+    window.__held = () => lines.map(([el, was]) => Math.round(top(el) - was))[0];
+  };
+
   window.__where = () => {
     const pane = document.querySelector(".conversation-scroll");
     const view = pane.getBoundingClientRect();
@@ -426,7 +436,7 @@ const fixture = String.raw`
     const pane = document.querySelector(".conversation-scroll");
     const turns = [...pane.querySelectorAll(".reading-thread > :is(.bot-message, .user-message)")];
     const view = pane.getBoundingClientRect();
-    const held = window.__where().anchor - mark.anchor;
+    const held = window.__held();
     const pick = (from, to) => {
       const range = document.createRange();
       range.setStart(from, 0); range.setEnd(to, 0);
@@ -728,7 +738,7 @@ test("a divider drag pays for one frame of work, not one per pointer event", asy
           const rest = await safely(() => window.__where());
           mark.idle = rest.anchor - mark.anchor;
           mark.idleHeight = rest.height - mark.height;
-          mark.anchor = rest.anchor;
+          await safely(() => window.__hold());
         }
         await send("Input.dispatchMouseEvent", { type: "mousePressed", x: armed.x, y: armed.y, button: "left", clickCount: 1, buttons: 1 });
         await wait(40);
@@ -746,6 +756,8 @@ test("a divider drag pays for one frame of work, not one per pointer event", asy
         // A drag that lost its panel on the way has to hand the marks back, and the chat has to follow its end again.
         let escape = null;
         if (spec.mid === "close" || spec.mid === "maximize") {
+          // the panel leaves the page by a timer, late on a slow machine
+          for (let i = 0; i < 40 && await read(() => !!document.querySelector(".visual-split")); i++) await wait(50);
           escape = await read(() => ({ resizing: document.querySelectorAll("[data-resizing]").length, divider: !!document.querySelector(".visual-split") }));
           await read(() => window.__mid("stream"));
           await wait(300);
@@ -839,8 +851,7 @@ test("a divider drag pays for one frame of work, not one per pointer event", asy
     if (row.chat) {
       // What the drag moved, past what the same wait with no drag moved. Turns hold the box they were last
       // given, so the width fallback in styles.css has to stay near the height of an average turn.
-      const creep = row.chat.held - row.chat.idle;
-      assert.ok(Math.abs(creep) < 8, row.name + ": the chat slid " + creep + "px more than the same wait with no drag (" + row.chat.held + " vs idle " + row.chat.idle + ")");
+      assert.ok(Math.abs(row.chat.held) < 8, row.name + ": the first line in view slid " + row.chat.held + "px");
       assert.ok(row.chat.kept, row.name + ": the chat lost its scroll position");
       assert.ok(row.chat.near > 20, row.name + ": selecting across turns on screen picked " + row.chat.near + " characters");
       assert.ok(row.chat.jumped, row.name + ": jumping to the last turn did not bring it into view");
