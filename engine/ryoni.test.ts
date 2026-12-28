@@ -1651,6 +1651,77 @@ test("a usable Ember plan is the untouched default, and its refusals say what th
   assert.deepEqual(await defaults(), all("pool/auto"));
 });
 
+test("the Ember row reads the account, and the press is the only thing that turns Ember on", { timeout: 30_000 }, async t => {
+  const { requests, baseUrl } = await localModel(t, ["answer"]);
+  const { agentDir } = await import("./src/harness/ryoni/providers");
+  const hub = join(root, "ryoku-hub"), said = join(root, "hub-status"), calls = join(root, "hub-calls"), flips = join(root, "hub-says-no"), arm = join(root, "hub-no-is-near"), late = join(root, "hub-says-no-late");
+  const off = join(agentDir, "ember.json"), providers = join(agentDir, "providers.json");
+  const saved = await readFile(providers, "utf8").catch(() => "{}");
+  await writeFile(providers, "{}");
+  await writeFile(off, '{"off":false}');
+  process.env.RYOKU_ACCOUNTS_URL = baseUrl.replace(/\/v1$/, "");
+  t.after(async () => {
+    delete process.env.RYOKU_ACCOUNTS_URL;
+    await writeFile(providers, saved);
+    await Promise.all([rm(hub, { force: true }), rm(said, { force: true }), rm(calls, { force: true }), rm(flips, { force: true }), rm(arm, { force: true }), rm(late, { force: true }), rm(off, { force: true })]);
+    await harnessRequest({ op: "harnesses", refresh: true });
+  });
+  const ask = () => harnessRequest({ op: "ember-offer" });
+  assert.deepEqual(await ask(), { emberOffer: "unknown" });
+  await writeFile(hub, ["#!/bin/sh", // PATH holds only this folder, so the fake reads its state with shell builtins.
+    `printf '%s\\n' "$*" >> ${JSON.stringify(calls)}`,
+    `case "$*" in`,
+    `  "account status") read line < ${JSON.stringify(said)}; printf '%s\\n' "$line";;`,
+    `  "account ember") [ -f ${JSON.stringify(late)} ] && printf '{"off":true}' > ${JSON.stringify(off)}; [ -f ${JSON.stringify(arm)} ] && : > ${JSON.stringify(late)}`,
+    `    [ -f ${JSON.stringify(flips)} ] && printf '{"off":true}' > ${JSON.stringify(off)}`,
+    `    echo '{"key":"emb_fixture_device_key"}';;`,
+    "esac"].join("\n"), { mode: 0o700 });
+  const states: [string, string][] = [
+    ['{"state":"signed_out"}', "signed-out"],
+    ['{"state":"signed_in","ember":{"entitlement":false,"available":true}}', "no-plan"],
+    ['{"state":"pending"}', "unknown"],
+    ['{"state":"signed_in","ember":null}', "unknown"],
+    ["the account program says nothing useful", "unknown"],
+    ['{"state":"signed_in","ember":{"entitlement":true}}', "ready"],
+  ];
+  for (const [printed, offer] of states) {
+    await writeFile(said, `${printed}\n`);
+    assert.deepEqual(await ask(), { emberOffer: offer }, printed);
+  }
+  assert.deepEqual((await readFile(calls, "utf8")).trim().split("\n"), states.map(() => "account status"));
+  assert.equal(requests.length, 0, "asking about Ember asks Ember nothing");
+  await writeFile(off, '{"off":true}');
+  await rm(calls, { force: true });
+  assert.deepEqual(await ask(), { emberOffer: "off" });
+  assert.equal(await readFile(calls, "utf8").catch(() => ""), "");
+  await writeFile(off, '{"off":false}');
+  await rm(calls, { force: true });
+  const took = await harnessRequest({ op: "ember-offer", take: true });
+  assert.equal(took.emberOffer, "ready");
+  assert.ok(took.harnesses?.find(row => row.id === "ryoni")?.connections?.includes("ember"), "the reply carries the new harnesses");
+  const tookLines = (await readFile(calls, "utf8")).trim().split("\n");
+  assert.ok(tookLines.length && tookLines.every(line => line === "account ember"), "the press asks the account only for this computer's key");
+  assert.equal(requests.length, 0, "turning Ember on asks Ember nothing");
+  // a no while the key is asked for
+  await harnessRequest({ op: "harness-disconnect", id: "ryoni", provider: "ember" });
+  await writeFile(off, '{"off":false}');
+  await writeFile(flips, "");
+  await rm(calls, { force: true });
+  assert.deepEqual(await harnessRequest({ op: "ember-offer", take: true }), { emberOffer: "off" });
+  assert.doesNotMatch(await readFile(providers, "utf8"), /ember/, "Ember stayed out");
+  // a no after the key, while the models are read again
+  await rm(flips, { force: true });
+  await writeFile(off, '{"off":false}');
+  await writeFile(arm, "");
+  assert.deepEqual(await harnessRequest({ op: "ember-offer", take: true }), { emberOffer: "off" });
+  assert.match(await readFile(late, "utf8").then(() => "asked twice", () => "never armed"), /twice/);
+  await Promise.all([rm(arm, { force: true }), rm(late, { force: true })]);
+  // a no before the press
+  await rm(calls, { force: true });
+  assert.deepEqual(await harnessRequest({ op: "ember-offer", take: true }), { emberOffer: "off" });
+  assert.equal(await readFile(calls, "utf8").catch(() => ""), "");
+});
+
 test("new Ryoni chats prefer Auto over Free without overriding explicit picks", async t => {
   const { agentDir, changeProvider } = await import("./src/harness/ryoni/providers");
   const { firstModel, newHarnessEntry } = await import("./src/harness/open-chat");

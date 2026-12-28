@@ -15,8 +15,8 @@ import { OmpError } from "./omp/client";
 import { opencode } from "./opencode/opencode";
 import { littleCoder, pi } from "./pi/pi";
 import { ryoni } from "./ryoni/ryoni";
-import { emberKey } from "../account";
-import { agentDir, catalog, changeProvider, checkEmber, emberTurnedAt, fetchModels, runtime } from "./ryoni/providers";
+import { emberAccountOffer, emberKey } from "../account";
+import { agentDir, catalog, changeProvider, checkEmber, connectEmber, EmberOff, emberTurnedAt, emberTurnedOff, fetchModels, runtime } from "./ryoni/providers";
 import { deviceId, signInCode, signInStatus, startSignIn } from "./ryoni/signin";
 import { harnessEnvironment, missing, run } from "./process";
 import { harnessLoginCode, harnessLoginStatus, harnessLogout, loginHarness, opencodeSetup, startHarnessLogin } from "./logins";
@@ -125,7 +125,25 @@ function install(id: Exclude<HarnessId, "omp" | "ryoni" | "acp">) {
   return task;
 }
 
+async function emberOfferReply(take?: true): Promise<HarnessReply> {
+  if (emberTurnedOff()) return { emberOffer: "off" };
+  if (!take) return { emberOffer: await emberAccountOffer() };
+  try {
+    await connectEmber();
+  } catch (error) {
+    if (error instanceof EmberOff) return { emberOffer: "off" };
+    if (error instanceof OmpError) return { emberProblem: error.message };
+    throw error;
+  }
+  await checking.get("ryoni");
+  await check("ryoni");
+  const now = await harnesses(false);
+  if (emberTurnedOff()) return { emberOffer: "off" }; // a no while the models were read
+  return { emberOffer: "ready", harnesses: now, defaultHarness: defaultHarness() };
+}
+
 export async function harnessRequest(request: HarnessRequest): Promise<HarnessReply> {
+  if (request.op === "ember-offer") return emberOfferReply(request.take);
   if (request.op !== "harnesses" && !isHarness(request.id)) throw new OmpError("Choose a harness.");
   if (request.op === "harness-catalog") return { catalog: await catalog() };
   if (request.op === "harness-fetch-models") return { fetchedModels: await fetchModels(request.baseUrl, request.apiKey) };

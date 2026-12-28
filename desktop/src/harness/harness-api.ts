@@ -16,6 +16,8 @@ export const isRyoniDefault = (provider: string, id: string) => provider === "po
 
 // what the plan behind the Ember provider gives, for people who have no plan yet
 export const emberPlanPage = "https://ai.ryoku.dev/pricing";
+/** What Ryoni's Ember row can say about this account, from `ryoku-hub account status`. */
+export type EmberOffer = "signed-out" | "no-plan" | "ready" | "off" | "unknown";
 /** The account server's sentence for a chat that asked Ember on free asks. It is an answer, not a fault, and stands as it was sent.
  * ponytail: known by its first words, as chat errors are plain text; carry the reason with them if a second one needs this. */
 export const freeAsksAnswer = (text = "") => /^(?:Ryoni: )?(Free asks are for asking in Ryoku.s apps\b.*)$/s.exec(text)?.[1];
@@ -120,7 +122,9 @@ export type HarnessRequest =
   | { op: "acp-remove"; id: "acp"; agent: string }
   | { op: "harness-enable"; id: HarnessId; enabled: boolean }
   | { op: "harness-default"; id: HarnessId }
-  | { op: "harness-install"; id: HarnessId };
+  | { op: "harness-install"; id: HarnessId }
+  // ask what Ember offers this account; take: the press that turns Ember on and chooses it
+  | { op: "ember-offer"; take?: true };
 
 /** What OpenCode can sign in to: saved here, connected some other way (an environment key), or not yet. */
 export interface HarnessSetup {
@@ -137,6 +141,9 @@ export interface HarnessReply {
   fetchedModels?: string[];
   acpAgents?: AcpAgent[];
   acpRegistry?: AcpRegistryEntry[];
+  emberOffer?: EmberOffer;
+  /** The engine's own sentence for a press that failed. */
+  emberProblem?: string;
 }
 
 /** True once the harness list is known and this agent is not on the computer. Unknown is not missing. */

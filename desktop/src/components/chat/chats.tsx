@@ -1808,7 +1808,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
                 <span className="omp-composer-divider" />
                 {composing && <HarnessMenu open={harnessOpen} setOpen={open => { if (open) setCommandsOpen(false); setHarnessOpen(open); }} harness={harness} harnesses={nextChat.harnesses} disabled={creating}
                   choose={id => { nextChat.choose(id); setError(""); }} manage={() => onSettings("harnesses")} />}
-                <ModelPicker call={call} chatId={selected || undefined} started={!!detail?.messages.length} model={model} manage={() => onSettings("harnesses")} onPick={pickModel}
+                <ModelPicker call={call} chatId={selected || undefined} started={!!detail?.messages.length} model={model} manage={() => onSettings("harnesses")} modelSettings={() => onSettings("providers")} onPick={pickModel}
                   forHarness={composing ? harness : undefined} modelLocked={starting} afterReply={busy && !!detail?.connected}
                   defaultLabel="Default model" defaultAction="Use default model" useDefault={composing && nextChat.custom ? () => nextChat.choose(harness) : undefined}
                   credentials={() => onSettings("credentials")} open={modelOpen} focusEffort={focusEffort}

@@ -12,6 +12,14 @@ function subscribe(notify: () => void) {
   return () => { listeners.delete(notify); };
 }
 
+/** Write a reply that carries the harness list into the shared store. `changed`: something was added or removed, so a slower plain read no longer counts. */
+export function applyHarnesses(reply: { harnesses?: HarnessStatus[]; defaultHarness?: HarnessId }, changed = true) {
+  if (!reply.harnesses) return;
+  if (changed) revision++;
+  last = { harnesses: reply.harnesses, defaultHarness: reply.defaultHarness ?? "ryoni" };
+  for (const notify of listeners) notify();
+}
+
 export function useHarnesses(call: EngineCall, active = true) {
   const found = useSyncExternalStore(subscribe, () => last, () => last);
   const request = useCallback(async (action: HarnessRequest) => {
@@ -26,9 +34,7 @@ export function useHarnesses(call: EngineCall, active = true) {
     if (!reply?.harnesses) return false;
     // A slow probe of another program can finish after a provider was added or removed.
     if (action.op === "harnesses" && !omp && started !== revision) return true;
-    if (action.op !== "harnesses" || omp) revision++;
-    last = { harnesses: reply.harnesses, defaultHarness: reply.defaultHarness ?? "ryoni" };
-    for (const notify of listeners) notify();
+    applyHarnesses(reply, action.op !== "harnesses" || omp);
     return !omp || !harnessMissing(reply.harnesses, "omp");
   }, [call]);
   useEffect(() => { if (active) void request({ op: "harnesses" }); }, [active, request]);

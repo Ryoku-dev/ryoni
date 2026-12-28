@@ -1193,9 +1193,9 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "omp-auth-catalog": case "omp-auth-start": case "omp-auth-status": case "omp-auth-cancel": case "omp-auth-answer":
     case "omp-auth-key": case "omp-auth-provider-add": case "omp-auth-import": case "omp-auth-accounts": case "omp-auth-remove": return result(await ompAuth(engineHome, request));
     case "harnesses": case "harness-catalog": case "harness-fetch-models": case "acp-agents": case "acp-add": case "acp-remove": case "harness-connect": case "harness-disconnect": case "harness-enable": case "harness-default": case "harness-install":
-    case "harness-signin": case "harness-signin-status": case "harness-signin-code": case "harness-signout": case "harness-setup": {
+    case "harness-signin": case "harness-signin-status": case "harness-signin-code": case "harness-signout": case "harness-setup": case "ember-offer": {
       const reply = await harnessRequest(request);
-      if (request.op === "harness-connect" || request.op === "harness-disconnect") saveRenamedComputerModel();
+      if (request.op === "harness-connect" || request.op === "harness-disconnect" || request.op === "ember-offer" && request.take) saveRenamedComputerModel();
       return result(reply);
     }
     case "pool": case "pool-set": case "pool-order": case "pool-test": {

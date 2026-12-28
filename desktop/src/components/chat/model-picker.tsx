@@ -5,9 +5,9 @@ import { useEffect, useEffectEvent, useId, useRef, useState } from "react";
 import type { EngineCall } from "../../engine-api";
 import { providerName } from "../../model";
 import type { OmpChatModel, OmpModelRow } from "../../chat/chat-api";
-import { emberPlanPage, harnessMissing, harnessNames, modelHarness, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
+import { emberPlanPage, harnessMissing, harnessNames, modelHarness, type EmberOffer, type HarnessId, type HarnessStatus } from "../../harness/harness-api";
 import { canRun } from "../../harness/harness-labels";
-import { useHarnesses } from "../../harness/use-harnesses";
+import { applyHarnesses, useHarnesses } from "../../harness/use-harnesses";
 import { openSetupNext, setupHarnesses } from "../../harness/harness-setup";
 import { Button } from "../../ui/button";
 import { ChoiceSelect } from "../../ui/choice-select";
@@ -46,12 +46,40 @@ export function offersEmberSignIn(status: HarnessStatus | undefined, query: stri
     && !/in your country/.test(status.emberNote ?? "");
 }
 
+const emberWords: Record<EmberOffer, string> = {
+  "signed-out": "Sign in, or see the Ember plan", "no-plan": "Needs the Ryoku Ember plan", "ready": "Comes with your plan",
+  "off": "Off. Turn it on in Settings › Models", "unknown": "What Ember gives you",
+};
+
+const emberEngineGone = "Could not reach Ryoni's engine. Try again.";
+
+function EmberRow({ offer, problem, busy, settings, onTake, onPage }: {
+  offer?: EmberOffer; problem: string; busy: boolean; settings?: () => void; onTake: () => void; onPage: () => void;
+}) {
+  const words = problem || (offer === undefined ? "Checking…" : emberWords[offer]);
+  // no way to Settings from this menu, so it is only words here
+  if (offer === "off" && !settings) return <div className="omp-popup-option omp-ember-signin">
+    <span><strong>Ryoku Ember</strong><small>{words}</small></span></div>;
+  return <button type="button" className="omp-popup-option omp-ember-signin" aria-label={`Ryoku Ember: ${words}`}
+    disabled={offer === undefined || (offer === "ready" && busy)}
+    onClick={() => {
+      if (offer === "off") settings?.();
+      else if (offer === "ready") onTake();
+      else if (offer !== undefined) onPage();
+    }}>
+    <span><strong>Ryoku Ember</strong><small>{words}</small></span>
+    {(offer === "signed-out" || offer === "no-plan" || offer === "unknown") && <ArrowSquareOutIcon size={14} aria-hidden="true" />}
+  </button>;
+}
+
 type Effort = { value?: string; change: (level: string) => Promise<boolean> };
 
 /** The harnesses on the left, the models of the chosen one on the right. `model.harness` says which one is in use. */
-export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniProviders, manage, open, setOpen, useDefault, effort, modelEffort,
+export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniProviders, modelSettings = ryoniProviders, manage, open, setOpen, useDefault, effort, modelEffort,
   defaultLabel = "Default for bots", defaultAction = "Use default for bots", triggerText, inline = false, placement = "top", focusEffort, started, modelLocked, afterReply, useProviderDefault, forHarness, settingsMenu }: {
   call: EngineCall; chatId?: string; model?: OmpChatModel; onPick: (model: OmpModelRow) => Promise<boolean>;
+  /** Opens Settings › Models. `ryoniProviders` does too, and shows a button for it below the list. */
+  modelSettings?: () => void;
   credentials?: () => void; ryoniProviders?: () => void; manage?: () => void; useDefault?: () => void; open: boolean; setOpen: (open: boolean) => void;
   useProviderDefault?: (provider: string, harness: HarnessId) => void;
   effort?: Effort & { levels: string[]; disabled: boolean }; modelEffort?: Effort;
@@ -95,6 +123,46 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
   const { harnesses } = useHarnesses(call, open);
   const rail = settingsMenu?.choices ?? harnesses.filter(row => canRun(row) || row.id === inUse).map(row => row.id);
   const shown = harnesses.find(row => row.id === harness);
+  const emberRow = harness === "ryoni" && offersEmberSignIn(shown, query, provider);
+  const [emberOffer, setEmberOffer] = useState<EmberOffer>();
+  const [emberProblem, setEmberProblem] = useState("");
+  useEffect(() => {
+    if (!open || !emberRow) return;
+    let live = true;
+    setEmberOffer(undefined);
+    setEmberProblem("");
+    let newest = 0;
+    const ask = () => {
+      const mine = ++newest;
+      const say = (offer: EmberOffer = "unknown") => { if (live && mine === newest) setEmberOffer(offer); };
+      void call({ op: "ember-offer" }).then(data => say(data?.emberOffer), () => say());
+    };
+    ask();
+    // they may have signed in meanwhile, so an old problem goes too
+    const again = () => { setEmberProblem(""); ask(); };
+    window.addEventListener("focus", again);
+    return () => { live = false; window.removeEventListener("focus", again); };
+  }, [call, open, emberRow]);
+  async function takeEmber() {
+    if (changingModel || modelLocked) return;
+    setChangingModel(true); // the other rows wait too, a late answer would undo a newer pick
+    setEmberProblem("");
+    try {
+      const reply = await call({ op: "ember-offer", take: true });
+      if (!reply) { setEmberProblem(emberEngineGone); return; }
+      if (reply.emberProblem) { setEmberProblem(reply.emberProblem); return; }
+      if (reply.emberOffer === "off") { setEmberOffer("off"); return; }
+      applyHarnesses(reply);
+      await pick({ provider: "ember", id: "ember", name: "Ember", harness });
+    } catch { setEmberProblem(emberEngineGone); }
+    finally { setChangingModel(false); }
+  }
+  // the website can't sign this computer in, only Ryoku Settings can
+  async function openEmberPage() {
+    const opened = emberOffer === "signed-out"
+      && await window.ryoni?.oniHelper("ember-account").then(reply => !reply.error, () => false);
+    if (!opened) await window.ryoni?.openDocumentLink(emberPlanPage);
+  }
   // Asking a missing OMP for models only makes the engine report that it could not start.
   const ompGone = harnessMissing(harnesses, "omp");
   const providers = harness === "omp" ? ompProviders : [...new Set(shown?.models.map(row => row.provider))];
@@ -114,7 +182,10 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
     input.current?.focus();
   }
 
-  function close() { if (!inline) { setOpen(false); trigger.current?.focus(); } }
+  // a slow answer must not pull the keyboard back to a menu that is closed already
+  const shownNow = useRef(open);
+  useEffect(() => { shownNow.current = open; }, [open]);
+  function close() { if (!inline && shownNow.current) { setOpen(false); trigger.current?.focus(); } }
 
   useEffect(() => {
     if (!open) return;
@@ -273,10 +344,9 @@ export function ModelPicker({ call, chatId, model, onPick, credentials, ryoniPro
             {current && <Check size={15} />}
           </button>;
         })}
-        {offersEmberSignIn(shown, query, provider) && <button type="button" className="omp-popup-option omp-ember-signin"
-          onClick={() => { void window.ryoni?.openDocumentLink(emberPlanPage); close(); }}>
-          <span><strong>Ryoku Ember</strong><small>Sign in to use</small></span><ArrowSquareOutIcon size={14} aria-hidden="true" />
-        </button>}
+        {emberRow && <EmberRow offer={emberOffer} problem={emberProblem} busy={changingModel || !!modelLocked}
+          settings={modelSettings && (() => { setOpen(false); modelSettings(); })} onTake={() => { void takeEmber(); }}
+          onPage={() => { void openEmberPage(); close(); }} />}
         {listed.length < rows.length && <Button type="button" size="sm" variant="ghost-muted" className="omp-popup-all"
           onClick={() => { setAll(true); setCursor(0); input.current?.focus(); }}>All models</Button>}
         {listed === rows && rows.length < total && <p>{total - rows.length} more. Refine your search to show them.</p>}
