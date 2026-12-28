@@ -24,7 +24,7 @@ const fetchLocal = globalThis.fetch;
 globalThis.fetch = (input, init) => /^http:\/\/127\.0\.0\.1:\d+\//.test(String(input))
   ? fetchLocal(input, init) : Promise.resolve(Response.json({}));
 
-const ops = ["audio.volume", "music.open", "app.launch", "system.status", "manager.storage", "screen.capture", "pointer.click", "ui.locate", "keyboard.type", "terminal.type",
+const ops = ["audio.volume", "music.open", "app.launch", "system.status", "manager.storage", "screen.capture", "pointer.click", "ui.locate", "ui.snapshot", "keyboard.type", "terminal.type",
   ...Array.from({ length: 114 }, (_, i) => `fixture.operation-${i}`)].map(id => ({ id, access: /^(audio|music|app|pointer|keyboard|terminal)\./.test(id) ? "change" : "read", label: `Fixture: ${id}. `.repeat(7) }));
 const ryokuLog = join(root, "ryoku.log");
 await writeFile(ryokuLog, "");
@@ -39,8 +39,9 @@ const op = manifest.operations.find(op => op.id === id);
 if (action === 'manifest') console.log(JSON.stringify(manifest));
 else if (action === 'preview' && op) console.log(JSON.stringify({ ...op, operation: id, target: id, session: '0'.repeat(24) }));
 else if (action === 'run') console.log('Done');
+else if (action === 'search') console.log(JSON.stringify({ operations: manifest.operations.map(({ id, access, label }) => ({ id, access, label, arguments: [], source: 'desktop', hint: label })), apps: [], reference: [] }));
 else if (action === 'state') console.log('{}');
-else if (action === 'prompt') console.log('Fixture guide');
+else if (action === 'prompt') console.log('Fixture guide\\n1. Look first. When neither names it, ui.locate "<what it looks like>" sends a screenshot, or says it is not there. Use screen.capture to check.\\n2. Act.');
 else process.exitCode = 1;
 `, { mode: 0o700 });
 assert.equal(execFileSync("/bin/sh", ["-c", "command -v ryoku"], { encoding: "utf8" }).trim(), join(root, "ryoku"));
@@ -159,6 +160,7 @@ for (const [name, kind, first, refusal] of [
   ["a click from a chat is the owner's", "chat", screenCall("pointer.click", reason), /the owner makes it/],
   ["unattended screen is blocked", "unattended", screenCall("pointer.click", reason), /nobody is watching/],
   ["reference IDs are not operations", "chat", screenCall("ryoku.ryoku-volume.down"), /Super\+K/],
+  ["looking by how it looks is refused", "chat", screenCall("ui.locate", reason), /another model/],
 ] as const) {
   test(name, timeout, async t => {
     await writeFile(ryokuLog, "");
@@ -176,7 +178,7 @@ for (const [name, kind, first, refusal] of [
 for (const allow of [false, true]) {
   test(`screen reads ${allow ? "share a grant" : "stop on denial"}`, timeout, async t => {
     await writeFile(ryokuLog, "");
-    const { selection } = await localModel(t, [screenCall("screen.capture", reason), ...(allow ? [screenCall("ui.locate", reason)] : []), "answer"]);
+    const { selection } = await localModel(t, [screenCall("screen.capture", reason), ...(allow ? [screenCall("ui.snapshot", reason)] : []), "answer"]);
     const bot = botFor("full"), thread = newThread(bot.id);
     const cards: { target: string; detail: string }[] = [];
     const off = onApprovalChange(() => {
@@ -263,7 +265,7 @@ test("a chat that must ask looks once per turn", timeout, async t => {
   t.after(off);
   const origin = { kind: "project" as const, id: "gate-chat", title: "Gate", cwd: root };
   const tool = ryokuAgentTool(() => origin, () => true, () => false, { screen: () => "ask", shell: true, turn: () => turn });
-  const look = () => tool.run({ action: "run", operation: "ui.locate", reason }, AbortSignal.timeout(5000));
+  const look = () => tool.run({ action: "run", operation: "ui.snapshot", reason }, AbortSignal.timeout(5000));
   let turn = 1;
   await Promise.all([look(), look()]);
   assert.deepEqual(cards, ["Screen control"], "two looks in one turn ask once");
@@ -287,6 +289,16 @@ test("desktop manifest and schema fit the turn budget", timeout, async t => {
   const schemaBytes = Buffer.byteLength(JSON.stringify(schema));
   assert.ok(schemaBytes <= 1200, "desktop schema exceeds 1200 B");
   t.diagnostic(`Desktop manifest: ${Buffer.byteLength(manifest)} B; schema: ${schemaBytes} B`);
+});
+
+test("a model is never offered the operation that sends a picture", timeout, async t => {
+  const [tool] = desktop(newThread("fixture"), kitFor("chat", "full"))();
+  const read = async (input: object) => String(await tool.run(input, AbortSignal.timeout(5000)));
+  const found = await read({ action: "search", query: "find the send button" });
+  assert.match(found, /pointer\.click/, "the search still answers");
+  assert.doesNotMatch(found, /ui\.locate/, "not in a search");
+  assert.doesNotMatch(await read({ action: "manifest" }), /ui\.locate/, "not in the manifest");
+  assert.match(await read({ action: "guide" }), /^Fixture guide\n1\. Look first\. Use screen\.capture to check\.\n2\. Act\.\n/, "and the guide says nothing of it");
 });
 
 test("a second bot turn reuses its client until permissions change", timeout, async t => {

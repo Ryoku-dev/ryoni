@@ -7,7 +7,7 @@ import type { HostTool } from "../../chat/host-tools";
 import type { ScreenUse } from "../../bot-kit";
 import { localCommand } from "../../commands";
 import { cardNumber, secretName } from "../../computer-safety";
-import { ownersOwn } from "./computer";
+import { hideLookups, ownersOwn, withoutLookups } from "./computer";
 import { ryokuHere, ryokuNative } from "./ryoku-native";
 
 export function toolLadder(kit: { shell: boolean; web: boolean; screen: ScreenUse }): string {
@@ -90,7 +90,7 @@ const groupLabels: Readonly<Record<string, string>> = {
 export function summarizeRyokuManifest(info: RyokuAgentManifest): string | undefined {
   if (!info.live) return;
   const counts = new Map<string, number>();
-  for (const op of info.operations) {
+  for (const op of hideLookups(info.operations)) {
     if (typeof op?.id !== "string" || op.id.length > 64 || !id.test(op.id)) continue;
     const group = op.id.split(".", 1)[0];
     const label = isScreenControl(op.id) ? screenApps : Object.hasOwn(groupLabels, group) ? groupLabels[group] : undefined;
@@ -319,13 +319,13 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
         if (!enabled()) throw new OmpError("Desktop control is off. The owner can enable it in Ryoni Settings › Ryoku.");
       }
       checkEnabled();
-      if (input.action === "guide") return `${await command(["prompt"], signal)}\nIn Ryoni, check Ryoku operations, shell commands from reference and web tools before computer use; screen operations need a reason.`;
+      if (input.action === "guide") return `${withoutLookups(await command(["prompt"], signal))}\nIn Ryoni, check Ryoku operations, shell commands from reference and web tools before computer use; screen operations need a reason.`;
       if (input.action === "manifest") {
         const operations = (await catalog())?.info.operations;
         if (!operations) throw new OmpError("The Ryoku operation catalog is unavailable.");
         const lines: string[] = [];
         let bytes = 0;
-        for (const { id, access, label } of operations) {
+        for (const { id, access, label } of hideLookups(operations)) {
           const line = `${id} (${access}): ${label}`;
           bytes += Buffer.byteLength(line) + 1;
           if (bytes > 8192) break;
@@ -337,7 +337,7 @@ export function ryokuAgentTool(origin: () => ConversationApproval["origin"], ena
         if (typeof input.query !== "string" || !input.query.trim() || input.query.length > 240 || input.query.includes("\0")) {
           throw new OmpError("Enter a command search under 240 characters.");
         }
-        return command([input.action, "--", input.query], signal);
+        return withoutLookups(await command([input.action, "--", input.query], signal));
       }
       if (input.action === "state") {
         if (input.section === undefined) return command(["state"], signal);

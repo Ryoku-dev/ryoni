@@ -32,9 +32,27 @@ export async function jevSince(began: number) {
 
 type Content = { type: string; text?: string; data?: string; mimeType?: string }[];
 
+// The desktop takes an operation name case-insensitively and splits it on spaces, so every spelling
+// it would answer to is read the same way here.
+const looksFor = (operation: unknown) => String(operation ?? "").toLowerCase().replace(/[^a-z]/g, "") === "uilocate";
+
+// Answering it sends a picture of the screen to a model, and Oni Vision finds things on its own, so
+// no model of Ryoni is offered the operation or allowed to run it.
+export const hideLookups = <T extends { id?: unknown }>(rows: T[]): T[] => rows.filter(row => !looksFor(row?.id));
+
+/** The same operation, out of the desktop's own answers: a row of a search, or a sentence of its guide. */
+export function withoutLookups(text: string): string {
+  let found: { operations?: { id?: unknown }[] };
+  try { found = JSON.parse(text); } catch { return text.split(/(?<=[.!?])(?=\s)/).filter(sentence => !/ui\.locate/i.test(sentence)).join(""); }
+  if (!Array.isArray(found?.operations)) return text;
+  const shown = hideLookups(found.operations);
+  return shown.length === found.operations.length ? text : JSON.stringify({ ...found, operations: shown });
+}
+
 // An operation is another way to do what a click or a key does, so what is the owner's to press is not run here either.
 export function ownersOwn(params: { operation?: unknown; args?: unknown }): string | undefined {
   const operation = String(params?.operation ?? ""), [first] = Array.isArray(params?.args) ? params.args.map(String) : [];
+  if (looksFor(operation)) return "Finding something by how it looks would send a picture of the screen to another model. Use Oni Vision for that.";
   if (operation === "terminal.type") return "Bring that terminal to the front with a window line and use type and key there: only then is what it runs checked.";
   if (operation === "store.remove" || operation === "manager.app" && first === "remove") return "Removing something is the owner's to do. Open it in Ryostore or RyoManager, then write the click on its Remove button: they are shown what to press.";
   return undefined;
@@ -58,6 +76,10 @@ function open(): Promise<McpClient> {
   return client = mine;
 }
 
+// The search answer is the desktop's own JSON: what it found, less the operation no model is offered.
+const offered = (name: string, content: Content): Content =>
+  name === "search" ? content.map(row => row.text ? { ...row, text: withoutLookups(row.text) } : row) : content;
+
 async function call(name: string, params: Record<string, unknown>, signal?: AbortSignal): Promise<Content> {
   const { toLlmContent } = await sdkModule("pi-mcp");
   const result = await (await open()).callTool(name, params, { signal, timeoutMs: 15 * 60_000 });
@@ -75,7 +97,7 @@ export const ryokuComputer = {
   tools: async () => (await (await open()).listTools()).filter(tool => extras.has(tool.name)).map((tool): HandTool => ({
     name: tool.name, label: tool.title ?? tool.name, description: tool.description ?? tool.name,
     parameters: { ...tool.inputSchema, type: "object", properties: tool.inputSchema.properties ?? {} } as any,
-    execute: async (_id, params: any, signal) => ({ content: await call(tool.name, params, signal) as any, details: undefined }),
+    execute: async (_id, params: any, signal) => ({ content: offered(tool.name, await call(tool.name, params, signal)) as any, details: undefined }),
     ...(/^run/.test(tool.name) ? { refuses: ownersOwn } : {}),
     ...(tool.name === "run_confirmed" ? { asks: (params: any) => `Run ${[params?.operation, ...(params?.args ?? [])].join(" ").slice(0, 400)}?` } : {}),
   })),

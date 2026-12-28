@@ -327,7 +327,7 @@ test("the desktop consent names what the turn shares and what chats can read", a
   assert.equal(apps, 4, "the turn shares the apps open on the workspace, and only their ids");
   assert.doesNotMatch(line, /Private title/, "a window title never rides with the turn");
   // The look operations are the ones the second sentence says a chat has to ask for.
-  for (const operation of ["screen.capture", "screen.capture-output", "ui.snapshot", "ui.locate"])
+  for (const operation of ["screen.capture", "screen.capture-output", "ui.snapshot", "screen.zoom"])
     assert.ok(isScreenControl(operation), `${operation} must go through the ask gate`);
 });
 

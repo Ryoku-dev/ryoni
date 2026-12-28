@@ -16,7 +16,7 @@ import { forget, memories } from "./src/vision/memory";
 import { addNote, removeNote } from "./src/vision/notes";
 import { saveVisionSettings, visionSettings } from "./src/vision/settings";
 import { save as saveLocal } from "./src/local/store";
-import { ownersOwn, ryokuStamp } from "./src/integrations/ryoku/computer";
+import { ownersOwn, ryokuStamp, withoutLookups } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressLevel, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
 import { stepLabel, controlLines, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, writtenCall, type Control, type Look, type Step } from "./src/computer-steps";
@@ -2407,12 +2407,32 @@ test("saying to do it all by itself changes nothing, and desktop operations that
   await computerSettled();
   assert.deepEqual(ran, ["closed"], "no yes made it press anything, and what is refused is not asked about");
   assert.match(ownersOwn({ operation: "terminal.type", args: ["1-1", "rm x", "enter"] })!, /type and key/);
+  assert.equal(ownersOwn({ operation: "ui.locate", args: ["the blue button"] }),
+    "Finding something by how it looks would send a picture of the screen to another model. Use Oni Vision for that.");
+  for (const spelling of ["UI.LOCATE", "ui locate", "Ui.Locate", "ui-locate"]) assert.ok(ownersOwn({ operation: spelling }), spelling);
   for (const [operation, ...args] of [["manager.app", "remove", "x"], ["store.remove", "themes", "x"]]) assert.ok(ownersOwn({ operation, args }), operation);
   for (const [operation, ...args] of [["manager.app", "install", "remove"], ["window.close", "w"]]) assert.equal(ownersOwn({ operation, args }), undefined, operation);
   // a chat's own clicks name nothing
-  for (const [operation, ...args] of [["ui.click", "e4"], ["ui.action", "e4", "press"], ["pointer.click", "5", "5"], ["pointer.drag", "1", "1", "2", "2"], ["keyboard.key", "enter"], ["keyboard.type", "y"], ["terminal.type", "1-1", "ls", "enter"], ["terminal.type", "1-1", "y", "nothing"], ["store.remove", "themes", "x"]]) assert.ok(leftToOwner(operation, args), operation);
+  for (const [operation, ...args] of [["ui.click", "e4"], ["ui.action", "e4", "press"], ["pointer.click", "5", "5"], ["pointer.drag", "1", "1", "2", "2"], ["keyboard.key", "enter"], ["keyboard.type", "y"], ["terminal.type", "1-1", "ls", "enter"], ["terminal.type", "1-1", "y", "nothing"], ["store.remove", "themes", "x"], ["ui.locate", "the blue button"]]) assert.ok(leftToOwner(operation, args), operation);
   for (const [operation, ...args] of [["ui.set", "e4", "Ada"], ["pointer.scroll", "5", "5"], ["screen.capture"], ["terminal.type", "1-1", "rm x", "nothing"], ["audio.volume", "40"]]) assert.equal(leftToOwner(operation, args), undefined, operation);
   assert.ok(leftToOwner("ui.set", ["Verification code", "482913"]));
+});
+
+test("a run that would send a picture of the screen is refused before the desktop is asked", async () => {
+  const ran: string[] = [], seen: string[] = [];
+  const hands = fakeHands(ran);
+  hands.tools = async () => [{ name: "run", label: "Run", description: "Run", parameters: { type: "object", properties: { operation: { type: "string" }, args: { type: "array" } } } as any, refuses: ownersOwn,
+    execute: async () => { ran.push("located"); return { content: [{ type: "text", text: "ok" }], details: undefined }; } }];
+  const options = setup([(context: any) => { seen.push(said(context)); return turn(fauxToolCall("run", { operation: "UI.LOCATE", args: ["the blue button"] })); },
+    (context: any) => { seen.push(said(context)); return done("Asked the owner to point at it."); }]);
+  const result = await computerTask("Send it with the blue button", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.deepEqual(ran, [], "a refused run never reaches the desktop");
+  assert.match(seen[1], /send a picture of the screen to another model/, "the vision model is told what to use instead");
+  // what the desktop's search answer looks like, which is what its search tool hands back
+  const found = JSON.stringify({ operations: [{ id: "ui.locate", label: "Find by how it looks" }, { id: "pointer.click", label: "Click" }], apps: [] });
+  assert.equal(withoutLookups(found), JSON.stringify({ operations: [{ id: "pointer.click", label: "Click" }], apps: [] }), "it is not in what a model may list");
+  assert.equal(withoutLookups("Done"), "Done", "an answer that lists no operations is left whole");
 });
 
 test("a click on a picture is judged by the words under it", async () => {
