@@ -13,7 +13,7 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { localModels, localPick } from "./local/local";
 import { accountKey, checkEmber, connectedProviders, connectEmber, EmberOff, emberRefusal, emberTurnedOff, emberUsable, selectedModel } from "./harness/ryoni/providers";
-import { paidConfigured, paidLearned } from "./harness/ryoni/pool";
+import { paidConfigured, paidLearned, taskFailure } from "./harness/ryoni/pool";
 import { readyModels } from "./harness/registry";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import { isRyoniLocal, ollamaCloud, thisComputer } from "../../desktop/src/harness/local-api";
@@ -1293,6 +1293,8 @@ async function drive(run: Run, options: Options) {
   begin(run);
   let screen: Promise<Look | Error> | undefined;
   try {
+    // the pool log entries of this very request, for what a chosen Ryoni Paid or Free answers with
+    const taskBegan = Date.now();
     // Paid promises only what the owner pays for: it is judged before the first look, so no picture is taken
     if (!options.models && !options.model && await paidIsEmpty()) throw new Error(paidEmptyNote);
     screen = reading();
@@ -1325,7 +1327,8 @@ async function drive(run: Run, options: Options) {
         try {
           ({ modelRuntime: models, model } = await select(choice));
           // a pool the runtime does not have lets Ember stand in; the paid pool must never show the screen to Ember
-          if (choice.provider === "pool" && choice.id === "paid" && model.provider === "ember") throw new Error(paidEmptyNote);
+          if (choice.provider === "pool" && choice.id === "paid" && model.provider === "ember")
+            throw new Error(paidConfigured() ? taskFailure("paid", taskBegan) : paidEmptyNote);
         }
         catch (error) {
           if (!chosenComputerModel() || !(error instanceof OmpError)) throw error;
@@ -1440,7 +1443,15 @@ async function drive(run: Run, options: Options) {
         if (!options.model && task.model === "ember/ember" && emberTurnedOff()) throw new Error(emberStoppedTask);
         const next = !options.model && sessionSteps === 0 && (refused.test(said) || emberRefusal(said)) ? choices.shift() : undefined;
         // a pause or a lost connection is not the model's refusal
-        if (!next) throw !options.model && chosenComputerModel() && (refused.test(said) || emberRefusal(said)) ? new Error(refusal(model, said)) : error;
+        if (!next) {
+          // every failed answer of a chosen Ryoni Paid or Free says who refused, from the pool log, not the provider's text
+          // the choice this task began with: it may have been changed since
+          const began = options.model || !first ? "" : modelKey(first), pool = began === "pool/paid" ? "paid" : began === "pool/free" ? "free" : undefined;
+          // one that answered before it refused did take the task, even when no step came of it
+          const took = task.steps > 0 || task.log.length > 0 || agent.state.messages.some((m: any) => m.role === "assistant" && m.stopReason !== "error");
+          if (pool) throw new Error(taskFailure(pool, taskBegan, took));
+          throw !options.model && chosenComputerModel() && (refused.test(said) || emberRefusal(said)) ? new Error(refusal(model, said)) : error;
+        }
         ({ modelRuntime: models, model } = await select(next));
         task.model = `${model.provider}/${model.id}`;
         fresh = task.log.length === 0 && task.plan.length === 0;

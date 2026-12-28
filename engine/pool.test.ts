@@ -9,7 +9,7 @@ import { modelLabel, poolCatalog, routeLabel, routeParts } from "../desktop/src/
 import { transcriptEntry } from "./src/chat/transcript";
 import { trimModelsDev, newestFirst } from "./src/harness/ryoni/catalog";
 import { failover } from "./src/harness/ryoni/pool-direct";
-import { leftFromHeaders, opened, poolAvoid, poolChain, poolConfigured, poolForceClear, poolModelsFor, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool } from "./src/harness/ryoni/pool";
+import { leftFromHeaders, logDirect, opened, poolAvoid, poolChain, poolConfigured, poolForceClear, poolModelsFor, setPaid, outputCap, poolRequest, rankModels, readPool, restFor, serve, setupPool, shape, startPool, stopPool, taskFailure } from "./src/harness/ryoni/pool";
 
 // a failed check ends the run: node:test would wait for the fake providers for good
 process.prependListener("uncaughtException", error => { console.error(error); process.exit(1); });
@@ -229,6 +229,45 @@ await poolRequest({ op: "pool-set", provider: "groq", key: "gsk_test_key_3", mod
 await poolRequest({ op: "pool-set", provider: "cerebras", key: "csk_test_key_2" });
 await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });
 
+// 4g. the failed task sentence: who refused, read from the pool's own log, and the way out
+const freshStart = async () => { await new Promise(resolve => setTimeout(resolve, 2)); return Date.now(); };
+const attempt = (provider: string, model: string, status: number) => ({ provider, model, status, ms: 9, error: "private body" });
+{
+  const paid = [{ id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128_000 }] },
+    { id: "anthropic", name: "Anthropic", subscription: true, models: [{ id: "claude-sonnet-5-5", name: "Sonnet", context: 200_000 }] }];
+  setPaid(paid);
+  const out = "or choose another model in Ryoni Settings › Oni Vision.";
+  let began = await freshStart();
+  logDirect("paid", [attempt("openai", "gpt-6-luna", 402)], false);
+  assert.equal(taskFailure("paid", began), `Ryoni Paid did not take this task. OpenAI needs credit. Check its key and credit in Settings › Models, ${out}`, "402 names the way out by its key");
+  assert.ok(!taskFailure("paid", began).includes("private body"), "the provider's own text never reaches the sentence");
+  began = await freshStart();
+  logDirect("paid", [attempt("openai", "gpt-6-luna", 401)], false);
+  assert.equal(taskFailure("paid", began), `Ryoni Paid did not take this task. OpenAI refused the key. Check its key and credit in Settings › Models, ${out}`, "401 likewise");
+  began = await freshStart();
+  logDirect("paid", [attempt("openai", "gpt-6-luna", 402), attempt("anthropic", "claude-sonnet-5-5", 403)], false);
+  assert.equal(taskFailure("paid", began), `Ryoni Paid did not take this task. OpenAI needs credit; Anthropic refused the key. Check their keys and credit in Settings › Models, ${out}`, "two: their keys, in the order asked");
+  began = await freshStart();
+  logDirect("paid", [attempt("openai", "gpt-6-luna", 500)], false);
+  assert.equal(taskFailure("paid", began), `Ryoni Paid did not take this task. OpenAI had a server error. Try again later, ${out}`, "500: try again later");
+  assert.equal(taskFailure("paid", began, true), `Ryoni Paid did not finish this task. OpenAI had a server error. Try again later, ${out}`, "a task that took a step did not finish it");
+  began = await freshStart();
+  logDirect("paid", [attempt("anthropic", "claude-sonnet-5-5", 402)], false);
+  logDirect("paid", [attempt("openai", "gpt-6-luna", 400), attempt("anthropic", "claude-sonnet-5-5", 401)], false);
+  assert.equal(taskFailure("paid", began), `Ryoni Paid did not take this task. Anthropic refused the key; OpenAI returned 400. Check their keys and credit in Settings › Models, ${out}`, "each provider once, with its last reason");
+  assert.equal(taskFailure("paid", began, true), `Ryoni Paid did not finish this task. Anthropic refused the key; OpenAI returned 400. Check their keys and credit in Settings › Models, ${out}`, "the same after a step");
+  // nothing answered since the request began: the standing sentence, and the failures of an earlier request stay out of it
+  began = await freshStart();
+  assert.equal(taskFailure("paid", began), `Ryoni Paid did not take this task. None of your paid providers answered. Try again later, ${out}`, "no reason known");
+  assert.equal(taskFailure("paid", began, true), `Ryoni Paid did not finish this task. None of your paid providers answered. Try again later, ${out}`, "no reason known, after a step");
+  began = await freshStart();
+  logDirect("free", [attempt("groq", "llama-3.3-70b", 429), attempt("cerebras", "gpt-oss-120b", 401)], false);
+  assert.equal(taskFailure("free", began), `Ryoni Free did not take this task. Groq ran out of requests for now; Cerebras refused the key. Try again later, ${out}`, "free never asks for keys");
+  began = await freshStart();
+  logDirect("free", [attempt("cerebras", "gpt-oss-120b", 200)], true);
+  assert.equal(taskFailure("free", began), `Ryoni Free did not take this task. None of the free providers answered. Try again later, ${out}`, "a request that answered is no reason");
+  setPaid([]);
+}
 // 5. through the gateway: a client with the pool key gets the stream and usage is counted; others are refused
 cerebras.baseUrl = limited.url;
 await poolRequest({ op: "pool-order", order: ["cerebras", "groq"] });

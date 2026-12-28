@@ -486,6 +486,25 @@ function poolFailure(model: PoolModelId, attempts: PoolAttempt[]) {
   const about = resting.some(rest => rest?.guess) ? "about " : "";
   return `${lead} ${[...clauses].map(([clause, names]) => `${say(names)} ${clause}`).join("; ")}.${Number.isFinite(minutes) ? ` Try again in ${about}${minutes > 1 ? `${minutes} minutes` : seconds > 1 ? `${seconds} seconds` : "1 second"}.` : ""}`;
 }
+/**
+ * The whole sentence for a task Ryoni Paid or Ryoni Free did not take or did not finish: one short
+ * reason per provider that refused, read back from the pool's own log since the task began, never a
+ * provider's error text (it can hold part of a key), and the way out the owner can follow.
+ */
+export function taskFailure(model: "paid" | "free", since: number, tookStep = false) {
+  // each provider once, in the order it was first asked, keeping its last refusal
+  const last = new Map<string, PoolAttempt>();
+  for (const entry of state().log.filter(entry => entry.model === model && !entry.ok && entry.at >= since).reverse())
+    for (const attempt of entry.attempts) last.set(attempt.provider, attempt);
+  const keys = [...last.values()].some(attempt => [401, 402, 403].includes(attempt.status as number));
+  const why = last.size ? [...last].map(([id, attempt]) => `${catalogById.get(id)?.name ?? id} ${refusal(attempt)}`).join("; ")
+    : model === "paid" ? "None of your paid providers answered" : "None of the free providers answered";
+  const out = model === "paid" && keys
+    ? `Check ${last.size > 1 ? "their keys" : "its key"} and credit in Settings › Models, or choose another model in Ryoni Settings › Oni Vision.`
+    : "Try again later, or choose another model in Ryoni Settings › Oni Vision.";
+  return `Ryoni ${model === "paid" ? "Paid" : "Free"} did not ${tookStep ? "finish" : "take"} this task. ${why}. ${out}`;
+}
+
 export const outputCap = (error: string) => Number(/max[ _](?:completion[ _])?tokens.{0,80}?(\d{3,7})/i.exec(error)?.[1]) || undefined;
 /** A rough count, a token being about four characters of JSON. */
 export const estimateTokens = (body: Record<string, unknown>) =>

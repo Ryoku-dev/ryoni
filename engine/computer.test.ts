@@ -10,7 +10,7 @@ import { Agent } from "@earendil-works/pi-agent-core";
 import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, freshModels, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, saveVision, taskTitle, visionState, watchComputer, type ComputerHands } from "./src/computer";
 import { OmpError } from "./src/harness/omp/client";
 import { agentDir, changeProvider, connectedProviders, emberTurnedOff, selectedModel } from "./src/harness/ryoni/providers";
-import { setPaid } from "./src/harness/ryoni/pool";
+import { logDirect, setPaid } from "./src/harness/ryoni/pool";
 import { paidEmptyNote } from "../desktop/src/harness/pool-api";
 import { closeHands, visionHands } from "./src/vision/hands";
 import { history, removeHistory } from "./src/vision/history";
@@ -540,7 +540,7 @@ test("a chosen model that refuses stops with its reason; only Automatic, or a ti
   try {
     assert.deepEqual(await work("", ["anthropic", "openai"]), ["done", [haiku, "openai/gpt-6-luna"], second], "a key with no credit first in the list: the next one goes on");
     assert.deepEqual(await work(haiku, ["anthropic", "openai", "ember"]), ["failed", [haiku], stopped("claude-haiku-5-5")]);
-    assert.deepEqual(await work("pool/free", ["pool", "anthropic", "ember"]), ["failed", ["pool/free"], stopped("Ryoni Free")], "neither a plan nor a paid key");
+    assert.deepEqual(await work("pool/free", ["pool", "anthropic", "ember"]), ["failed", ["pool/free"], "Ryoni Free did not take this task. None of the free providers answered. Try again later, or choose another model in Ryoni Settings › Oni Vision."], "the pool's own words, neither a plan nor a paid key");
     assert.deepEqual(await work("pool/auto", ["pool", "anthropic", "ember"]), ["done", ["pool/auto", "ember/ember"], second], "Ryoni Auto goes to Ember, not to a key that was not turned on for it");
     assert.deepEqual(await work("pool/auto", ["pool", "anthropic"]), ["failed", ["pool/auto"], stopped("Ryoni Auto")]);
     assert.deepEqual(await work(haiku, ["anthropic", "openai"], false), ["failed", [haiku], stopped("claude-haiku-5-5")], "the form without the tick");
@@ -3577,10 +3577,10 @@ test("a chosen Ryoni Paid or Ryoni Free that refuses asks nobody else, beside a 
   const ran: string[] = [];
   const hands = fakeHands(ran);
   const connected = ["pool", "ember", "openai"];
-  const work = async (answers: any[], saved: string, reviewed: boolean) => {
+  const work = async (answers: any[], saved: string, reviewed: boolean, seed?: () => void) => {
     const faux = setup(answers);
     const picked: string[] = [];
-    const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: faux.models, model: faux.model }; };
+    const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); seed?.(); return { modelRuntime: faux.models, model: faux.model }; };
     saveComputerModel(saved);
     const { route } = computerSettings(connected);
     const result = await computerTask("Play Track 47", { ...options, hands, select, connected, ...reviewed ? { expected: null, reviewedModels: route } : {} });
@@ -3591,6 +3591,8 @@ test("a chosen Ryoni Paid or Ryoni Free that refuses asks nobody else, beside a 
   try {
     setPaid([{ id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000 }] }]);
     writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: true, key: "fixture-key" } } }));
+    const lane = (saved: string) => saved === "pool/paid" ? "paid" : "free";
+    const none = (saved: string) => `Ryoni ${saved === "pool/paid" ? "Paid" : "Free"} did not take this task. ${saved === "pool/paid" ? "None of your paid providers answered." : "None of the free providers answered."} Try again later, or choose another model in Ryoni Settings › Oni Vision.`;
     for (const [saved, message] of refused) {
       const why = message.match(/"message":"([^"]+)"/)![1];
       for (const reviewed of [false, true]) {
@@ -3599,15 +3601,17 @@ test("a chosen Ryoni Paid or Ryoni Free that refuses asks nobody else, beside a 
           done("Ember should have been asked."),
         ], saved, reviewed);
         assert.deepEqual([state, picked], ["failed", [saved]], `${saved} refused before the first step, ${reviewed ? "with" : "without"} the page's list`);
-        assert.match(reply!, new RegExp(`did not take this task: ${why}`), "its own refusal, nobody else's");
+        assert.equal(reply, none(saved), `the pool's own words for ${lane(saved)}, nobody else asked`);
+        assert.ok(!reply!.includes(why), "the provider's own text never reaches the task");
       }
       // the same refusal after one step taken: nobody new is asked either
-      const [state, picked] = await work([
+      const [state, picked, late] = await work([
         turn(act("click e1")),
         fauxAssistantMessage("", { stopReason: "error", errorMessage: message }),
         done("Ember should have been asked."),
       ], saved, true);
       assert.deepEqual([state, picked], ["failed", [saved]], "a refusal after one step stays with the pool");
+      assert.equal(late, none(saved).replace("did not take", "did not finish"), "a task that took a step says it did not finish");
       assert.equal(ran.splice(0).length, 1, "the step ran");
     }
     // Ryoni Auto goes on with the next one, as today
@@ -3616,6 +3620,40 @@ test("a chosen Ryoni Paid or Ryoni Free that refuses asks nobody else, beside a 
       done("The next one took it on."),
     ], "pool/auto", true);
     assert.deepEqual([auto, autoPicked], ["done", ["pool/auto", "openai/gpt-6-luna"]], "Ryoni Auto still hands the job on");
+    // Ryoni Auto is not the only keeper of the old words: a model of its own answers with its own refusal
+    const [ownState, ownPicked, ownReply] = await work([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: broke("402", "Insufficient credits, add credit") }),
+      done("Should not be asked again."),
+    ], "openai/gpt-6-luna", false);
+    assert.deepEqual([ownState, ownPicked], ["failed", ["openai/gpt-6-luna"]], "the chosen model refused and nobody took over");
+    assert.match(ownReply!, /did not take this task: Insufficient credits, add credit\. Choose another model for computer use in Ryoni Settings › Oni Vision\./, "its own refusal text, as today");
+    // the reason comes from the pool's own log: it names the provider, never the provider's text
+    const told = () => logDirect("paid", [{ provider: "openai", model: "gpt-6-luna", status: 402, ms: 5, error: "Insufficient credits, and sk-part-of-a-key" }], false);
+    await new Promise(resolve => setTimeout(resolve, 2)); // keeps these entries inside this task's window only
+    const [, , named] = await work([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: broke("402", "Insufficient credits, add credit") }),
+      done("Should not be asked again."),
+    ], "pool/paid", true, told);
+    assert.equal(named, "Ryoni Paid did not take this task. OpenAI needs credit. Check its key and credit in Settings › Models, or choose another model in Ryoni Settings › Oni Vision.", "the log names who refused, in the pool's own words");
+    assert.ok(!named!.includes("Insufficient") && !named!.includes("sk-"), "no part of the provider's text or a key reaches the task");
+    await new Promise(resolve => setTimeout(resolve, 2));
+    const [, , namedLate] = await work([
+      turn(act("click e1")),
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: broke("402", "Insufficient credits, add credit") }),
+      done("Should not be asked again."),
+    ], "pool/paid", true, told);
+    const [, , noStep] = await work([
+      turn(fauxToolCall("look", {})), // a look is no step
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: broke("402", "Insufficient credits, add credit") }),
+    ], "pool/paid", true, told);
+    assert.match(noStep!, /^Ryoni Paid did not finish this task\. OpenAI needs credit\./, "it answered once, so it had taken the task");
+    // the choice is changed while a task runs: the sentence is about the model it began with
+    const no = () => [fauxAssistantMessage("", { stopReason: "error", errorMessage: broke("402", "Insufficient credits, add credit") })];
+    const [, , other] = await work(no(), "openai/gpt-6-luna", false, () => saveComputerModel("pool/paid"));
+    assert.match(other!, /^(?!Ryoni Paid).* did not take this task: Insufficient credits/, "Ryoni Paid is not blamed for another model");
+    const [, , kept] = await work(no(), "pool/paid", false, () => { told(); saveComputerModel("openai/gpt-6-luna"); });
+    assert.match(kept!, /^Ryoni Paid did not take this task\. OpenAI needs credit\./, "nor is its own sentence lost");
+    assert.equal(namedLate, "Ryoni Paid did not finish this task. OpenAI needs credit. Check its key and credit in Settings › Models, or choose another model in Ryoni Settings › Oni Vision.", "the same naming when a step had already run");
   } finally {
     before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
     saveComputerModel(""); setPaid([]);
@@ -3633,9 +3671,15 @@ test("a pool/paid that select gives back as Ember fails with the paid sentence, 
     const picked: string[] = [];
     const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: models, model: { provider: "ember", id: "ember" } }; };
     saveComputerModel("pool/paid");
+    await new Promise(resolve => setTimeout(resolve, 2)); // an earlier task's log entries stay outside this one
     const task = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["pool", "ember"] });
-    assert.deepEqual([task.state, task.reply, picked], ["failed", paidEmptyNote, ["pool/paid"]], "the stand-in is refused the screen before anything is asked of it");
+    assert.deepEqual([task.state, task.reply, picked], ["failed", "Ryoni Paid did not take this task. None of your paid providers answered. Try again later, or choose another model in Ryoni Settings › Oni Vision.", ["pool/paid"]], "the stand-in is refused the screen before anything is asked of it");
     assert.ok(!task.model, "the task never came to run on Ember");
+    // with no paid provider turned on, the old note still answers
+    setPaid([]);
+    writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: false, key: "fixture-key" } } }));
+    const off = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["pool", "ember"] });
+    assert.deepEqual([off.state, off.reply], ["failed", paidEmptyNote], "an unconfigured paid lane keeps its own note");
   } finally {
     before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
     saveComputerModel(""); setPaid([]);
