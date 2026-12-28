@@ -193,8 +193,8 @@ n=$(( $(cat ${at("overlay-runs")} 2>/dev/null || echo 0) + 1 ))
 echo $n > ${at("overlay-runs")}
 echo '{"event":"ready"}'
 case "$n" in
-1|2) echo '{"event":"failed","why":"Oni cannot draw on this desktop: the X server closed the connection."}'
-   timeout .4 cat >> ${logs}/"$n" ;;
+1|2) [ "$n" = 2 ] && head -n 2 > ${logs}/2 # it hears its look and the standing status before it complains, as the engine ends it on the spot
+   echo '{"event":"failed","why":"Oni cannot draw on this desktop: the X server closed the connection."}' ;;
 *) timeout 30 cat >> ${logs}/"$n" ;;
 esac
 `, { mode: 0o755 });
