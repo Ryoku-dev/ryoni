@@ -1523,6 +1523,21 @@ async function check(capture) {
       await wait(2500);
       assert.equal(await typed(), "What is on today", label + "a failed first answer gives the words back");
       assert.ok(await read(() => document.body.innerText.includes("Ember isn't available in your country yet.")), label + "the engine's sentence");
+
+      // The first question ended with no word at all. When the next one fails, the first does not come back.
+      await load("ember-" + bot + "ready");
+      await until(words => document.body.innerText.includes(words), words);
+      await typeIn();
+      await until(s => document.querySelector(s)?.disabled === false, send);
+      await press();
+      await until(() => document.querySelector(".ProseMirror")?.textContent === "" && window.actions.some(a => ["omp-send", "send"].includes(a.op)));
+      await wait(600);
+      await read(() => { window.answerFails = "Ember isn't available in your country yet."; document.querySelector(".ProseMirror").focus(); document.execCommand("insertText", false, "And tomorrow"); });
+      await until(s => document.querySelector(s)?.disabled === false, send);
+      await click(send);
+      await until(() => document.body.innerText.includes("Ember isn't available in your country yet."));
+      await wait(1000);
+      assert.doesNotMatch(await typed(), /today/, label + "an older question stays gone");
     }
   }
 

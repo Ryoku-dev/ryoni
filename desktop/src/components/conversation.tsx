@@ -464,7 +464,7 @@ export function Conversation(props: Props) {
     if (!await emberOn()) return;
     const kept = standsIn && !goalCommand && thread ? { thread: thread.id, text: draft.value, files: thread.files, media: outgoing, references: mentions.selected } : undefined;
     const sent = await props.onSend(goalCommand?.[1] ?? draft.value, mentions.selected, outgoing, !!goalCommand);
-    if (kept && typeof sent === "string") emberSent.current = { ...kept, id: sent };
+    if (typeof sent === "string") emberSent.current = kept && { ...kept, id: sent };
     if (sent) {
       if (spoken && typeof sent === "string" && currentThread.current === threadId) setAwaitingReply(sent);
       draft.clear(draft.value);

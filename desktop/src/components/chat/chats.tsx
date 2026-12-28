@@ -1237,6 +1237,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     }
     if (sendLock.current) return;
     sendLock.current = true;
+    emberSent.current = undefined; // the first question ended without a word, this is the next one
     setSending(true);
     setError("");
     // "Stopped" describes the last turn; once the next one starts it is stale.
@@ -1311,6 +1312,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   async function sendPlain(text: string, attached?: { images: OmpImage[]; mentions?: ComposerMentionRef[] }) {
     if (busy || sendLock.current || composing) return;
     sendLock.current = true;
+    emberSent.current = undefined;
     setSending(true);
     setError("");
     setStopped(undefined);
