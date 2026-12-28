@@ -9,7 +9,7 @@ import { chatFolder } from "../desktop/src/chat/chat-kind";
 import { projectCitation } from "../desktop/src/chat/transcript-api";
 import type { TerminalFrame } from "../desktop/src/workspace-tools-api";
 import { closeTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./src/terminal";
-import { rememberTurn, turnChanges, undoTurn } from "./src/turn-undo";
+import { endTurn, rememberTurn, turnChanges, undoTurn } from "./src/turn-undo";
 import { parsePatch } from "../desktop/src/lib/patch";
 import { commitAsk, commitDraft, commitSubject, workspaceCommit, workspaceDiff, workspaceFile, workspaceFiles, workspacePush, workspaceRevert } from "./src/workspace-tools";
 
@@ -174,6 +174,110 @@ test("undo puts a turn's file changes back, leaves staging alone, and redo bring
   await rememberTurn(chat, plain);
   assert.deepEqual(await turnChanges(chat, plain), { files: [] }, "a folder without Git has no undo");
   await assert.rejects(turnChanges("../x", cwd), /Choose a conversation/);
+});
+
+/** A turn that edited keep.ts and added made.ts, and is over. */
+async function finishedTurn(t: Parameters<typeof project>[0], chat: string) {
+  const { cwd, git } = await project(t);
+  const read = (file: string) => readFileSync(join(cwd, file), "utf8"), has = (file: string) => existsSync(join(cwd, file));
+  await rememberTurn(chat, cwd);
+  await writeFile(join(cwd, "src/keep.ts"), "one\n2\nthree\n");
+  await writeFile(join(cwd, "made.ts"), "the turn made this\n");
+  await endTurn(chat, cwd);
+  return { cwd, git, read, has };
+}
+
+test("another file changed after the turn survives an undo", async t => {
+  const chat = "chat-undo-other", { cwd, read, has } = await finishedTurn(t, chat);
+  await writeFile(join(cwd, "gone.ts"), "the owner's later edit\n");
+  assert.deepEqual((await turnChanges(chat, cwd)).files.map(file => file.path), ["made.ts", "src/keep.ts"]);
+  assert.equal(await undoTurn(chat, cwd, false), 2);
+  assert.equal(read("gone.ts"), "the owner's later edit\n");
+  assert.equal(read("src/keep.ts"), "one\ntwo\nthree\n");
+  assert.equal(has("made.ts"), false);
+});
+
+test("a file of the turn that was changed again stays and is counted", async t => {
+  const chat = "chat-undo-again", { cwd, read, has } = await finishedTurn(t, chat);
+  await writeFile(join(cwd, "src/keep.ts"), "one\n2\nthree\nfour\n");
+  const seen = await turnChanges(chat, cwd);
+  assert.deepEqual([seen.files.map(file => file.path), seen.kept], [["made.ts"], 1]);
+  assert.equal(await undoTurn(chat, cwd, false), 1);
+  assert.equal(read("src/keep.ts"), "one\n2\nthree\nfour\n");
+  assert.equal(has("made.ts"), false);
+});
+
+test("a file somebody else added after the turn is not deleted", async t => {
+  const chat = "chat-undo-added", { cwd, read } = await finishedTurn(t, chat);
+  await writeFile(join(cwd, "mine.ts"), "not the turn's\n");
+  await undoTurn(chat, cwd, false);
+  assert.equal(read("mine.ts"), "not the turn's\n");
+});
+
+test("redo brings back only what undo changed and keeps an edit made in between", async t => {
+  const chat = "chat-undo-redo", { cwd, read, has } = await finishedTurn(t, chat);
+  await undoTurn(chat, cwd, false);
+  await writeFile(join(cwd, "gone.ts"), "edited after the undo\n");
+  await writeFile(join(cwd, "src/keep.ts"), "written again\n");
+  const seen = await turnChanges(chat, cwd);
+  assert.deepEqual([seen.redo, seen.files.map(file => file.path), seen.kept], [true, ["made.ts"], 1]);
+  assert.equal(await undoTurn(chat, cwd, true), 1);
+  assert.equal(read("gone.ts"), "edited after the undo\n");
+  assert.equal(read("src/keep.ts"), "written again\n");
+  assert.equal(has("made.ts"), true);
+});
+
+test("a redo with nothing left to bring back is spent", async t => {
+  const chat = "chat-undo-spent", { cwd, read } = await finishedTurn(t, chat);
+  await undoTurn(chat, cwd, false);
+  await writeFile(join(cwd, "src/keep.ts"), "written again\n");
+  await writeFile(join(cwd, "made.ts"), "somebody's new file\n");
+  assert.equal(await undoTurn(chat, cwd, true), 0);
+  assert.equal(read("made.ts"), "somebody's new file\n");
+  assert.equal((await turnChanges(chat, cwd)).redo, undefined);
+});
+
+test("a path the turn removed and somebody filled again is not overwritten", async t => {
+  const chat = "chat-undo-filled", { cwd, git } = await project(t);
+  await rememberTurn(chat, cwd);
+  await rm(join(cwd, "gone.ts"));
+  await rm(join(cwd, "src/keep.ts"));
+  await endTurn(chat, cwd);
+  // Back again, but where a snapshot cannot see it.
+  await writeFile(join(cwd, "gone.ts"), "the new one\n");
+  await writeFile(join(cwd, ".gitignore"), "ignored.log\ngone.ts\n");
+  git("rm", "--quiet", "--cached", "gone.ts");
+  const seen = await turnChanges(chat, cwd);
+  assert.deepEqual([seen.files.map(file => file.path), seen.kept], [["src/keep.ts"], 1]);
+  await undoTurn(chat, cwd, false);
+  assert.equal(readFileSync(join(cwd, "gone.ts"), "utf8"), "the new one\n");
+});
+
+test("a turn with no snapshot of its end undoes what changed up to now", async t => {
+  const chat = "chat-undo-old", { cwd } = await project(t);
+  await rememberTurn(chat, cwd);
+  await writeFile(join(cwd, "src/keep.ts"), "the turn\n");
+  await writeFile(join(cwd, "gone.ts"), "later\n");
+  const seen = await turnChanges(chat, cwd);
+  assert.deepEqual([seen.files.map(file => file.path), seen.kept], [["gone.ts", "src/keep.ts"], undefined]);
+  assert.equal(await undoTurn(chat, cwd, false), 2);
+});
+
+test("the end of a turn is noted before the next one is remembered", async t => {
+  const chat = "chat-undo-order", { root, cwd, git } = await project(t);
+  await rememberTurn(chat, cwd);
+  await writeFile(join(cwd, "src/keep.ts"), "first turn\n");
+  // A git that takes its time over one snapshot, so the end is still being written when the next message goes.
+  const path = process.env.PATH ?? "", real = execFileSync("/bin/sh", ["-c", "command -v git"]).toString().trim();
+  await mkdir(join(root, "bin"));
+  await writeFile(join(root, "bin/git"), `#!/bin/sh\ncase "$*" in *commit-tree*) if [ -e '${root}/slow' ]; then rm '${root}/slow'; sleep 1; fi ;; esac\nexec '${real}' "$@"\n`, { mode: 0o700 });
+  await writeFile(join(root, "slow"), "");
+  process.env.PATH = `${join(root, "bin")}:${path}`;
+  t.after(() => { process.env.PATH = path; });
+  const ending = endTurn(chat, cwd);
+  await rememberTurn(chat, cwd);
+  await ending;
+  assert.throws(() => git("rev-parse", "--verify", "--quiet", `refs/ryoni/end/${chat}`), "the first turn's end does not outlive it");
 });
 
 test("one change of a file is taken out and put back, and a file that moved on is refused", async t => {

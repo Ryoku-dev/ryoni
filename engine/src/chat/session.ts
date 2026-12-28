@@ -17,7 +17,7 @@ import { harnessModels, readyModels, usableHarness } from "../harness/registry";
 import { applyOmpEvent, clearOmpLiveOutput, copy, dialogResponse, nativeCommands, nativeMessages, nativeModel, nativeQuestions, queuedMessages } from "./events";
 import { modelKey, openOmp, openOmpCatalog, OmpDisconnected, OmpError, OmpModelUnavailable, type OmpClient } from "../harness/omp/client";
 import { projectDirectory } from "../projects/projects";
-import { rememberTurn } from "../turn-undo";
+import { endTurn, rememberTurn } from "../turn-undo";
 import { engineHome } from "../paths";
 import { learnedIn } from "../learning/learning";
 import { learnedSkills } from "../learning/skills";
@@ -365,6 +365,8 @@ async function syncMessages(session: Session) {
 async function archiveSettledTurn(session: Session) {
   await syncState(session).catch(() => undefined);
   if (session.pending || session.detail.busy || session.interrupting) return;
+  // The turn is over unless a goal, a subagent or a queued message still writes for it. Nobody waits for this.
+  if (session.detail.goal?.status !== "active" && !session.subagents.size && !session.detail.queuedMessages?.length) void endTurn(session.entry.id, session.entry.cwd);
   const live = session.detail.streamParts;
   const archived = await syncMessages(session).then(() => true, () => false);
   if (archived && !session.pending && !session.detail.busy && session.detail.streamParts === live) clearOmpLiveOutput(session.detail);

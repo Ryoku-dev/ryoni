@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { rmSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -1815,6 +1815,44 @@ test("a bot turn carries the desktop line on every harness", async t => {
   const turn = (requests[0].messages.filter(row => row.role === "user").at(-1)?.content ?? []) as { text?: string }[];
   const said = turn.map(block => block.text ?? "").join("");
   assert.match(said, /^What app is in front\?\n\n<ryoku-desktop>\nRyoku desktop right now: .*in front: kitty\.\n<\/ryoku-desktop>$/);
+});
+
+test("a turn that is over, stopped or broken notes what the folder held, so undo leaves later changes", { timeout: 60_000 }, async t => {
+  const { ompChatRequest, stopOmpChats, exposeOmpConversationTools } = await import("./src/chat/session");
+  const { turnChanges, undoTurn } = await import("./src/turn-undo");
+  // PATH holds only the test's home, so Git is put there.
+  const path = execFileSync("/bin/sh", ["-c", "command -v git"], { encoding: "utf8", env: { PATH: env.PATH } }).trim();
+  await symlink(path, join(root, "git"));
+  const cwd = join(root, "undo-project");
+  await mkdir(cwd);
+  execFileSync(join(root, "git"), ["init", "--quiet"], { cwd });
+  await writeFile(join(cwd, "mine.txt"), "mine\n");
+  t.after(async () => { await stopOmpChats(); await rm(join(root, "git"), { force: true }); await rm(cwd, { recursive: true, force: true }); });
+  exposeOmpConversationTools(() => "Fixture instructions.", async () => [], async () => ({ prowl: false, visualBrowser: false, connectors: false }), () => "full", async () => {});
+  const write = (file: string) => ({ name: "write", args: { path: file, content: "the turn\n" } });
+  const { requests, model } = await localModel(t, [write("done.txt"), "answer", write("stopped.txt"), "wait", write("broken.txt"), "boom"]);
+  const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd, harness: "ryoni", model });
+  const chatId = ompNewChat!.id;
+  const until = async (done: () => unknown) => {
+    for (let attempt = 0; attempt < 200; attempt++) {
+      if (await done()) return;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    assert.fail("waited too long");
+  };
+  const ended = () => { try { execFileSync(join(root, "git"), ["rev-parse", "--verify", "--quiet", `refs/ryoni/end/${chatId}`], { cwd }); return true; } catch { return false; } };
+  for (const [at, file, stop] of [[2, "done.txt", false], [4, "stopped.txt", true], [6, "broken.txt", false]] as const) {
+    await ompChatRequest({ op: "omp-send", chatId, text: `Write ${file}.` });
+    await until(() => requests.length >= at);
+    if (stop) await ompChatRequest({ op: "omp-cancel", chatId });
+    await until(ended);
+    // Somebody else writes after the turn: undo leaves that alone.
+    await writeFile(join(cwd, "mine.txt"), `mine, after ${file}\n`);
+    assert.deepEqual((await turnChanges(chatId, cwd)).files.map(row => row.path), [file]);
+    assert.equal(await undoTurn(chatId, cwd, false), 1);
+    assert.equal(await readFile(join(cwd, "mine.txt"), "utf8"), `mine, after ${file}\n`);
+    await assert.rejects(readFile(join(cwd, file)), { code: "ENOENT" });
+  }
 });
 
 test("a Ryoni project chat is told the desktop with its message, not its instructions", { timeout: 30_000 }, async t => {

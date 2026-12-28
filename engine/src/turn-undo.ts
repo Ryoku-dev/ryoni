@@ -1,6 +1,7 @@
 // Undo for a turn's file changes. Before a message goes out, the project folder as it is on disk is
-// written into Git's object store as a tree and held under refs/ryoni/turn/<chat>. Undo puts the files
-// that changed since then back, and keeps what it replaced under refs/ryoni/redo/<chat>.
+// written into Git's object store as a tree and held under refs/ryoni/turn/<chat>, and once more when
+// the turn is over (end). Undo puts back the files the two differ in, unless one was changed again
+// since. It keeps what it replaced (redo) and what it left (undone), so redo can tell the same.
 import { execFile } from "node:child_process";
 import { copyFile, lstat, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -21,7 +22,7 @@ async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}) {
     { cwd, timeout: 9000, maxBuffer: 16 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: "0", ...env } })).stdout.trim();
 }
 
-const ref = (kind: "turn" | "redo", chatId: string) => {
+const ref = (kind: "turn" | "end" | "redo" | "undone", chatId: string) => {
   if (!/^[a-z0-9][a-z0-9-]{5,89}$/i.test(chatId)) throw new OmpError("Choose a conversation.");
   return `refs/ryoni/${kind}/${chatId}`;
 };
@@ -47,15 +48,45 @@ const inRepository = (cwd: string) => git(cwd, ["rev-parse", "--is-inside-work-t
 // until the engine restarts, so a message there waits for Git once, not every time.
 const skipped = new Set<string>();
 
+// One chat's snapshots are taken in the order they were asked for, so the end of a turn is never
+// noted after the next one began, and undo does not read one that is still being written.
+const queues = new Map<string, Promise<unknown>>();
+function inOrder<T>(chatId: string, work: () => Promise<T>) {
+  const run = (queues.get(chatId) ?? Promise.resolve()).then(work);
+  queues.set(chatId, run.catch(() => undefined));
+  return run;
+}
+
+// Chats with a snapshot from before their last message and none from the end of its turn.
+const open = new Set<string>();
+
 /** Called before a message goes out. A folder without Git, or one too slow to read, gets no undo: the message still goes. */
-export async function rememberTurn(chatId: string, path: string) {
-  const cwd = await projectDirectory(path).catch(() => "");
-  if (!cwd || skipped.has(cwd)) return;
-  try {
-    if (!await inRepository(cwd)) return;
-    await git(cwd, ["update-ref", ref("turn", chatId), await capture(cwd)]);
-    await git(cwd, ["update-ref", "-d", ref("redo", chatId)]).catch(() => undefined);
-  } catch { skipped.add(cwd); }
+export function rememberTurn(chatId: string, path: string) {
+  return inOrder(chatId, async () => {
+    open.delete(chatId);
+    const cwd = await projectDirectory(path).catch(() => "");
+    if (!cwd || skipped.has(cwd)) return;
+    try {
+      if (!await inRepository(cwd)) return;
+      const before = await capture(cwd);
+      // The end and the redo belong to the snapshot that is replaced now.
+      for (const kind of ["end", "redo", "undone"] as const) await git(cwd, ["update-ref", "-d", ref(kind, chatId)]).catch(() => undefined);
+      await git(cwd, ["update-ref", ref("turn", chatId), before]);
+      open.add(chatId);
+    } catch { skipped.add(cwd); }
+  });
+}
+
+/** Called when the turn a message started is over: what differs from before it is the turn's own, and what
+ *  changes afterwards is somebody else's. Without this snapshot undo takes the folder as it finds it. */
+export function endTurn(chatId: string, path: string) {
+  if (!open.delete(chatId)) return Promise.resolve();
+  return inOrder(chatId, async () => {
+    try {
+      const cwd = await projectDirectory(path);
+      await git(cwd, ["update-ref", ref("end", chatId), await capture(cwd)]);
+    } catch { /* No end: undo works as it did without one. */ }
+  });
 }
 
 async function changed(cwd: string, from: string, to: string): Promise<TurnChanges["files"]> {
@@ -73,31 +104,56 @@ async function saved(cwd: string, name: string) {
   return git(cwd, ["rev-parse", "--verify", "--quiet", `${name}^{commit}`]).catch(() => "");
 }
 
-/** What undo would put back for this chat's last message, or what redo would bring again. Nothing when Git cannot say. */
-export async function turnChanges(chatId: string, path: string): Promise<TurnChanges> {
-  const turn = ref("turn", chatId), again = ref("redo", chatId);
-  try {
-    const cwd = await projectDirectory(path);
-    if (skipped.has(cwd) || !await inRepository(cwd)) return { files: [] };
-    const redo = await saved(cwd, again), before = redo || await saved(cwd, turn);
-    if (!before) return { files: [] };
-    const files = await changed(cwd, before, await capture(cwd));
-    return { files: files.slice(0, fileLimit), more: Math.max(0, files.length - fileLimit) || undefined, redo: !!redo || undefined };
-  } catch { return { files: [] }; }
+/** What putting `target` back would change in a folder that was left as `left`: only files that are still
+ *  as they were left. What two threads write at the same moment cannot be told apart, so the dialog
+ *  lists the files before anything happens. */
+async function plan(cwd: string, target: string, left: string) {
+  const now = await capture(cwd);
+  const since = left ? (await changed(cwd, left, now)).map(file => file.path) : [];
+  const files: TurnChanges["files"] = [];
+  let kept = 0;
+  for (const file of await changed(cwd, target, left || now)) {
+    const again = since.some(path => path === file.path || path.startsWith(`${file.path}/`) || file.path.startsWith(`${path}/`))
+      // Gone when the folder was left and there again, but ignored or too big for a snapshot to see.
+      || !!left && file.status === "deleted" && await lstat(join(cwd, file.path)).then(info => !info.isDirectory(), () => false);
+    if (again) kept++; else files.push(file);
+  }
+  return { files, kept, now };
 }
 
-/** Puts the folder back to how it was before the chat's last message, or forward again after an undo. */
+/** What undo would put back for this chat's last message, or what redo would bring again. Nothing when Git cannot say. */
+export async function turnChanges(chatId: string, path: string): Promise<TurnChanges> {
+  const turn = ref("turn", chatId), end = ref("end", chatId), again = ref("redo", chatId), undone = ref("undone", chatId);
+  return inOrder(chatId, async (): Promise<TurnChanges> => {
+    try {
+      const cwd = await projectDirectory(path);
+      if (skipped.has(cwd) || !await inRepository(cwd)) return { files: [] };
+      const redo = await saved(cwd, again), target = redo || await saved(cwd, turn);
+      if (!target) return { files: [] };
+      const { files, kept } = await plan(cwd, target, await saved(cwd, redo ? undone : end));
+      return { files: files.slice(0, fileLimit), more: Math.max(0, files.length - fileLimit) || undefined, redo: !!redo || undefined, ...(kept && { kept }) };
+    } catch { return { files: [] }; }
+  });
+}
+
+/** Puts the turn's files back to how they were before the chat's last message, or forward again after an undo. */
 export async function undoTurn(chatId: string, path: string, redo: boolean) {
-  const cwd = await projectDirectory(path);
-  const target = await saved(cwd, ref(redo ? "redo" : "turn", chatId));
-  if (!target) throw new OmpError(redo ? "There is nothing to redo." : "There is no saved state from before this turn.");
-  const now = await capture(cwd), files = await changed(cwd, target, now);
-  // Files the target does not hold were made since: they go. Everything else comes back from the target, into the folder only.
-  const made = files.filter(file => file.status === "added").map(file => file.path);
-  const back = files.filter(file => file.status !== "added").map(file => file.path);
-  for (let at = 0; at < back.length; at += 200) await git(cwd, ["restore", `--source=${target}`, "--worktree", "--", ...back.slice(at, at + 200).map(file => `:(literal)${file}`)]);
-  await Promise.all(made.map(file => rm(join(cwd, file), { force: true })));
-  if (redo) await git(cwd, ["update-ref", "-d", ref("redo", chatId)]);
-  else await git(cwd, ["update-ref", ref("redo", chatId), now]);
-  return files.length;
+  const turn = ref("turn", chatId), end = ref("end", chatId), again = ref("redo", chatId), undone = ref("undone", chatId);
+  return inOrder(chatId, async () => {
+    const cwd = await projectDirectory(path);
+    const target = await saved(cwd, redo ? again : turn);
+    if (!target) throw new OmpError(redo ? "There is nothing to redo." : "There is no saved state from before this turn.");
+    const { files, now } = await plan(cwd, target, await saved(cwd, redo ? undone : end));
+    // Files the target does not hold were made since: they go. Everything else comes back from the target, into the folder only.
+    const made = files.filter(file => file.status === "added").map(file => file.path);
+    const back = files.filter(file => file.status !== "added").map(file => file.path);
+    for (let at = 0; at < back.length; at += 200) await git(cwd, ["restore", `--source=${target}`, "--worktree", "--", ...back.slice(at, at + 200).map(file => `:(literal)${file}`)]);
+    await Promise.all(made.map(file => rm(join(cwd, file), { force: true })));
+    if (redo) for (const name of [again, undone]) await git(cwd, ["update-ref", "-d", name]).catch(() => undefined);
+    else if (files.length) {
+      await git(cwd, ["update-ref", again, now]);
+      await git(cwd, ["update-ref", undone, await capture(cwd)]);
+    }
+    return files.length;
+  });
 }

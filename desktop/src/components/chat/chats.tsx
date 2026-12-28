@@ -1493,7 +1493,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   async function readTurnUndo(ask = false) {
     const chat = selected;
     const reply = chat ? await call({ op: "workspace-turn-changes", chatId: chat }) : undefined;
-    if (reply?.turnChanges) setTurnUndo({ chat, changes: reply.turnChanges, ask: ask && (!!reply.turnChanges.redo || !!reply.turnChanges.files.length) });
+    if (reply?.turnChanges) setTurnUndo({ chat, changes: reply.turnChanges, ask: ask && (!!reply.turnChanges.redo || !!reply.turnChanges.files.length || !!reply.turnChanges.kept) });
   }
   async function applyTurnUndo(redo: boolean) {
     const chat = selected;
@@ -1901,13 +1901,15 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       title={turnUndo.changes.redo ? "Bring the changes back" : "Undo this turn’s file changes"}>
       <div className="omp-clear turn-undo-form">
         <p>{turnUndo.changes.redo ? "The files go back to how they were before you chose Undo changes."
-          : "The files go back to how they were when you sent your last message. That includes anything else that changed in them since. Redo changes brings it all back."}</p>
+          : "The files listed here go back to how they were when you sent your last message. Redo changes brings them again."}</p>
         <ul>{turnUndo.changes.files.slice(0, 60).map(file => <li key={file.path}>
           <small>{file.status === "added" ? "Remove" : file.status === "deleted" ? "Bring back" : "Put back"}</small><code>{file.path}</code></li>)}</ul>
         {turnUndo.changes.files.length + (turnUndo.changes.more ?? 0) > 60 && <p>And {(turnUndo.changes.files.length + (turnUndo.changes.more ?? 0) - 60).toLocaleString()} more files.</p>}
+        {!!turnUndo.changes.kept && <p>{turnUndo.changes.kept === 1 ? "1 file was changed again since and stays as it is."
+          : `${turnUndo.changes.kept.toLocaleString()} files were changed again since and stay as they are.`}</p>}
         <div className="turn-undo-actions"><Button size="sm" variant="ghost-muted" onClick={() => setTurnUndo({ ...turnUndo, ask: false })}>Cancel</Button>
-          <Button size="sm" variant={turnUndo.changes.redo ? "default" : "destructive-outline"} onClick={() => void applyTurnUndo(!!turnUndo.changes.redo)}>
-            {turnUndo.changes.redo ? "Redo changes" : "Undo changes"}</Button></div>
+          {(turnUndo.changes.redo || !!turnUndo.changes.files.length) && <Button size="sm" variant={turnUndo.changes.redo ? "default" : "destructive-outline"} onClick={() => void applyTurnUndo(!!turnUndo.changes.redo)}>
+            {turnUndo.changes.redo ? "Redo changes" : "Undo changes"}</Button>}</div>
       </div>
     </Overlay>}
     {!!deleting?.length && <DeleteChats chats={deleting} busy={removing} close={() => { if (!removing) setDeleting(undefined); }}

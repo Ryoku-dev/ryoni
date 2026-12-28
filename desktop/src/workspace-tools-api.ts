@@ -30,6 +30,8 @@ export interface TurnChanges {
   more?: number;
   /** An undo was done and can be taken back: the files are what redo would change. */
   redo?: boolean;
+  /** Files of the turn that were changed again since and therefore stay as they are. */
+  kept?: number;
 }
 
 export interface WorkspaceFileList { files: string[]; more?: boolean }
