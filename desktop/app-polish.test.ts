@@ -78,3 +78,10 @@ test("a recent run shows Done or Failed and the first line of what came back", (
   assert.match(html, /Scout · The backup folder is full\./);
   assert.match(html, />Failed</);
 });
+
+test("a preview drops the marks and keeps what was written, and a command is shown as it will run", async () => {
+  const { askedFor, plain } = await import("./src/lib/task-view");
+  assert.equal(plain("## Done\n**Moved** _it_ to my_file_name.py, 2 * 3 > 5"), "Done Moved it to my_file_name.py, 2 * 3 > 5");
+  assert.equal(plain("> quoted\n* one\n* `ryoni_ask_owner` *.tmp"), "quoted one ryoni_ask_owner *.tmp");
+  assert.equal(askedFor({ detail: "Allow tool: bash\nCommand: rm -rf build/*_old > /dev/null", target: "x" } as never), "rm -rf build/*_old > /dev/null");
+});

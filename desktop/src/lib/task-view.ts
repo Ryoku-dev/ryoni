@@ -7,10 +7,16 @@ import { failureSummary, flowFailed, partsOf, stageLabels, type TaskLive } from 
 export const taskGroups = [["ask", "Needs you"], ["work", "Working"], ["next", "Next"], ["done", "Done"]] as const;
 export type TaskGroup = typeof taskGroups[number][0];
 
-export const plain = (text = "") => text.replace(/```[\s\S]*?```/g, " ").replace(/[*_`#>]+/g, "").replace(/\s+/g, " ").trim();
+export const plain = (text = "") => text.replace(/```[\s\S]*?```/g, " ")
+  // marks go, but my_file_name, 2 * 3 and a > b stay as they were written
+  .replace(/`+/g, "").replace(/^[ \t]*(?:#+|>+|\*(?=[ \t]))[ \t]*/gm, "").replace(/(?<![\p{L}\p{N}])(\*{1,3}|_{1,3})(?=\S)(.+?)(?<=\S)\1(?![\p{L}\p{N}])/gu, "$2").replace(/\*\*+/g, "").replace(/\s+/g, " ").trim();
 
 /** The command or question itself, without the lines around it. */
-export const askedFor = (approval: ConversationApproval) => plain((approval.detail ?? "").replace(/^Allow tool:.*\n?/i, "").replace(/^(Command|Path):\s*/i, "")) || approval.target;
+export const askedFor = (approval: ConversationApproval) => {
+  const said = (approval.detail ?? "").replace(/^Allow tool:.*\n?/i, ""), exact = /^(?:Command|Path):\s*/i;
+  // what someone says yes to is shown as it will run
+  return (exact.test(said) ? said.replace(exact, "").replace(/\s+/g, " ").trim() : plain(said)) || approval.target;
+};
 
 const waitingThread = (task: Task, approvals: ConversationApproval[]) => approvals.find(row => row.origin.kind === "bot" && row.origin.id === task.running?.threadId);
 

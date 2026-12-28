@@ -62,7 +62,8 @@ function validate(provider: string, value: unknown) {
     const ids = [...new Set(models.map(id => typeof id === "string" ? id.trim() : ""))];
     if (ids.some(id => !/^[^\s\x00-\x1f\x7f]{1,240}$/.test(id))) throw new OmpError("Enter model IDs without spaces, up to 240 characters each.");
     const key = string(apiKey)?.trim();
-    if (key && !/^[!-~]{6,8192}$/.test(key)) throw new OmpError("Enter a valid API key.");
+    // a server of one's own may take any key, "lab" too
+    if (key && !/^[!-~]{1,8192}$/.test(key)) throw new OmpError("Enter the API key without spaces.");
     if (key) rememberSecret(key);
     return { name: shown, baseUrl: url.href.replace(/\/+$/, ""), models: ids, contextWindow, ...(key ? { apiKey: key } : {}) } as Custom;
   }
