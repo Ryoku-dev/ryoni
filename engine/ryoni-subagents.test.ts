@@ -30,7 +30,7 @@ function answer(res: ServerResponse, output: string | { name: string; args: obje
 
 async function fixture(t: TestContext, assignments: string[], decision = "Approve Once") {
   assert.equal(process.env.RYONI_ENGINE_HOME, homedir());
-  assert.match(homedir(), /\/ryoni-sdk-[^/]+$/);
+  assert.match(homedir(), /\/ryoni-(?:sdk|test-home)-[^/]+$/);
   const cwd = await mkdtemp(join(homedir(), "review-project-"));
   await writeFile(join(cwd, "AGENTS.md"), "Project testing rules.");
   await writeFile(join(cwd, "index.ts"), "Example source and fixture-sensitive-value");

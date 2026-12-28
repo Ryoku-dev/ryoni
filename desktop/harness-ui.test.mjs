@@ -115,7 +115,7 @@ test("Ryoni connections update the draft without changing OMP, exposing a key or
         (await find('[role="tab"][aria-label="Other agents"]')).dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
         const addAgent = (await find('.acp-agents .settings-section-heading p')).textContent;
         (await find('[aria-label^="Model for Ryoni:"]')).click();
-        const model = await find('.omp-popup-option:not(:disabled) strong');
+        const model = await find('.omp-popup-option:not(:disabled):not(.omp-ember-signin) strong');
         const rail = [...document.querySelectorAll(".harness-rail [aria-pressed]")].map(el => el.ariaLabel);
         return { initial, cleared, fits, ready: draft.ready, rail, available: model.textContent, actions, addAgent };
       });
