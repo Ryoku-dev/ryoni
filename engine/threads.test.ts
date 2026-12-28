@@ -13,7 +13,8 @@ import { titleFromPrompt } from "../desktop/src/model";
 import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { checkpoint, interruptedChats, onlyTurn, recoveryAction } from "./src/harness/omp/recovery";
 import { cutReply, leftReplying, noteReplying } from "./src/bot-replying";
-import { childSessions, readOmpMessages, searchOmpMessages } from "./src/chat/saved-chats";
+import { childSessions, publicEntry, readOmpMessages, searchOmpMessages } from "./src/chat/saved-chats";
+import { saveChatError, updateChatHarness } from "./src/harness/chat-state";
 import { toolReceipt } from "./src/team-runtime";
 import { madeFiles } from "../desktop/src/lib/turn-fold";
 import { runResult } from "../desktop/src/lib/bot-runs";
@@ -139,6 +140,18 @@ test("a refused step is not counted as done anywhere", () => {
   assert.deepEqual(madeFiles(rows), [], "no file was made");
   assert.equal(toolReceipt(rows), "write · denied × 1", "Controller is not told it ran");
   assert.doesNotMatch(runResult(newBot(), rows), /wrote|edited/i);
+});
+
+test("a chat whose last turn broke says so until something runs", async () => {
+  const id = "00000000-0000-4000-8000-00000000f001";
+  const entry = { id, cwd: "/w", title: "Broken", path: "/w/x.jsonl", updated: 1 };
+  assert.equal(publicEntry(entry).failed, undefined, "Ryoni knows nothing of it");
+  await updateChatHarness(id, { harness: "ryoni" });
+  assert.equal(publicEntry(entry).failed, undefined);
+  saveChatError(id, "The model did not answer.");
+  assert.equal(publicEntry(entry).failed, true);
+  saveChatError(id);
+  assert.equal(publicEntry(entry).failed, undefined);
 });
 
 test("the engine and the desktop make the same chat title", () => {

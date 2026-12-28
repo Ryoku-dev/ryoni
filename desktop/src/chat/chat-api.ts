@@ -21,6 +21,8 @@ export interface OmpChat {
   /** Where a chat with no project puts its files, when it has one. */
   workdir?: string;
   forkedFrom?: { id: string; title: string; createdAt?: number };
+  /** The last turn ended in an error and nothing ran since. Left out when Ryoni does not know. */
+  failed?: true;
 }
 
 export function displayOmpTitle(title: string, draft?: string) {
