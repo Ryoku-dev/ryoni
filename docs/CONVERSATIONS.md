@@ -91,11 +91,11 @@ Select **Chat browser** in a project chat or in the bot composer. Open a page or
 
 Open **Side panel → Desktop**. For a local preview, choose a window or display. **Add to chat** takes a single frame and adds it to the draft. Use **Stop preview** to end the stream.
 
-On a local Ryoku desktop with computer use enabled, **New task** runs an independent desktop agent. Review the instruction and model. The agent can see and control the whole screen, even when the preview shows a single window. Close sensitive content first. Fallback to other listed models is optional. A selected pool such as Ryoni Auto still uses its own provider order.
+With [Oni Vision](../README.md) turned on, **New task** has Oni use this computer. Review the instruction and model. Oni sees the whole screen, even when the preview shows a single window, unless you limit it to one app in **Settings → Oni Vision**. Close sensitive content first. Fallback to other listed models is optional. A selected pool such as Ryoni Auto still uses its own provider order.
 
-The agent never makes the press that sends, pays, posts, deletes or signs in. It prepares everything, says what is ready and which button to press, and shows the button. After you press it, it reads the screen and goes on. **Done** tells it when it did not notice; **No** leaves it undone. Saving a file that runs by itself later, such as `~/.bashrc`, an autostart entry or a systemd unit, is yours as well. A step it cannot tell apart from one of these is yours too. In a terminal it asks before a command that only reads, and leaves Enter to you for any other. It never types passwords or card numbers.
+As it comes, Oni never makes the press that sends, pays, posts, deletes or signs in. It prepares everything, says what is ready and which button to press, and shows the button. After you press it, it reads the screen and goes on. **Done** tells it when it did not notice; **No** leaves it undone. Saving a file that runs by itself later, such as `~/.bashrc`, an autostart entry or a systemd unit, is yours as well. A step it cannot tell apart from one of these is yours too. In a terminal it asks before a command that only reads, and leaves Enter to you for any other. It never types passwords or card numbers.
 
-Closing the panel leaves a task running. Use its icon in the left rail to pause, answer a question, resume or stop it from another chat. Copy the result there, or open **Desktop** in the destination conversation to quote the result into its draft.
+Closing the panel leaves a task running. Open **Vision** in the left rail to pause, answer a question, resume or stop it from another chat. Copy the result there, or open **Desktop** in the destination conversation to quote the result into its draft.
 
 ## Ask Oni about a passage
 

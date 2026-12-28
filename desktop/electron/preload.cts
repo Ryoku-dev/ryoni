@@ -51,6 +51,16 @@ contextBridge.exposeInMainWorld("ryoni", {
   watchWorkspace: (receive: (state: unknown) => void) => watch("ryoni:workspace-live", "workspace", "", receive),
   watchRyokuLook: (receive: (state: unknown) => void) => watch("ryoni:ryoku-look-live", "ryoku-look", "", receive),
   watchComputer: (receive: (task: unknown) => void) => watch("ryoni:computer-live", "computer", "", receive),
+  visionKeys: () => ipcRenderer.invoke("ryoni:vision-keys"),
+  onVisionAsk: (receive: (event: unknown) => void) => {
+    const listener = (_event: IpcRendererEvent, value: unknown) => receive(value);
+    ipcRenderer.on("ryoni:vision-ask", listener);
+    return () => ipcRenderer.removeListener("ryoni:vision-ask", listener);
+  },
+  visionAskReady: () => ipcRenderer.invoke("ryoni:vision-ask-ready"),
+  visionAskSize: (height: number) => ipcRenderer.send("ryoni:vision-ask-size", height),
+  visionAskClose: () => ipcRenderer.send("ryoni:vision-ask-close"),
+  visionOpen: () => ipcRenderer.send("ryoni:vision-open"),
   watchVisualBrowser: (scope: string, receive: (state: unknown) => void) => watch("ryoni:visual-live", "visual", scope, receive),
   watchMachine: (name: string, receive: (state: unknown) => void) => watch("ryoni:machine-live", "machine", name, receive),
   watchTerminal: (id: string, receive: (frame: unknown) => void) => watch("ryoni:terminal-live", "terminal", id, receive),

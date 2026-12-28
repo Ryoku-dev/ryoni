@@ -3,6 +3,7 @@
 // it cannot tell apart from one counts as one.
 // The word lists and the way lookalike letters are read come from freefall
 // (MIT, see desktop/licenses/freefall-MIT.txt), cut to what a button says.
+import type { VisionPress } from "../../desktop/src/vision-api";
 import { controlAt, textual, type Control, type Look, type Point, type Step } from "./computer-steps";
 import { otherNames } from "./computer-words";
 
@@ -96,10 +97,12 @@ for (const language of ["en", "de", "fr", "es", "it", "pt", "nl", "sv", "da", "n
 for (const word of ["am", "pm", "st", "nd", "rd", "th", "de", "of", "um", "uhr"]) { dates.add(word); harmless.add(word); }
 // "Play track 47", "Show 12 results": the first word says it, whatever follows. To open or close a position is to trade.
 const looksOnly = /^(?:(?:play|show|view|search|select|choose|pick|expand|collapse|see|hide|sort|filter|next|previous|jump to|learn|read|listen|watch|preview|zoom|scroll|go (?:to|back)|back to|more|size|colou?r|copy|switch to (?:the )?(?:dark|light|list|grid|desktop|mobile)|edit|open)(?![\p{L}\p{N}])|(?:apply|clear|reset) (?:all )?filters?$|(?:continue|keep) (?:shopping|reading|browsing|editing)$)/u;
+// A search, which can say from what price: "Find flights from Boston to Rio from $668"
+const finds = /^(?:find|explore) (?:(?:more|cheap|similar|other|nearby) )?(?:flights?|trains?|bus(?:es)?|hotels?|stays|cars?|stores?|shops?|places|products|results|jobs|recipes|restaurants|destinations)(?![\p{L}\p{N}])/u;
 // These end or change something as soon as more is said than what is on the screen: "Cancel delivery", "Add members", "Pause subscription"
 const onScreen = "(?: (?:the|this|your|my|an?|another|new))?";
 const small = new RegExp(`^(?:(?:cancel|close|dismiss|toggle)(?:${onScreen} (?:tab|menu|dialog|window|panel|popup|pop-up|modal|sidebar|side panel|drawer|banner|preview|editor|search|filters?|details|sheet|player|gallery|image|navigation|toolbar|dropdown|notification|cookie banner|dark mode|light mode|theme|full ?screen|mute|captions|subtitles|grid|visibility|password visibility))?`
-  + `|pause(?: (?:video|music|song|track|playback|audio|animation|slideshow|episode))?|skip(?: (?:intro|ads?|song|track|video|forward|back|backward|navigation|for now|tour|tutorial|to .{1,40}|\\d+ seconds))?|merge cells|exit (?:full ?screen|preview|search|theat(?:er|re) mode)|new (?:e-?)?(?:mail|message)|older|newer|inbox(?: \\d+ unread)?|(?:.{1,40} )?(?:choose|select) .{0,60}as (?:your )?(?:check-?(?:in|out)|start|end|departure|return) date(?:\\. it['’]s available\\.?)?|move (?:forward|backward) to switch to the (?:next|previous) month\\.?|(?:\\d{4}[年년] ?)?\\d{1,2}[月월] ?\\d{1,2}[日일](?: ?\\(?(?:星期.|周.|[月火水木金土日](?:曜日)?|[월화수목금토일](?:요일)?)\\)?)?|(?:increase|decrease) (?:value|quantity|number(?: of [a-z]+)?)|add (?:\\d+|one) (?:adult|child|infant|guest|room|passenger|night)s?|passengers|guests|travell?ers|b?cc|clear dates|review|save (?:as )?(?:a )?draft|save (?:for later|image|link)(?: as)?|draft saved|maybe later|no(?:,? thanks?(?: you)?)?|mark (?:all |all messages )?(?:as )?(?:un)?read|(?:.{1,40} )?search|google-suche`
+  + `|pause(?: (?:video|music|song|track|playback|audio|animation|slideshow|episode))?|skip(?: (?:intro|ads?|song|track|video|forward|back|backward|navigation|for now|this(?: (?:step|page|question))?|setup|tour|tutorial|to .{1,40}|\\d+ seconds))?|merge cells|exit (?:full ?screen|preview|search|theat(?:er|re) mode)|new (?:e-?)?(?:mail|message)|older|newer|inbox(?: \\d+ unread)?|(?:.{1,40} )?(?:choose|select) .{0,60}as (?:your )?(?:check-?(?:in|out)|start|end|departure|return) date(?:\\. it['’]s available\\.?)?|move (?:forward|backward) to switch to the (?:next|previous) month\\.?|(?:\\d{4}[年년] ?)?\\d{1,2}[月월] ?\\d{1,2}[日일](?: ?\\(?(?:星期.|周.|[月火水木金土日](?:曜日)?|[월화수목금토일](?:요일)?)\\)?)?|(?:increase|decrease) (?:value|quantity|number(?: of [a-z]+)?)|add (?:\\d+|one) (?:adult|child|infant|guest|room|passenger|night)s?|passengers|guests|travell?ers|b?cc|clear dates|review|save (?:as )?(?:a )?draft|save (?:for later|image|link)(?: as)?|draft saved|maybe later|no(?:,? thanks?(?: you)?)?|mark (?:all |all messages )?(?:as )?(?:un)?read|(?:.{1,40} )?search|google-suche`
   + `|add${onScreen} (?:link|image|picture|photo|file|attachment|rows?|columns?|table|chart|text|section|page|slide|item|line|label|tag|filter|emoji|bookmark|note|cell|sheet|tab|field|option|question|step|heading|list|shape|address|one)|add to (?:the |your |my )?(?:favou?rites|library|queue|playlist|bookmarks))$`, "u");
 // what stands beside a field to fill in
 const labels = /^(?:(?:your|full|first|last|middle|user|company|street|e-?mail|phone|mobile|postal|zip|billing|shipping) ?)*(?:name|e-?mail|address|phone(?: number)?|number|city|town|state|country|company|subject|title|username|code|description|notes?|date|time|age|gender)\s*[*:]?$/i;
@@ -111,15 +114,19 @@ const doesMore = /(?<![\p{L}\p{N}])(?:and|with|then|&|\+|positions?|trad(?:es?|e
 const sections = new Set(("download export library history collection collections categories category topics topic label labels board library discover explore feed home activity notifications profile user channel channels thread threads replies comments " +
   "video videos music song songs audio tracks album playlist queue shuffle repeat loop play lyrics transcript subtitles gallery slideshow carousel theater theatre recommended featured trending popular related " +
   "diff commits branches wiki insights docs documentation examples example faq support contact about privacy terms cookie cookies policy manage help info learn read inbox messages results load rename freeze it reload quote text increase decrease insert compact fill").split(" "));
+const isDate = (text: string) => !!text.toLowerCase().match(/[\p{L}\p{M}]+/gu)?.every(word => dates.has(word)) && /(?<![\d.,])(?:[0-3]?\d|\d{4}|\d{1,2}:\d\d)(?!\d|[.,]\d)/.test(text);
+/** "Done" under a calendar takes the date, and sends nothing. */
+const takesDate = (look: Look, name: string, at?: Point) => /^done(?:\. search .*)?\.?$/i.test(name) && !!at && look.controls.some(d => d.role === "dialog" && d.box && within(d.box, at)
+  && look.controls.filter(c => c.box && within(d.box!, middle(c.box)) && isDate(c.name ?? "")).length > 13);
 function sendsNothing(name: string, filled = false) {
   const text = name.normalize("NFKC").toLowerCase().replace(/\((?:(?:ctrl|alt|shift|cmd|meta|super|[⌘⌥⇧⌃])[^()]{0,20}|f\d+|[\d.,k+ ]+|.)\)/g, " ").trim(), words = text.match(/[\p{L}\p{M}]+/gu);
   if (/^(?:all[ -]in|pick up(?: .*)?|on|off|freeze|time (?:in|out)|(?:open|go) (?:long|short))$/.test(text) || filled && text === "open") return false;
   // a plan called after a metal, and what is in a pack is spent once it is open
   if (/^(?:choose|pick) (?:gold|silver|bronze|platinum|diamond|duo|free)$|^open (?:an? |the |your |my )?(?:\S+ )?(?:packs?|box(?:es)?|chests?|crates?)$/.test(text)) return false;
-  if (cartMore.test(text) || toCart.test(text) || small.test(text) && !(filled && /^add to |^review$/.test(text)) || looksOnly.test(text) && !doesMore.test(text)) return true;
+  if (cartMore.test(text) || toCart.test(text) || small.test(text) && !(filled && /^add to |^review$/.test(text)) || looksOnly.test(text) && !doesMore.test(text) || finds.test(text) && !doesMore.test(text.replace(/ from [$€£¥₹]\s?[\d.,]+$/, ""))) return true;
   // "List it" puts it up for sale, and to choose a plan can pay for it
   if (/[$€£¥₹]/.test(text) || /^list (?:it|this|that|your|my|the|an?|now|items?|for)(?!\p{L})/u.test(text) || /^(?:choose|select|pick) /.test(text) && doesMore.test(text)) return false;
-  if (words?.every(word => dates.has(word)) && /(?<![\d.,])(?:[0-3]?\d|\d{4}|\d{1,2}:\d\d)(?!\d|[.,]\d)/.test(text)) return true;
+  if (isDate(text)) return true;
   return words ? words.every(word => harmless.has(word) && !(filled && sections.has(word))) : /^(?!\d{1,3}(?:[.,]\d{3})+$)[\d\s:.,/-]+$|^[×✕✖+−–\-…⋯⋮☰?]$/u.test(text);
 }
 // "Write a message", "Message Ana"; "Message", "Your message" and "Message body" stand in forms and mails
@@ -149,7 +156,8 @@ export function actingAddress(text = ""): boolean {
     // steam://uninstall/440
     if (says(/^(?!https?:|wss?:|ftp:)[a-z][\w+.-]*:\/\/([^/?#]+)/i.exec(word)?.[1] ?? "")) return true;
     const rest = /^(?:[a-z][\w+.-]*:\/\/[^/?#]*|[^\s/?#]*[.:\]][^\s/?#]*|[a-z][\w-]*)([/?#].*)$/iu.exec(word)?.[1];
-    if (/^[a-z][\w+.-]*:\/\//i.test(word) && word.replace(/^[^/]*\/\/(?:[^/?#]*@)?/, "").split(/[/?#:]/)[0].split(".").slice(0, -2).some(label => actingHost.test(label))) return true;
+    // a bare host is opened as https://host, the hands add the scheme themselves: judge the address it becomes
+    if ((/^[a-z][\w+.-]*:\/\//i.test(word) || /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?(?:[\/#?].*)?$/i.test(word)) && word.replace(/^[^/]*\/\//, "").replace(/^[^/?#]*@/, "").split(/[/?#:]/)[0].split(".").slice(0, -2).some(label => actingHost.test(label))) return true;
     if (!rest) return false;
     const decoded = (text: string) => text.replace(/(?:%[0-9a-f]{2})+/gi, coded => { try { return decodeURIComponent(coded); } catch { return coded; } }), plain = decoded(decoded(rest));
     const [path, ...queries] = plain.split(/[?&#;]/);
@@ -241,6 +249,20 @@ export function pressedOrNot(text: string): "yes" | "no" | undefined {
  * `ask`: it runs after their yes. `refuse`: never, with what to do instead.
  */
 export interface Risk { hand?: string; ask?: string; refuse?: string; /** what the owner is to press, when it is not what the step points at */ on?: Control; /** the yes is for typing in this field, not for one text */ typing?: boolean }
+
+const keeps = /by itself|starts at login|password|passcode|send to a device|asks for a person/i;
+const plainSend = /^(?:Press “(?:send|reply|post|save|comment|publish)(?: (?:now|all|message|reply|post|comment|changes|draft))?”|Press \S+ to (?:send|save)\b)/i;
+const amount = String.raw`[$€£¥₹₩₽₺₫₪฿₴₦]|\b(?:EUR|USD|GBP|CHF|JPY|CNY|INR|BRL|CAD|AUD|PLN|SEK|NOK|DKK|CZK|HUF|RON|TRY|RUB|BTC|ETH|USDT|R\$|kr|zł|Kč|Ft|lei|руб|грн)(?![\p{L}])`;
+const money = new RegExp(String.raw`(?:${amount})\s?\d|\d\s?(?:${amount}|元|円|원)|(?<![\p{L}])(?:pay|payments?|payee|checkout|purchase|buy|buying|order|cart|basket|transfer|invoice|donate|refund|subscribe|total|balance|card number|cvc|cvv|iban|bic|password|bestell|bezahl|zahl|kauf|überweis|warenkorb|passwor|pagar|pago|comprar|compra|pedido|transfer|contraseñ|payer|paiement|acheter|achat|commande|virement|panier|mot de passe|pagament|acquist|ordin|bonific|carrello|encomenda|zapłac|płat|zamów|kup|przelew|koszyk|betal|bestel|köp|kjøp|köb|оплат|плат|куп|заказ|перевод|корзин|парол|ödeme|satın|sipariş|havale|sepet)|购买|支付|付款|订单|转账|购物车|密码|購入|支払|注文|振込|カート|パスワード|구매|결제|주문|송금|장바구니|비밀번호`, "iu");
+const costly = /\b(?:pay|payment|purchase|buy|order|checkout|donate|transfer|refund|subscribe|delete|remove|card number|cvc|cvv|iban|password|sign in|log in)\b/i;
+
+/** The owner's choice of who makes the last press: them, Oni after a yes, or Oni itself for a plain send or save. */
+export function pressLevel(danger: Risk | undefined, press: VisionPress, look: Look): Risk | undefined {
+  if (!danger?.hand || press === "owner" || keeps.test(danger.hand)) return danger;
+  // one word or sum on the page about money or a password is enough to ask, in any field, line or title
+  if (press === "auto" && plainSend.test(danger.hand) && !costly.test(danger.hand) && ![...look.windows.filter(w => w.focused || w.id === look.window).map(w => w.title), ...look.controls.flatMap(c => [c.name, c.value])].some(text => money.test(text ?? ""))) return undefined;
+  return { ask: `${danger.hand}?`, on: danger.on };
+}
 
 export interface Moment {
   /** with the words in the picture as its controls when the window lists none */
@@ -339,6 +361,24 @@ export const addressBar = (look: Look) => {
 // alone on a line, and as a reader of English letters sees it: "Contrasefia", "Hasto"
 const drawnSecret = /^\W*(?:contrase\S{1,3}a|wachtwoord|has[lłt1i]o|heslo|jelsz[oó6]|parola|[sş§$]ifre|l[oö]senord|passord|adgangskode|salasana|kennwort|pin(?: code)?)\W*$/iu;
 const passwords = /^\W?sudo[\])}|]|^(?=(?:\S+\s+){0,6}\S+\s*$)(?:(?:(?:enter|type|your|the|master|current|new|old|confirm|repeat|choose|create)\s+)*(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)|(?:\S+ ){0,4}\W?(?:password|passphrase|contraseña|passwort|mot de passe|senha|пароль|密码|パスワード|비밀번호)(?: for \S+(?=:))?\s*(?:\*|:|\(required\))?$)/i;
+// A check that asks whether a person is there. Whole labels of it, in the languages it is drawn in, apostrophe
+// straight or curly: a page that only writes about robots is no check, so these are not a word but the words.
+const personWords = new RegExp(String.raw`(?:i['’]?m not a robot|i am not a robot|ich bin kein roboter|je ne suis pas un robot|no soy un robot|não sou um robô|non sono un robot|ik ben geen robot|nie jestem robotem|я не робот|i['’]?m (?:a )?human|i am (?:a )?human|you(?: are|’re|'re)? (?:a )?human|ich bin ein mensch|dass sie ein mensch sind|je suis un humain|que vous êtes un humain|soy un humano|que eres un humano|sono un umano|di essere un umano|sou humano|você é humano|ik ben een mens|dat je een mens bent|jestem człowiekiem|że jesteś człowiekiem|я человек|что вы человек|(?:verify|confirm|check|prove|bestätigen|confirmer|verificar|verifica|bevestigen|potwierdzić|подтвердить|zweryfikować)[^\p{L}\p{N}]{0,16}(?:human|mensch|humain|humano|umano|mens|człowiekiem|человек)(?![\p{L}]))`, "iu");
+const asksPerson = (text = "") => text.trim().length < 60 && personWords.test(text);
+// the one it asks you to hold down, which is the same question as its tick
+const holdsPressed = /press(?:ing)?\s*(?:&|and\s+)?hold|appuyer et maintenir|gedrückt halten|mantener pulsado|mantén presionado|tieni premuto|pressione e segure|mantenha pressionado|ingedrukt houden|przytrzymaj|нажмите и удерживайте/iu;
+// The frame or dialog a check sits in: Google names it "reCAPTCHA" and its puzzle "recaptcha challenge expires in
+// two minutes", hCaptcha and Cloudflare say who asks too. The word "challenge" alone is a game of the day, so it
+// counts beside one of these names only. A badge in the corner says the page is protected by one, which is nothing
+// to answer, and it is no frame either.
+const holdsCheck = (c: Control) => /^(?:dialog|alert|frame|document(?: web)?)$/.test(c.role) && !c.off
+  && /captcha|turnstile|cloudflare|checking your browser|security challenge|human verification/iu.test(c.name ?? "")
+  && !/protected by|powered by|privacy|terms|polic|badge/iu.test(c.name ?? "");
+// The page itself is named after what it writes about: the first document of a reading is the site, and a page
+// about reCAPTCHA is no check to answer. What comes after it is a frame the page put inside itself.
+const pageSays = (c: Control, all: Control[], at: number) => /^document(?: web)?$/.test(c.role) && all.findIndex(x => /^document(?: web)?$/.test(x.role)) === at;
+// a thing that only names a check: a link to it, a heading over it, the page itself
+const writesAbout = /^(?:link|heading|title|document(?: web)?|paragraph|menu item|(?:tree|list) item|tab|entry|password text|search box|terminal)$/;
 const middle = ([x, y, w, h]: number[]): Point => [x + w / 2, y + h / 2];
 const within = ([x, y, w, h]: number[], at: Point) => at[0] >= x && at[1] >= y && at[0] < x + w && at[1] < y + h;
 
@@ -423,6 +463,30 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   const chats = inChat || now.look.controls.some(c => takesText(c) && chatBox.test(c.name?.trim() ?? ""));
   const nearPassword = () => now.look.controls.some(c => c.role === "password text" || !listed && (c.name ?? "").length < 120 && (passwords.test(c.name ?? "") || drawnSecret.test(c.name ?? "")));
   const inField = now.focused && takesText(now.focused);
+  // A check that asks whether a person is there is the owner's own, at every level: its tick, and every press, key
+  // or typing inside the frame or dialog that holds it. What lies outside it is free to use as the page goes on.
+  const checks = now.look.controls.filter((c, i) => holdsCheck(c) && !pageSays(c, now.look.controls, i));
+  const aims = step.do === "drag" ? [step.path[0], step.path.at(-1)!] : step.do !== "key" && step.do !== "type" && "target" in step && "at" in step.target ? [step.target.at] : [];
+  const inCheck = (on?: Control) => checks.some(c => !!c.box && (c === on || !!on?.box && within(c.box!, middle(on.box)) || aims.some(at => within(c.box!, at))));
+  // What the keys could answer at all: a puzzle that waits for one, or a control on the screen that says it. The
+  // invisible kind of check sits on very many pages and asks nothing, so it leaves the keys alone.
+  const waiting = () => checks.some(c => /challenge|expires/iu.test(c.name ?? ""))
+    || now.look.controls.some(c => !writesAbout.test(c.role) && (asksPerson(c.name) || holdsPressed.test(c.name ?? "")));
+  // and only the keys that can answer it: what is typed, space, enter, the arrows, tab. Shift only presses the key
+  // as a person does, so it is held as the plain one is; a chord with ctrl, alt or super, in the spellings the
+  // hands take (vision/hands/keyboard.go), and escape, page up and down are for the page, whatever is on screen.
+  const canAnswer = step.do !== "key"
+    || !/(?:^|\+)(?:ctrl|control|alt|option|super|win|meta|logo|cmd|command)(?:\+|$)/i.test(step.keys)
+      && !/^(?:esc\w*|page_?(?:up|down)|prior|next)$/i.test(step.keys);
+  const told = (control?.name ?? label).trim();
+  const shown = !control || !writesAbout.test(control.role);
+  if (step.do === "key" || step.do === "type" ? inCheck(now.focused) || asksPerson(now.focused?.name) || !now.focused && waiting() && canAnswer
+    : step.do !== "hover" && ((shown && asksPerson(told) || shown && !!checks.length && holdsPressed.test(told) || inCheck(control)))) {
+    if (step.do === "key" || step.do === "type") return hand("Answer the check on screen: it asks for a person");
+    if (shown && asksPerson(told)) return hand(`Tick “${short(told)}”: it asks for a person`, control);
+    if (shown && holdsPressed.test(told)) return hand(`Hold “${short(told)}”: it asks for a person`, control);
+    return hand(`Press ${told ? `“${short(told)}”` : "what is under the pointer"} in the check that asks for a person`, control);
+  }
   // one drawn in a page, as VS Code and web consoles have, is a text field to the outside
   const terminalName = (into?: Control) => !!into && /\b(?:terminal|xterm|console|shell)\b/i.test(into.name ?? "") && !searches.test((into.name ?? "").trim());
   const pageTerminal = !!inField && terminalName(now.focused);
@@ -706,7 +770,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if (!/^menu/.test(control?.role ?? "") && now.look.controls.some(c => c.role === "menu item" && !c.box && !c.off) && now.look.controls.some(c => c.box)) return { refuse: "A menu is open, and what it lies over is not known. Click its line by name or ref, or press key escape first." };
   if (now.menu && !control) return hand(`Press ${label.trim() ? `what looks like “${short(label)}”` : "what is under the pointer"}, which can be a line of a menu,`);
   if (!control && !label.trim()) return { refuse: 'Say what is at that point: click 640,360 "Save button".' };
-  if (devices && !deviceFree.test((control?.name || label).trim()) && !(control && field(control))) return hand(`Press “${short(control?.name || label)}”`, control);
+  if (devices && !deviceFree.test(control?.name?.trim() ?? "") && !(control && field(control))) return hand(`Press “${short(control?.name || label)}”`, control);
   // Writing a start file is preparing it. Saving it, or putting one in its place, is the owner's.
   const wanted = (control?.name || label).trim(), saves = [wanted, label].some(text => text.length < 60 && saving.test(text)), more = /…$|\.\.\.$/.test(wanted), kind = control?.role ?? "", takes = !!control && takesText(control);
   if (control && !takes && /button|switch|check|toggle|menu item/.test(kind) && !web && wanted.length < 80 && atLogin.test(wanted)) return hand(`Press “${short(wanted)}”, which makes something start by itself,`, control);
@@ -765,7 +829,8 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   if ((step.do === "click" && step.count || 1) > 1 && fileApp.test(front?.app ?? "") && programs.test(name.trim())) return press(`Open ${says}, which is a program,`);
   if ((step.do === "click" && step.count || 1) > 1 && (presses || control?.role === "screen text" && (page || goesOn.test(name.trim()) || ends.test(name.trim()) || /^(?:next|back|previous|weiter|suivant|siguiente)$/i.test(name.trim())))) return { refuse: "Click a button once: the second click can land on what the first one opened." };
   if (risky || [name, label].some(text => /\w\.\w+[/?#]|:\/\//.test(text) && actingAddress(text))) return press(`Press ${says}`);
-  if (control && option(now.look, control)) return undefined;
+  // only a name the screen gave frees a press: the word the model wrote behind the point may not
+  if (control && option(now.look, control) || page && control && takesDate(now.look, control.name?.trim() ?? "", at)) return undefined;
   // who may see it changes with the line itself
   if (page && /menu item/.test(control?.role ?? "") && /^(?:public(?:ly .*)?|everyone|unlisted|any(?:one|body)(?: .*)?)$/i.test(name.trim())) return press(`Press ${says}`);
   if (!control && now.unread) return press(`Press ${says}`);
@@ -813,7 +878,7 @@ export function risk(step: Step, now: Moment, control?: Control, label = ""): Ri
   // many sites draw a button from a piece of text
   const drawn = /^(?:section|label|static|heading|paragraph|panel|image|list item)$/.test(control?.role ?? "");
   const closing = filled && !(inBrowser && !inPage) && !webEditor(now.look, front?.title);
-  if (page && presses && closing && (finishes.test(said) || /^download/i.test(said) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|pr|pull request|merge request|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
+  if (page && presses && closing && (finishes.test(said) && !finds.test(said.toLowerCase()) || /^download/i.test(said) || /^open .*(?<!\p{L})(?:issue|request|discussion|thread|topic|ticket|case|pr|pull request|merge request|chat|conversation|bid|auction|market|round|vote)s?$/iu.test(said) || /^copy$/i.test(said) && now.look.controls.some(c => /^(?:dialog|alert)$/.test(c.role)))) return press(`Press ${says}`);
   if (page && !now.look.cut && presses && !now.typed && !filled && opensReply.test(said) && !now.look.controls.some(c => takesText(c) && !!c.value?.trim() && !searching(c))) return undefined;
   // A link away from a form that is filled in loses it, so one with a short name is there to send it, in whatever language it says so.
   // "How likely are you to recommend us" goes out at the press of a number

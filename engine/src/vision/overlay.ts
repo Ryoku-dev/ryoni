@@ -1,0 +1,145 @@
+// Oni on the screen: one `oni-vision overlay` (vision/overlay), started when
+// there is something to show and stopped a while after.
+import { spawn, type ChildProcess } from "node:child_process";
+import { createInterface } from "node:readline";
+import type { VisionSettings } from "../../../desktop/src/vision-api";
+import type { HandStatus } from "../computer-steps";
+import { visionSettings } from "./settings";
+
+/** The bundled program is on PATH; RYONI_VISION names another build. */
+export const visionProgram = () => process.env.RYONI_VISION || "oni-vision";
+
+export type Press = "stop" | "continue" | "yes" | "no" | "done" | "answer" | "copy" | "close";
+
+let child: ChildProcess | undefined;
+let ready: Promise<boolean> | undefined;
+let refusedAt = 0;
+// an overlay that had been on the screen may try again at once, once
+let forgiven = false;
+// the last reason the program itself gave
+let why: string | undefined;
+// the status line last asked for, so a restarted overlay stands not empty
+let shownLine: Record<string, unknown> | undefined;
+let rest: NodeJS.Timeout | undefined;
+let last: string | undefined;
+let busy = false;
+let onPress: (button: Press, question: string | undefined) => void = () => undefined;
+// the pill sends a number back, so a late press never answers the next question
+let asking = { n: 0, text: undefined as string | undefined };
+
+export function onVisionPress(run: typeof onPress) { onPress = run; }
+
+const send = (line: Record<string, unknown>) => { child?.stdin?.write(`${JSON.stringify(line)}\n`); };
+
+function style(settings: VisionSettings) {
+  const { mascot, pointer, size, pointerSpeed: speed, trail, glow, labels, follow, idle } = settings;
+  send({ op: "style", mascot, pointer, size, speed, trail, glow, labels, follow, idle });
+}
+
+function start(): Promise<boolean> {
+  if (ready) return ready;
+  // a desktop it cannot draw on is not asked again at every step
+  if (Date.now() - refusedAt < 60_000) return Promise.resolve(false);
+  const retried = forgiven;
+  forgiven = false;
+  const mine = child = spawn(visionProgram(), ["overlay"], { stdio: ["pipe", "pipe", "ignore"] });
+  // what an older program complained about says nothing about this one
+  why = undefined;
+  mine.stdin!.on("error", () => undefined);
+  return ready = new Promise<boolean>(resolve => {
+    let up = false;
+    const born = Date.now();
+    const over = () => {
+      resolve(false);
+      if (child !== mine) return;
+      child = ready = undefined;
+      if (!up || (retried && Date.now() - born < 60_000)) {
+        refusedAt = Date.now();
+        forgiven = false;
+      } else forgiven = true;
+    };
+    const late = setTimeout(() => { mine.kill(); over(); }, 5000);
+    mine.once("error", over);
+    mine.once("exit", over);
+    createInterface({ input: mine.stdout! }).on("line", text => {
+      let line: { event?: string; why?: string; button?: Press; question?: number };
+      try { line = JSON.parse(text); } catch { return; }
+      if (line.event === "ready") {
+        clearTimeout(late);
+        up = true;
+        style(visionSettings());
+        if (shownLine) send(shownLine);
+        resolve(true);
+      } else if (line.event === "failed") { if (line.why) why = line.why; mine.kill(); }
+      else if (line.event === "press" && line.button) onPress(line.button, line.question === asking.n ? asking.text : line.question ? "" : undefined);
+    });
+  });
+}
+
+function stop() {
+  const old = child;
+  child = ready = undefined;
+  forgiven = false;
+  // it leaves by itself once nobody speaks to it
+  old?.stdin?.end();
+  setTimeout(() => old?.kill(), 2000).unref();
+}
+
+/** Keeps Oni on screen while there is something to see, or always when the owner wants its company. */
+function settle(ms = 5 * 60_000) {
+  clearTimeout(rest);
+  rest = undefined;
+  if (busy) return;
+  const { enabled, idle } = visionSettings();
+  if (enabled && idle) void start();
+  else if (child) (rest = setTimeout(stop, ms)).unref();
+}
+
+/** One sentence on what the overlay last said it could not do. */
+function plain(text: string) {
+  return `Oni is not on the screen: ${text.replace(/^Oni cannot draw on this desktop: /, "").replace(/\.+$/, "")}.`;
+}
+
+/** False where Oni cannot be drawn. */
+export async function showStatus(shown: HandStatus): Promise<boolean> {
+  const { pill, title, detail, say, approve, hand, until, question, progress } = shown;
+  busy = pill === "working" || pill === "waiting" || pill === "paused";
+  if (question !== asking.text) asking = { n: asking.n + 1, text: question };
+  last = say && (pill === "done" || pill === "failed") ? say : undefined;
+  // an answer that ended is not shown again to a program started hours later
+  if (!busy) shownLine = undefined;
+  if (!busy && !child) return true;
+  const line = { op: "status", state: pill, title, detail, say, approve, hand, until, progress, answer: pill === "done" && (say?.length ?? 0) > 60, question: question ? asking.n : 0 };
+  if (busy) shownLine = line;
+  const was = child !== undefined;
+  if (!await start()) {
+    // the task line is where the owner sees that Oni is gone, and why
+    if (why) shown.detail = `${detail ? detail + ". " : ""}${plain(why)}`;
+    return false;
+  }
+  // one that has just come up was handed the standing line as it came up
+  if (was) send(line);
+  settle();
+  return true;
+}
+
+/** What the pill's Copy button is about. */
+export const lastReply = () => last;
+
+/** The settings changed, or the engine just started. */
+export function refreshOverlay() {
+  // apps only tell what their buttons are called when they were asked before they opened
+  if (visionSettings().enabled) spawn(visionProgram(), ["access"], { stdio: "ignore" }).on("error", () => undefined);
+  if (child) style(visionSettings());
+  settle(child && !busy ? 1000 : undefined);
+}
+
+export async function demo() {
+  refusedAt = 0;
+  if (!await start()) throw new Error(why || "Oni cannot draw on this desktop.");
+  send({ op: "demo" });
+  settle(15_000);
+}
+
+/** The owner is done with Oni on screen; the next ask starts from nothing. */
+export function closeOverlay() { clearTimeout(rest); busy = false; refusedAt = 0; stop(); }

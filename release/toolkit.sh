@@ -58,4 +58,17 @@ env -i HOME="$other" PATH=/usr/bin:/bin bash -euc '
   source "$(dirname "$0")/runtime.sh"
   [[ ! -v OMP_PROFILE && ! -e "$HOME/.omp" ]]
 ' "$app/bin/ryoku-ryoni"
-echo "OMP skill commands, bundled RTK and custom profiles passed."
+# Oni Vision is on the PATH the runtime hands a task, from the install, not from anywhere else.
+env -i HOME="$HOME" PATH=/usr/bin:/bin bash -euc '
+  source "$(dirname "$0")/runtime.sh"
+  [[ $(command -v oni-vision) == "$RYONI_ROOT/runtime/oni-vision" ]]
+' "$app/bin/ryoku-ryoni"
+# With no desktop to draw on the overlay ends in one plain line, not a hang and not a crash.
+rc=0
+timeout 10 env -i HOME="$HOME" PATH=/usr/bin:/bin "$app/runtime/oni-vision" overlay </dev/null >"$work/overlay.jsonl" 2>/dev/null || rc=$?
+[[ $rc == 1 ]] || { echo "overlay without a desktop exited $rc"; exit 1; }
+[[ $(wc -l <"$work/overlay.jsonl") == 1 ]]
+jq -e '.event == "failed" and (.why | type == "string" and length > 0)' "$work/overlay.jsonl"
+# Oni Vision must start with nothing but itself and say what it finds, also without a desktop.
+env -i HOME="$HOME" PATH=/usr/bin:/bin "$app/runtime/oni-vision" check | jq -e '.parts | map(.id) | index("overlay") and index("screen")'
+echo "OMP skill commands, bundled RTK, Oni Vision and custom profiles passed."

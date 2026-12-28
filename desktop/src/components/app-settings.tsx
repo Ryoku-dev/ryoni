@@ -8,6 +8,7 @@ import { MemorySettings } from "./memory-settings";
 import { ProviderConnections } from "./provider-connections";
 import { VoiceSettings } from "./voice-settings";
 import { OniHelperSettings } from "./oni-helper-settings";
+import { VisionSettingsPage, visionViewOf, type VisionView } from "../vision/settings";
 import { EnvironmentSettings } from "./environment-settings";
 import { BackgroundSettings } from "./background-settings";
 import type { Workspace } from "../model";
@@ -66,6 +67,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
   const [ompTab, setOmpTab] = useState((wanted && ompTabs[wanted]) || "accounts");
   const [browserView, setBrowserView] = useState<BrowserView>("visual");
   const [localView, setLocalView] = useState<LocalView | undefined>(wanted === "local-models" && wantedRow ? localViewOf(wantedRow) : undefined);
+  const [visionView, setVisionView] = useState<VisionView>(wanted === "vision" && wantedRow ? visionViewOf(wantedRow) : "general");
   /** A link from inside the app or an old deep link names the OMP page it wants. */
   function setSection(id: string) {
     const tab = ompTabs[id];
@@ -77,6 +79,7 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
     // Every row the search offers here sits in the Browser page's first sub-view.
     if (row && id === "browser-computer") setBrowserView("visual");
     if (row && id === "local-models") setLocalView(localViewOf(row));
+    if (row && id === "vision") setVisionView(visionViewOf(row));
     selectSection(renamed[id] ?? id);
   }
   const notify = workspace.preferences.chatAlerts ?? alertMode();
@@ -133,7 +136,8 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
               <p>~/.local/state/ryoku/ryoni-engine/harness/ryoni (under XDG_STATE_HOME when you set it), or your RYONI_ENGINE_HOME. Files 600; a folder Ryoni makes is 700. Plain files, not an OS keyring.</p></details></span></div>
           <div className="field settings-row" data-setting="privacy-access"><span>What an agent may do<small>Read-only cannot change files. Ask shows you each change to approve first. Full access works without asking.</small></span></div>
           <div className="field settings-row"><span>Always asks first<small>Desktop and screen changes, a password you type, and anything a connector or the vault touches.</small></span></div>
-          <div className="field settings-row" data-setting="last-press"><span>Always yours to press<small>In a desktop task Ryoni prepares everything and stops. You press the button that sends, pays, posts or deletes, or that saves a file that starts by itself later. You also type passwords and card numbers.</small></span></div>
+          <div className="field settings-row" data-setting="last-press"><span>The last press<small>You type passwords and card numbers. Who presses Send, Pay or Delete in a desktop task is yours to set in Oni Vision.</small></span>
+            <Button type="button" size="sm" variant="secondary" onClick={() => { setVisionView("safety"); setSection("vision"); }}>Open Oni Vision</Button></div>
           <div className="field settings-row" data-setting="privacy-network"><span>What leaves this computer<small>Ryoni sends your chat, and what the agent read, to the model providers it answers with. Web searches and update checks go out too; voice and connectors only once you turn them on.</small>
             <details className="settings-fold"><summary>Details</summary>
               <p>The chat and what the agent read, to the model providers it uses (Ryoni Free and Auto may try several). Searches to DuckDuckGo, then Exa. Update checks to GitHub and the OMP build server. Voice and connectors, once you turn them on, to their own services.</p></details></span></div>
@@ -167,15 +171,16 @@ export function AppSettings({ welcome, workspace, close, change, call, project, 
         </SettingsGroup>
       </TabsContent>
       <TabsContent value="oni-helper" className="settings-fields"><OniHelperSettings call={call} navigate={setSection} /></TabsContent>
+      <TabsContent value="vision" className="settings-fields"><VisionSettingsPage call={call} navigate={setSection} view={visionView} onView={setVisionView} /></TabsContent>
       <TabsContent value="remote-machines" className="settings-fields"><EnvironmentSettings /></TabsContent>
       <TabsContent value="voice" className="settings-fields"><VoiceSettings project={project} projects={workspace.ompProjects} /></TabsContent>
       {host.status?.shell && <TabsContent value="ryoku" className="settings-fields">
-        <RyokuSettings call={call} ryoku={ryoku} change={setRyoku} openModels={() => setSection("models")} />
+        <RyokuSettings call={call} ryoku={ryoku} change={setRyoku} openModels={() => setSection("models")} openVision={() => setSection("vision")} />
       </TabsContent>}
       <TabsContent value="secrets" className="settings-fields"><AgentVault call={call} bots={workspace.bots}
         projects={[...new Set([...(project ? [project] : []), ...(workspace.ompProjects ?? [])])]} /></TabsContent>
       <TabsContent value="connectors" className="settings-fields"><WorkspaceConnectors openVault={() => setSection("vault")} call={call} bots={workspace.bots} /></TabsContent>
-      <TabsContent value="browser-computer" className="settings-fields"><BrowserSettings call={call} ryoku={host.status?.shell ? () => setSection("ryoku") : undefined}
+      <TabsContent value="browser-computer" className="settings-fields"><BrowserSettings call={call} ryoku={host.status?.shell ? () => setSection("ryoku") : undefined} vision={() => setSection("vision")}
         view={browserView} onView={setBrowserView}
         value={workspace.preferences.visualBrowser ?? defaultVisualBrowser} change={patch => change(settings => ({
           ...settings, preferences: { ...settings.preferences, visualBrowser: { ...defaultVisualBrowser, ...settings.preferences.visualBrowser, ...patch } },

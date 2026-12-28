@@ -1,0 +1,196 @@
+// The Oni Vision section: consent, starting, answering, history, and the other places a task shows.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { runFixture } from "./electron-fixture.mjs";
+
+const fixture = `
+  import { createRoot } from "react-dom/client";
+  import { VisionPage } from "./src/vision/page";
+  import { recipients } from "./src/vision/words";
+  import { ComputerTask, DesktopTasks } from "./src/components/computer-task";
+  import { ActivityRail } from "./src/components/sidebar";
+  import { TooltipProvider } from "./src/ui/tooltip";
+  import { parseLaunchLink } from "./electron/chat-links-api.mts";
+  import "./src/styles.css";
+
+  window.recipients = recipients;
+  window.links = [parseLaunchLink("ryoni://vision"), parseLaunchLink("ryoni://view/vision")];
+  const settings = { enabled: false, mode: "drive", drive: true, pace: "normal", model: "", mascot: "crown", pointer: "tail", size: "normal",
+    pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: false, follow: false, draw: true, privateApp: "", history: true, agreed: [] };
+  const past = { id: "old", goal: "Find the biggest file", mode: "background", state: "done", reply: "It is a 1 GB image.", model: "ember/ember", trail: ["Opened Files"], steps: 1, at: Date.now(), ms: 9000,
+    clocks: { look: 1000, think: 5000, act: 3000, owner: 0 } };
+  let history = [past], fresh = [];
+  window.actions = [];
+  window.opened = [];
+  // a frame may come between the preview leaving the page and React's late cleanup
+  const frames = new Map(), ask = requestAnimationFrame, cancel = cancelAnimationFrame;
+  window.late = [];
+  window.requestAnimationFrame = draw => { const id = ask(now => { if (frames.delete(id)) draw(now); }); frames.set(id, draw); return id; };
+  window.cancelAnimationFrame = id => { frames.delete(id); cancel(id); };
+  const remove = Node.prototype.removeChild;
+  Node.prototype.removeChild = function (node) {
+    const gone = remove.call(this, node);
+    if (node.querySelector?.(".vision-preview")) {
+      for (const draw of [...frames.values()]) try { draw(performance.now()); } catch (error) { window.late.push(String(error)); }
+      window.late.push("left");
+    }
+    return gone;
+  };
+  window.addEventListener("ryoni:open-thread", event => window.opened.push(event.detail));
+  window.ryoni = {
+    currentEnvironment: () => null,
+    copyText: async () => true,
+    watchComputer: receive => { window.computer = receive; receive(null); return () => {}; },
+    engine: async request => {
+      window.actions.push(request);
+      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true }, newRecipients: fresh, ryokuOff: false, ryoku: false };
+      if (request.op === "vision-settings") return { vision };
+      if (request.op === "vision-settings-set") {
+        Object.assign(settings, request.patch);
+        if (request.patch.agreed) fresh = request.patch.agreed.length ? [] : ["ember"];
+        return { vision: { ...vision, settings: { ...settings }, newRecipients: fresh } };
+      }
+      if (request.op === "vision-apps") return { visionApps: [{ id: "firefox", name: "Firefox" }] };
+      if (request.op === "vision-check") return { visionCheck: { desktop: "niri", backend: "wayland", parts: [{ id: "screen", ok: true }, { id: "stop", ok: false, why: "Bind a key." }] } };
+      if (request.op === "vision-history") return { visionHistory: [...history] };
+      if (request.op === "vision-history-remove") { history = history.filter(task => task.id !== request.id); return {}; }
+      if (request.op === "computer-task") return { computerTask: { id: "t1", state: "working", goal: request.text, ms: 0, steps: 0, reply: "", model: "" } };
+      if (request.op === "computer-control") return { computerTask: null };
+      return {};
+    },
+  };
+  window.forget = () => { settings.agreed = []; fresh = ["ember"]; window.dispatchEvent(new Event("focus")); };
+  window.newRecipient = () => { fresh = ["openai"]; window.dispatchEvent(new Event("focus")); };
+  createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}><DesktopTasks enabled>
+    <div style={{ display: "flex", height: "100%" }}>
+      <ActivityRail activity="vision" waiting={0} onSelect={() => {}} onSettings={() => {}} />
+      <VisionPage openSettings={() => {}} />
+      <div style={{ width: 300 }}><ComputerTask /></div>
+    </div>
+  </DesktopTasks></TooltipProvider>);
+`;
+
+test("Oni Vision asks first, starts and steers tasks, and keeps history", { timeout: 90_000 }, async t => {
+  const seen = await runFixture(t, { name: "vision-page", fixture, script: `
+    const run = js => web.executeJavaScript(js);
+    const until = async js => { for (let i = 0; i < 100; i++) { if (await run(js)) return; await wait(50); } throw new Error("never: " + js); };
+    const press = async (words, scope = ".vision") => {
+      const find = "[...document.querySelectorAll('" + scope + " button')].find(b => b.textContent.trim() === " + JSON.stringify(words) + ")";
+      await until("!!" + find + " && !" + find + ".disabled");
+      await run(find + ".click()");
+    };
+    const type = (label, text) => run("(() => { const box = document.querySelector('.vision [aria-label=" + JSON.stringify(label) + "]');"
+      + "Object.getOwnPropertyDescriptor(Object.getPrototypeOf(box), 'value').set.call(box, " + JSON.stringify(text) + "); box.dispatchEvent(new Event('input', { bubbles: true })); box.focus(); })()");
+    const enter = async modifiers => {
+      web.sendInputEvent({ type: "keyDown", keyCode: "Enter", modifiers });
+      web.sendInputEvent({ type: "char", keyCode: "\\r", modifiers });
+      web.sendInputEvent({ type: "keyUp", keyCode: "Enter", modifiers });
+      await wait(100);
+    };
+    const sent = op => run("window.actions.filter(a => a.op === '" + op + "')");
+    const text = selector => run("document.querySelector('" + selector + "')?.innerText ?? ''");
+    const out = {};
+
+    await until("!!document.querySelector('.vision-welcome')");
+    out.welcome = await text(".vision-welcome");
+    out.links = await run("window.links");
+    out.recipients = await run("[window.recipients(['ollama/x', 'llama/y', 'local/z', 'this-computer/q', 'pool/local']), window.recipients(['ollama-cloud/x', 'ember/ember'])]");
+
+    await press("Turn on Oni Vision");
+    await until("!!document.querySelector('.vision-ask') && document.querySelector('.vision-check')?.innerText.includes('Bind a key.')");
+    out.turnOn = (await sent("vision-settings-set"))[0].patch;
+    out.late = await run("window.late");
+
+    await press("Find the biggest file in Downloads and tell me its size");
+    out.example = await run("document.querySelector('.vision textarea').value");
+    await type("What should Oni do?", "Open my notes");
+    await enter(["shift"]);
+    out.afterShift = (await sent("computer-task")).length;
+    await type("What should Oni do?", "Open my notes");
+    await enter([]);
+    await until("!!document.querySelector('.vision .desktop-live')");
+    out.start = (await sent("computer-task"))[0];
+
+    const task = { id: "t1", state: "working", goal: "Open my notes", ms: 4000, steps: 1, reply: "", model: "ember/ember", trail: ["Opening Notes"] };
+    const show = extra => run("window.computer(" + JSON.stringify({ ...task, ...extra }) + ")");
+    await show({});
+    await press("Pause", ".vision");
+    await type("Add an instruction", "Only the newest one");
+    await press("Send");
+    await show({ state: "paused", question: "Press Send?", approve: true, until: Date.now() + 9000 });
+    await until("!!document.querySelector('.vision .desktop-ask')");
+    out.rail = await run("[document.querySelector('.activity-rail [aria-label=\\"Oni Vision, Needs you\\"]')?.innerText, !!document.querySelector('.rail-oni[data-state=needs]')]");
+    out.countdown = await text(".vision .desktop-countdown");
+    await press("Yes, go on");
+    await show({ state: "paused", question: "Press it yourself.", hand: true });
+    await press("I did it");
+    out.controls = (await sent("computer-control")).map(a => [a.action, a.expected.id, a.expected.question ?? null]);
+    out.steer = (await sent("computer-task"))[1];
+
+    await show({ state: "done", reply: "Your notes are open." });
+    await until("!!document.querySelector('.vision-result')");
+    out.result = await text(".vision-result");
+    await press("Do another");
+    await until("!!document.querySelector('.vision-ask')");
+    out.emptied = await run("document.querySelector('.vision textarea').value");
+
+    await run("document.querySelector('.vision-row').click()");
+    await until("!!document.querySelector('.vision-row-detail')");
+    out.detail = await text(".vision-row-detail");
+    await press("Do it again");
+    await until("window.actions.filter(a => a.op === 'computer-task').length === 3");
+    await show({ state: "cancelled" });
+    await press("Show me first");
+    await until("window.actions.filter(a => a.op === 'computer-task').length === 4");
+    out.again = (await sent("computer-task")).slice(2).map(a => [a.text, a.mode]);
+    await show({ state: "cancelled" });
+    await press("Delete");
+    await until("!document.querySelector('.vision-row')");
+    out.removed = (await sent("vision-history-remove"))[0].id;
+
+    await run("window.newRecipient()");
+    await until("!!document.querySelector('.vision-new')");
+    out.newLine = await text(".vision-new");
+    await press("Allow");
+    await until("!document.querySelector('.vision-new')");
+    out.agreed = (await sent("vision-settings-set")).at(-1).patch.agreed;
+
+    // Nobody was agreed to yet: Start waits for that.
+    await run("window.forget()");
+    await until("!!document.querySelector('.vision-new')");
+    out.firstTime = await text(".vision-new");
+    await type("What should Oni do?", "Open my mail");
+    out.waits = await run("document.querySelector('.vision-composer [type=submit]').disabled");
+    await press("Allow");
+    await until("!document.querySelector('.vision-composer [type=submit]').disabled");
+    out.agreedFirst = (await sent("vision-settings-set")).at(-1).patch.agreed;
+
+    await press("Open Oni Vision", ".desktop-task");
+    out.opened = await run("window.opened");
+    done(out);
+  ` });
+
+  assert.deepEqual(seen.links, [{ kind: "view", view: "vision" }, { kind: "view", view: "vision" }]);
+  assert.deepEqual(seen.recipients, ["", "Ollama Cloud and Ryoku Ember"], "only local models keep the screen here");
+  assert.match(seen.welcome, /go to Ryoku Ember/);
+  assert.deepEqual(seen.late, ["left"], "the preview stops drawing when it leaves");
+  assert.deepEqual(seen.turnOn, { enabled: true, agreed: ["ember"] });
+  assert.match(seen.example, /biggest file/);
+  assert.equal(seen.afterShift, 0, "Shift+Enter breaks the line");
+  assert.deepEqual(seen.start, { op: "computer-task", text: "Open my notes", wait: 0, expected: null, reviewedModels: ["ember/ember"], mode: "drive" });
+  assert.deepEqual(seen.rail, ["Needs you", true]);
+  assert.match(seen.countdown, /^\d s$/);
+  assert.deepEqual(seen.controls, [["pause", "t1", null], ["yes", "t1", "Press Send?"], ["yes", "t1", "Press it yourself."]]);
+  assert.deepEqual(seen.steer, { op: "computer-task", expected: { id: "t1", state: "working" }, text: "Only the newest one", wait: 0 });
+  assert.match(seen.result, /Your notes are open\./);
+  assert.equal(seen.emptied, "");
+  assert.match(seen.detail, /Thinking\s+5 s/);
+  assert.deepEqual(seen.again, [["Find the biggest file", "background"], ["Find the biggest file", "dry"]]);
+  assert.equal(seen.removed, "old");
+  assert.match(seen.newLine, /New since you agreed: OpenAI/);
+  assert.deepEqual(seen.agreed, ["ember", "openai"]);
+  assert.match(seen.firstTime, /pictures of your screen .* go to Ryoku Ember\. Nothing is sent until you allow it/);
+  assert.equal(seen.waits, true);
+  assert.deepEqual(seen.agreedFirst, ["ember"]);
+  assert.deepEqual(seen.opened, [{ kind: "view", view: "vision" }]);
+});

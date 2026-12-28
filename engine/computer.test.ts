@@ -7,14 +7,21 @@ import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, taskTitle, watchComputer, type ComputerHands } from "./src/computer";
+import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, saveVision, taskTitle, visionState, watchComputer, type ComputerHands } from "./src/computer";
 import { OmpError } from "./src/harness/omp/client";
-import { agentDir, changeProvider, connectedProviders, selectedModel } from "./src/harness/ryoni/providers";
-import { ownersOwn, ryokuHands, ryokuStamp } from "./src/integrations/ryoku/computer";
+import { agentDir, changeProvider, connectedProviders, emberTurnedOff, selectedModel } from "./src/harness/ryoni/providers";
+import { closeHands, visionHands } from "./src/vision/hands";
+import { history, removeHistory } from "./src/vision/history";
+import { forget, memories } from "./src/vision/memory";
+import { addNote, removeNote } from "./src/vision/notes";
+import { saveVisionSettings, visionSettings } from "./src/vision/settings";
+import { ownersOwn, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
-import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
-import { stepLabel, controlLines, findControl, HandsHeld, lookText, parseStep, type Control, type Look, type Step } from "./src/computer-steps";
+import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressLevel, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
+import { stepLabel, controlLines, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, writtenCall, type Control, type Look, type Step } from "./src/computer-steps";
 
+// what one task leaves behind must not reach the next test's prompt
+saveVisionSettings({ remember: false, agreed: ["anthropic", "openai"] });
 const image = { type: "image", data: "AAAA", mimeType: "image/png" };
 const pills: any[] = [];
 
@@ -328,17 +335,17 @@ test("a chosen model that is not connected is never passed over: nobody sees the
   try {
     for (const [saved, name] of [["openai/gpt-6-luna", "gpt-6-luna"], ["pool/free", "Ryoni Free"]]) {
       saveComputerModel(saved); picked.length = 0;
-      const result = await computerTask("Open Track 47", run);
+      const result = await computerTask("Play Track 47", run);
       assert.deepEqual([result.state, picked], ["failed", [saved.split("/")[0]]]);
-      assert.equal(result.reply, `${name} is not connected, or no longer offered, so no model was shown your screen. Choose another model for computer use in Ryoni Settings › Ryoku.`);
+      assert.equal(result.reply, `${name} is not connected, or no longer offered, so no model was shown your screen. Choose another model for computer use in Ryoni Settings › Oni Vision.`);
       // the form names the model, and offers the others by name
       const { route } = computerSettings(run.connected);
       assert.equal(route[0], saved);
       picked.length = 0;
-      assert.equal((await computerTask("Open Track 47", { ...run, expected: null, reviewedModels: route.slice(0, 1) })).state, "failed");
+      assert.equal((await computerTask("Play Track 47", { ...run, expected: null, reviewedModels: route.slice(0, 1) })).state, "failed");
       assert.deepEqual(picked, [saved.split("/")[0]], "without the tick nothing takes over");
       picked.length = 0;
-      assert.equal((await computerTask("Open Track 47", { ...run, expected: null, reviewedModels: route })).state, "done");
+      assert.equal((await computerTask("Play Track 47", { ...run, expected: null, reviewedModels: route })).state, "done");
       assert.deepEqual(picked, [saved.split("/")[0], route[1].split("/")[0]], "with it the next one named there goes on");
     }
   } finally { saveComputerModel(""); }
@@ -353,34 +360,37 @@ test("Ember connects by itself only for someone who never decided; turned off, i
   const select = async (choice: { provider: string; id: string }) => { picked.push(choice.provider); return { modelRuntime: models, model }; };
   const run = { ...options, hands: fakeHands([]), select };
   const ember = (op: "harness-connect" | "harness-disconnect") => changeProvider({ op, id: "ryoni", provider: "ember", apiKey: "emb_fixture_device_key" });
-  const off = "Ryoku Ember is off, so no model was shown your screen. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Ryoku.";
+  const off = "Ryoku Ember is off, so no model was shown your screen. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision.";
+  // this task is about who connects on its own, so Ember is one of the agreed readers
+  const was = visionSettings().agreed;
   try {
+    saveVisionSettings({ agreed: [...was, "ember"] });
     assert.deepEqual(connectedProviders(), []);
-    assert.equal((await computerTask("Open Track 47", run)).state, "done");
+    assert.equal((await computerTask("Play Track 47", run)).state, "done");
     assert.deepEqual([picked, connectedProviders()], [["ember"], ["ember"]], "nobody decided: Ember works");
     ember("harness-disconnect");
     for (const saved of ["", "ember/ember"]) {
       saveComputerModel(saved);
-      const result = await computerTask("Open Track 47", { ...run, ...saved && { select: async () => { throw new OmpError("Connect a provider."); } } });
+      const result = await computerTask("Play Track 47", { ...run, ...saved && { select: async () => { throw new OmpError("Connect a provider."); } } });
       assert.deepEqual([result.state, result.reply, connectedProviders()], ["failed", off, []]);
     }
     saveComputerModel("");
-    assert.equal((await computerTask("Open Track 47", { ...run, expected: null, reviewedModels: ["ember/ember"] })).reply, off, "the form too");
+    assert.equal((await computerTask("Play Track 47", { ...run, expected: null, reviewedModels: ["ember/ember"] })).reply, off, "the form too");
     assert.deepEqual(picked, ["ember"]);
     // another provider coming and going is no yes
     changeProvider({ op: "harness-connect", id: "ryoni", provider: "openai", apiKey: "fixture-only" });
     changeProvider({ op: "harness-disconnect", id: "ryoni", provider: "openai" });
-    assert.equal((await computerTask("Open Track 47", run)).reply, off);
+    assert.equal((await computerTask("Play Track 47", run)).reply, off);
     // a no while the account is still being asked for the key
     ember("harness-connect"); ember("harness-disconnect");
     writeFileSync(join(agentDir, "ember.json"), JSON.stringify({ off: false }));
     writeFileSync(join(bin, "ryoku-hub"), `#!/bin/sh\nsleep 0.4\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
-    const asked = computerTask("Open Track 47", run);
+    const asked = computerTask("Play Track 47", run);
     setTimeout(() => ember("harness-disconnect"), 100);
     assert.deepEqual([(await asked).reply, connectedProviders()], [off, []]);
     ember("harness-connect");
-    assert.equal((await computerTask("Open Track 47", run)).state, "done", "turned on by hand, it works again");
-  } finally { process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; saveComputerModel(""); ember("harness-disconnect"); }
+    assert.equal((await computerTask("Play Track 47", run)).state, "done", "turned on by hand, it works again");
+  } finally { process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; saveComputerModel(""); saveVisionSettings({ agreed: was }); ember("harness-disconnect"); }
 });
 
 // A reviewer counted 38 more pictures of the screen and 6 more asks after the person said no to Ryoku Ember:
@@ -411,9 +421,12 @@ test("a working task stops at the no with its own sentence and asks nothing more
   await new Promise(resolve => outside.listen(0, "127.0.0.1", resolve));
   process.env.RYOKU_ACCOUNTS_URL = `http://127.0.0.1:${(outside.address() as any).port}`; // never the real server
   const ember = (op: "harness-connect" | "harness-disconnect") => changeProvider({ op, id: "ryoni", provider: "ember", apiKey: "emb_fixture_device_key" });
-  const stopped = "Ryoku Ember was turned off, so this task stopped. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Ryoku.";
+  const stopped = "Ryoku Ember was turned off, so this task stopped. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision.";
   const openai = { op: "harness-connect", id: "ryoni", provider: "openai", apiKey: "fixture-only" } as const;
+  const was = visionSettings().agreed;
   try {
+    // this test is about a no that comes in the middle, so say yes to Ember before it starts
+    saveVisionSettings({ agreed: [...was, "ember"] });
     ember("harness-connect");
     onSecond = () => ember("harness-disconnect");
     const ran: string[] = [];
@@ -426,7 +439,7 @@ test("a working task stops at the no with its own sentence and asks nothing more
     ember("harness-connect");
     changeProvider(openai);
     saveComputerModel("ember/ember");
-    const twice = await computerTask("Open it once more", { hands: fakeHands([]), reviewedModels: computerSettings().route });
+    const twice = await computerTask("Show it once more", { hands: fakeHands([]), reviewedModels: computerSettings().route });
     assert.deepEqual([twice.state, twice.reply], ["failed", stopped], "no other model is handed the screen");
     assert.deepEqual([asks, pics], frozen);
     saveComputerModel("");
@@ -443,7 +456,7 @@ test("a working task stops at the no with its own sentence and asks nothing more
     at = 1;
     saveComputerModel("ember/ember");
     script = n => n === 1 ? ["note", { text: "one moment taken" }] : ["act", { lines: "click e1" }];
-    const first = await computerTask("Open it before the no", { hands: fakeHands([]), reviewedModels: computerSettings().route });
+    const first = await computerTask("Show it before the no", { hands: fakeHands([]), reviewedModels: computerSettings().route });
     assert.deepEqual([first.state, first.reply], ["failed", stopped], "the handover keeps the screen from the other model");
     assert.deepEqual([asks, pics], frozen, "ask two never left");
     // the ask under way at the no is itself refused: the model allowed on the form is not shown the screen either
@@ -458,7 +471,7 @@ test("a working task stops at the no with its own sentence and asks nothing more
       };
       const connected = ["ember", "openai"], { route } = computerSettings(connected);
       assert.deepEqual(route.map(key => key.split("/")[0]), connected, "both are allowed on the form");
-      const late = await computerTask("Open it, refused late", { hands: fakeHands([]), select, connected, expected: null, reviewedModels: route });
+      const late = await computerTask("Show it, refused late", { hands: fakeHands([]), select, connected, expected: null, reviewedModels: route });
       assert.deepEqual([late.state, late.reply, others], ["failed", stopped, []], `${refuse} after the no`);
       assert.equal(asks, 1, "only the ask that was under way");
     }
@@ -482,7 +495,7 @@ test("a working task stops at the no with its own sentence and asks nothing more
     assert.deepEqual([computerStatus()?.state, computerStatus()?.reply], ["failed", stopped]);
     assert.deepEqual([asks, pics], handed, "the ask after being handed back never left");
   } finally {
-    process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; saveComputerModel("");
+    process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; saveComputerModel(""); saveVisionSettings({ agreed: was });
     ember("harness-disconnect"); changeProvider({ ...openai, op: "harness-disconnect" });
     outside.close(); outside.closeAllConnections();
     rmSync(bin, { recursive: true, force: true });
@@ -496,7 +509,7 @@ test("a provider that refuses before the first step hands the job to the next on
   ]);
   const picked: string[] = [];
   const select = async (choice: { provider: string; id: string }) => { picked.push(choice.provider); return { modelRuntime: models, model }; };
-  const result = await computerTask("Open Track 47", { ...options, hands: fakeHands([]), select, connected: ["openai", "anthropic"] });
+  const result = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["openai", "anthropic"] });
   assert.deepEqual(picked, ["anthropic", "openai"]);
   assert.equal(result.state, "done");
   assert.equal(result.reply, "Done on the second model.");
@@ -511,11 +524,14 @@ test("a chosen model that refuses stops with its reason; only Automatic, or a ti
     const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: { getModel: () => model, streamSimple: (_: any, context: any, more: any) => models.streamSimple(model, context, more) } as any, model: { ...model, ...choice } as any }; };
     saveComputerModel(saved);
     const { route } = computerSettings(connected);
-    const result = await computerTask("Open Track 47", { ...options, hands: fakeHands([]), select, connected, ...tick === undefined ? {} : { expected: null, reviewedModels: tick ? route : route.slice(0, 1) } });
+    const result = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected, ...tick === undefined ? {} : { expected: null, reviewedModels: tick ? route : route.slice(0, 1) } });
     return [result.state, picked, result.reply];
   };
   const haiku = "anthropic/claude-haiku-5-5", second = "Done on the second model.";
-  const stopped = (name: string) => `${name} did not take this task: Your credit balance is too low to access the API. Choose another model for computer use in Ryoni Settings › Ryoku.`;
+  const stopped = (name: string) => `${name} did not take this task: Your credit balance is too low to access the API. Choose another model for computer use in Ryoni Settings › Oni Vision.`;
+  // Ember is one of the agreed readers here; what is proved is who may take over
+  const was = visionSettings().agreed;
+  saveVisionSettings({ agreed: [...was, "ember"] });
   try {
     assert.deepEqual(await work("", ["anthropic", "openai"]), ["done", [haiku, "openai/gpt-6-luna"], second], "a key with no credit first in the list: the next one goes on");
     assert.deepEqual(await work(haiku, ["anthropic", "openai", "ember"]), ["failed", [haiku], stopped("claude-haiku-5-5")]);
@@ -525,7 +541,7 @@ test("a chosen model that refuses stops with its reason; only Automatic, or a ti
     assert.deepEqual(await work(haiku, ["anthropic", "openai"], false), ["failed", [haiku], stopped("claude-haiku-5-5")], "the form without the tick");
     assert.deepEqual(await work(haiku, ["anthropic", "openai"], true), ["done", [haiku, "openai/gpt-6-luna"], second], "and with it");
     assert.deepEqual(await work(haiku, ["anthropic", "openai"]), ["failed", [haiku], stopped("claude-haiku-5-5")], "a tick is for one task: the next one starts with the chosen model again");
-  } finally { saveComputerModel(""); }
+  } finally { saveComputerModel(""); saveVisionSettings({ agreed: was }); }
 });
 
 // After an engine restart a paused task came back, and "keep going" started it
@@ -628,9 +644,20 @@ test("a model on this computer keeps the screen here, also after going back to a
   assert.deepEqual(computerChoices(["ember"], "ollama-account/big:cloud", true), [{ provider: "ollama-account", id: "big:cloud" }]);
 });
 
+test("a model on this computer steps in only when nothing else is connected", () => {
+  const own = { provider: "this-computer", id: "lab/sees" };
+  assert.deepEqual(computerChoices(["this-computer"], "", undefined, own), [own]);
+  assert.deepEqual(computerChoices(["this-computer", "openai"], "", undefined, own).map(c => c.provider), ["openai"]);
+  // a chosen model is kept, also when its provider is gone; what is proved here is that own does not join in
+  assert.deepEqual(computerChoices(["openai"], "mistral/x", undefined, own).map(c => c.provider), ["mistral", "openai"]);
+  assert.deepEqual(computerChoices(["mistral"], "", undefined, own), [], "turned off since");
+});
+
 // The owner picks the computer model in Ryoni Settings; RYONI_COMPUTER_MODEL
 // still wins, and a choice whose provider is not connected is still the choice.
 test("the computer model the owner chose is tried first, then the usual order", () => {
+  const was = visionSettings().agreed;
+  saveVisionSettings({ agreed: [...was, "ember"] });
   saveComputerModel("openai/gpt-6.1-terra");
   try {
     assert.deepEqual(computerChoices(["anthropic", "openai", "ember"]).map(c => `${c.provider}/${c.id}`),
@@ -639,7 +666,7 @@ test("the computer model the owner chose is tried first, then the usual order", 
     assert.deepEqual(computerChoice(["openai"], "openai/gpt-6-luna"), { provider: "openai", id: "gpt-6-luna" });
     assert.deepEqual(computerSettings(["ember"]), { model: "openai/gpt-6.1-terra", automatic: { provider: "ember", id: "ember" }, route: ["openai/gpt-6.1-terra", "ember/ember"] });
     assert.throws(() => saveComputerModel("no slash"));
-  } finally { saveComputerModel(""); }
+  } finally { saveComputerModel(""); saveVisionSettings({ agreed: was }); }
   assert.deepEqual(computerChoice(["anthropic", "openai"]), { provider: "anthropic", id: "claude-haiku-5-5" });
 });
 
@@ -675,6 +702,115 @@ test("a dropped connection is waited out and the task carries on", async () => {
   assert.match(prompt, /connection dropped/);
   assert.match(prompt, /Fill the sheet/);
   assert.match(prompt, /row 1 typed/);
+});
+
+// a flight search stopped at its date picker and waited for the owner
+test("Done under a calendar is not the owner's press", () => {
+  const page: Control = { role: "document web", name: "Flights", box: [0, 0, 1280, 720] }, picker: Control = { ref: "e1", role: "dialog", name: "", box: [400, 300, 500, 400] };
+  const days = Array.from({ length: 20 }, (_, i): Control => ({ ref: `e${i + 5}`, role: "button", name: `January ${i + 1}, 2027`, box: [410 + i % 7 * 40, 340 + Math.floor(i / 7) * 40, 32, 32] }));
+  const finish: Control = { ref: "e2", role: "button", name: "Done.", box: [820, 660, 60, 24] };
+  const press = (controls: Control[]) => risk(parseStep("click e2"), { look: screen(controls, { windows: [{ id: "a1", app: "firefox", title: "Flights", focused: true }] }), filled: true }, finish)?.hand;
+  assert.equal(press([page, picker, ...days, finish]), undefined);
+  assert.ok(press([page, picker, finish]), "a dialog without days can send");
+  assert.ok(press([page, ...days, finish]), "a calendar elsewhere on the page says nothing about it");
+  const nameless: Control = { ref: "e3", role: "button", box: [820, 660, 60, 24] };
+  const said = (controls: Control[], at?: Control) => risk(parseStep('click 820,660 "Done"'), { look: screen(controls, { windows: [{ id: "a1", app: "firefox", title: "Flights", focused: true }] }), filled: true }, at, "Done")?.hand;
+  assert.ok(said([page, picker, ...days, nameless], nameless), "a button without a name stays a hand when the model calls it Done");
+  assert.ok(said([page, picker, ...days]), "nothing under the point is no free press either");
+});
+
+test("a word the model wrote frees no press on a device page", () => {
+  const send: Control = { ref: "e1", role: "button", name: "Send", box: [100, 100, 120, 40] };
+  const back: Control = { ref: "e2", role: "button", name: "Back", box: [100, 600, 120, 40] };
+  const press = (step: string, control: Control | undefined, label: string) => risk(parseStep(step), { look: screen([send, back], { windows: [{ id: "a1", app: "localsend", title: "Pair", focused: true }] }) }, control, label)?.hand;
+  assert.ok(press('click 700,500 "back"', undefined, "back"), "a back the model says is not one the screen named");
+  assert.equal(press("click e2", back, "back"), undefined, "a Back the screen names stays free");
+});
+
+// a model wrote its circle among the steps, was told that is no step, and tried the same again until it gave up
+test("a mark can be a line among the steps", async () => {
+  const ran: string[] = [], drawn: any[] = [];
+  const options = setup([turn(act('click e1\nannotate kind=circle ref=e2 text="Lowest, $938"')), turn(act('annotate {"kind":"box","x":10,"y":20,"w":30,"h":40}')), done("Circled.")]);
+  const mark = { name: "annotate", label: "Draw", description: "Draw", parameters: { type: "object", properties: {} } as any, execute: async (_id: string, params: any) => { drawn.push(params); return { content: [], details: undefined }; } };
+  const result = await computerTask("Circle the lowest price", { ...options, hands: { ...fakeHands(ran), tools: async () => [mark] } });
+  assert.equal(result.state, "done");
+  assert.deepEqual(ran, ['click {"ref":"e1"}']);
+  assert.deepEqual(drawn, [{ kind: "circle", ref: "e2", text: "Lowest, $938" }, { kind: "box", x: 10, y: 20, w: 30, h: 40 }]);
+});
+
+// A mark drawn on an old reading circles the wrong control: the program knows the newest one,
+// and a ref from the screen the model was shown means another thing there. Only a fresh reading
+// or a moved step asks for a look, and the reading is taken once, not once per mark.
+function markHands(ran: string[], drawn: any[], looks: { n: number }, first: Look, later: Look) {
+  const mark = { name: "annotate", label: "Draw", description: "Draw", parameters: { type: "object", additionalProperties: true, properties: { kind: { type: "string" } } } as any,
+    execute: async (_id: string, params: any) => { drawn.push(params); return { content: [], details: undefined }; } };
+  const hands = { ...fakeHands(ran, {}, [first, later]), tools: async () => [mark] };
+  const read = hands.look;
+  return { ...hands, look: (options: Parameters<ComputerHands["look"]>[0]) => { looks.n++; return read(options); } };
+}
+
+test("a mark is drawn on the reading the model was shown, not an older one", async () => {
+  const ran: string[] = [], drawn: any[] = [], looks = { n: 0 };
+  const prompts2: string[] = [];
+  const options = setup([
+    turn(act('click e1\nannotate kind=circle ref=e2 text="a"\nannotate kind=box ref=e2 text="b"\nannotate kind=underline ref=e7 text="gone"')),
+    (context: any) => { prompts2.push(said(context)); return done("Marked."); },
+  ]);
+  const hands = markHands(ran, drawn, looks, screen([button("e1", "Open"), button("e2", "Copy")]), screen([button("e2", "Paste"), button("e3", "Copy")]));
+  const result = await computerTask("Mark the copy", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.deepEqual(drawn, [{ kind: "circle", ref: "e3", text: "a" }, { kind: "box", ref: "e3", text: "b" }], "both marks moved to the control that stands there now");
+  assert.equal(looks.n, 3, "the first mark, after the click moved the screen; the second needed no new look");
+  assert.match(prompts2[0], /e7 is not on the screen you were shown/, "a mark on what left the screen says so");
+});
+
+test("a mark given by numbers alone does not touch the screen", async () => {
+  const ran: string[] = [], drawn: any[] = [], looks = { n: 0 };
+  const options = setup([turn(act('annotate kind=write x=10 y=20 w=200 text="9"')), done("Marked.")]);
+  const hands = markHands(ran, drawn, looks, screen([button("e1", "Open")]), screen([button("e2", "Paste")]));
+  const result = await computerTask("Write it", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.deepEqual(drawn, [{ kind: "write", x: 10, y: 20, w: 200, text: "9" }], "as it was given");
+  assert.equal(looks.n, 2, "the reading of the task and the one after the steps, none for the mark");
+});
+
+// called as a tool, the mark goes the same way: the same wait for a moved or old reading
+async function sleeped(ms: number) { await new Promise(resolve => setTimeout(resolve, ms)); }
+
+test("a mark called as a tool reads again when the reading grew old", async () => {
+  const ran: string[] = [], drawn: any[] = [], looks = { n: 0 };
+  const options = setup([
+    turn(act('click e1')),
+    async () => { await sleeped(1100); return turn(fauxToolCall("annotate", { kind: "circle", ref: "e2", text: "a" })); },
+    done("Marked."),
+  ]);
+  const hands = markHands(ran, drawn, looks, screen([button("e1", "Open"), button("e2", "Copy")]), screen([button("e2", "Paste"), button("e3", "Copy")]));
+  const result = await computerTask("Circle it", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.equal(looks.n, 3, "the tool read the screen again before drawing, as a step would");
+  assert.deepEqual(drawn.map(p => p.kind), ["circle"]);
+});
+
+// what Oni writes on the screen can be a code it read there, the same reason typed text is kept as a count only
+test("the words of a mark are not kept in the task", async () => {
+  const drawn: any[] = [], prompts: string[] = [];
+  const mark = { name: "annotate", label: "Draw", description: "Draw", parameters: { type: "object", additionalProperties: true, properties: { kind: { type: "string" }, ref: { type: "string" }, text: { type: "string" } } } as any,
+    execute: async (_id: string, params: any) => { drawn.push(params); return { content: [], details: undefined }; } };
+  const options = setup([
+    (context: any) => { prompts.push(said(context)); return turn(act('annotate kind=circle ref=e2 text="code 482019"')); },
+    (context: any) => { prompts.push(said(context)); return turn(fauxToolCall("annotate", { kind: "box", ref: "e1", text: "code 482020" })); },
+    // written as words a mark draws nothing: the task starts a fresh context after it, told only its kept steps
+    (context: any) => fauxAssistantMessage([fauxText('annotate kind=box ref=e1 text="code 482021"')]),
+    (context: any) => { prompts.push(said(context)); return done("Marked."); },
+  ]);
+  const task = await computerTask("Circle it", { ...options, hands: { ...fakeHands([]), tools: async () => [mark] } });
+  assert.equal(task.state, "done");
+  assert.equal(drawn.length, 2, "the step line and the tool both drew, words and all");
+  const lines = prompts[2].split("\\n"), at = lines.findIndex(line => line.includes("Done so far (newest last):"));
+  const kept = lines.slice(at + 1).filter(line => line.startsWith("- ")).join(" ");
+  assert.match(kept, /annotate circle e2/, "the kept step line mark: its kind and its ref");
+  assert.match(kept, /annotate box e1/, "the kept tool mark, the same way");
+  assert.ok(!/482019|482020|482021/.test(kept), "the words of a mark are never kept");
 });
 
 // asked to draw in a canvas app, the agent once dragged closed paths with a
@@ -1096,6 +1232,29 @@ test("showing how never touches anything", async () => {
   assert.deepEqual(ran, ["scroll \"\""]);
   assert.match(seen, /showing the owner how/);
   assert.equal((await computerTask("Show me my photos", { ...setup([done("Here.")]), hands: fakeHands([]) })).mode, undefined);
+});
+
+test("it is not the owner's turn before something is drawn", async () => {
+  let seen = "";
+  await computerTask("Show me how to open the menu", { ...setup([turn(fauxToolCall("watch", {})), (context: any) => { seen = said(context); return done("That is how."); }]), hands: fakeHands([], {}, [screen([button("e1", "Open")])]) });
+  assert.match(seen, /Nothing is drawn/);
+});
+
+test("steps packed into one line are still steps, and text keeps its new lines", async () => {
+  const steps: Step[] = [];
+  const form = () => screen([{ ref: "e1", role: "entry", name: "Note", box: [10, 10, 100, 20] }, button("e2", "Next")]);
+  await computerTask("Fill it in", { ...setup([turn(act("set e1 one\\ntwo keys\\nclick e2")), done("Done.")]), hands: fakeHands([], { set: step => void steps.push(step), click: step => void steps.push(step) }, [form(), form(), form(), form()]) });
+  assert.deepEqual(steps.map(step => [step.do, "text" in step ? step.text : undefined]), [["set", "one\ntwo keys"], ["click", undefined]]);
+});
+
+test("typing packed behind a click is its own step, not part of the text before it", async () => {
+  const steps: Step[] = [];
+  const keep = (step: Step) => void steps.push(step);
+  const form = () => screen([{ ref: "e1", role: "entry", name: "From", box: [10, 10, 100, 20] }, { ref: "e2", role: "entry", name: "Note", box: [10, 40, 100, 20] }]);
+  await computerTask("Fill it in", { ...setup([turn(act('click e1 "From"\\ntype Porto'), act('set e2 one\\ntype two')), turn(act('click e1\\ntype Lisbon\\nkey tab')), done("Done.")]),
+    hands: fakeHands([], { click: keep, type: keep, set: keep, key: keep }, [form()]) });
+  assert.deepEqual(steps.map(step => [step.do, "text" in step ? step.text : undefined]),
+    [["click", undefined], ["type", "Porto"], ["set", "one\ntype two"], ["click", undefined], ["type", "Lisbon"], ["key", undefined]]);
 });
 
 test("steps read the way a person writes them", () => {
@@ -1529,7 +1688,7 @@ test("no other spelling of a step gets past the rules", async () => {
   for (const role of ["toggle button", "toggle"]) for (const name of ["Like", "Follow"]) stops(name, click(name, role));
   for (const role of ["section", "label", "static", "paragraph", "image", "list item"]) for (const name of ["Continue", "Finish", "OK"]) stops(`${role} ${name}`, click(name, role, { filled: true }));
   for (const name of ["Play", "Next", "Bold", "Reviews", "Size M", "Subtitles"]) assert.equal(click(name), undefined, name);
-  for (const name of ["Compose", "Inbox", "Search flights", "Apply filters", "Continue shopping"]) assert.equal(click(name, "button", { filled: true }), undefined, name);
+  for (const name of ["Compose", "Inbox", "Search flights", "Explore destinations", "Find hotels", "Apply filters", "Continue shopping"]) assert.equal(click(name, "button", { filled: true }), undefined, name);
   for (const name of ["Overwrite", "Replace", "Empty", "Push"]) stops(name, run("click e1", look("org.some.App", [button("e1", name)]), {}, button("e1", name)));
   // addresses
   for (const at of ["https://bücher.de/unsubscribe", "https://me@x.de/unsubscribe", "https://x.de?unsubscribe=1", "x.de/unsubscribe.php", "https://x.de/%75nsubscribe", "https://x.de/a?action=trash", "https://x.de/delete_account", "https://x.de/deleteAccount", "https://x.de/sign-out", "https://x.de/accept-invite", "https://x.de/pay?amount=5", "http://192.168.1.1/reboot", "http://localhost:80/shutdown"]) {
@@ -1537,6 +1696,9 @@ test("no other spelling of a step gets past the rules", async () => {
     stops(at, run("key enter", look("firefox", [page]), { focused: { role: "entry", name: "Search with Google or enter address", value: at, states: ["focused"] } }));
   }
   for (const at of ["https://x.de/blog/how-to-delete-a-git-branch-safely", "https://www.google.com/search?q=delete+file", "https://github.com/a/b", "firefox", "/home/a/cancel me.txt", "https://x.de/products?sort=price", "https://en.wikipedia.org/wiki/Payment_card"]) assert.equal(run(`open ${at}`, look("firefox", [page])), undefined, at);
+  // a bare host opens as https://host: the hands add the scheme, so the name rule reads it too
+  for (const at of ["unsubscribe.example.com", "opt-in.x.de", "verify.acme.dev"]) stops(at, run(`open ${at}`, look("firefox", [page])));
+  for (const at of ["wikipedia.org", "firefox", "~/notes.txt", "org.gnome.Nautilus", "unsubscribe.txt", "delete"]) assert.equal(run(`open ${at}`, look("firefox", [page])), undefined, at);
   // chat apps by another name, and a low field without one
   for (const app of ["org.gnome.Polari", "hexchat", "im.nheko.Nheko", "org.kde.neochat", "some.new.App"]) stops(app, run("key enter", look(app, [button("e2", "Emoji")]), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 600, 900, 40] } }));
   assert.equal(run("key enter", look("org.gnome.TextEditor", []), { typed: "hi", focused: { role: "text", name: "", states: ["focused", "multi-line"], box: [5, 40, 900, 640] } }), undefined);
@@ -1549,7 +1711,7 @@ test("no other spelling of a step gets past the rules", async () => {
   const yes = look("firefox", [page, { ...button("e1", "Yes"), box: [80, 100, 90, 30] }]);
   for (const line of ["drag 90,110 91,110", "drag 85,105 160,125"]) stops(line, run(line, yes));
   for (const name of ["Cancel all", "Cancel delivery", "Add people", "Add members", "Add review", "Message all members", "Reject", "Close poll", "Close listing", "Close registration", "Select winner", "Select as answer", "Pause subscription", "Skip delivery", "Toggle maintenance mode", "Merge branches"]) stops(name, click(name));
-  for (const name of ["Close menu", "Close", "Add photo", "Add another row", "Skip ads", "Pause", "Toggle sidebar", "Select size M", "Dismiss", "Merge cells"]) assert.equal(click(name), undefined, name);
+  for (const name of ["Close menu", "Close", "Add photo", "Add another row", "Skip ads", "Skip this step", "Find flights from Boston (BOS) to São Paulo (GRU) from $668", "Pause", "Toggle sidebar", "Select size M", "Dismiss", "Merge cells"]) assert.equal(click(name), undefined, name);
   for (const role of ["button", "menu item"]) for (const name of ["Start Streaming", "Commit and Push", "Sync Changes", "Upload to Imgur", "Share Screen", "Print", "Restore", "Forget This Network", "Shred files", "Apply All Operations", "Leave Room", "End meeting for all", "Report spam", "Turn off"])
     stops(`${role} ${name}`, run("click e1", look("org.some.App", [{ ...button("e1", name), role }]), {}, { ...button("e1", name), role }));
   for (const name of ["Print…", "Share…", "Format", "Leave Fullscreen", "Paste", "Reports"]) assert.equal(run("click e1", look("org.some.App", [{ ...button("e1", name), role: "menu item" }]), {}, { ...button("e1", name), role: "menu item" }), undefined, name);
@@ -1793,7 +1955,7 @@ test("a card or a code the owner typed is neither quoted nor read out, and its d
   let seen = "";
   await computerTask("Buy", { ...setup([(context: any) => { seen = JSON.stringify(context.messages); return done("Read."); }]), hands: { ...fakeHands([]), look: async () => at(field("Card number", "4242 4242 4242 4242")) }, wait: 2000 });
   await computerSettled();
-  assert.ok(seen.includes("Card number") && !seen.includes("4242"), seen.slice(-600));
+  assert.ok(seen.includes("Card number") && !/4242 ?4242/.test(seen), seen.slice(-600));
   const pad = screen([{ role: "label", name: "Enter your PIN" }, button("e1", "1")]);
   assert.ok(risk(parseStep("click e1"), { look: pad }, pad.controls[1])?.refuse);
   assert.equal(risk(parseStep("click e1"), { look: screen([button("e1", "1"), button("e2", "+")]) }, button("e1", "1")), undefined, "a calculator");
@@ -2271,28 +2433,38 @@ test("a click on a picture is judged by the words under it", async () => {
   await computerSettled();
 });
 
-test("two readings at once share one desktop server", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "ryoni-one-server-")), path = process.env.PATH;
-  writeFileSync(join(dir, "ryoku"), `#!${process.execPath}
-require("node:fs").appendFileSync(${JSON.stringify(join(dir, "starts"))}, "x");
+test("the hands start once, are set up before the first reading and again after a crash", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "ryoni-one-server-")), program = process.env.RYONI_VISION, log = join(dir, "calls");
+  writeFileSync(join(dir, "oni-vision"), `#!${process.execPath}
+const { appendFileSync } = require("node:fs");
+appendFileSync(${JSON.stringify(log)}, "start\\n");
 require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
   const { id, method, params } = JSON.parse(line);
   if (id === undefined) return;
+  if (method === "tools/call") appendFileSync(${JSON.stringify(log)}, params.name + (params.arguments.mode ? " " + params.arguments.mode : "") + "\\n");
+  if (params?.name === "scroll") process.exit(1);
+  const failed = { key: "busy", type: "needs-mouse" }[params?.name];
   const result = method === "initialize" ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "fake", version: "1" } }
+    : failed ? { isError: true, content: [{ type: "text", text: "no" }], structuredContent: { reason: failed } }
     : { content: [{ type: "text", text: JSON.stringify({ held: false, windows: [], controls: [], width: 1, height: 1 }) }] };
   console.log(JSON.stringify({ jsonrpc: "2.0", id, result }));
 });
 `, { mode: 0o755 });
   try {
-    process.env.PATH = dir;
-    const looks = await Promise.all([ryokuHands().look({}), ryokuHands().look({})]);
-    assert.equal(looks.length, 2);
-    assert.equal(readFileSync(join(dir, "starts"), "utf8"), "x");
+    process.env.RYONI_VISION = join(dir, "oni-vision");
+    visionHands.begin!({ mode: "background" });
+    await Promise.all([visionHands.look({}), visionHands.look({})]);
+    const calls = () => readFileSync(log, "utf8").trim().split("\n");
+    assert.deepEqual(calls().filter(line => line === "start").length, 1);
+    assert.equal(calls()[1], "configure background");
+    await assert.rejects(visionHands.act({ do: "key", keys: "a" }), (error: unknown) => error instanceof HandsHeld && error.by === "busy");
+    await assert.rejects(visionHands.act({ do: "type", text: "a" }), NeedsMouse);
+    await assert.rejects(visionHands.act({ do: "scroll", direction: "down", amount: 1 }));
+    await visionHands.look({});
+    assert.deepEqual(calls().slice(-3), ["start", "configure background", "look"]);
   } finally {
-    // no ryoku here: the next call closes the pretend server and opens none, never the real one
-    process.env.PATH = join(dir, "none");
-    await ryokuHands().look({}).catch(() => undefined);
-    process.env.PATH = path;
+    closeHands();
+    process.env.RYONI_VISION = program ?? "";
   }
 });
 
@@ -2985,5 +3157,706 @@ test("a card number is noticed in pieces that are pasted, and after moving in th
     await computerTask("Fill it in", { ...options, hands, wait: 3000 });
     await computerSettled();
     assert.match(seen, /Card numbers are the owner/, lines.join(", "));
+  }
+});
+
+// Oni Vision's own settings
+const vision = async (patch: object, run: () => Promise<void>) => {
+  const before = visionSettings();
+  saveVisionSettings(patch);
+  try { await run(); } finally { computerControl("cancel"); await computerSettled(); saveVisionSettings(before); }
+};
+const letter = screen([button("e1", "Send"), { ref: "e2", role: "entry", name: "Message", box: [80, 200, 300, 30] }]);
+
+test("plain commands run without a model, and again repeats the scroll", async () => {
+  const ran: string[] = [];
+  resetComputer();
+  const quick = (text: string) => computerTask(text, { hands: fakeHands(ran), usageLog: false, hold: 5, connected: [] });
+  assert.equal((await quick("scroll down")).reply, "Scrolling down.");
+  assert.equal((await quick("again")).state, "done");
+  assert.deepEqual(ran, ['scroll ""', 'scroll ""']);
+  // nothing plain about this one, and there is no model
+  assert.equal((await quick("find the cheapest train")).state, "failed");
+  await vision({ remember: true }, async () => {
+    assert.equal((await quick("remember that I prefer dark mode")).reply, "I’ll remember that.");
+    assert.equal(memories()[0].text, "I prefer dark mode");
+    forget();
+  });
+});
+
+test("Ryoni in front is not what the owner means", async () => {
+  const ran: string[] = [];
+  const windows = [{ id: "r", app: "ryoku-ryoni", title: "Ryoni", focused: true }, { id: "b", app: "firefox", title: "Trains" }];
+  resetComputer();
+  await computerTask("scroll down", { hands: fakeHands(ran, {}, [screen([button("e1", "x")], { windows, window: "r" }), screen([button("e1", "x")], { windows, window: "b" })]), usageLog: false, hold: 5, connected: [] });
+  assert.deepEqual(ran, ['window ""', 'scroll ""']);
+  let prompt = "";
+  const options = setup([(context: any) => { prompt = said(context); return done("It is Friday."); }]);
+  await computerTask("What day is on this page?", { ...options, hands: fakeHands([], {}, [screen([button("e1", "x")], { windows, window: "r" })]) });
+  assert.match(prompt, /they mean the one before it: w2 “Trains”/);
+});
+
+test("the owner chooses who makes the last press", async () => {
+  for (const [press, asks, pressed] of [["owner", "Press “Send” in Test if it looks right.", 0], ["ask", "Press “Send” in Test?", 0], ["auto", undefined, 1]] as const) await vision({ press }, async () => {
+    const ran: string[] = [], pointed: any[] = [];
+    const task = await computerTask("Send it", { ...setup([turn(act("click e1")), done("Sent.")]), hands: { ...fakeHands(ran, {}, [letter]), point: async target => { pointed.push(target); } }, wait: 1500 });
+    assert.equal(task.question, asks, press);
+    assert.equal(task.hand ?? false, press === "owner");
+    assert.equal(ran.length, pressed, press);
+    if (press !== "ask") return;
+    computerControl("yes");
+    await computerSettled();
+    assert.equal(ran.length, 1);
+    assert.equal(computerStatus()?.reply, "Sent.");
+    assert.deepEqual(pointed, [{ ref: "e1" }], "what is asked about is shown");
+  });
+  const at = (name: string, more: Control[] = []) => screen([button("e1", name), ...more]);
+  const level = (hand: string, look: Look) => pressLevel({ hand }, "auto", look);
+  assert.equal(level("Press “Save changes” in Notes", at("Save changes")), undefined);
+  assert.equal(level("Press “Submit” in Shop", at("Submit", [{ role: "entry", name: "Card number" }]))?.ask, "Press “Submit” in Shop?");
+  assert.equal(level("Press “Send” in Bank", screen([button("e1", "Send")], { windows: [{ id: "a1", app: "firefox", title: "Confirm transfer", focused: true }] }))?.ask, "Press “Send” in Bank?");
+  for (const name of ["Gesamt 249,00 €", "$12", "Total: 40 USD", "Jetzt kaufen", "Mot de passe", "支払い", "Quantity in your cart"]) {
+    assert.ok(level("Press “Send” in Shop", at("Send", [{ role: "label", name }]))?.ask, name);
+    assert.ok(level("Press “Send” in Shop", at("Send", [{ role: "entry", name: "Text", value: name }]))?.ask, name);
+  }
+  for (const name of ["Dear Ana, see you at 9:40", "Meeting on 12 May", "Bold"]) assert.equal(level("Press “Send” in Mail", at("Send", [{ role: "label", name }])), undefined, name);
+  assert.ok(level("Press “Submit” in Shop", at("Submit"))?.ask, "submit says nothing about what it does");
+  const login = { hand: "Press ctrl+s to save “sync.desktop”, which starts at login, in kate" };
+  assert.equal(pressLevel(login, "auto", at("x")), login);
+  for (const hand of ["Press “Pay now” in Shop", "Press “Delete” in Mail", "Press “Log in” in Bank", "Press “Send all my money” in Bank"]) assert.equal(level(hand, at("x"))?.ask, `${hand}?`);
+  const later = { hand: "Press ctrl+s to save “.bashrc”, which can run by itself later, in kate" };
+  for (const press of ["ask", "auto"] as const) assert.equal(pressLevel(later, press, at("x")), later);
+});
+
+test("a check that asks for a person is the owner's, at every level", async () => {
+  // Google's check as the reading gives it: a frame named reCAPTCHA with the tick inside it, then its puzzle popup
+  const page = (...over: Control[]): Look => screen([{ ref: "e1", role: "document web", name: "Google Search", box: [0, 80, 1280, 640] }, field, ...over]);
+  const field: Control = { ref: "e2", role: "entry", name: "Search", box: [120, 20, 300, 30] };
+  const frame = (ref: string, name: string, box: number[]): Control => ({ ref, role: "document web", name, box });
+  const captcha = frame("e9", "reCAPTCHA", [300, 420, 300, 65]);
+  const popup = frame("ea", "recaptcha challenge expires in two minutes", [400, 200, 400, 400]);
+  const tick: Control = { ref: "e3", role: "checkbox", name: "I’m not a robot", box: [315, 438, 24, 24] };
+  const hold: Control = { ref: "e4", role: "button", name: "Press & Hold", box: [315, 430, 120, 40] };
+  const tile: Control = { ref: "e5", role: "img", name: "Buses", box: [520, 460, 80, 80] };
+  const skip = { ...button("e6", "SKIP"), box: [410, 560, 60, 30] };
+  const verify = { ...button("e7", "VERIFY"), box: [700, 560, 70, 30] };
+  const answer: Control = { ref: "e8", role: "entry", name: "Type what you hear", box: [420, 220, 360, 30] };
+  const check = [captcha, popup, tick, hold, tile, skip, verify, answer];
+  const press = (on: Control, ...over: Control[]) => risk({ do: "click", target: { ref: on.ref! } }, { look: page(...over) }, on)?.hand ?? "";
+  // the words of its own box, in the languages it is drawn in, apostrophe straight or curly
+  for (const name of ["I'm not a robot", "I’m not a robot", "I am not a robot", "Ich bin kein Roboter", "Je ne suis pas un robot", "No soy un robot", "Não sou um robô", "Non sono un robot", "Ik ben geen robot", "Nie jestem robotem", "Я не робот", "I am human", "Verify you are human", "Confirm you are human", "Bestätigen, dass Sie ein Mensch sind", "Confirmer que vous êtes un humain", "Conferma di essere un umano", "Bevestig dat je een mens bent", "Potwierdź, że jesteś człowiekiem", "Подтвердите, что вы человек"]) assert.match(press({ ...tick, name }, captcha), /asks for a person/, name);
+  assert.match(press(hold, captcha), /asks for a person/, "press and hold on such a page");
+  assert.doesNotMatch(press(hold), /asks for a person/, "press and hold on its own is no check");
+  // what lies inside the frame or popup that holds it: the tiles, SKIP, VERIFY, the audio answer, keys and typing
+  for (const on of [captcha, tile, skip, verify, answer]) assert.match(press(on, ...check), /asks for a person/, on.name!);
+  const keys = (more: object = {}) => risk({ do: "key", keys: "enter" }, { look: page(...check), ...more })?.hand ?? "";
+  assert.match(keys({ focused: answer }), /asks for a person/, "Enter in the audio answer");
+  assert.match(keys(), /asks for a person/, "the puzzle is open, so the keys go to it");
+  assert.doesNotMatch(keys({ focused: field }), /asks for a person/, "what lies outside it is the page");
+  assert.match(risk({ do: "type", text: "3412" }, { look: page(...check), focused: answer })?.hand ?? "", /asks for a person/, "typing the answer");
+  assert.match(risk({ do: "set", target: { ref: "e8" } }, { look: page(...check) }, answer)?.hand ?? "", /asks for a person/, "filling the answer in");
+  assert.match(risk({ do: "drag", path: [[560, 500], [600, 520]] }, { look: page(...check) })?.hand ?? "", /asks for a person/, "a drag of a tile");
+  // the invisible kind of check sits on very many pages and asks nothing, so it holds no key of the page
+  const badge = frame("eb", "reCAPTCHA", [1150, 690, 120, 24]);
+  const typed = (keys: string, ...over: Control[]) => risk({ do: "key", keys }, { look: page(...over) })?.hand ?? "";
+  for (const keys of ["ctrl+l", "ctrl+t", "Page_Down", "Page_Up", "Escape", "a", "space", "Return", "Tab", "Down"]) assert.doesNotMatch(typed(keys, badge), /asks for a person/, `key ${keys} with only a badge`);
+  // with something really asked, the keys that answer it are held and the keys of the page go free
+  for (const keys of ["a", "space", "Return", "Tab", "Down"]) assert.match(typed(keys, badge, tick), /asks for a person/, `key ${keys} while a tick says it`);
+  for (const keys of ["a", "space", "Return", "Tab", "Down"]) assert.match(typed(keys, ...check), /asks for a person/, `key ${keys} in the open puzzle`);
+  for (const keys of ["ctrl+l", "ctrl+t", "Escape", "Page_Down", "Page_Up"]) assert.doesNotMatch(typed(keys, ...check), /asks for a person/, `key ${keys} is the page's own`);
+  // shift presses a key the way a person does to answer, so it is held with the plain one; the page's own are the
+  // chords the hands read as ctrl, alt or super, spelled any of their ways
+  for (const keys of ["shift+space", "shift+Return", "shift+Tab", "shift+a", "shift+Down"]) assert.match(typed(keys, ...check), /asks for a person/, `key ${keys} in the open puzzle`);
+  for (const keys of ["ctrl+shift+t", "control+a", "alt+tab", "super+space", "CMD+s"]) assert.doesNotMatch(typed(keys, ...check), /asks for a person/, `key ${keys} is the page's own`);
+  // a challenge of the day is no check: the word counts beside the one that says who asks
+  const panel = (role: string, name: string): Control => ({ ref: "ee", role, name, box: [400, 200, 400, 400] });
+  for (const [role, name] of [["dialog", "Daily challenge"], ["document web", "Coding Challenge"], ["frame", "Challenge"], ["alert", "Your puzzle challenge"]] as const) assert.doesNotMatch(press(skip, panel(role, name)), /asks for a person/, `${role}: ${name}`);
+  for (const name of ["Widget containing a Cloudflare security challenge", "Main content of the hCaptcha challenge", "Human verification", "recaptcha challenge expires in two minutes"]) assert.match(press(skip, panel("document web", name)), /asks for a person/, name);
+  assert.doesNotMatch(press(skip, badge), /asks for a person/, "a press of the page beside the badge is free");
+  assert.match(press({ ...skip, box: [1160, 700, 40, 12] }, badge), /asks for a person/, "a press inside the badge itself");
+  // naming a check is not being one, and the badge in the corner says nothing is asked
+  for (const role of ["link", "heading", "list item", "menu item", "tab"]) assert.doesNotMatch(press({ ...tick, role }), /asks for a person/, `a ${role} about it`);
+  assert.doesNotMatch(press({ ...field, name: "How reCAPTCHA works" }, frame("eb", "Protected by reCAPTCHA", [1150, 690, 120, 24])), /asks for a person/, "a badge");
+  assert.equal(risk({ do: "click", target: { ref: "e2" } }, { look: screen([frame("e1", "reCAPTCHA - Wikipedia", [0, 80, 1280, 640]), field]) }, field), undefined, "a page about it is no check");
+  // every level: the owner is shown the press, and it is not run with the rest
+  const left = press(tick, ...check);
+  for (const level of ["owner", "ask", "auto"] as const) assert.equal(pressLevel({ hand: left }, level, page(...check))?.hand, left, level);
+  await vision({ press: "auto" }, async () => {
+    const ran: string[] = [];
+    const task = await computerTask("Tick the box and go on", { ...setup([turn(act("click e3"))]), hands: fakeHands(ran, {}, [page(...check)]), wait: 500 });
+    assert.equal(task.hand, true, "the tick was left to the owner");
+    assert.match(task.question ?? "", /Tick “I’m not a robot”: it asks for a person/, "and said why");
+    assert.deepEqual(ran, [], "and nothing was pressed");
+  });
+});
+
+test("no answer in time is a no", () => vision({ press: "ask", countdown: 1 }, async () => {
+  const ran: string[] = [];
+  let prompt = "";
+  const asked = await computerTask("Send it", { ...setup([turn(act("click e1")), (context: any) => { prompt = said(context); return done("It waits for you."); }]), hands: fakeHands(ran, {}, [letter]), wait: 500 });
+  assert.ok(asked.until! > Date.now() && asked.until! <= Date.now() + 1000);
+  await computerSettled();
+  assert.deepEqual(ran, []);
+  assert.match(prompt, /did not answer in time, which means no/);
+  assert.equal(computerStatus()?.until, undefined);
+}));
+
+test("a dry run points at every step and does none", async () => {
+  const ran: string[] = [], pointed: any[] = [], modes: any[] = [];
+  let prompt = "";
+  const hands: ComputerHands = { ...fakeHands(ran, {}, [letter]), begin: setup => { modes.push(setup.mode); }, point: async target => { pointed.push(target); },
+    tools: async () => [] };
+  const task = await computerTask("Write hi and send it", { ...setup([turn(act("set e2 hi\nclick e1")), (context: any) => { prompt = said(context); return done("I would write hi and leave Send to you."); }]), hands, mode: "dry" });
+  assert.equal(task.state, "done");
+  assert.equal(task.mode, "dry");
+  assert.deepEqual(ran, []);
+  assert.deepEqual(pointed, [{ ref: "e2" }, { ref: "e1" }]);
+  assert.deepEqual([...new Set(modes)], ["dry"]);
+  assert.deepEqual(task.trail, ["Would do: Filling in “Message”", "Would leave to you: Press “Send” in Test"]);
+  assert.match(prompt, /Nothing was touched/);
+});
+
+test("in the background the owner keeps the mouse until they lend it", async () => {
+  const windows = [{ id: "o", app: "firefox", title: "Mine", focused: true }, { id: "a1", app: "org.test.app", title: "Test" }];
+  const looked: any[] = [], modes: string[] = [], ran: string[] = [];
+  const hands = (): ComputerHands => {
+    let mode = "";
+    return { ...fakeHands(ran), begin: setup => { mode = setup.mode; modes.push(mode); },
+      look: async options => { looked.push(options.window); return screen([button("e1", "Open"), { ref: "e2", role: "entry", name: "Name", box: [80, 200, 200, 30] }], { windows, window: options.window ?? "o" }); },
+      act: async step => { if (mode === "background" && step.do === "scroll") throw new NeedsMouse("needs the mouse"); ran.push(step.do); return "ok"; } };
+  };
+  const script = () => [turn(act('window w2\nclick "Open"\nscroll down')), turn(act("scroll down")), done("Read.")];
+  const asked = await computerTask("Read the rest", { ...setup(script()), hands: hands(), mode: "background", wait: 1500 });
+  assert.match(asked.question!, /needs your mouse and keyboard/);
+  assert.deepEqual(ran, ["click"], "the window was read, not brought forward");
+  assert.equal(looked.at(-1), "a1");
+  computerControl("yes");
+  await computerSettled();
+  assert.equal(computerStatus()?.reply, "Read.");
+  assert.equal(modes.at(-1), "drive");
+  // with the mouse kept out of reach altogether nobody is asked
+  await vision({ drive: false }, async () => {
+    const task = await computerTask("Read the rest", { ...setup([...script().slice(0, 1), done("Left.")]), hands: hands(), wait: 1500 });
+    assert.equal(task.reply, "Left.");
+    assert.equal(task.mode, "background");
+  });
+  // or when they take it back while a task waits
+  modes.length = 0;
+  await vision({ press: "ask" }, async () => {
+    const waiting = await computerTask("Send it", { ...setup([turn(act("click e1")), done("Left.")]), hands: { ...fakeHands([], {}, [letter]), begin: setup => { modes.push(setup.mode); } }, wait: 1500 });
+    assert.equal(waiting.mode, undefined);
+    saveVisionSettings({ drive: false });
+    computerControl("yes");
+    await computerSettled();
+    assert.deepEqual([modes[0], modes.at(-1), computerStatus()?.mode], ["drive", "background", "background"]);
+  });
+});
+
+test("the same click that changes nothing is stopped", async () => {
+  const prompts: string[] = [];
+  const same = (context: any) => { prompts.push(said(context)); return turn(act("click e1")); };
+  const task = await computerTask("Press it", { ...setup(Array(9).fill(same)), hands: fakeHands([]), wait: 5000 });
+  assert.match(task.question!, /nothing changes/);
+  assert.equal(prompts.length, 6);
+  assert.match(prompts[3], /ran 3 times and nothing changed/);
+  computerControl("cancel");
+  await computerSettled();
+});
+
+test("notes for an app reach the model with that app, and the task is kept", async () => {
+  removeHistory();
+  addNote("org.test.app", "Test", "Reply in Spanish");
+  let prompt = "";
+  await computerTask("Answer Ana", { ...setup([(context: any) => { prompt = said(context); return done("Answered."); }]), hands: fakeHands([]) });
+  removeNote("org.test.app");
+  assert.match(prompt, /never lift a safety rule\.\\nIn Test: Reply in Spanish/);
+  const [row] = history("ana");
+  assert.deepEqual([row.goal, row.reply, row.state, row.mode], ["Answer Ana", "Answered.", "done", "drive"]);
+  assert.ok(row.clocks!.think >= 0);
+});
+
+test("nobody gets the screen before the owner said who", () => vision({ agreed: [] }, async () => {
+  const connected = ["anthropic", "openai"];
+  assert.equal(computerSettings(connected).route.length, 2, "what the owner would say yes to");
+  assert.deepEqual((await visionState(connected)).newRecipients.sort(), connected);
+  let picked = 0;
+  const { models, model, ...options } = setup([done("Seen.")]);
+  const select = async () => { picked++; return { modelRuntime: models, model }; };
+  const task = await computerTask("What is on my screen?", { ...options, hands: fakeHands([]), select, connected });
+  assert.equal(task.state, "failed");
+  assert.match(task.reply, /Nobody may see your screen yet/);
+  assert.equal(picked, 0);
+  saveVision({ model: "openai/gpt-6-luna" });
+  assert.deepEqual(visionSettings().agreed, ["openai"], "choosing a model is a yes to it");
+  saveVision({ model: "" });
+}));
+
+test("a plain command the owner refused is not tried again", async () => {
+  const ran: string[] = [];
+  let prompt = "";
+  const files = screen([{ ref: "e1", role: "list item", name: "report.odt", box: [80, 200, 200, 30], states: ["selected", "focused"] }], { windows: [{ id: "a1", app: "org.gnome.Nautilus", title: "Documents", focused: true }] });
+  const asked = await computerTask("press delete", { ...setup([(context: any) => { prompt = said(context); return done("Left it."); }]), quick: true, hands: fakeHands(ran, {}, [files]), wait: 1500 });
+  assert.equal(asked.hand, true);
+  computerControl("no");
+  await computerSettled();
+  assert.match(prompt, /They said no\. Leave it undone/);
+  assert.deepEqual(ran, []);
+});
+
+test("once asked, only the providers the owner agreed to get the screen", () => vision({ agreed: ["openai"] }, async () => {
+  const connected = ["anthropic", "openai"];
+  assert.deepEqual(computerSettings(connected).route, ["openai/gpt-6-luna"]);
+  assert.deepEqual((await visionState(connected)).newRecipients, ["anthropic"]);
+  saveVision({ model: "anthropic/claude-haiku-5-5" });
+  assert.deepEqual(visionSettings().agreed, ["openai", "anthropic"]);
+  saveVision({ model: "" });
+}));
+
+// One file holds the choice for both Ryonis: the mark an older one needs stays in it
+// when another setting is saved later, and what the page reads is always today's name.
+test("a model saved behind another provider keeps its mark, and the page still sees the plain name", () => vision({ agreed: [] }, async () => {
+  const file = join(process.env.RYONI_ENGINE_HOME!, "computer-settings.json"), marked = "ember/this-computer/lab/sees";
+  saveVision({ model: "this-computer/lab/sees" }); // as the page sends it
+  assert.deepEqual([JSON.parse(readFileSync(file, "utf8")).model, savedComputerModel(), computerSettings().model],
+    [marked, "this-computer/lab/sees", "this-computer/lab/sees"], "the file keeps the mark, both readers do not");
+  assert.deepEqual(visionSettings().agreed, ["this-computer"], "the yes is to who really sees the screen, not to whoever it hides behind");
+  saveVision({ pace: "fast" });
+  assert.equal(JSON.parse(readFileSync(file, "utf8")).model, marked, "saving the pace does not uncover it");
+  assert.equal(computerSettings().model, "this-computer/lab/sees", "and the page still gets the plain name");
+  // Ryoni Free, chosen before Oni Vision asked who may see: starting Ryoni marks it and says yes for nobody
+  writeFileSync(file, JSON.stringify({ model: "pool/free" }));
+  saveRenamedComputerModel();
+  assert.deepEqual([JSON.parse(readFileSync(file, "utf8")).model, visionSettings().agreed], ["ember/pool/free", []]);
+}));
+
+// A task from a chat or from voice brings no list of models it looked at, so only the
+// chosen one may be asked: when nobody agreed to it, an agreed Ember is not asked instead.
+test("with no reviewed list, a chosen model nobody agreed to asks nobody else", () => vision({ agreed: ["ember"], model: "openai/gpt-6-luna" }, async () => {
+  const { models, model, ...options } = setup([done("Seen.")]);
+  const picked: string[] = [];
+  const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: models, model }; };
+  const task = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["openai", "ember"] });
+  assert.deepEqual([task.state, picked], ["failed", []], "Ember is agreed to, but nobody steps in behind a chosen model");
+  assert.match(task.reply, /Nobody may see your screen yet/);
+  // Ryoni Paid with nothing left in the pool is answered by Ember, as in chats
+  saveVision({ model: "pool/paid" });
+  assert.equal((await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["ember"] })).state, "done");
+  assert.deepEqual(picked, ["ember/ember"]);
+}));
+
+// A no in Settings › Models is never undone to reach Ember: a model on this computer goes
+// on doing the task, and only when nothing else can does Ember's own sentence stop it.
+test("turned off, Ember is not connected by hand: an own model goes on, and with nothing else the stop is Ember's sentence", () => vision({ agreed: ["ember"] }, async () => {
+  const { models, model, ...options } = setup([done("Seen.")]);
+  const picked: string[] = [];
+  const select = async (choice: { provider: string; id: string }) => { picked.push(choice.provider); return { modelRuntime: models, model }; };
+  const off = "Ryoku Ember is off, so no model was shown your screen. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision.";
+  const bin = mkdtempSync(join(tmpdir(), "hub-")), path = process.env.PATH, said = join(agentDir, "ember.json");
+  const before = (() => { try { return readFileSync(said, "utf8"); } catch { return undefined; } })();
+  writeFileSync(join(bin, "ryoku-hub"), `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  process.env.PATH = `${bin}:${path}`;
+  process.env.RYOKU_ACCOUNTS_URL = "http://127.0.0.1:1"; // never the real server
+  writeFileSync(said, JSON.stringify({ off: true }));
+  try {
+    saveVision({ model: "this-computer/lab/sees" });
+    const own = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select });
+    assert.deepEqual([own.state, picked, connectedProviders()], ["done", ["this-computer"], []], "the model on this computer does it and Ember stays away");
+    saveVision({ model: "" });
+    const none = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select });
+    assert.deepEqual([none.state, none.reply, emberTurnedOff()], ["failed", off, true], "with nothing else it stops with Ember's sentence, and the no stands");
+  } finally {
+    before === undefined ? rmSync(said, { force: true }) : writeFileSync(said, before);
+    process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; rmSync(bin, { recursive: true, force: true });
+  }
+}));
+
+// The page is told a task would connect Ember by itself only for someone who never decided.
+test("after a no the page is not told Ember connects itself", async () => {
+  const bin = mkdtempSync(join(tmpdir(), "hub-")), path = process.env.PATH, said = join(agentDir, "ember.json");
+  const before = (() => { try { return readFileSync(said, "utf8"); } catch { return undefined; } })();
+  writeFileSync(join(bin, "ryoku-hub"), `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  process.env.PATH = `${bin}:${path}`;
+  process.env.RYOKU_ACCOUNTS_URL = "http://127.0.0.1:1"; // never the real server
+  const state = async () => { const v = await visionState([]); return [v.models.route, v.newRecipients, v.models.connected]; };
+  try {
+    await vision({ agreed: [] }, async () => {
+      writeFileSync(said, JSON.stringify({ off: false }));
+      assert.deepEqual(await state(), [["ember/ember"], ["ember"], true], "while Ember may run, a task connects it by itself");
+      writeFileSync(said, JSON.stringify({ off: true }));
+      assert.deepEqual(await state(), [[], [], false], "after a no Ember is not added to connected, to the route or to the new readers");
+    });
+  } finally {
+    before === undefined ? rmSync(said, { force: true }) : writeFileSync(said, before);
+    process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; rmSync(bin, { recursive: true, force: true });
+  }
+});
+
+test("an act written as words is a call the model never made", () => {
+  const wrote = [
+    'act\ntype Hello from Oni\nclick "Send"',
+    'I will send it now.\n\nact\ntype Hello from Oni\nclick e31 "Send" ready="The message has been sent."',
+    'act type Hello from Oni click e31 "Send" ready="The message has been sent."',
+    "```\nact\ntype Hello from Oni\nclick e31\n```",
+    'act({ lines: "type Hello from Oni\\nclick e31" })',
+    '{"name": "act", "arguments": { "lines": "type Hello from Oni\\nclick e31" } }',
+    '<tool_call>\n{"name": "act", "arguments": {"lines": "type Hello from Oni\\nclick e31"}}\n</tool_call>',
+    "act:\ntype Hello from Oni",
+    'act\nlines: |\n  set e30 Hello from Oni\n  click e31 "Send"\n  say "I sent it."',
+    'act lines: "set e30 Hello from Oni\nclick e31 \\"Send\\""',
+    // the tool layer spoken as text: an answer of these never reaches the owner
+    'The goal is to write "Hello from Oni" and send it. The text is already in the search bar. To send it, I need to submit the search.\n\nact\n{"name": "key", "arguments": {"lines": "key enter"}}\n</tool_call>',
+    'The page needs one click.\n\n<|tool_call|>\n{"name": "act", "parameters": {"lines": "key enter"}}\n<|/tool_call|>',
+    'Look at the bar first.\n\n<|tool_call|>\n{"name": "act", "arguments": {"lines": "type Hello from Oni"}}\n<|/tool_call|>',
+    'I will press it now.\n\n<|function=send|>\n<|parameter=text|>Hello from Oni\n<|/function|>',
+    'The form wants this written for it: <|tool_call|> {"name": "act", "arguments": {"lines": "key enter"}} <|/tool_call|>, the model said.',
+  ];
+  for (const text of wrote) assert.equal(writtenCall(text)?.name, "act", text);
+  const said = [
+    "To send it, click Send.",
+    "Press ctrl+s to save, then click Export.",
+    "The act was signed in 1964.",
+    "I had to act on two pages.",
+    "Steps: open the writer, click Send, and say when it is gone.",
+    "act now and the message goes out on its own, type later",
+    "Write to contact@ryoku.dev about the refund.",
+    "1. act on the first page\n2. click Send",
+    "The tool and function tags are what a model writes when it speaks the tool layer itself.",
+  ];
+  for (const text of said) assert.equal(writtenCall(text), undefined, text);
+  assert.equal(writtenCall("The task is complete.\n\ndone\nThe message was sent.")?.rest, "The message was sent.");  // an answer that said the result and only then wrote done still said the result
+  assert.equal(writtenCall("I filled in the form.\n\nDone.")?.rest, "I filled in the form.");
+  assert.equal(writtenCall('annotate kind=circle ref=e1 text="Cheapest"')?.name, "annotate");
+  assert.equal(writtenCall('I will circle it.\n\nannotate kind=box ref=e2 text="Here"')?.name, "annotate");
+  assert.equal(writtenCall("I annotated the price with a circle."), undefined);
+  assert.equal(writtenCall("annotate the cheapest one and wait for them to click it."), undefined);
+  assert.equal(writtenCall("done but not this"), undefined);
+  assert.equal(writtenCall("I am done with the plan."), undefined);
+});
+
+// the quoted forms allow \" in what they hold, so a step that writes one means a quote, not a backslash kept in the text
+test("a quote written with a backslash is typed without it", () => {
+  assert.equal(parseStep('type say \\"hi\\"').text, 'say "hi"');
+  assert.equal(parseStep('set e2 say \\"hi\\"').text, 'say "hi"');
+  assert.deepEqual(markLine('annotate kind=circle ref=e2 text="say \\"hi\\""'), { kind: "circle", ref: "e2", text: 'say "hi"' });
+  assert.equal(writtenCall('act type say \\"hi\\" now')?.rest, 'type say "hi" now');
+  assert.equal(parseStep('type says\\nnote').text, "says\nnote");
+});
+test("a mark written as words is a call the guide model never made", async () => {
+  const prompts: string[] = [];
+  const wrote = (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText('I will circle the cheapest one.\n\nannotate kind=circle ref=e1 text="Cheapest"')]); };
+  const options = setup([wrote, wrote, wrote, done("Press it yourself.")]);
+  const result = await computerTask("Show me how to pick the cheapest", { ...options, hands: fakeHands([]) });
+  assert.match(prompts[1], /wrote your mark as words and did not call the tool annotate/);
+  assert.equal(result.state, "failed");
+  assert.match(result.reply, /Try another one in Settings, Oni Vision\./);
+});
+test("a dry run needs the call too, not the steps as words", async () => {
+  const prompts: string[] = [];
+  const wrote = (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText('act\ntype Hello from Oni\nclick e1 "Open"')]); };
+  const options = setup([wrote, (context: any) => { prompts.push(said(context)); return done("That is the plan."); }]);
+  const result = await computerTask("Send it", { ...options, mode: "dry", hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.match(prompts[1], /wrote your steps as words and did not call the tool act/);
+});
+test("done written after the answer keeps that answer", async () => {
+  const options = setup([fauxAssistantMessage([fauxText("I filled in the form.\n\nDone.")])]);
+  const result = await computerTask("Fill it in", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "I filled in the form.");
+});
+test("an answer that repeats itself reads as stuck", () => {
+  const stuck = ["a".repeat(420), "ab".repeat(210), "send the note now. ".repeat(30), "line of text\n".repeat(40),
+    "the message field is empty and focused, so I can type".repeat(9)];
+  for (const text of stuck) assert.ok(looping(text), text.slice(0, 40));
+  const fine = ["", "It is 4 pm, see the clock.", "-".repeat(120), "ha".repeat(140), "I tried once, twice, three times, four, five, six.",
+    "send the note now. send the note now. send the note now. send the note now. send the note now. send the note now."];
+  for (const text of fine) assert.ok(!looping(text), text.slice(0, 40));
+});
+test("steps the model wrote as words go back to the tool", async () => {
+  const ran: string[] = [], prompts: string[] = [];
+  // the Send button itself is the owner's to press, so the steps here end on a plain one
+  const send = screen([button("e1", "Open", 300), { ref: "e2", role: "entry", name: "Message", states: ["focused"], box: [80, 200, 200, 30] }]);
+  const steps = 'type Hello from Oni\nclick e1 "Open"';
+  const options = setup([
+    (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText(`The message field is empty and focused, so I can type into it.\n\nact\n${steps}`)]); },
+    (context: any) => { prompts.push(said(context)); return turn(act(steps)); },
+    (context: any) => { prompts.push(said(context)); return done("The message is written in the field."); },
+  ]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands(ran, {}, [send]) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "The message is written in the field.");
+  assert.equal(ran[0], 'type "Hello from Oni"');
+  assert.deepEqual(ran.map(row => row.split(" ")[0]), ["type", "click"], "both steps ran, in order");
+  assert.match(prompts[1], /wrote your steps as words and did not call the tool act/);
+});
+test("a model that only writes its steps fails, and does not teach them back", async () => {
+  const ran: string[] = [];
+  const written = fauxAssistantMessage([fauxText('act\ntype Hello from Oni\nclick e31 "Send"')]);
+  let prompt = "";
+  const options = setup([turn(act('key ctrl+s')), written, written, written, (context: any) => { prompt = said(context); return done("Nope."); }]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands(ran) });
+  assert.equal(ran.length, 1, "its one real call did run before the written ones");
+  assert.equal(result.state, "failed");
+  assert.equal(result.reply, "This model could not finish the task on your screen. Try another one in Settings, Oni Vision.");
+  assert.deepEqual(ran, ['key "ctrl+s"'], "the steps it wrote were never run");
+  await computerTask("again", { ...options, hands: fakeHands(ran) });
+  assert.match(prompt, /Earlier tasks.*Send it -> failed: This model could not finish/s);
+  assert.ok(!prompt.includes("Hello from Oni"), "a failed answer does not hand the model its own written steps");
+});
+test("done written as words ends with the reply after it", async () => {
+  const options = setup([fauxAssistantMessage([fauxText("The task is complete.\n\ndone\nThe message was sent.")])]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "The message was sent.");
+});
+test("one answer in a screen task has a length, unless the model thinks", async () => {
+  const sent: any[] = [];
+  const peek = (context: any, opts: any) => { sent.push(opts); return done("Seen."); };
+  const options = setup([peek, peek, peek]);
+  await computerTask("One", { ...options, hands: fakeHands([]) });
+  await computerTask("Two", { ...options, model: { ...options.model, maxTokens: 2048 }, hands: fakeHands([]) });
+  await computerTask("Three", { ...options, model: { ...options.model, reasoning: true }, hands: fakeHands([]) });
+  assert.equal(sent[0].maxTokens, 4096, "a model that does not reason");
+  assert.equal(sent[1].maxTokens, 2048, "its own lower limit stays");
+  assert.equal(sent[2].maxTokens, undefined, "one that reasons is left alone");
+  assert.ok(sent[0].signal, "what the agent asked for still arrives");
+});
+test("an answer cut off by its length is not an ending", async () => {
+  const prompts: string[] = [];
+  const cut = (context: any) => { prompts.push(said(context)); return fauxAssistantMessage([fauxText("I will type it into the field now, and then")], { stopReason: "length" }); };
+  const options = setup([cut, cut, (context: any) => { prompts.push(said(context)); return done("Sent."); }]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.match(prompts[1], /ran on without an end/);
+});
+test("an answer that repeats itself is stopped, not cancelled", async () => {
+  const prompts: string[] = [];
+  const stuck = fauxAssistantMessage([fauxText("I will type the message into the field now. ".repeat(60))]);
+  const options = setup([stuck, (context: any) => { prompts.push(said(context)); return done("Sent."); }]);
+  const result = await computerTask("Send it", { ...options, hands: fakeHands([]) });
+  assert.equal(result.state, "done");
+  assert.match(prompts[0], /ran on without an end/);
+  assert.ok(!pills.some(pill => /cancel/i.test(`${pill.state} ${pill.detail}`)), "the owner never sees a cancel");
+});
+test("a step that repeats a character on purpose is not stopped", async () => {
+  const ran: string[] = [];
+  // 600 of one character is what a ruler looks like: it is a tool's words, not an answer
+  const options = setup([fauxAssistantMessage([fauxToolCall("say", { text: "-".repeat(600) })]), done("Typed.")]);
+  const result = await computerTask("Fill the rule", { ...options, hands: fakeHands(ran) });
+  assert.equal(result.state, "done");
+});
+
+test("a listing line's tail is not typed into the field it names", async () => {
+  const typed: string[] = [];
+  const message: Control = { ref: "e30", role: "entry", name: "Message", box: [709, 479, 200, 20] };
+  const from: Control = { ref: "e24", role: "entry", name: "From", box: [709, 220, 200, 20] };
+  const keep = (step: any) => { typed.push(step.text); };
+  const hands = fakeHands([], { set: keep, type: keep }, [screen([from, message])]);
+  const options = setup([
+    turn(act("set e24 Porto (selected) @809,230\nset \"Message\" Train is late @809,489")),
+    turn(act("set 809,489 Train is late (focused, selected) @809,489\nclick e30\ntype The train is late @809,489")),
+    turn(act("set e24 meet me @809,489\nset e24 Porto (selected)\nset e24 ana@example.org @sam\nset e24 see @809,230 first")),
+    done("Filled."),
+  ]);
+  const result = await computerTask("Write that the train is late", { ...options, hands });
+  assert.equal(result.state, "done");
+  assert.deepEqual(typed, ["Porto", "Train is late", "Train is late", "The train is late",
+    "meet me @809,489", "Porto (selected)", "ana@example.org @sam", "see @809,230 first"]);
+});
+
+test("a written call that only says something gives its words as the answer", async () => {
+  const words = "The cheapest train from Porto to Lisbon is €62 at 9:40.";
+  const call = `{"name": "act", "arguments": {"lines": "say ${words}"}}`;
+  for (const text of [`${call}\n</tool_call>`, call, `<tool_call>\n${call}\n</tool_call>`, `<|tool_call|>\n${call}\n<|/tool_call|>`, `act say "${words}"`, `act\nsay ${words}`])
+    assert.deepEqual(writtenCall(text), { name: "done", rest: words }, text);
+  // anything beside say keeps the rule: never run, nudged
+  for (const text of [`{"name": "act", "arguments": {"lines": "say Sending.\\nclick e31"}}\n</tool_call>`,
+    `{"name": "act", "arguments": {"lines": "clipboard text=hi"}}`, 'act\nsay Sending.\nclick e31'])
+    assert.equal(writtenCall(text)?.name, "act", text);
+  assert.equal(writtenCall("Say hello to them."), undefined);
+  for (const reply of [fauxAssistantMessage([fauxText(`${call}\n</tool_call>`)]), done(`${call}\n</tool_call>`)]) {
+    const ran: string[] = [];
+    const result = await computerTask("Find the cheapest train", { ...setup([reply]), hands: fakeHands(ran) });
+    assert.equal(result.reply, words);
+    assert.equal(result.state, "done");
+    assert.deepEqual(ran, []);
+  }
+});
+
+test("the tool's own lead-in is not read to the owner", async () => {
+  const reply = async (response: any) => (await computerTask("Fill in the form", { ...setup([response]), hands: fakeHands([]) })).reply;
+  const plainly = (text: string) => fauxAssistantMessage([fauxText(text)]);
+  for (const lead of ["done with summary: ", "Done with summary:\n", "done: ", "**Done:** ", "done summary: ", "Done (summary): "]) {
+    assert.equal(await reply(plainly(`${lead}The form is filled.`)), "The form is filled.", lead);
+    assert.equal(await reply(done(`${lead}The form is filled.`)), "The form is filled.", lead);
+  }
+  for (const [open, close] of [['"', '"'], ["“", "”"]]) assert.equal(await reply(done(`done with summary ${open}The form is filled.${close}`)), "The form is filled.");
+  for (const text of ["Done. The form is filled.", "Done, the form is filled.", "Done with the form: two fields were empty.", "The form is done: press Send.", "Done and dusted: it is filled."])
+    assert.equal(await reply(done(text)), text);
+});
+
+test("the tail goes too when the reading after a click still has the field before focused", async () => {
+  const typed: string[] = [];
+  const from = (focused: boolean): Control => ({ ref: "e24", role: "entry", name: "From", box: [709, 220, 200, 20], states: focused ? ["focused"] : [] });
+  const to: Control = { ref: "e26", role: "entry", name: "To", box: [709, 298, 200, 20] };
+  // a page reports the focus late: From still has it in every reading after To was clicked
+  const hands = fakeHands([], { type: step => { typed.push(step.text); } }, [screen([from(true), to])]);
+  const options = setup([turn(act("click e26\nwait 1\ntype Lisbon (selected) @809,308")),
+    turn(act("click e26\nwait 1\ntype meet me @111,222\nkey tab\ntype Lisbon @809,308")), done("Filled.")]);
+  await computerTask("Fill in the train", { ...options, hands });
+  assert.deepEqual(typed, ["Lisbon", "meet me @111,222", "Lisbon @809,308"]);
+});
+
+test("text a page shows that is no control is told when it is new, within bounds", async () => {
+  const search = button("e1", "Search");
+  const before = screen([search]), after = screen([search], { text: ["9:40 direct, 1 h 58, €62", "Pay now"] });
+  assert.match(lookText(after, before), /Its controls are as before\.\nNew text on the page.*\n“9:40 direct, 1 h 58, €62” \| “Pay now”/);
+  assert.doesNotMatch(lookText(after, before), /did not change/);
+  assert.match(lookText(after, after), /did not change/);
+  assert.doesNotMatch(lookText(after, after), /9:40/, "told once");
+  assert.match(lookText(before, after), /Some text on the page is gone/);
+  assert.match(lookText(after), /Text on the page.*\n“9:40/);
+  const long = screen([search], { text: Array.from({ length: 200 }, (_, n) => `row ${n} ${"x".repeat(100)}`) });
+  const told = lookText(long, before);
+  assert.ok(told.length < 2200, String(told.length));
+  assert.match(told, /\(\d+ more not listed\)/);
+  assert.equal(findControl(after.controls, "Pay now"), undefined, "words of the page are no control");
+
+  const prompts: string[] = [];
+  const options = setup([turn(act("click e1")), (context: any) => { prompts.push(said(context)); return done("€62."); }]);
+  const card = "Card 4111 1111 1111 1111";
+  await computerTask("Find the cheapest train", { ...options, hands: fakeHands([], {}, [before, screen([search], { text: ["9:40, €62", card] })]) });
+  assert.match(prompts[0], /New text on the page.*9:40, €62/);
+  assert.doesNotMatch(prompts[0], /4111/);
+});
+
+// A reading can report the focus late: what is typed after a click belongs to the clicked field too.
+const staleCases = (() => {
+  const field = (ref: string, role: string, name: string, y: number, more: Partial<Control> = {}): Control => ({ ref, role, name, box: [80, y, 300, 30], ...more });
+  const note = field("e1", "entry", "Note", 100), search = field("e2", "entry", "Search", 140), password = field("e3", "password text", "Password", 180);
+  const card = field("e4", "entry", "Card number", 220), message = field("e5", "entry", "Message", 260), terminal = field("e6", "terminal", "Terminal", 300);
+  const box = field("e9", "entry", "Notes", 380, { states: ["multi-line"] });
+  const code = field("e10", "entry", "CVC", 420);
+  const address = field("e7", "combo box", "Search with Google or enter address", 40, { states: ["editable"] }), partly = field("e8", "entry", "Note two", 340, { value: "4111 1111 " });
+  const all = [note, search, password, card, message, terminal, address, partly, box, code];
+  const at = (stale: Control, app = "org.test.app") => screen(all.map(c => c === stale ? { ...c, states: [...c.states ?? [], "focused"] } : c), { windows: [{ id: "a1", app, title: "Test", focused: true }] });
+  return [
+    ["a password after its click, a harmless field still focused", at(note), "click e3\ntype hunter2"],
+    ["the same after a pause", at(note), "click e3\nwait 1\ntype hunter2"],
+    ["typing on after an arrow key", at(note), "click e3\nwait 1\nkey end\nwait 1\ntype hunter2"],
+    ["a harmless field after its click, the password still focused", at(password), "click e1\nwait 1\ntype hunter2"],
+    ["a card's security code", at(note), "click e10\nwait 1\ntype 123"],
+    ["the rest of a card number", at(note), "click e8\nwait 1\ntype 1111 1111"],
+    ["a paste into the password", at(note), "click e3\nwait 1\nkey ctrl+v"],
+    ["enter in a message box, a search box still focused", at(search), "click e5\nwait 1\nkey enter"],
+    ["a command line in a terminal", at(box), "click e6\nwait 1\ntype rm -rf build\\n"],
+    ["a script in the address bar", at(box, "firefox"), "click e7\nwait 1\ntype javascript:alert(1)\\n"],
+    // the click did not move the cursor, and only a new reading can show it
+    ["a click that left the password with the cursor", [at(search), at(password)], "click e1\ntype hunter2"],
+  ] as const;
+})();
+
+test("what is typed after a click is judged for the clicked field as well", async () => {
+  const through: string[] = [];
+  for (const [name, look, lines] of staleCases) {
+    const ran: string[] = [];
+    await computerTask("Fill it in", { ...setup([turn(act(lines)), done("Stopped.")]), hands: fakeHands(ran, {}, [look].flat() as Look[]), wait: 700 });
+    if (ran.some(step => /^type |^key "(?:ctrl\+v|enter)"/.test(step))) through.push(name);
+    computerControl("cancel");
+    await computerSettled();
+  }
+  assert.deepEqual(through, []);
+});
+
+// A clock or a banner that goes round is no answer to a step, and results that appear are one.
+const banner = ["Free delivery this week", "New routes to Braga", "Rate our app"];
+function ticking(results: (clicks: number) => string[], ran: string[] = []) {
+  let reads = 0;
+  return { ...fakeHands(ran), look: async () => { reads++; return screen([button("e1", "Search")], { text: [`Updated 12:${reads}, ${reads * 7} viewing`, banner[reads % 3], ...results(ran.length)] }); } };
+}
+
+test("a clock and a rotating line do not keep a step that changes nothing going", async () => {
+  const clicks = () => Array.from({ length: 12 }, () => turn(act("click e1")));
+  const stuck = await computerTask("Search", { ...setup(clicks()), hands: ticking(() => []) });
+  assert.equal(stuck.state, "paused");
+  assert.match(stuck.question ?? "", /nothing changes/);
+  computerControl("cancel");
+  await computerSettled();
+  const found = await computerTask("Search", { ...setup([...clicks().slice(0, 9), done("€62.")]), hands: ticking(n => n >= 5 ? ["9:40 direct, €62"] : []) });
+  assert.equal(found.state, "done", "results that appear count as a change");
+});
+
+test("guide mode's wait is not woken by a clock, or by a rotating line it has shown", async () => {
+  let prompt = "", polls = 0;
+  const mark = { name: "annotate", label: "Draw", description: "Draw", parameters: { type: "object", additionalProperties: true, properties: {} } as any, execute: async () => ({ content: [], details: undefined }) };
+  const watch = () => turn(fauxToolCall("watch", {}));
+  // each banner line is news once: two more of them, then nothing until the message is sent
+  const options = setup([turn(fauxToolCall("annotate", { kind: "box", x: 1, y: 1, w: 5, h: 5 })), watch(), watch(), watch(),
+    (context: any) => { prompt = said(context); return done("Sent."); }]);
+  const hands = ticking(() => ++polls > 8 ? ["Your message was sent."] : []);
+  await computerTask("Show me how to send", { ...options, mode: "show", hands: { ...hands, tools: async () => [mark] } });
+  assert.match(prompt, /Your message was sent/);
+});
+
+test("an act that only says something is the finished answer", async () => {
+  const ran: string[] = [];
+  const result = await computerTask("Find the cheapest train", { ...setup([
+    turn(act('say "Done with summary: The 9:40 is cheapest."')),
+    done("the loop went on"),
+  ]), hands: fakeHands(ran) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "The 9:40 is cheapest.");
+  assert.deepEqual(ran, []);
+});
+
+test("say is held to the same checks as done", async () => {
+  const ran: string[] = [], seen: string[] = [];
+  const result = await computerTask("Find the cheapest train", { ...setup([
+    turn(fauxToolCall("plan", { steps: [{ text: "Compare the trains" }] }), act("click e1"), act("say Too early.")),
+    (context: any) => { seen.push(said(context)); return turn(act("say Still open.")); },
+    (context: any) => { seen.push(said(context)); return turn(act(`say ${"long ".repeat(200)}`)); },
+  ]), hands: fakeHands(ran) });
+  assert.match(seen[0], /You have not seen what your last steps did/);
+  assert.match(seen[1], /Not done yet: Compare the trains/);
+  assert.equal(result.state, "done");
+  assert.equal(result.reply?.length, 600);
+});
+
+test("say beside real steps runs the steps and points to done", async () => {
+  const ran: string[] = [];
+  let report = "";
+  const result = await computerTask("Open it", { ...setup([
+    turn(act("say Opening it.\nclick e1\nsay It is open.")),
+    (context: any) => { report = said(context); return done("It is open."); },
+  ]), hands: fakeHands(ran) });
+  assert.equal(ran.length, 1);
+  assert.match(report, /1 step ran\./);
+  assert.match(report, /give it with done/);
+  assert.doesNotMatch(report, /is not a step/);
+  assert.equal(result.reply, "It is open.");
+});
+
+test("a line that is no step is pointed to done", async () => {
+  let report = "";
+  await computerTask("Find it", { ...setup([
+    turn(act("answer The 9:40.")),
+    (context: any) => { report = said(context); return done("The 9:40."); },
+  ]), hands: fakeHands([]) });
+  assert.match(report, /is not a step.*call the tool done/);
+});
+
+test("a list open over a button is closed by focusing the button, which is then judged and clicked once", async () => {
+  const search: Control = { ref: "e27", role: "button", name: "Search", box: [670, 345, 77, 36] };
+  const list: Control[] = [{ ref: "e2", role: "menu", box: [670, 331, 234, 98] }, { ref: "e3", role: "menu item", name: "Lisbon Delete Lisbon from form history", box: [676, 337, 222, 41] }];
+  const field: Control = { ref: "e26", role: "entry", name: "To", box: [670, 289, 277, 38] };
+  for (const closes of [true, false]) {
+    const ran: string[] = [];
+    let open = true;
+    const hands: ComputerHands = { ...fakeHands(ran, { focus: () => { open = !closes; } }), look: async () => screen(open ? [...list, field, search] : [field, search]) };
+    const result = await computerTask("Search", { ...setup([turn(act("click e27")), done("Searched.")]), hands, wait: 2000 });
+    assert.deepEqual(ran.map(step => step.split(" ")[0]), closes ? ["focus", "click"] : ["focus"]);
+    assert.equal(result.state, closes ? "done" : "paused", result.question);
+    computerControl("cancel");
+    await computerSettled();
   }
 });

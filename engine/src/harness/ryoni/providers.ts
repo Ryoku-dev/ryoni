@@ -171,7 +171,7 @@ export function changeProvider(request: Change) {
 const emberUrl = () => `${(process.env.RYOKU_ACCOUNTS_URL || "https://ai.ryoku.dev").replace(/\/+$/, "")}/v1/ember`;
 
 let cached: { key?: string; at: number } | undefined;
-const accountKey = async () => {
+export const accountKey = async () => {
   if (!cached || Date.now() - cached.at > 60_000) cached = { key: await emberKey().catch(() => undefined), at: Date.now() };
   return cached.key;
 };

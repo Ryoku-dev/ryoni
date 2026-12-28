@@ -62,6 +62,9 @@ try {
     process.stdout.write(JSON.stringify(await backgroundRuntime(process.argv[3])));
   } else if (command === "stop") {
     await engineRequest({ op: "stop" }).catch(error => { if (!disconnected(error)) throw error; });
+  } else if (command === "vision-stop") {
+    // no engine running means no task to stop
+    await engineRequest({ op: "computer-control", action: "pause" }).catch(error => { if (!disconnected(error)) throw error; });
   } else if (command === "get" || command === "ensure") {
     const snapshot = await connect();
     if (command === "get") process.stdout.write(JSON.stringify(snapshot));

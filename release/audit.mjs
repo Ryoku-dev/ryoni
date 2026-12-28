@@ -41,7 +41,7 @@ for (const name of ["ponytail.txt", "superpowers-MIT.txt", "wayfinder-MIT.txt"])
 }
 assert.equal(createHash("sha256").update(readFileSync(join(root, "skills/ponytail/SKILL.md"))).digest("hex"),
   "9badd22a32e19cb884e46dfa8d3aae82bb81dfa5484105b8b4f0262df823a509");
-for (const file of ["runtime/rtk", "oni-helper/bin/oni-helper", "oni-helper/packaging/setup.py", "release/install.sh", "desktop/licenses/rtk.txt", "desktop/licenses/ponytail.txt",
+for (const file of ["runtime/rtk", "runtime/oni-vision", "desktop/licenses/oni-vision-LICENSES.txt", "oni-helper/bin/oni-helper", "oni-helper/packaging/setup.py", "release/install.sh", "desktop/licenses/rtk.txt", "desktop/licenses/ponytail.txt",
   "engine/dist/ssh-runtime.gz", "engine/node_modules/@earendil-works/pi-coding-agent/dist/index.js", "desktop/licenses/pi-MIT.txt"]) {
   assert(lstatSync(join(root, file)).size > 0, file);
 }

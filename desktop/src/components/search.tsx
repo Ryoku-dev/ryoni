@@ -13,6 +13,7 @@ import { BotPortrait, characterOf } from "../ui/bot-portrait";
 import { ProjectIcon, projectName } from "./projects/project-menu";
 import type { Activity } from "./sidebar";
 import "./search.css";
+import { OniEyeIcon } from "./computer-task";
 
 interface Choice { id: string; group: string; label: string; detail?: string; keys?: string; icon: ReactNode; words?: string; run: () => void }
 function describeDraft(detail: string, draft: string) {
@@ -89,6 +90,7 @@ export function SearchWorkspace({ workspace, call, close, selectBot, selectThrea
       })),
       { id: "go-chat", group: "Go to", label: "Chat", icon: <ChatTeardropTextIcon />, run: () => go("chat") },
       { id: "go-code", group: "Go to", label: "Code", words: "projects coding", icon: <ChatTeardropTextIcon />, run: () => go("code") },
+      { id: "vision", group: "Go to", label: "Oni Vision", words: "computer use desktop screen mouse automation freefall", icon: <OniEyeIcon />, run: () => go("vision") },
       { id: "inbox", group: "Go to", label: "Inbox", words: "review approvals questions waiting", icon: <TrayIcon />, run: () => go("inbox") },
       { id: "chats", group: "Go to", label: "Bot chats", words: "bots conversations", icon: <RobotIcon />, run: () => go("chats") },
       { id: "bots", group: "Go to", label: "Team map", words: "bots diagram canvas", icon: <RobotIcon />, run: () => go("bots") },

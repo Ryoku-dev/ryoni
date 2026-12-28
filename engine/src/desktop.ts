@@ -9,9 +9,6 @@ export const desktop = async () => await ryokuHere() ? ryoku : undefined;
 /** Forgets what a chat was told about the desktop. Safe to call anywhere: without Ryoku there is nothing to forget. */
 export const forgetDesktop = ryoku.forget;
 
-/** The hands on this desktop. A paused task keeps them across a restart, before anyone has asked whether Ryoku is here. */
-export const desktopHands = ryoku.hands;
-
 /** Answers for the operations Ryoku owns when it is not here. Reads say so quietly; an action explains itself. */
 export function withoutDesktop(op: RyokuRequest["op"] & EngineRequest["op"]): Partial<EngineResponse> {
   if (op === "ryoku-native") return { ryokuNative: { shell: false } };

@@ -1340,84 +1340,63 @@ async function check(capture) {
     assert.ok(await read(() => !window.actions.some(a => a.op === "computer-task")), "a preview never grants desktop control");
     await click('[aria-label="Stop preview"]');
     assert.equal(await read(() => window.fakeTrack.readyState), "ended");
-    await click('[aria-label="New desktop task"]');
-    await fill('[aria-label="Desktop instruction"]', "Read the form");
-    await click('[aria-label="Close side panel"]');
-    await until(() => !document.querySelector(".right-panel"));
-    await click('[aria-label="Side panel"]');
-    await find('[aria-label="Desktop instruction"]');
-    assert.equal(await read(() => document.querySelector('[aria-label="Desktop instruction"]').value), "Read the form");
-    await click('[aria-label="Review desktop task"]');
-    await picture("desktop-review");
-    const fallback = '[aria-label="Allow fallback models"]';
-    assert.equal(await read(() => document.querySelector(".desktop-fallback input").checked), false);
-    await click(fallback);
-    assert.equal(await read(() => document.querySelector(".desktop-fallback input").checked), true);
+    // Asking happens in Oni Vision's own section; this panel only follows it.
+    assert.match(await read(() => document.querySelector(".desktop-task").innerText), /Ask Oni to see and use this computer/);
+    const press = async words => {
+      await until(w => [...document.querySelectorAll(".desktop-task button")].some(el => el.textContent.trim() === w && !el.disabled), words);
+      await read(w => [...document.querySelectorAll(".desktop-task button")].find(el => el.textContent.trim() === w).click(), words);
+      await wait(110);
+    };
+    await read(() => window.computer({ id: "desk1", state: "working", goal: "Read the form", ms: 0, model: "pool/auto", steps: 1 }));
+    await press("Pause");
+    await press("Continue");
     await read(() => window.computer(undefined));
-    await find(".desktop-task [role=alert]");
-    assert.ok(await read(() => document.querySelector('[aria-label="Start desktop task"]').disabled));
-    await click('.desktop-task [role=alert] button');
-    await until(() => document.querySelector('[aria-label="Start desktop task"]')?.disabled === false);
-    assert.ok(await read(() => !window.actions.some(a => a.op === "computer-task")));
-    assert.equal(await read(() => document.querySelector(".desktop-fallback input").checked), false, "a refresh requires fresh consent");
-    await click('[aria-label="Start desktop task"]');
-    assert.deepEqual(await read(() => window.actions.find(a => a.op === "computer-task").reviewedModels), ["pool/auto"]);
-    assert.equal(await read(() => window.actions.find(a => a.op === "computer-task").mode), undefined, "doing it is the default");
-    await click('[aria-label="Take over the desktop task"]');
-    await click('[aria-label="Hand back the desktop task"]');
-    await read(() => window.computer({ id: "desk1", state: "paused", question: "Which tab?", goal: "Read the form",
+    await find(".desktop-problem[role=alert]");
+    await find('.activity-rail [aria-label="Oni Vision, Connection lost"]');
+    await press("Reconnect");
+    await until(() => !document.querySelector(".desktop-problem"));
+    await read(() => window.computer({ id: "desk1", state: "paused", question: "Which tab?", goal: "Read the form", ms: 0,
       plan: [{ text: "Read the form", done: true }, { text: "Choose tab" }], model: "pool/auto", steps: 2 }));
-    await find('[aria-label="Answer desktop question"]');
+    const answer = '.desktop-task [aria-label="Answer Oni"]';
+    await find(answer);
     assert.ok(await read(() => !document.querySelector('[aria-label="Answer yes or no"]')), "an open question has no yes button");
     await picture("desktop-question");
-    assert.ok(await read(() => !document.querySelector('[aria-label="Hand back the desktop task"]')));
-    await fill('[aria-label="Answer desktop question"]', "The first tab");
+    assert.ok(await read(() => ![...document.querySelectorAll(".desktop-task button")].some(el => el.textContent.trim() === "Continue")));
+    await fill(answer, "The first tab");
     await click('[aria-label="Close side panel"]');
     await until(() => !document.querySelector(".right-panel"));
+    assert.equal(await read(() => typeof window.computer), "function", "leaving the desktop must keep watching the active job");
+    await find('.activity-rail [aria-label="Oni Vision, Needs you"]');
     await click('[aria-label="Side panel"]');
-    await find('[aria-label="Answer desktop question"]');
-    assert.equal(await read(() => document.querySelector('[aria-label="Answer desktop question"]').value), "The first tab");
-    await read(() => document.querySelector('[aria-label="Answer desktop question"]').focus());
+    await find(answer);
+    assert.equal(await read(s => document.querySelector(s).value, answer), "The first tab");
+    await read(s => document.querySelector(s).focus(), answer);
     web.sendInputEvent({ type: "keyDown", keyCode: "Enter" });
     web.sendInputEvent({ type: "char", keyCode: "\r" });
     web.sendInputEvent({ type: "keyUp", keyCode: "Enter" });
     await until(() => window.actions.some(a => a.op === "computer-task" && a.text === "The first tab"));
-    await click('[aria-label="Close side panel"]');
-    await until(() => !document.querySelector(".right-panel"));
-    await find(".activity-rail .desktop-task-action");
-    assert.equal(await read(() => typeof window.computer), "function", "leaving the desktop must keep watching the active job");
-    await click(".activity-rail .desktop-task-action");
-    await find('[role="dialog"] [aria-label="Stop desktop task"]');
-    await picture("desktop-controls");
-    await click('[aria-label="Stop desktop task"]');
-    await click('.overlay-heading [aria-label="Close"]');
-    await until(() => !document.querySelector('[role="dialog"], .desktop-task-action'));
-    await click('[aria-label="Side panel"]');
+    await press("End");
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "computer-task").map(a => [a.text, a.expected, a.wait])),
-      [["Read the form", null, 0], ["The first tab", { id: "desk1", state: "paused", question: "Which tab?" }, 0]]);
+      [["The first tab", { id: "desk1", state: "paused", question: "Which tab?" }, 0]]);
     assert.deepEqual(await read(() => window.actions.filter(a => a.op === "computer-control").map(a => [a.action, a.expected.id])),
       [["pause", "desk1"], ["resume", "desk1"], ["cancel", "desk1"]]);
-    await read(() => window.computer({ id: "desk3", state: "working", goal: "Write to Ana that Thursday works, and send it", steps: 7, model: "pool/auto",
+    await read(() => window.computer({ id: "desk3", state: "working", goal: "Write to Ana that Thursday works, and send it", steps: 7, ms: 0, model: "pool/auto",
       trail: ["Opening Mail", "Clicking “New message”", "Filling in “To”", "Filling in “Subject”", "Filling in “Message”", "Checking the text", "Clicking “Send”"] }));
     await find(".desktop-trail li[data-now]");
     assert.equal(await read(() => document.querySelectorAll(".desktop-trail li").length), 5);
     await picture("desktop-steps");
-    await read(() => window.computer({ id: "desk3", state: "paused", goal: "Write to Ana that Thursday works, and send it", steps: 7, model: "pool/auto",
+    await read(() => window.computer({ id: "desk3", state: "paused", goal: "Write to Ana that Thursday works, and send it", steps: 7, ms: 0, model: "pool/auto",
       trail: ["Filling in “Subject”", "Filling in “Message”"], question: "Press “Send” in New message?", approve: true }));
     await find('[aria-label="Answer yes or no"]');
     await picture("desktop-approve");
-    await read(() => [...document.querySelectorAll('[aria-label="Answer yes or no"] button')].find(el => el.textContent === "Yes").click());
+    await press("Yes, go on");
     await until(() => window.actions.some(a => a.op === "computer-control" && a.action === "yes" && a.expected.question === "Press “Send” in New message?"));
-    await read(() => window.computer({ id: "desk2", state: "working", goal: "Check the form", steps: 1 }));
-    await find('.activity-rail [aria-label="Desktop task · Working"]');
-    await read(() => window.computer({ id: "desk2", state: "done", title: "Checked the form", reply: "Code 482", steps: 2 }));
-    await click('.activity-rail [aria-label="Desktop task · Complete"]');
-    await find('[role="dialog"] .desktop-result[open]');
-    await click('[role="dialog"] [aria-label="Copy desktop result"]');
+    await read(() => window.computer({ id: "desk2", state: "working", goal: "Check the form", steps: 1, ms: 0 }));
+    await find('.activity-rail [aria-label="Oni Vision, Working"]');
+    await read(() => window.computer({ id: "desk2", state: "done", title: "Checked the form", reply: "Code 482", steps: 2, ms: 0 }));
+    await until(() => document.querySelector(".desktop-result")?.open && document.querySelector('.activity-rail [aria-label="Oni Vision"]'));
+    await click('[aria-label="Copy desktop result"]');
     assert.equal(await read(() => window.copied), "Code 482");
-    await click('.overlay-heading [aria-label="Close"]');
-    await until(() => !document.querySelector(".desktop-task-action"));
-    await click(".desktop-result summary");
     await click('[aria-label="Add desktop result to draft"]');
     await until(() => document.querySelector(".ProseMirror").textContent.includes("Code 482"));
     assert.match(await read(() => document.querySelector(".ProseMirror").textContent), /Keep this draft.*> Code 482/s);

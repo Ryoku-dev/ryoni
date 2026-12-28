@@ -1,10 +1,11 @@
 export type RyoniChatLink = ({ kind: "omp"; id: string } | { kind: "bot"; botId: string; id: string }) & { prompt?: string };
-export const launchViews = ["chats", "inbox", "bots", "goals", "tasks", "routines", "dashboard", "new-chat", "new-task", "oni-helper-settings", "ryoku-settings"] as const;
+export const launchViews = ["chats", "inbox", "bots", "goals", "tasks", "routines", "dashboard", "new-chat", "new-task", "oni-helper-settings", "ryoku-settings", "vision"] as const;
 export type RyoniLaunchTarget = RyoniChatLink | { kind: "view"; view: typeof launchViews[number] };
 
 /** Links the desktop may open Ryoni with: a conversation, or `ryoni://view/inbox` and friends. */
 export function parseLaunchLink(value: string): RyoniLaunchTarget | undefined {
-  const view = launchViews.find(name => value === `ryoni://view/${name}`);
+  // Oni Vision is also reached by its short name.
+  const view = value === "ryoni://vision" ? "vision" : launchViews.find(name => value === `ryoni://view/${name}`);
   return view ? { kind: "view", view } : parseRyoniChatLink(value);
 }
 

@@ -5,7 +5,7 @@ source "$(dirname "$(realpath -- "$0")")/runtime.sh"
 unset ELECTRON_RUN_AS_NODE __QUICKSHELL_CRASH_INFO_FD __QUICKSHELL_CRASH_DUMP_PID __QUICKSHELL_CRASH_SIGNAL
 export RYONI_ENGINE_LAUNCHER="$root/bin/ryoku-ryoni-engine"
 target=("--bot=${1:-}" "--thread=${2:-}")
-if [[ ${1:-} == ryoni://* || ${1:-} == --oni-helper-settings ]]; then target=("$1"); fi
+if [[ ${1:-} == ryoni://* || ${1:-} == --oni-* ]]; then target=("$1"); fi
 electron="$root/electron/electron"
 if [[ ! -x $electron ]]; then electron="$root/desktop/node_modules/electron/dist/electron"; fi
 exec "$electron" "$root/desktop" "${target[@]}"

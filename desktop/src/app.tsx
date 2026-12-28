@@ -61,6 +61,7 @@ import { Overlay } from "./ui/overlay";
 
 const OmpChatsView = lazy(() => import("./components/chat/chats").then(module => ({ default: module.OmpChatsView })));
 const UsageDashboard = lazy(() => import("./components/usage-dashboard").then(module => ({ default: module.UsageDashboard })));
+const VisionPage = lazy(() => import("./vision/page").then(module => ({ default: module.VisionPage })));
 
 type BotEditor = { type: "bot"; bot: Bot; initialTab?: string; firstDraft?: string; schedule?: { routine: Routine; back?: BotEditor } };
 type Editor = BotEditor
@@ -691,7 +692,7 @@ export function App() {
     <RyokuHost value={host}><ReadingContext value={workspace.preferences.reading ?? defaultReading}>
     <SpeechProvider voice={showingChat ? bot?.voice : undefined} scope={`${activity}/${showingChat ? thread?.id : ompChat}/${editor?.type ?? ""}`} notice={setNotice}>
     <PendingNotes approvals={conversationApprovals}>
-    <DesktopTasks enabled={!!host.status?.shell && !environment}>
+    <DesktopTasks enabled={!environment}>
     <div className="app-shell" data-chat-size={workspace.preferences.reading?.size} data-chat-activity={workspace.preferences.reading?.activity}>
       {(showingOmp || showingChat) && <button type="button" className="skip-link"
         onClick={() => document.querySelector<HTMLElement>(".composer-group .ProseMirror, .composer-group textarea")?.focus()}>Skip to message box</button>}
@@ -702,6 +703,8 @@ export function App() {
       {showingChat && <Sidebar actions={botNavigation} expanded={navOpen} onClose={() => toggleSidebar(open => setNavOpen(!!open), false)} onNewThread={chooseChat} />}
       {activity === "dashboard" ? <Suspense fallback={<main className="empty-workspace">Opening dashboard…</main>}><UsageDashboard call={call} workspace={workspace}
         openTask={openTask} openRoutine={editRoutine} navigate={selectActivity} openProwl={() => setEditor({ type: "settings", section: "prowl" })} /></Suspense>
+        : activity === "vision" ? <Suspense fallback={<main className="empty-workspace">Opening Oni Vision…</main>}><VisionPage environment={environment?.name}
+          settingsOpen={editor?.type === "settings"} openSettings={section => setEditor({ type: "settings", section })} /></Suspense>
         : showingOmp ? <Suspense fallback={<main className="empty-workspace">Opening sessions…</main>}><OmpChatsView key={ompKind} kind={ompKind} call={call} ryoku={host.status?.shell === true} selected={ompChat} select={selectOmpChat} schedule={() => { setScheduleBot(""); selectActivity("routines"); }}
         newChat={chatWanted === ompKind} newChatStarted={chatCreated} linkedChat={linkedChat} clearLinkedChat={setLinkedChat} onProject={setOmpProject} bots={botNavigation} approvedGuestView={approvedGuestView}
         asked={askedHere} onApproved={onApproved} companionCard={<RyokuCompanionCard workspace={workspace} change={setWorkspace} call={call} />}

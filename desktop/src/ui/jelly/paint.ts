@@ -9,6 +9,8 @@ type Stop = [at: number, colour: string];
 const field = 600, ground = 528;
 /** The frame used for still pictures: standing, eyes open. */
 export const stillFrame = .02;
+/** What an oni feels like, for the small one beside Oni Vision's pointer. Its body then stands still: the overlay moves it. */
+export type Face = "idle" | "blink" | "listen" | "think" | "work" | "happy" | "worry" | "sleep";
 
 const clamp = (v: number, low = 0, high = 1) => Math.max(low, Math.min(high, v));
 const pulse = (loop: number, at: number, width: number) => {
@@ -17,11 +19,11 @@ const pulse = (loop: number, at: number, width: number) => {
   return t > 0 ? t * t * (3 - 2 * t) : 0;
 };
 const stops = (gradient: CanvasGradient, list: Stop[]) => { for (const [at, colour] of list) gradient.addColorStop(at, colour); return gradient; };
-const linear = (x: Canvas, a: number, b: number, c: number, d: number, ...list: Stop[]) => stops(x.createLinearGradient(a, b, c, d), list);
-const radial = (x: Canvas, a: number, b: number, from: number, to: number, ...list: Stop[]) => stops(x.createRadialGradient(a, b, from, a, b, to), list);
+export const linear = (x: Canvas, a: number, b: number, c: number, d: number, ...list: Stop[]) => stops(x.createLinearGradient(a, b, c, d), list);
+export const radial = (x: Canvas, a: number, b: number, from: number, to: number, ...list: Stop[]) => stops(x.createRadialGradient(a, b, from, a, b, to), list);
 
 /** Light along one edge: everything outside the shape, pushed inwards and blurred. */
-function rim(x: Canvas, path: Path2D, dx: number, dy: number, colour: string, blur: number, alpha: number) {
+export function rim(x: Canvas, path: Path2D, dx: number, dy: number, colour: string, blur: number, alpha: number) {
   const outside = new Path2D();
   outside.rect(-400, -400, field + 800, field + 800); outside.addPath(path, new DOMMatrix([1, 0, 0, 1, dx, dy]));
   x.save(); x.clip(path); x.globalAlpha = alpha; x.filter = `blur(${blur * x.getTransform().a}px)`; x.fillStyle = colour; x.fill(outside, "evenodd"); x.restore();
@@ -113,21 +115,30 @@ function drawIris(x: Canvas, cx: number, cy: number, r: number, phase: number) {
   }
 }
 
-function drawFace(x: Canvas, oni: Oni, at: Pose, loop: number) {
-  const { p, air, settle, turn, move } = at, { palette } = oni, look = clamp(11 * sin(p + .6), -24, 24), down = -air * 12;
-  const blink = Math.max(pulse(loop, .12, .018), pulse(loop, .7, .018), clamp(settle * .35));
+function drawFace(x: Canvas, oni: Oni, at: Pose, loop: number, face?: Face) {
+  const { p, air, settle, turn, move } = at, { palette } = oni;
+  const look = face ? face === "think" ? 12 : 0 : clamp(11 * sin(p + .6), -24, 24), down = face === "think" ? -16 : -air * 12;
+  const blink = face ? face === "blink" ? 1 : face === "work" ? .16 : 0 : Math.max(pulse(loop, .12, .018), pulse(loop, .7, .018), clamp(settle * .35));
+  const big = face === "listen" ? 1.18 : 1;
   if (oni.cheeks) for (const side of [-1, 1]) {
     const [cx, cy] = move(side * oni.cheeks + look * .5, oni.mouth[1] - 6 + down);
     x.fillStyle = radial(x, cx, cy, 0, 26, [0, `${palette.cheeks}aa`], [1, `${palette.cheeks}00`]); x.fillRect(cx - 28, cy - 28, 56, 56);
   }
   oni.eyes.forEach(([u, v], i) => {
-    const iris = oni.look === "iris", ease = iris ? .5 : 1, [cx, cy] = move(u + look * ease, v + down * ease), [w, h] = oni.eye;
+    const iris = oni.look === "iris", ease = iris ? .5 : 1, [cx, cy] = move(u + look * ease, v + down * ease), [w, h] = oni.eye.map(size => size * big);
+    if (face === "happy" || face === "sleep") {
+      // two arcs: up when it is glad, down when it dozes
+      const wide = iris ? w * .8 : Math.max(w * .72, 24), rise = (face === "happy" ? -1 : 1) * wide * 1.15;
+      x.save(); x.translate(cx, cy); x.rotate(turn); x.strokeStyle = oni.look === "asleep" ? palette.eyes : "#fffefb"; x.shadowColor = palette.eyes; x.shadowBlur = 14 * x.getTransform().a; x.lineWidth = 14; x.lineCap = "round"; x.beginPath();
+      x.moveTo(-wide, -rise * .3); x.quadraticCurveTo(0, rise, wide, -rise * .3); x.stroke(); x.restore();
+      return;
+    }
     if (oni.look === "asleep") {
       x.save(); x.translate(cx, cy); x.rotate(turn); x.strokeStyle = palette.eyes; x.lineWidth = 8; x.lineCap = "round"; x.beginPath();
       x.moveTo(-w / 2, 0); x.quadraticCurveTo(0, h * 1.5, w / 2, 0); x.stroke(); x.restore();
       return;
     }
-    const white = new Path2D(), grow = 1 + .14 * air, tilt = turn + (oni.slant ? (i ? 1 : -1) * oni.slant : 4) * PI / 180;
+    const white = new Path2D(), grow = 1 + .14 * air, tilt = turn + (oni.slant ? (i ? 1 : -1) * oni.slant : 4) * PI / 180 + (face === "work" && oni.eyes.length > 1 ? (u < 0 ? -1 : 1) * .16 : 0);
     const height = iris ? Math.max(h * 2 * (1 - blink * .95), 8) : Math.max(h * grow * (1 - blink * .93), 6);
     if (iris) white.ellipse(cx, cy, w, height / 2, turn, 0, TAU);
     else { const pill = new Path2D(); pill.roundRect(-w * grow / 2, -height / 2, w * grow, height, Math.min(w * grow, height) / 2); white.addPath(pill, new DOMMatrix().translate(cx, cy).rotate(tilt * 180 / PI)); }
@@ -135,14 +146,28 @@ function drawFace(x: Canvas, oni: Oni, at: Pose, loop: number) {
     x.save(); x.clip(white); x.fillStyle = linear(x, cx - 8, cy - height / 2, cx + 8, cy + height / 2, [.45, "#fff0"], [1, palette.eyes]); x.fillRect(cx - 90, cy - 90, 180, 180);
     if (iris) drawIris(x, cx + look * 1.1 * w / 58, cy + down * 1.3, 34 * w / 58, p);
     x.restore();
+    if (face === "worry") {
+      const side = oni.eyes.length % 2 && !u ? 0 : u < 0 ? -1 : 1, [bx, by] = move(u, v - (iris ? w : h * .5) - 20);
+      x.save(); x.translate(bx, by); x.rotate(turn + side * .42); x.strokeStyle = "#fffefb"; x.lineWidth = 11; x.lineCap = "round"; x.beginPath(); x.moveTo(-w * .55, 0); x.lineTo(w * .55, 0); x.stroke(); x.restore();
+    }
   });
-  drawMouth(x, oni, move(oni.mouth[0] + look * .9, oni.mouth[1] + down), turn, air, p);
+  if (face === "worry") {
+    const [sx, sy] = move(oni.middle[0] + oni.radius * .62, oni.middle[1] - oni.radius * .72), drop = new Path2D("M0 -40C14 -16 24 -4 24 12A24 24 0 0 1 -24 12C-24 -4 -14 -16 0 -40Z");
+    x.save(); x.translate(sx, sy); x.rotate(.3); x.fillStyle = linear(x, 0, -40, 0, 36, [0, "#eafcff"], [1, "#4fc3ff"]); x.fill(drop); x.strokeStyle = "#ffffffcc"; x.lineWidth = 4; x.stroke(drop); x.restore();
+  }
+  drawMouth(x, oni, move(oni.mouth[0] + look * .9, oni.mouth[1] + down), turn, air, p, face);
 }
 
-function drawMouth(x: Canvas, oni: Oni, [cx, cy]: Point, turn: number, air: number, p: number) {
+function drawMouth(x: Canvas, oni: Oni, [cx, cy]: Point, turn: number, air: number, p: number, face?: Face) {
   const white = oni.look === "asleep" ? oni.palette.eyes : "#fffefb";
   x.save(); x.translate(cx, cy); x.rotate(turn); x.strokeStyle = x.fillStyle = white; x.lineWidth = 6; x.lineCap = x.lineJoin = "round"; x.beginPath();
-  if (air > .05) {
+  if (face === "worry") { x.lineWidth = 7; x.moveTo(-20, 7); x.quadraticCurveTo(-10, -8, 0, 2); x.quadraticCurveTo(10, 12, 20, -3); x.stroke(); }
+  else if (face === "think") { x.lineWidth = 7; x.moveTo(-10, 3); x.lineTo(13, -3); x.stroke(); }
+  else if (face === "listen") { x.fillStyle = oni.palette.body[2]; x.ellipse(0, 4, 11, 13, 0, 0, TAU); x.fill(); }
+  else if (face === "happy") {
+    x.fillStyle = oni.palette.body[2]; x.moveTo(-26, -8); x.quadraticCurveTo(0, -1, 26, -8); x.quadraticCurveTo(23, 27, 0, 27); x.quadraticCurveTo(-23, 27, -26, -8); x.fill(); x.clip();
+    x.fillStyle = "#ff4f6d"; x.beginPath(); x.ellipse(0, 26, 16, 11, 0, 0, TAU); x.fill();
+  } else if (air > .05) {
     x.fillStyle = oni.palette.body[2]; x.ellipse(0, 0, 10 + 8 * air, 8 + 14 * air, 0, 0, TAU); x.fill(); x.clip();
     x.fillStyle = "#ff5c78"; x.beginPath(); x.ellipse(0, 13 * air + 7, 14, 9, 0, 0, TAU); x.fill();
   } else if (oni.smile === "smile") { x.moveTo(-14, -2); x.quadraticCurveTo(0, 13, 14, -2); x.stroke(); }
@@ -179,10 +204,20 @@ function fitOf(id: BotCharacter): Fit {
  * `box` pixels, and `margin` pixels around that square leave room to jump.
  */
 export function paintOni(x: Canvas, id: BotCharacter, loop: number, box: number, margin = 0, busy = false) {
+  paintParts(x, id, loop, box, margin, busy);
+}
+
+/** The body without a face, or a face alone, so the overlay can let the eyes wander over a body that bends. */
+export function paintPart(x: Canvas, id: BotCharacter, part: "body" | Face, box: number, margin: number) {
+  paintParts(x, id, stillFrame, box, margin, false, part);
+}
+
+function paintParts(x: Canvas, id: BotCharacter, loop: number, box: number, margin: number, busy: boolean, part?: "body" | Face) {
   const oni = cast[id], fit = fitOf(id), at = pose(oni, loop, busy), { move, p } = at, { palette, radius: r } = oni, [warm, left, right, top] = palette.light;
   const scale = box / fit.size;
   x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.clearRect(0, 0, x.canvas.width, x.canvas.height);
   x.setTransform(scale, 0, 0, scale, margin - fit.x * scale, margin - fit.y * scale);
+  if (part && part !== "body") { drawFace(x, oni, at, loop, part); return; }
   if (oni.feet) for (const side of [-1, 1]) drawFoot(x, side * oni.feet, at.up - 14, palette);
   for (const horn of oni.horns) drawHorn(x, horn, at);
   const outline = shapes[oni.shape](p), body = curve(outline.map(q => move(...q))), [cx, cy] = move(...oni.middle);
@@ -193,7 +228,7 @@ export function paintOni(x: Canvas, id: BotCharacter, loop: number, box: number,
   rim(x, body, -5, -4, "#f4fcff", 2, .85); rim(x, body, 5, 4, "#fff4ea", 2, .95);
   grain(x, body, left, cx - r * .6, cy - r * .75, r * 1.1); grain(x, body, right, cx + r * .95, cy + r * .2, r * .95);
   drawGloss(x, oni, fit.gloss, outline, body, move);
-  drawFace(x, oni, at, loop);
+  if (!part) drawFace(x, oni, at, loop);
 }
 
 /** A highlight that follows the shape's own upper left edge, with a dot at its start. */
