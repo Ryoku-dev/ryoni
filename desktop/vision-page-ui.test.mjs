@@ -43,6 +43,7 @@ const fixture = `
   window.ryoni = {
     currentEnvironment: () => null,
     copyText: async () => true,
+    visionLiveStart: async () => { window.live = (window.live ?? 0) + 1; },
     watchComputer: receive => { window.computer = receive; receive(null); return () => {}; },
     engine: async request => {
       window.actions.push(request);
@@ -108,6 +109,8 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     await until("!!document.querySelector('.vision-ask') && document.querySelector('.vision-check')?.innerText.includes('Bind a key.')");
     out.turnOn = (await sent("vision-settings-set"))[0].patch;
     out.late = await run("window.late");
+    await press("Live");
+    out.live = await run("window.live");
 
     await press("Find the biggest file in Downloads and tell me its size");
     out.example = await run("document.querySelector('.vision textarea').value");
@@ -230,6 +233,7 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     done(out);
   ` });
 
+  assert.equal(seen.live, 1, "Live starts from the page");
   assert.deepEqual(seen.links, [{ kind: "view", view: "vision" }, { kind: "view", view: "vision" }]);
   assert.deepEqual(seen.recipients, ["", "Ollama Cloud and Ryoku Ember"], "only local models keep the screen here");
   assert.match(seen.welcome, /go to Ryoku Ember/);

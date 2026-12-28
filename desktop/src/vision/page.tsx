@@ -1,4 +1,4 @@
-import { CheckCircleIcon, CloudArrowUpIcon, EyeIcon, GearSixIcon, HandPalmIcon, LockSimpleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { CheckCircleIcon, CloudArrowUpIcon, EyeIcon, GearSixIcon, HandPalmIcon, LockSimpleIcon, WarningCircleIcon, WaveformIcon, XIcon } from "@phosphor-icons/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { mayStart, type VisionCheck, type VisionMode, type VisionReply, type VisionSettings } from "../vision-api";
 import { CopyControl } from "../components/chat/message-code";
@@ -161,6 +161,8 @@ function Ask({ vision, save, start, pending, openSettings }: {
         </ChoiceSelect>
         <span>
           <VoiceComposerControl ref={voice} composer={dictation} openSettings={() => openSettings("voice")} onActiveChange={active => { dictating.current = active; }} />
+          <Button type="button" size="sm" variant="ghost-muted" disabled={blocked} title="Talk without keys while Oni listens, works and answers"
+            onClick={() => void window.ryoni!.visionLiveStart().catch(() => undefined)}><WaveformIcon weight="bold" />Live</Button>
           <Button type="submit" size="sm" disabled={!instruction.trim() || blocked}>Start</Button>
         </span>
       </div>

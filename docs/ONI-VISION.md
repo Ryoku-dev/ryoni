@@ -74,7 +74,7 @@ needs the `input` group too; without it, press twice.
 ## Live voice
 
 Live keeps the microphone open, so the owner talks while Oni works and answers, without a key. It is off until they start
-it, from the ask box, Settings or its shortcut, and the pill shows **Mic off** for as long as it is on. Where no pill can
+it, from the ask box, the Vision page, Settings or its shortcut, and the pill shows **Mic off** for as long as it is on. Where no pill can
 be drawn, the ask box stays in sight instead. "Stop listening" ends it too.
 
 - Speech becomes text on this computer, also when Voice settings name a cloud service: an open microphone hears the whole
