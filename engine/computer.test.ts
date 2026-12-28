@@ -3677,9 +3677,10 @@ test("a text-only route model is named from its own input, beside one that sees 
 
 // A refusal at a chosen Ryoni Paid or Ryoni Free stops there: the chat without a list,
 // and the page with the whole list it showed, both ask only the pool itself. Ryoni Auto
-// keeps its handover, and a refusal after one step changes nothing for anyone.
+// keeps its handover until a step was taken, and one that answered says it did not finish.
 test("a chosen Ryoni Paid or Ryoni Free that refuses asks nobody else, beside a connected Ember and OpenAI", () => vision({ agreed: ["ember", "pool", "openai"] }, async () => {
   const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
+  mkdirSync(agentDir, { recursive: true }); // this test writes the pool itself, so it runs alone too
   const { models, model, ...options } = setup([]);
   const ran: string[] = [];
   const hands = fakeHands(ran);
@@ -3735,6 +3736,15 @@ test("a chosen Ryoni Paid or Ryoni Free that refuses asks nobody else, beside a 
     ], "openai/gpt-6-luna", false);
     assert.deepEqual([ownState, ownPicked], ["failed", ["openai/gpt-6-luna"]], "the chosen model refused and nobody took over");
     assert.match(ownReply!, /did not take this task: Insufficient credits, add credit\. Choose another model for computer use in Ryoni Settings › Oni Vision\./, "its own refusal text, as today");
+    // Ryoni Auto answered one step, then refused: it took the task, so it says it did not finish
+    const [tookState, tookPicked, tookReply] = await work([
+      turn(act("click e1")),
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: broke("402", "Insufficient credits, add credit") }),
+      done("Nobody is asked after a step."),
+    ], "pool/auto", true);
+    assert.deepEqual([tookState, tookPicked], ["failed", ["pool/auto"]], "a step taken ends the handover");
+    assert.match(tookReply!, /did not finish this task: Insufficient credits, add credit\. Choose another model/, "one that answered says it did not finish");
+    assert.equal(ran.splice(0).length, 1, "the step ran");
     // the reason comes from the pool's own log: it names the provider, never the provider's text
     const told = () => logDirect("paid", [{ provider: "openai", model: "gpt-6-luna", status: 402, ms: 5, error: "Insufficient credits, and sk-part-of-a-key" }], false);
     await new Promise(resolve => setTimeout(resolve, 2)); // keeps these entries inside this task's window only

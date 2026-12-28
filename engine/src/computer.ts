@@ -200,9 +200,9 @@ async function withEmber() {
 const dropped = /connection error|ETIMEDOUT|ECONNRESET|EAI_AGAIN|socket hang up|fetch failed/i;
 const refused = /credit|billing|quota|insufficient|unauthori[sz]ed|invalid.*(api|key)|\b40[123]\b|\b429\b/i;
 /** What a chosen model that refused leaves behind: its own reason, and where to choose another. */
-function refusal(model: Model<any>, said: string) {
+function refusal(model: Model<any>, said: string, took: boolean) {
   const reason = emberRefusal(said)?.message ?? /"message"\s*:\s*"((?:[^"\\]|\\.)+)"/.exec(said)?.[1] ?? said;
-  return `${modelLabel(model.provider, model.id)} did not take this task: ${reason.slice(0, 220).replace(/[.\s]*$/, "")}. ${chooseAnother}`;
+  return `${modelLabel(model.provider, model.id)} did not ${took ? "finish" : "take"} this task: ${reason.slice(0, 220).replace(/[.\s]*$/, "")}. ${chooseAnother}`;
 }
 let working: { key: string; first: string } | undefined;
 
@@ -1491,7 +1491,7 @@ async function drive(run: Run, options: Options) {
           // one that answered before it refused did take the task, even when no step came of it
           const took = task.steps > 0 || task.log.length > 0 || agent.state.messages.some((m: any) => m.role === "assistant" && m.stopReason !== "error");
           if (pool) throw new Error(taskFailure(pool, taskBegan, took));
-          throw !options.model && chosenComputerModel() && (refused.test(said) || emberRefusal(said)) ? new Error(refusal(model, said)) : error;
+          throw !options.model && chosenComputerModel() && (refused.test(said) || emberRefusal(said)) ? new Error(refusal(model, said, took)) : error;
         }
         ({ modelRuntime: models, model } = await select(next));
         task.model = `${model.provider}/${model.id}`;
