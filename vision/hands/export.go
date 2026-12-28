@@ -1,5 +1,10 @@
 package hands
 
+import (
+	"context"
+	"time"
+)
+
 // X11Outputs is the screens of an X session, named as the hands name them.
 func X11Outputs() ([]Output, error) {
 	x, err := openX()
@@ -8,6 +13,22 @@ func X11Outputs() ([]Output, error) {
 	}
 	defer x.Close()
 	return x.outputs(), nil
+}
+
+// FocusedOutput names the screen the owner works on, or nothing where the desktop does not say.
+func FocusedOutput() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	state, err := openDesk().State(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, o := range state.Outputs {
+		if o.Focused && !o.Disabled {
+			return o.Name
+		}
+	}
+	return ""
 }
 
 // AdoptSession takes the desktop's address from the user manager when this

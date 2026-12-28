@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	xdraw "golang.org/x/image/draw"
 )
@@ -253,17 +254,17 @@ func TestAMarkIsCutToTheScreenRoundIt(t *testing.T) {
 	o := &outputInfo{Name: "A", Width: 1280, Height: 720}
 	gone := [4]int{-1, -1, -1, -1}
 	for _, q := range [][8]int{
-		{-100, 300, 200, 40, 0, 300, 100, 40},      // past the left
-		{-300, 300, 100, 40, -1, -1, -1, -1},       // wholly left of it
-		{1200, 300, 200, 40, 1200, 300, 80, 40},    // past the right
-		{1400, 300, 100, 40, -1, -1, -1, -1},       // wholly right of it
-		{300, -50, 40, 100, 300, 0, 40, 50},        // past the top
-		{300, -200, 40, 100, -1, -1, -1, -1},       // wholly above it
-		{300, 690, 40, 100, 300, 690, 40, 30},      // past the bottom
-		{300, 900, 40, 10, -1, -1, -1, -1},         // wholly under it
-		{-100, -100, 1600, 1000, 0, 0, 1280, 720},  // past all four at once
-		{500, 300, 0, 0, 500, 300, 0, 0},           // a point on the screen still stands
-		{1400, 300, 0, 0, -1, -1, -1, -1},          // and one off it stays off
+		{-100, 300, 200, 40, 0, 300, 100, 40},     // past the left
+		{-300, 300, 100, 40, -1, -1, -1, -1},      // wholly left of it
+		{1200, 300, 200, 40, 1200, 300, 80, 40},   // past the right
+		{1400, 300, 100, 40, -1, -1, -1, -1},      // wholly right of it
+		{300, -50, 40, 100, 300, 0, 40, 50},       // past the top
+		{300, -200, 40, 100, -1, -1, -1, -1},      // wholly above it
+		{300, 690, 40, 100, 300, 690, 40, 30},     // past the bottom
+		{300, 900, 40, 10, -1, -1, -1, -1},        // wholly under it
+		{-100, -100, 1600, 1000, 0, 0, 1280, 720}, // past all four at once
+		{500, 300, 0, 0, 500, 300, 0, 0},          // a point on the screen still stands
+		{1400, 300, 0, 0, -1, -1, -1, -1},         // and one off it stays off
 	} {
 		for _, kind := range []string{"box", "circle", "underline", "arrow", "step"} {
 			n := &note{noteLine: noteLine{Output: "A", Kind: kind, X: q[0], Y: q[1], W: q[2], H: q[3]}}
@@ -447,5 +448,28 @@ func TestASecondMarkWithTheSameWordsReplacesTheFirst(t *testing.T) {
 	}
 	if len(s.notes) != 3 {
 		t.Errorf("other words or another target took a mark away: %d left", len(s.notes))
+	}
+}
+
+// The pill is the sign that the microphone is on, so it belongs on the screen the owner looks at.
+func TestPillGoesToTheFocusedScreen(t *testing.T) {
+	was := focusedOutput
+	defer func() { focusedOutput = was }()
+	focusedOutput = func() string { return "B" }
+	s := newScene([]outputInfo{{Name: "A", Width: 1280, Height: 720, Scale: 1}, {Name: "B", X: 1280, Width: 1280, Height: 720, Scale: 1}})
+	s.pill.output = "A"
+	o, in := &overlay{scene: s, last: time.Now(), next: time.Now()}, make(chan asked, 1)
+	tell := func(line string) { o.hear(asked{line: []byte(line), reply: func(any) {}}, in) }
+	tell(`{"op":"status","state":"listening","title":"Listening","voice":true}`)
+	o.hear(<-in, in)
+	run(s, 1)
+	if p := s.draw()["pill"]; p == nil || p.output != "B" {
+		t.Fatalf("the pill is not on the focused screen: %+v", s.pill.output)
+	}
+	s.setStatus(statusLine{State: "working", Title: "Opening Files"})
+	s.awake = true
+	s.beside("A")
+	if s.pill.output != "B" {
+		t.Error("the pill left the screen Oni works on")
 	}
 }

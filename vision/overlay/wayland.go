@@ -336,6 +336,9 @@ func (s *waylandStage) openLayer(o *waylandOut) *waylandLayer {
 	l := &waylandLayer{parts: map[string]*piece{}}
 	l.surface, l.port = s.surface(false)
 	l.role = s.c.New(func(op uint16, a *wl.Args) {
+		if o.layer != l {
+			return // as for the pill
+		}
 		if op == 1 {
 			s.closeLayer(o)
 			return
@@ -389,10 +392,12 @@ func (s *waylandStage) openPill(o *waylandOut, w, h int, high bool) {
 	p := &waylandPill{output: o.Name, high: high}
 	p.surface, p.port = s.surface(true)
 	p.role = s.c.New(func(op uint16, a *wl.Args) {
+		// closed before the desktop answered: a word about it now ends the connection
+		if s.pill != p {
+			return
+		}
 		if op == 1 {
-			if s.pill == p {
-				s.closePill()
-			}
+			s.closePill()
 			return
 		}
 		s.c.Send(p.role, 6, a.Uint())

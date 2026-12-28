@@ -222,6 +222,14 @@ func (s *scene) offset() pt {
 
 func (s *scene) resting() bool { return s.status.State == "" || s.status.State == "idle" }
 
+// beside puts the pill on the screen the owner works on. While Oni works it stays where the pointer is.
+func (s *scene) beside(output string) {
+	if s.out(output) == nil || s.pill.output == output || s.awake && s.status.State != "listening" {
+		return
+	}
+	s.pill.output, s.pill.changed = output, true
+}
+
 // wake brings the oni out, from the pill or from beside the owner's own pointer.
 func (s *scene) wake(o *outputInfo) {
 	s.pill.output = o.Name

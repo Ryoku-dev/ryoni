@@ -253,6 +253,9 @@ func (o *overlay) tick() error {
 	return nil
 }
 
+// focusedOutput is swapped by tests.
+var focusedOutput = hands.FocusedOutput
+
 // hands may move the pointer and draw. What Oni says and asks comes from Ryoni alone.
 var handsMay = map[string]bool{"cursor": true, "draw": true, "erase": true, "still": true, "tuck": true, "go": true}
 
@@ -288,6 +291,17 @@ func (o *overlay) hear(a asked, in chan<- asked) {
 		if json.Unmarshal(a.line, &next) == nil {
 			next.Title, next.Detail, next.Say = clip(next.Title, 200), clip(next.Detail, 1200), clip(next.Say, 1200)
 			s.setStatus(next)
+			if len(s.outs) > 1 && (next.State == "listening" || !s.awake && !s.resting()) {
+				go func() {
+					body, _ := json.Marshal(map[string]string{"op": "screen", "output": focusedOutput()})
+					in <- asked{line: body, reply: func(any) {}}
+				}()
+			}
+		}
+	case "screen":
+		var at struct{ Output string }
+		if json.Unmarshal(a.line, &at) == nil {
+			s.beside(at.Output)
 		}
 	case "draw":
 		var n noteLine
