@@ -9,14 +9,24 @@ import { totalmem } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { zstdCompressSync } from "node:zlib";
-import { fit, groupQuants, recommend, type LocalMachine, type LocalRequest, type ModelShape } from "../desktop/src/harness/local-api";
+import { fit, groupQuants, recommend, type LocalMachine, type LocalRequest, type LocalStatus, type ModelShape } from "../desktop/src/harness/local-api";
 
 const GB = 1024 ** 3, home = process.env.RYONI_ENGINE_HOME!, local = join(home, "local");
 assert.ok(home, "run through test-home.sh");
-const until = async <T>(check: () => T | Promise<T>, what: string, ms = 20_000): Promise<NonNullable<T>> => {
-  for (const end = Date.now() + ms; Date.now() < end;) { const value = await check(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 40)); }
-  throw new Error(`Timed out: ${what}`);
+// On timeout the bare name told nothing: pass say() what the page would show right now, so a starved run explains itself.
+const until = async <T>(check: () => T | Promise<T>, what: string, ms = 20_000, say?: () => string): Promise<NonNullable<T>> => {
+  let last: unknown;
+  for (const end = Date.now() + ms; Date.now() < end;) {
+    const value = await check();
+    if (value) return value as NonNullable<T>;
+    last = value;
+    await new Promise(resolve => setTimeout(resolve, 40));
+  }
+  let state = `last value: ${JSON.stringify(last)}`;
+  try { state += `; ${say?.() ?? "no state given"}`; } catch (e) { state += `state failed: ${(e as Error).message}`; }
+  throw new Error(`Timed out: ${what} — at that moment the page would show ${state}`);
 };
+const tail = (file: string) => { try { return readFileSync(file, "utf8").trimEnd().split("\n").slice(-12).join(" | "); } catch (e) { return `(${(e as Error).message})`; } };
 const serve = async (listener: RequestListener) => {
   const server = createServer(listener);
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -157,7 +167,7 @@ const hub = await serve((request, response) => {
 
 // a llama-server that keeps the router's promises: a list from the preset, loading on request, a key on every call
 const llamaServer = `#!${process.execPath}
-const { createServer } = require("node:http"), { existsSync, readFileSync } = require("node:fs"), args = process.argv.slice(2), value = name => args[args.indexOf(name) + 1];
+const { createServer } = require("node:http"), { existsSync, readFileSync, writeFileSync } = require("node:fs"), args = process.argv.slice(2), value = name => args[args.indexOf(name) + 1];
 if (args[0] === "--version") { console.log("version: 9"); process.exit(); }
 if (args[0] === "--list-devices") { console.log("Available devices:\\n  Fake0: Pretend card (8188 MiB, 8000 MiB free)"); process.exit(); }
 const state = {}, ids = () => [...readFileSync(value("--models-preset"), "utf8").matchAll(/^\\[(.+)\\]$/gm)]
@@ -169,7 +179,9 @@ createServer(async (request, response) => {
   if (request.headers.authorization !== "Bearer " + process.env.LLAMA_API_KEY) return json({ error: { message: "Invalid API Key" } }, 401);
   let text = ""; for await (const chunk of request) text += chunk;
   const body = text ? JSON.parse(text) : {};
-  if (path === "/models") return json({ data: ids().map(id => ({ id, status: { value: state[id] ?? "unloaded", failed: state[id] === "failed" } })) });
+  const listed = () => ({ data: ids().map(id => ({ id, status: { value: state[id] ?? "unloaded", failed: state[id] === "failed" } })) });
+  // the third look of one page build waits: a test that finishes during it must not arrive beside stale settings
+  if (path === "/models") { const gate = __dirname + "/hold"; if (existsSync(gate)) { const n = 1 + Number(readFileSync(gate, "utf8") || "0"); writeFileSync(gate, String(n)); if (n === 3) return void setTimeout(() => json(listed()), 800); } return json(listed()); }
   if (body.model && !ids().includes(body.model)) return json({ error: { message: "File Not Found" } }, 404);
   if (path === "/models/load" && existsSync(__dirname + "/blind") && readFileSync(value("--models-preset"), "utf8").includes("mmproj")) { console.log("spawning server instance with name=x\\nE load_hparams: unknown projector type: new-eyes\\nE srv exiting due to model loading error"); state[body.model] = "failed"; return json({ success: true }); }
   if (path === "/models/load") { state[body.model] = "loading"; setTimeout(() => { if (state[body.model]) state[body.model] = "loaded"; }, existsSync(__dirname + "/slow") ? 60000 : 100); return json({ success: true }); }
@@ -219,7 +231,7 @@ else console.log('{"ok":true}');
 `;
 // Ollama as Ryoni uses it: a library to pull from, second names for the same files, one address for chats, and an account
 const ollamaNotes = join(home, "ollama-notes"), ollamaState = join(home, "ollama-state.json");
-const ollamaProgram = `#!${process.execPath}
+let ollamaProgram = `#!${process.execPath}
 const { createServer } = require("node:http"), { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } = require("node:fs"), file = ${JSON.stringify(ollamaState)}, notes = ${JSON.stringify(ollamaNotes)};
 if (process.argv[2] === "--version") { console.log("ollama version is 0.99.0"); process.exit(); }
 const kept = { models: {}, ...(existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}) }, loaded = new Set(), keep = () => writeFileSync(file, JSON.stringify(kept));
@@ -276,7 +288,8 @@ const site: string = await serve((request, response) => {
 function packOllama() {
   const root = join(home, "pack", "ollama");
   for (const [path, text] of [["bin/ollama", ollamaProgram], ["lib/ollama/vulkan/lib.so", "x"], ["lib/ollama/cuda_v13/lib.so", "2.6 GB"]]) { mkdirSync(join(root, path, ".."), { recursive: true }); writeFileSync(join(root, path), text, { mode: 0o755 }); }
-  return zstdCompressSync(execFileSync("tar", ["-cf", "-", "-C", root, "bin", "lib"]));
+  // the empty blocks behind its end make tar stop before all of its input was read, as it does by chance on a busy computer
+  return zstdCompressSync(Buffer.concat([execFileSync("tar", ["-cf", "-", "-C", root, "bin", "lib"]), Buffer.alloc(4 * 1024 ** 2)]));
 }
 function pack(name: string, entries: Record<string, string>) {
   const root = join(home, "pack", name);
@@ -284,7 +297,8 @@ function pack(name: string, entries: Record<string, string>) {
   execFileSync("tar", ["-czf", join(root, "out.tgz"), "-C", root, "top"]);
   return readFileSync(join(root, "out.tgz"));
 }
-const llamaPack = pack("llama", { "llama-server": llamaServer }), strataPack = pack("strata", { "bin/strata": strataProgram, "python/bin/python3": strataProgram }), ollamaPack = packOllama();
+const llamaPack = pack("llama", { "llama-server": llamaServer }), strataPack = pack("strata", { "bin/strata": strataProgram, "python/bin/python3": strataProgram });
+let ollamaPack = packOllama();
 const cpu = process.arch === "arm64" ? "arm64" : "x64", assetNames = [`llama-b1234-bin-ubuntu-${cpu}.tar.gz`, `llama-b1234-bin-ubuntu-vulkan-${cpu}.tar.gz`];
 const github: string = await serve((request, response) => {
   if (request.url === "/latest/download/nightly-tag.txt") return void response.end("b1234\n");
@@ -297,12 +311,29 @@ const github: string = await serve((request, response) => {
 });
 Object.assign(process.env, { HOME: home, RYONI_HUB_URL: hub, RYONI_LLAMA_URL: github, RYONI_LLAMA_API: `${github}/tags`, RYONI_STRATA_URL: github,
   RYONI_OLLAMA_API: `${github}/ollama`, RYONI_OLLAMA_SITE: site, RYONI_OLLAMA_REGISTRY: site, RYONI_OLLAMA_WAIT: "50", FAKE_SITE: site });
-for (const name of ["RYONI_LOCAL_PORT", "RYONI_STRATA_PORT", "RYONI_OLLAMA_PORT"]) { const probe = createServer(); await new Promise<void>(resolve => probe.listen(0, "127.0.0.1", resolve)); process.env[name] = String((probe.address() as AddressInfo).port); await new Promise(resolve => probe.close(resolve)); }
+// Low ports first: the system does not lend those to outgoing connections, so nothing borrows one between this look and the engine's bind.
+const quietPort = async (start: number) => {
+  for (let port = start; port < 65536; port += 101) {
+    const probe = createServer();
+    const free = await new Promise<boolean>(yes => { probe.once("error", () => yes(false)); probe.listen(port, "127.0.0.1", () => yes(true)); });
+    await new Promise(yes => probe.close(() => yes()));
+    if (free) return port;
+  }
+  throw new Error(`no port free from ${start} on`);
+};
+// two runs of this file at the same time each start in a lane of their own
+const lane = process.pid % 97;
+process.env.RYONI_LOCAL_PORT = String(await quietPort(12001 + lane));
+process.env.RYONI_STRATA_PORT = String(await quietPort(12101 + lane));
+process.env.RYONI_OLLAMA_PORT = String(await quietPort(12201 + lane));
 
-const { localRequest, stopLocal, useModel } = await import("./src/local/local"), { config } = await import("./src/local/store");
+const { localRequest, stopLocal, useModel } = await import("./src/local/local"), { config, save } = await import("./src/local/store");
 const { selectedModel, providerRevision, probe } = await import("./src/harness/ryoni/providers");
 after(async () => { await stopLocal(); rmSync(join(home, "pack"), { recursive: true, force: true }); });
-const status = async (request: LocalRequest = { op: "local" }) => (await localRequest(request)).local!;
+let page: LocalStatus | undefined;
+const status = async (request: LocalRequest = { op: "local" }) => { page = (await localRequest(request)).local!; return page; };
+// what the page would show right now: the jobs with their state and message, the engines, and the log's last lines
+const pageNow = () => !page ? "the page was never read" : `jobs ${JSON.stringify(page.jobs.map(({ id, state, received, message }) => [id, state, received, message]))}; engines ${JSON.stringify(page.engines.map(({ id, installed, running, problem }) => [id, installed, running, problem]))}; engines/ollama.log ends: ${tail(join(local, "engines", "ollama.log"))}`;
 const answer = async (id: string, reasoning?: "medium" | "high", provider = "this-computer") => {
   const heard: string[] = [], { modelRuntime, model } = await selectedModel({ provider, id }, undefined, text => { if (text) heard.push(text); });
   let text = "";
@@ -356,7 +387,7 @@ test("a file that does not match its checksum is thrown away", async () => {
   assert.ok(!existsSync(join(folder, "Tiny-9B-Q3_K_M.gguf")) && existsSync(join(folder, "mmproj-F16.gguf")), "the picture reader still serves the other size");
 });
 
-test("chats load the model themselves and hear its settings change", async () => {
+test("chats load the model themselves and hear its settings change", async t => {
   const seen = await probe();
   assert.ok(seen.connections?.includes("this-computer"));
   assert.deepEqual(await answer(id), { text: "at home, thinking false", heard: ["Loading Tiny 9B"] });
@@ -370,9 +401,22 @@ test("chats load the model themselves and hear its settings change", async () =>
   assert.equal(providerRevision({ provider: "ember", id: "ember" }), others, "no other chat is disturbed");
   await assert.rejects(localRequest({ op: "local-model-set", id, settings: { extra: "port = 1" } }), /Ryoni sets “port” itself/);
 
-  await status({ op: "local-test", id });
-  const tested = await until(async () => { const row = (await status()).models[0]; return typeof row.test === "object" && row; }, "the test");
-  assert.deepEqual([(tested.test as { ok: boolean }).ok, tested.speed?.write, tested.speed?.read], [true, 40, 900]);
+  // one answer may not mix a stale speed with a finished test: this page build reads its settings, waits mid-way
+  // while the test below runs, and must show both halves of it together when it lands
+  const gate = join(local, "engines", readdirSync(join(local, "engines")).find(name => name.startsWith("llama-b"))!, "hold");
+  t.after(() => rmSync(gate, { force: true }));
+  let tested!: LocalStatus["models"][number];
+  for (let tries = 0; ; tries++) {
+    assert.ok(tries < 5, "the page never caught its test inside one build");
+    save({ speeds: { ...config().speeds, [id]: undefined } });
+    writeFileSync(gate, "0");
+    const racing = status();
+    await until(() => { try { return readFileSync(gate, "utf8") === "3"; } catch { return false; } }, "the page to get halfway through building", 10_000, pageNow);
+    await status({ op: "local-test", id });
+    tested = (await racing).models.find(row => row.id === id)!;
+    if (typeof tested.test === "object") break;
+  }
+  assert.deepEqual([(tested.test as { ok: boolean }).ok, tested.speed?.write, tested.speed?.read], [true, 40, 900], "the answer that shows a finished test shows the speed it measured");
   const used = await useModel(id);
   await assert.rejects(localRequest({ op: "local-model", id, action: "delete" }), /answering now/);
   await assert.rejects(localRequest({ op: "local-engine", engine: "llama", action: "remove" }), /answering/);
@@ -599,11 +643,13 @@ test("Ollama’s library shows what fits here, by its own names", async () => {
   await assert.rejects(localRequest({ op: "local-download", repo: "library/tiny", quant: "../x", source: "ollama" }), /from the list/);
 });
 
-test("Ollama arrives with its first model, answers chats, and shares the card", async () => {
+test("Ollama arrives with its first model, answers chats, and shares the card", async t => {
   const mine = "ollama/library/tiny:9b", find = async (id = mine) => (await status()).models.find(row => row.id === id), job = async () => (await status()).jobs.find(row => row.id === mine), hold = join(home, "hold");
+  // one failure must not leave a stalled pull, a slow fake or a strange idle time for the next test
+  t.after(() => { rmSync(hold, { force: true }); rmSync(join(home, "slow"), { force: true }); save({ idle: undefined }); });
   writeFileSync(hold, "");
   await status({ op: "local-download", repo: "library/tiny", quant: "9b", source: "ollama" });
-  await until(async () => (await job())?.received === 400, "the install and the first part");
+  await until(async () => (await job())?.received === 400, "the install and the first part", 20_000, pageNow);
   const engine = (await status()).engines.find(row => row.id === "ollama")!;
   assert.deepEqual([engine.installed, engine.version, engine.system, engine.running], [true, "0.99.0", undefined, true]);
   assert.deepEqual(readdirSync(join(local, "engines/ollama-v0.99.0/lib/ollama")), (await status()).machine.gpus.some(gpu => gpu.vendor === "nvidia") ? ["cuda_v13", "vulkan"] : ["vulkan"], "2.6 GB for NVIDIA cards only stays out");
@@ -614,9 +660,9 @@ test("Ollama arrives with its first model, answers chats, and shares the card", 
   assert.deepEqual(readdirSync(join(local, "models/ollama/blobs")), [], "a discarded download gives its disk space back");
   rmSync(hold);
   await status({ op: "local-download", repo: "library/tiny", quant: "9b", source: "ollama" });
-  const row = await until(() => find(), "the model");
+  const row = await until(() => find(), "the model", 20_000, pageNow);
   assert.deepEqual([row.name, row.engine, row.tools, row.thinking, row.fit.kv, row.shape?.perToken], ["tiny:9b", "ollama", true, "switch", "f16", 131_072]);
-  await until(async () => !await job(), "the end of the download");
+  await until(async () => !await job(), "the end of the download", 20_000, pageNow);
   assert.deepEqual(config().downloads, []);
   await status({ op: "local-download", repo: "library/nope", quant: "1b", source: "ollama" });
   const failed = await until(async () => (await status()).jobs.find(item => item.state === "failed"), "a name that does not exist");
@@ -656,10 +702,14 @@ test("Ollama arrives with its first model, answers chats, and shares the card", 
   assert.deepEqual(notes().filter(note => note.home).slice(starts).map(note => note.idle), ["30m"], "it starts again with the new time");
 });
 
-test("signing in to Ollama opens its models to chats, and signing out closes them", async () => {
+test("signing in to Ollama opens its models to chats, and signing out closes them", async t => {
   const cloud = "ollama/library/tiny:400b-cloud", offered = async () => (await probe()).models?.filter(row => row.provider === "ollama-account").map(row => row.id);
+  // a failure here must not leave the fake signed in, nor its models in the list for the tests after
+  t.after(async () => { rmSync(join(home, "signed-in"), { force: true });
+    for (const request of [{ op: "local-ollama", action: "sign-out" }, { op: "local-model", id: cloud, action: "delete" }, { op: "local-model", id: "ollama/library/tiny:9b", action: "delete" }] as LocalRequest[]) await localRequest(request).catch(() => undefined);
+  });
   await status({ op: "local-download", repo: "library/tiny", quant: "400b-cloud", source: "ollama" });
-  const row = await until(async () => (await status()).models.find(item => item.id === cloud), "the cloud model");
+  const row = await until(async () => (await status()).models.find(item => item.id === cloud), "the cloud model", 20_000, pageNow);
   assert.deepEqual([row.cloud, row.size, row.levels], [true, 0, ["low", "high"]]);
   assert.deepEqual([await offered(), (await status()).account], [[], {}]);
   await assert.rejects(useModel(cloud), /Sign in to Ollama/);
@@ -668,7 +718,7 @@ test("signing in to Ollama opens its models to chats, and signing out closes the
   assert.deepEqual((await status({ op: "local-ollama", action: "cancel" })).account, {});
   await status({ op: "local-ollama", action: "sign-in" });
   writeFileSync(join(home, "signed-in"), "");
-  await until(async () => (await status()).account?.name, "the approval");
+  await until(async () => (await status()).account?.name, "the approval", 20_000, pageNow);
   assert.deepEqual((await status()).account, { name: "someone", plan: "pro" });
   assert.deepEqual(await offered(), [cloud], "in a group of its own, because nothing about it is local");
   assert.ok((await probe()).connections?.includes("ollama-account"));
@@ -694,16 +744,15 @@ test("signing in to Ollama opens its models to chats, and signing out closes the
 });
 
 test("an Ollama that already runs is used as it is, and goes on without Ryoni", async t => {
-  const { spawn } = await import("node:child_process"), program = join(home, "pack/ollama/bin/ollama"), free = createServer();
-  await new Promise<void>(resolve => free.listen(0, "127.0.0.1", resolve));
-  const { port } = free.address() as AddressInfo;
-  await new Promise(resolve => free.close(resolve));
+  const { spawn } = await import("node:child_process"), program = join(home, "pack/ollama/bin/ollama"), port = await quietPort(12301 + lane);
   writeFileSync(ollamaState, JSON.stringify({ models: { "someones:7b": {} } }));
   const server = spawn(program, ["serve"], { env: { ...process.env, OLLAMA_HOST: `127.0.0.1:${port}` }, stdio: "ignore" });
-  t.after(() => { server.kill(); delete process.env.RYONI_OLLAMA_OUTSIDE; });
+  t.after(async () => { server.kill(); delete process.env.RYONI_OLLAMA_OUTSIDE; writeFileSync(ollamaState, JSON.stringify({ models: {} }));
+    await localRequest({ op: "local-model", id: "ollama/someones:7b", action: "delete" }).catch(() => undefined);
+  });
   process.env.RYONI_OLLAMA_OUTSIDE = `http://127.0.0.1:${port}`;
-  await until(async () => (await status({ op: "local", refresh: true })).engines[2].running, "it is found");
-  const found = await until(async () => (await status()).models.find(row => row.name === "someones:7b"), "its models");
+  await until(async () => (await status({ op: "local", refresh: true })).engines[2].running, "it is found", 20_000, pageNow);
+  const found = await until(async () => (await status()).models.find(row => row.name === "someones:7b"), "its models", 20_000, pageNow);
   assert.deepEqual([(await status()).engines[2].system, found.state], [true, "ready"]);
   assert.equal((await answer(found.id)).text, "ryoni/someones:7b none");
   await assert.rejects(localRequest({ op: "local-engine", engine: "ollama", action: "remove" }), /installed outside Ryoni/);
@@ -734,4 +783,54 @@ test("deleting takes the files, and removing an engine keeps the models", async 
   assert.ok(existsSync(join(elsewhere, "Own-Q4_K_M.gguf")));
   await assert.rejects(localRequest({ op: "local-set", patch: { folder: "models" } }), /full path/);
   await assert.rejects(localRequest({ op: "local-set", patch: { folders: ["~/.."] } }), /whole home folder/);
+});
+
+test("an Ollama that dies at once says so, and works once it is removed and installed again", async t => {
+  const name = "ollama/library/tiny:9b", find = async () => (await status()).models.find(row => row.id === name), job = async () => (await status()).jobs.find(row => row.id === name);
+  const good = ollamaProgram, path = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = path; ollamaProgram = good; ollamaPack = packOllama();
+    await localRequest({ op: "local-model", id: name, action: "delete" }).catch(() => undefined);
+    await status({ op: "local-engine", engine: "ollama", action: "remove" }).catch(() => undefined);
+  });
+  const engineJob = async () => (await status()).jobs.find(item => item.id === "engine:ollama");
+  // an archive that stops in the middle of a file: tar says no, and so does the install
+  ollamaPack = zstdCompressSync(execFileSync("tar", ["-cf", "-", "-C", join(home, "pack", "ollama"), "bin"]).subarray(0, 1100));
+  await status({ op: "local-engine", engine: "ollama", action: "install" });
+  const torn = await until(async () => { const row = await engineJob(); return row?.state === "failed" && row; }, "the torn archive to be refused", 30_000, pageNow);
+  assert.equal(torn.message, "It stopped unexpectedly. Try again.");
+  assert.ok(!(await status()).engines.find(item => item.id === "ollama")!.installed, "nothing of it counts as installed");
+  await status({ op: "local-job", id: "engine:ollama", action: "discard" });
+  // a tar that is killed has no exit code: that is no good install either
+  mkdirSync(join(home, "killed"), { recursive: true });
+  writeFileSync(join(home, "killed", "tar"), "#!/bin/sh\n/usr/bin/tar -xf - -C \"$4\" bin\nkill -9 $$\n", { mode: 0o755 });
+  ollamaPack = packOllama(); process.env.PATH = `${join(home, "killed")}:${path}`;
+  await status({ op: "local-engine", engine: "ollama", action: "install" });
+  const killed = await until(async () => { const row = await engineJob(); return row?.state === "failed" && row; }, "the killed tar to be refused", 30_000, pageNow);
+  process.env.PATH = path;
+  assert.equal(killed.message, "It stopped unexpectedly. Try again.");
+  assert.ok(!(await status()).engines.find(item => item.id === "ollama")!.installed, "nothing of it counts as installed");
+  await status({ op: "local-job", id: "engine:ollama", action: "discard" });
+  // the downloaded program ends on the first probe: both jobs come back with a message, nothing stays silent
+  ollamaProgram = "#!/bin/sh\nexit 1\n"; ollamaPack = packOllama();
+  await status({ op: "local-download", repo: "library/tiny", quant: "9b", source: "ollama" });
+  const failed = await until(async () => { const row = await job(); return row?.state === "failed" && row; }, "the model job to give up", 30_000, pageNow);
+  assert.equal(failed.message, "Ollama is not installed yet. Install it, then resume.");
+  const dead = await until(async () => { const row = await engineJob(); return row?.state === "failed" && row; }, "the engine job to give up", 30_000, pageNow);
+  assert.equal(dead.message, "This Ollama release does not start on this computer.");
+  await status({ op: "local-job", id: name, action: "discard" });
+  await status({ op: "local-job", id: "engine:ollama", action: "discard" });
+  // it passes the probe, yet the server it should keep running ends at once: the same, with a way to retry
+  ollamaProgram = `#!${process.execPath}\nif (process.argv[2] === "--version") { console.log("ollama version is 0.99.0"); process.exit(); }\nprocess.exit(1);\n`; ollamaPack = packOllama();
+  await status({ op: "local-download", repo: "library/tiny", quant: "9b", source: "ollama" });
+  const stalled = await until(async () => { const row = await job(); return row?.state === "failed" && row; }, "the server that stops at once", 30_000, pageNow);
+  assert.equal(stalled.message, "Ollama did not start. Install it again in Settings › Local models.");
+  // and one more try with a sound install gets through
+  await status({ op: "local-engine", engine: "ollama", action: "remove" });
+  ollamaProgram = good; ollamaPack = packOllama();
+  await status({ op: "local-job", id: name, action: "discard" });
+  await status({ op: "local-download", repo: "library/tiny", quant: "9b", source: "ollama" });
+  const back = await until(() => find(), "the model after the retry", 30_000, pageNow);
+  assert.equal(back.engine, "ollama");
+  assert.ok((await status()).engines.find(item => item.id === "ollama")!.installed, "the engine is there after one more try");
 });

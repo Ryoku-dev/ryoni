@@ -74,8 +74,11 @@ export async function install(machine: LocalMachine, job: { signal: AbortSignal;
   try {
     // most of the download serves NVIDIA cards only: 2.6 GB that would lie here unused. Node unpacks it, as not every system has zstd
     const tar = spawn("tar", ["-xf", "-", "-C", incoming, "--no-same-owner", ...(machine.gpus.some(gpu => gpu.vendor === "nvidia") ? [] : ["--exclude=lib/ollama/cuda_*"])], { stdio: ["pipe", "ignore", "ignore"] });
-    const over = new Promise<void>((resolve, reject) => { tar.once("error", reject); tar.once("close", code => code ? reject(new Error(`tar ended with ${code}`)) : resolve()); });
-    await Promise.all([pipeline(createReadStream(archive), createZstdDecompress(), tar.stdin, { signal: job.signal }), over]);
+    const over = new Promise<void>((resolve, reject) => { tar.once("error", reject); tar.once("close", (code, signal) => code === 0 ? resolve() : reject(new Error(`tar ended with ${code ?? signal}`))); });
+    // tar ends at the archive's last block, sometimes before its input is closed: whether it unpacked is what tar says itself
+    const fed = pipeline(createReadStream(archive), createZstdDecompress(), tar.stdin, { signal: job.signal })
+      .catch(error => { if (!["ERR_STREAM_PREMATURE_CLOSE", "EPIPE"].includes(error.code)) throw error; });
+    await Promise.all([fed, over]);
     await command(join(incoming, "bin", "ollama"), ["--version"], { timeout: 60_000, env: { ...process.env, HOME: incoming } }).catch(() => { throw new OmpError("This Ollama release does not start on this computer."); });
     await stop();
     await rm(target, { recursive: true, force: true });

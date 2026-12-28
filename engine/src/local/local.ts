@@ -54,11 +54,11 @@ const off = (name: string) => new OmpError(`${name} is turned off. Turn it on in
 
 /** What the model menu offers: only what is turned on and can start here. A file another app left here brings llama.cpp with its first message. */
 export async function localModels(): Promise<LocalModel[]> {
-  const { llama: engine, models, speeds, ollamaAccount } = config();
+  const { llama: engine, models, ollamaAccount } = config();
   if (!localConfigured()) return [];
   // memory other apps hold now may be free by the next message: only what could never fit stays out of the menu
   const now = await here(), inOllama = await ollama.ready(), most = now.ram.total + discrete(now).reduce((sum, gpu) => sum + (gpu.shared ? 0 : gpu.total), 0);
-  return (await everything()).filter(row => !isOff(row.id) && (row.engine === "strata" || (row.cloud ? inOllama && !!ollamaAccount : (row.engine === "ollama" ? inOllama : !!engine || !!row.external) && row.size * 1.1 < most))).map(row => ({ ...row, settings: models[row.id] ?? {}, state: "ready" as const, speed: speeds[row.id] }));
+  return (await everything()).filter(row => !isOff(row.id) && (row.engine === "strata" || (row.cloud ? inOllama && !!ollamaAccount : (row.engine === "ollama" ? inOllama : !!engine || !!row.external) && row.size * 1.1 < most))).map(row => ({ ...row, settings: models[row.id] ?? {}, state: "ready" as const, speed: config().speeds[row.id] }));
 }
 /** The model behind Ryoni Local: the one chosen in Settings, else the largest that answers at a good pace. */
 export function localPick(rows: LocalModel[]): LocalModel | undefined {
@@ -349,7 +349,7 @@ export async function stopLocal() {
 
 async function status(fresh = false): Promise<LocalStatus> {
   const [now, states, engine, path, system, other, inOllama] = await Promise.all([here(fresh), llama.states(), strata.about(), llama.binary(), llama.onPath("llama-server"), ollama.about(), ollama.loaded()]);
-  const { llama: own, models, speeds, folders, reserve, idle, loaded, serve, token, key } = config();
+  const { llama: own, models, folders, reserve, idle, loaded, serve, token, key } = config();
   const [newest, newestStrata, newestOllama, devices] = await Promise.all([llama.newest(now).catch(error => error as Error), engine.installed && !engine.system ? strata.newest().catch(() => undefined) : undefined, other.system ? undefined : ollama.newest().catch(error => error as Error), llama.devices()]);
   const release = newest instanceof Error ? undefined : newest, serving = strata.running(), forOllama = newestOllama instanceof Error ? undefined : newestOllama, ownOllama = ollama.running();
   const builds = [...(release?.builds ?? []).map(({ files: _files, ...build }) => build), ...(system ? [{ id: "system", name: "The one on this computer", about: system, size: 0 }] : [])];
@@ -365,7 +365,7 @@ async function status(fresh = false): Promise<LocalStatus> {
     models: (await everything()).map(({ files: _files, projector: _projector, ...row }) => {
       const inMemory = row.engine === "strata" ? serving?.id === row.id : inOllama.has(ollama.ownName(row.name)), problem = problems.get(row.id);
       const state = loading?.id === row.id ? "loading" as const : row.engine !== "llama" ? inMemory ? "loaded" as const : "unloaded" as const : states.get(row.id) ?? "unloaded";
-      return { ...row, off: isOff(row.id) || undefined, settings: models[row.id] ?? {}, speed: speeds[row.id], test: tests.get(row.id), problem, state: state === "unloaded" || state === "failed" ? problem ? "failed" as const : "ready" as const : state };
+      return { ...row, off: isOff(row.id) || undefined, settings: models[row.id] ?? {}, speed: config().speeds[row.id], test: tests.get(row.id), problem, state: state === "unloaded" || state === "failed" ? problem ? "failed" as const : "ready" as const : state };
     }),
     settings: { folder: modelsFolder(), folders, reserve, idle, loaded, serve, hasToken: !!token, pick: config().pick },
     pick: localPick(await localModels())?.id,
