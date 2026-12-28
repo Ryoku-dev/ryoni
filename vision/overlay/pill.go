@@ -90,6 +90,7 @@ func (p *pill) compose() {
 	switch st.State {
 	case "working":
 		b = []button{{id: "stop", words: "Stop"}}
+	case "listening":
 	case "paused":
 		if body == "" {
 			body = "Paused"
@@ -124,6 +125,9 @@ func (p *pill) compose() {
 		head = "That did not work"
 		b = []button{{id: "close", words: "Close"}}
 	}
+	if st.Voice {
+		b = append([]button{{id: "mute", words: "Mic off"}}, b...)
+	}
 	for i := range b {
 		for _, old := range p.buttons {
 			if old.id == b[i].id {
@@ -153,7 +157,7 @@ func (p *pill) compose() {
 	side := 0.0
 	for i := range b {
 		b[i].w, b[i].h = layout(b[i].words, 13, strong, 200, 1).w+28, 34
-		if b[i].id == "stop" {
+		if b[i].id == "stop" || b[i].id == "mute" {
 			b[i].w += 16
 		}
 		side += b[i].w + 8
@@ -423,6 +427,10 @@ func (p *pill) paint(c *canvas, b *button, mark, ink rgba, down bool) {
 	if b.id == "stop" {
 		at.x += 8
 		c.fill((&path{}).rounded(at.x-17, y+h/2-4.5, 9, 9, 2.2), flat(hex("#ff5470")))
+	}
+	if b.id == "mute" {
+		at.x += 8
+		c.fill((&path{}).circle(pt{at.x - 12.5, y + h/2}, 4), flat(hex("#38c98b")))
 	}
 	c.write(words, at, fg.fade(ready))
 }

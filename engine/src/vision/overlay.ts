@@ -9,7 +9,7 @@ import { visionSettings } from "./settings";
 /** The bundled program is on PATH; RYONI_VISION names another build. */
 export const visionProgram = () => process.env.RYONI_VISION || "oni-vision";
 
-export type Press = "stop" | "continue" | "yes" | "no" | "done" | "answer" | "copy" | "close";
+export type Press = "stop" | "continue" | "yes" | "no" | "done" | "answer" | "copy" | "close" | "mute";
 
 let child: ChildProcess | undefined;
 let ready: Promise<boolean> | undefined;
@@ -26,6 +26,59 @@ let busy = false;
 let onPress: (button: Press, question: string | undefined) => void = () => undefined;
 // the pill sends a number back, so a late press never answers the next question
 let asking = { n: 0, text: undefined as string | undefined };
+
+// Live voice: the microphone is open in the ask box's page, so the pill has to say so for as long as it is.
+let voice = false;
+let listenLater: NodeJS.Timeout | undefined, silent: NodeJS.Timeout | undefined;
+const waiting = new Set<(on: boolean) => void>();
+
+function listening(words = "Say what you want done") {
+  clearTimeout(listenLater);
+  if (busy) return;
+  shownLine = { op: "status", state: "listening", title: "Listening", detail: words, voice: true };
+  send(shownLine);
+}
+
+/** Turns the pill's microphone sign on or off, with the words last heard. False where Oni cannot be drawn. */
+export async function setVoice(on: boolean, words?: string): Promise<boolean> {
+  const was = voice;
+  // words on their way when the owner turned it off do not turn it on again
+  if (on && words && !was) return false;
+  voice = on;
+  if (!on) {
+    clearTimeout(listenLater);
+    clearTimeout(silent);
+    for (const tell of waiting) tell(false);
+    if (!was) return true;
+    if (busy && shownLine) { shownLine.voice = false; send(shownLine); }
+    else { shownLine = undefined; send({ op: "status", state: "idle" }); }
+    settle();
+    return true;
+  }
+  heardFrom();
+  const shown = await start();
+  if (!voice) return shown;
+  if (busy && shownLine) { shownLine.voice = true; if (!was) send(shownLine); }
+  else if (!was || words) listening(words);
+  return shown;
+}
+
+// a page that is gone cannot turn its sign off
+function heardFrom() {
+  clearTimeout(silent);
+  (silent = setTimeout(() => void setVoice(false), 50_000)).unref();
+}
+
+/** Answers false as soon as the owner turns the microphone off on the pill, or true after a while. */
+export function waitVoice(): Promise<boolean> {
+  if (!voice) return Promise.resolve(false);
+  heardFrom();
+  return new Promise(resolve => {
+    const tell = (on: boolean) => { clearTimeout(late); waiting.delete(tell); resolve(on); };
+    const late = setTimeout(() => tell(true), 20_000);
+    waiting.add(tell);
+  });
+}
 
 export function onVisionPress(run: typeof onPress) { onPress = run; }
 
@@ -57,6 +110,8 @@ function start(): Promise<boolean> {
         refusedAt = Date.now();
         forgiven = false;
       } else forgiven = true;
+      // the sign that the microphone is on comes back at once, or the microphone goes off
+      if (up && voice) void start().then(back => { if (!back) void setVoice(false); else listening(); });
     };
     const late = setTimeout(() => { mine.kill(); over(); }, 5000);
     mine.once("error", over);
@@ -71,6 +126,8 @@ function start(): Promise<boolean> {
         if (shownLine) send(shownLine);
         resolve(true);
       } else if (line.event === "failed") { if (line.why) why = line.why; mine.kill(); }
+      else if (line.event === "press" && line.button === "mute") void setVoice(false);
+      else if (line.event === "press" && line.button === "close" && voice && !busy) listening();
       else if (line.event === "press" && line.button) onPress(line.button, line.question === asking.n ? asking.text : line.question ? "" : undefined);
     });
   });
@@ -89,7 +146,7 @@ function stop() {
 function settle(ms = 5 * 60_000) {
   clearTimeout(rest);
   rest = undefined;
-  if (busy) return;
+  if (busy || voice) return;
   const { enabled, idle } = visionSettings();
   if (enabled && idle) void start();
   else if (child) (rest = setTimeout(stop, ms)).unref();
@@ -108,8 +165,11 @@ export async function showStatus(shown: HandStatus): Promise<boolean> {
   last = say && (pill === "done" || pill === "failed") ? say : undefined;
   // an answer that ended is not shown again to a program started hours later
   if (!busy) shownLine = undefined;
+  clearTimeout(listenLater);
+  if (voice && pill === "idle") { listening(); return start(); }
+  if (!busy && voice) (listenLater = setTimeout(listening, Math.min(20, Math.max(6, (say ?? "").split(/\s+/).length * .5)) * 1000)).unref();
   if (!busy && !child) return true;
-  const line = { op: "status", state: pill, title, detail, say, approve, hand, until, progress, answer: pill === "done" && (say?.length ?? 0) > 60, question: question ? asking.n : 0 };
+  const line = { op: "status", state: pill, title, detail, say, approve, hand, until, progress, voice, answer: pill === "done" && (say?.length ?? 0) > 60, question: question ? asking.n : 0 };
   if (busy) shownLine = line;
   const was = child !== undefined;
   if (!await start()) {
@@ -130,6 +190,7 @@ export const lastReply = () => last;
 export function refreshOverlay() {
   // apps only tell what their buttons are called when they were asked before they opened
   if (visionSettings().enabled) spawn(visionProgram(), ["access"], { stdio: "ignore" }).on("error", () => undefined);
+  if (!visionSettings().enabled) void setVoice(false);
   if (child) style(visionSettings());
   settle(child && !busy ? 1000 : undefined);
 }
@@ -142,4 +203,4 @@ export async function demo() {
 }
 
 /** The owner is done with Oni on screen; the next ask starts from nothing. */
-export function closeOverlay() { clearTimeout(rest); busy = false; refusedAt = 0; stop(); }
+export function closeOverlay() { clearTimeout(rest); void setVoice(false); busy = false; refusedAt = 0; stop(); }

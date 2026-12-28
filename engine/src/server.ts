@@ -6,7 +6,8 @@ import { closeHands, visionApps, visionCheck } from "./vision/hands";
 import { history, removeHistory } from "./vision/history";
 import { forget, memories } from "./vision/memory";
 import { addNote, appNotes, removeNote } from "./vision/notes";
-import { closeOverlay, demo, refreshOverlay } from "./vision/overlay";
+import { closeOverlay, demo, refreshOverlay, setVoice, waitVoice } from "./vision/overlay";
+import { visionSettings } from "./vision/settings";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { createServer, type IncomingMessage } from "node:http";
@@ -979,7 +980,7 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "computer-task": {
       if (typeof request.text !== "string" || !request.text.trim()) throw new Error("Invalid message.");
       const wait = request.wait === undefined ? Infinity : Math.max(0, Number(request.wait) || 0);
-      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait, expected: request.expected, reviewedModels: request.reviewedModels,
+      return result({ computerTask: await computerTask(request.text.slice(0, 2000), { wait, spoken: request.spoken === true, expected: request.expected, reviewedModels: request.reviewedModels,
         mode: request.mode === "show" ? "guide" : visionModes.find(mode => mode === request.mode) }) });
     }
     case "computer-control": {
@@ -1002,6 +1003,10 @@ async function handle(request: EngineRequest & { vaultOwner?: string }): Promise
     case "vision-check": return result({ visionCheck: await visionCheck() });
     case "vision-apps": return result({ visionApps: await visionApps() });
     case "vision-demo": await demo(); return result();
+    case "vision-voice":
+      if (request.on === true && !visionSettings().enabled) throw new Error("Turn on Oni Vision in Ryoni first.");
+      return result({ visionVoice: { on: request.on === true, pause: visionSettings().livePause, shown: await setVoice(request.on === true, typeof request.words === "string" ? request.words.slice(0, 200) : undefined) } });
+    case "vision-voice-wait": return result({ visionVoice: { on: await waitVoice(), pause: visionSettings().livePause } });
     case "vision-history": return result({ visionHistory: history(typeof request.query === "string" ? request.query.slice(0, 200) : "") });
     case "vision-history-remove": removeHistory(request.id); return result({ visionHistory: history() });
     case "vision-memory": return result({ visionMemory: memories() });

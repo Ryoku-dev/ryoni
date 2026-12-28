@@ -5,7 +5,7 @@ import test from "node:test";
 import { parseStep } from "./src/computer-steps";
 import { engineHome } from "./src/paths";
 import { visionCheck } from "./src/vision/hands";
-import { closeOverlay, demo, showStatus } from "./src/vision/overlay";
+import { closeOverlay, demo, setVoice, showStatus, waitVoice } from "./src/vision/overlay";
 import { history, recordTask, removeHistory } from "./src/vision/history";
 import { instant, isBrowser, type Last } from "./src/vision/instant";
 import { forget, memories, memoryContext, notice, rememberTask } from "./src/vision/memory";
@@ -27,12 +27,12 @@ test("settings keep the old model and survive a bad file", () => {
   assert.equal(saveVisionSettings({ pace: "fast" }).model, "provider/id");
   assert.equal(statSync(at("computer-settings.json")).mode & 0o777, 0o600);
   put("computer-settings.json", '{"pace":"warp","countdown":-1,"trail":false,"keys":{"ask":"a","stop":"ctrl+alt+s"}}');
-  assert.deepEqual(visionSettings(), { ...visionDefaults, trail: false, keys: { ask: "", stop: "Ctrl+Alt+S", talk: "" } });
+  assert.deepEqual(visionSettings(), { ...visionDefaults, trail: false, keys: { ask: "", stop: "Ctrl+Alt+S", talk: "", live: "" } });
   // saved before there was a talk key, or edited by hand to repeat another one
   put("computer-settings.json", '{"keys":{"ask":"Super+Alt+O","stop":"Super+Alt+S"}}');
-  assert.deepEqual(visionSettings().keys, { ask: "Super+Alt+O", stop: "Super+Alt+S", talk: "" });
+  assert.deepEqual(visionSettings().keys, { ask: "Super+Alt+O", stop: "Super+Alt+S", talk: "", live: "" });
   put("computer-settings.json", '{"keys":{"ask":"Super+Alt+O","stop":"Super+Alt+S","talk":"super+alt+o"}}');
-  assert.deepEqual(visionSettings().keys, { ask: "Super+Alt+O", stop: "Super+Alt+S", talk: "" });
+  assert.deepEqual(visionSettings().keys, { ask: "Super+Alt+O", stop: "Super+Alt+S", talk: "", live: "" });
   put("computer-settings.json", "{oops");
   assert.deepEqual(visionSettings(), visionDefaults);
   saveVisionSettings({});
@@ -71,7 +71,7 @@ test("bad patches and key rules", () => {
   assert.throws(() => saveVisionSettings({ keys: { stop: "Super+Alt+O" } }), /Each shortcut needs its own keys/);
   assert.equal(saveVisionSettings({ keys: { stop: "Super+Escape" }, mascot: "", model: "" }).keys.ask, "Super+Alt+O");
   for (const talk of ["Super+Alt+O", "super+escape"]) assert.throws(() => saveVisionSettings({ keys: { talk } }), /Each shortcut needs its own keys/);
-  assert.deepEqual(saveVisionSettings({ keys: { talk: "Super+Alt+T" } }).keys, { ask: "Super+Alt+O", stop: "Super+Escape", talk: "Super+Alt+T" });
+  assert.deepEqual(saveVisionSettings({ keys: { talk: "Super+Alt+T" } }).keys, { ask: "Super+Alt+O", stop: "Super+Escape", talk: "Super+Alt+T", live: "" });
 });
 
 test("memory: preferences, limits, secrets and the off switch", () => {
@@ -227,6 +227,50 @@ esac
     rmSync(at("fake-overlay"), { force: true });
     rmSync(at("overlay-runs"), { force: true });
     rmSync(logs, { recursive: true, force: true });
+  }
+});
+
+test("while Live listens the pill says so, and its button ends it at once", async () => {
+  const { RYONI_VISION } = process.env, log = at("live-log");
+  writeFileSync(at("fake-live"), `#!/bin/sh
+[ "$1" = access ] && exit 0
+echo '{"event":"ready"}'
+while read -r line; do echo "$line" >> ${log}
+case "$line" in *PRESS*) echo '{"event":"press","button":"mute"}';; *DIE*) exit 1;; esac; done
+`, { mode: 0o755 });
+  process.env.RYONI_VISION = at("fake-live");
+  const lines = () => { try { return readFileSync(log, "utf8").trim().split("\n").map(line => JSON.parse(line)).filter(line => line.op === "status").map(line => [line.state, !!line.voice, line.detail]); } catch { return []; } };
+  const until = async (what: string, check: () => boolean) => { for (let i = 0; i < 100 && !check(); i++) await new Promise(done => setTimeout(done, 20)); assert.ok(check(), `${what}: ${JSON.stringify(lines())}`); };
+  const task = (pill: string, detail: string) => ({ id: "t1", state: pill, pill, title: "T", goal: "g", detail, updated: 0 });
+  try {
+    assert.equal(await waitVoice(), false, "nothing to wait for");
+    assert.equal(await setVoice(true), true);
+    await until("it listens", () => lines().at(-1)?.join() === "listening,true,Say what you want done");
+    await showStatus(task("working", "Opening Files"));
+    await until("the task keeps the sign", () => lines().at(-1)?.join() === "working,true,Opening Files");
+    await setVoice(true, "more words");
+    // the program dies with the microphone open: the sign comes back with what stood there
+    await showStatus(task("working", "DIE"));
+    const before = lines().length;
+    await showStatus(task("working", "Opening Files")).catch(() => undefined);
+    await until("back again", () => lines().length > before && lines().at(-1)![1] === true);
+    const pressed = waitVoice();
+    await showStatus(task("working", "PRESS"));
+    assert.equal(await pressed, false, "Mic off answers at once");
+    await until("the task goes on without the sign", () => lines().at(-1)![0] === "working" && !lines().at(-1)![1]);
+    assert.equal(await setVoice(true, "words on their way"), false, "what was still being heard does not turn it on again");
+    await showStatus(task("done", ""));
+    await setVoice(true);
+    await showStatus(task("working", "Once more"));
+    await showStatus(task("idle", ""));
+    await until("listening after a task", () => lines().at(-1)![0] === "listening");
+    await setVoice(false);
+    await until("and gone", () => lines().at(-1)![0] === "idle");
+  } finally {
+    closeOverlay();
+    process.env.RYONI_VISION = RYONI_VISION;
+    rmSync(at("fake-live"), { force: true });
+    rmSync(log, { force: true });
   }
 });
 

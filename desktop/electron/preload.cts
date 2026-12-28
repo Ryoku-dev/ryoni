@@ -60,6 +60,8 @@ contextBridge.exposeInMainWorld("ryoni", {
   visionAskReady: () => ipcRenderer.invoke("ryoni:vision-ask-ready"),
   visionAskSize: (height: number) => ipcRenderer.send("ryoni:vision-ask-size", height),
   visionAskClose: () => ipcRenderer.send("ryoni:vision-ask-close"),
+  visionLive: (on: boolean, shown?: boolean) => ipcRenderer.send("ryoni:vision-live", on, shown),
+  visionLiveStart: () => ipcRenderer.invoke("ryoni:vision-live-start"),
   visionOpen: () => ipcRenderer.send("ryoni:vision-open"),
   watchVisualBrowser: (scope: string, receive: (state: unknown) => void) => watch("ryoni:visual-live", "visual", scope, receive),
   watchMachine: (name: string, receive: (state: unknown) => void) => watch("ryoni:machine-live", "machine", name, receive),

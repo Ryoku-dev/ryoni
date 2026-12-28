@@ -317,13 +317,13 @@ func (s *scene) setStatus(next statusLine) {
 			s.tilt.v = 11
 		}
 	}
-	ended := next.State == "idle" || next.State == "done" || next.State == "failed"
+	ended := next.State == "idle" || next.State == "listening" || next.State == "done" || next.State == "failed"
 	for _, n := range s.notes {
 		if n.Stay && ended {
 			n.life = math.Min(n.life, s.now-n.born+20)
 		}
 	}
-	if next.State == "working" && (was == "" || was == "idle" || was == "done" || was == "failed") {
+	if next.State == "working" && (was == "" || was == "idle" || was == "listening" || was == "done" || was == "failed") {
 		s.erase()
 		s.awake, s.label, s.frame, s.action, s.work, s.aim = false, "", nil, "", nil, nil
 		s.pill.next = false
@@ -350,10 +350,7 @@ func (s *scene) burst() {
 func (s *scene) face() string {
 	since := s.now - s.acted
 	switch s.status.State {
-	case "waiting":
-		if s.status.Hand || s.status.Approve {
-			return "listen"
-		}
+	case "waiting", "listening":
 		return "listen"
 	case "paused":
 		return "sleep"
@@ -375,7 +372,7 @@ func (s *scene) face() string {
 
 // here says whether the oni should be beside the pointer, and whether the pointer itself shows.
 func (s *scene) here() (oni, arrow bool) {
-	if s.style.Hidden {
+	if s.style.Hidden || s.status.State == "listening" {
 		return false, false
 	}
 	if s.resting() {

@@ -57,6 +57,8 @@ test("the app launcher hands vision arguments straight to the app", () => {
     assert.deepEqual(talk("sleep .3; exit 1"), ["ARG --oni-vision-talk"], "a tap");
     assert.deepEqual(talk(`sleep .3; for i in 1 2 3; do XDG_RUNTIME_DIR= "${join(bundle, "bin/ryoku-ryoni")}" --oni-vision-talk; done`),
       ["ARG --oni-vision-talk", "ARG --oni-vision-talked"], "held, with three repeats");
+    writeFileSync(join(bundle, "runtime/oni-vision"), `#!/bin/sh\nXDG_RUNTIME_DIR= "${join(bundle, "bin/ryoku-ryoni")}" --oni-vision-live\n`, { mode: 0o755 });
+    assert.deepEqual(sent("--oni-vision-live").filter(line => line.startsWith("ARG --")), ["ARG --oni-vision-live"], "a held Live key turns it on once");
     assert.deepEqual(sent("mybot"), [`ARG ${join(bundle, "desktop")}`, "ARG --bot=mybot", "ARG --thread="], "an ordinary bot keeps the old form");
   } finally {
     rmSync(bundle, { recursive: true, force: true });

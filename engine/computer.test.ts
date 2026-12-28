@@ -1147,6 +1147,9 @@ test("a yes to a command runs that command, on the line as it was", async () => 
     hands.words = async () => [{ role: "screen text", name: line, box: [5, 700, 60, 12] }];
     const task = await computerTask("List it", { ...options, hands, wait: 2000 });
     assert.deepEqual([task.question, task.approve, task.hand], ["Run “ls” in ~?", true, undefined]);
+    // heard by an open microphone, it can be anybody's yes
+    const heard = await computerTask("Please yes", { ...options, hands, spoken: true, wait: 0 });
+    assert.deepEqual([heard.question, heard.approve, heard.steered], [task.question, true, undefined]);
     line = after;
     computerControl("yes");
     await computerSettled();

@@ -16,7 +16,7 @@ const fixture = `
   const settings = { enabled: true, mode: "drive", drive: true, pace: "normal", model: "", mascot: "crown", pointer: "tail", size: "normal",
     pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: true, follow: false, draw: true, seeDrawings: true, seeOni: false, show: true,
     press: "owner", countdown: 0, tolerance: "standard", privateApp: "", hideManagers: true, remember: true, history: true, speak: false,
-    keys: { ask: "", stop: "", talk: "" }, agreed: ["ember"] };
+    keys: { ask: "", stop: "", talk: "", live: "" }, agreed: ["ember"] };
   const s = window.__s = { settings, sent: [], refuse: "",
     memory: [{ id: "1", kind: "preference", text: "I prefer dark mode", at: 1 }, { id: "2", kind: "task", text: "Sort the Downloads folder by type -> Done, 41 files moved.", at: 2 }],
     notes: [{ app: "thunderbird", name: "Thunderbird", notes: [{ id: "n", text: "Sign emails with just my first name" }] }] };
@@ -196,7 +196,7 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.equal(result.reads.off, false);
   assert.doesNotMatch(result.reads.words, /Install/);
   assert.deepEqual(result.escape, { closed: false, open: true }, "Escape while recording leaves Settings open");
-  assert.deepEqual(result.keys.sent, { keys: { ask: "Super+Alt+O", stop: "", talk: "" } });
+  assert.deepEqual(result.keys.sent, { keys: { ask: "Super+Alt+O", stop: "", talk: "", live: "" } });
   assert.equal(result.asksFirst, true);
   assert.deepEqual(result.model, { removed: "tiny", gone: true });
   assert.equal(result.works, true);

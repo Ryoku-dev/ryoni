@@ -35,6 +35,11 @@ async function standIn(home) {
       await save();
       return { vision: vision() };
     }
+    if (request.op === "vision-voice") {
+      if (!request.on) state.muted?.(false);
+      return { visionVoice: { on: request.on, shown: state.shown !== false } };
+    }
+    if (request.op === "vision-voice-wait") return { visionVoice: { on: await new Promise(resolve => { state.muted = resolve; }) } };
     if (request.op === "computer-task") {
       if (!request.expected) push({ ...base, state: "working", goal: request.text, title: "Opening Files", detail: "Opening Files" });
       return { computerTask: state.task };
@@ -59,6 +64,7 @@ async function standIn(home) {
         const change = JSON.parse(body || "{}");
         if (change.task) push({ ...base, ...change.task });
         if (change.set) Object.assign(state, change.set);
+        if (change.mute) state.muted?.(false);
         response.end(JSON.stringify({ requests: state.requests, watching: viewers.size }));
       });
       return;
@@ -104,12 +110,12 @@ async function stage(t) {
     RYONI_ENGINE_LAUNCHER: launcher, STAND_IN: engine.socket, MESA_SHADER_CACHE_DISABLE: "true",
     ...(process.env.RYONI_CAPTURE ? { RYONI_CAPTURE: process.env.RYONI_CAPTURE } : {}),
   };
-  async function start(script, args = []) {
+  async function start(script, args = [], switches = []) {
     await writeFile(join(app, "package.json"), JSON.stringify({ name: "ryoku-ryoni", version: "0.0.0", type: "module", main: "drive.mjs" }));
     await writeFile(join(app, "drive.mjs"), driver(script));
     const assignments = Object.entries(env).map(([name, value]) => `${name}=${value}`);
     // xvfb-run names the display; everything else is replaced.
-    const { stdout } = await run("xvfb-run", ["-a", "sh", "-c", 'exec /usr/bin/env -i DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" "$@"', "sh", ...assignments, electron, "--disable-gpu", "--ozone-platform=x11", "--use-fake-device-for-media-stream", app, ...args],
+    const { stdout } = await run("xvfb-run", ["-a", "sh", "-c", 'exec /usr/bin/env -i DISPLAY="$DISPLAY" XAUTHORITY="$XAUTHORITY" "$@"', "sh", ...assignments, electron, "--disable-gpu", "--ozone-platform=x11", "--use-fake-device-for-media-stream", ...switches, app, ...args],
       { timeout: 90_000, maxBuffer: 1 << 22 });
     const line = stdout.split("\n").find(line => line.startsWith("RESULT "));
     return line && JSON.parse(line.slice(7));
@@ -349,7 +355,7 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
   assert.equal(result.dictated, "Open the file manager");
   assert.equal(result.newProvider.box, false);
   assert.deepEqual(result.complaints, []);
-  assert.deepEqual(result.off, { accessibility: false, registered: false, keys: { ask: "", stop: "", talk: "" }, task: result.off.task, pause: "passed", box: false });
+  assert.deepEqual(result.off, { accessibility: false, registered: false, keys: { ask: "", stop: "", talk: "", live: "" }, task: result.off.task, pause: "passed", box: false });
   assert.match(result.off.task, /Turn on Oni Vision first\./);
   assert.equal(result.onAgain, true);
   assert.ok(engine.state.requests.length);
@@ -379,7 +385,7 @@ test("with Ryoni Paid empty the ask box sends nothing", async t => {
 
 test("on Ryoku the keys go into Ryoku's own shortcuts, and a refusal is said", async t => {
   const { root, engine, start } = await stage(t);
-  engine.state.settings.keys = { ask: "Super+Alt+O", stop: "Super+Alt+/", talk: "" };
+  engine.state.settings.keys = { ask: "Super+Alt+O", stop: "Super+Alt+/", talk: "", live: "" };
   await engine.save();
   const log = join(root, "hub.log");
   await writeFile(join(root, "bin/ryoku-shell"), "#!/bin/sh\n", { mode: 0o755 });
@@ -403,20 +409,20 @@ test("on Ryoku the keys go into Ryoku's own shortcuts, and a refusal is said", a
     const set = next => js(main(), "window.ryoni.engine({ op: 'vision-settings-set', patch: { keys: " + JSON.stringify(next) + " } })").then(keys);
     result.first = await keys();
     result.twice = globalShortcut.isRegistered("Super+Alt+O");
-    result.traded = await set({ ask: "Super+Alt+/", stop: "Super+Alt+O", talk: "" });
-    result.refused = await set({ ask: "Super+Q", stop: "", talk: "" });
-    result.fallback = await set({ ask: "Super+F9", stop: "", talk: "" });
+    result.traded = await set({ ask: "Super+Alt+/", stop: "Super+Alt+O", talk: "", live: "" });
+    result.refused = await set({ ask: "Super+Q", stop: "", talk: "", live: "" });
+    result.fallback = await set({ ask: "Super+F9", stop: "", talk: "", live: "" });
     result.own = globalShortcut.isRegistered("Super+F9");
     done();
     app.exit();
   `);
   assert.equal(result.error, undefined);
-  assert.deepEqual(result.first, { ask: "ok", stop: "ok", talk: "" });
+  assert.deepEqual(result.first, { ask: "ok", stop: "ok", talk: "", live: "" });
   assert.match(result.removed[0], /not on this computer/);
   assert.deepEqual(result.removed[1], [false]);
   assert.match(result.removed[2], /not on this computer/);
   assert.equal(result.twice, false, "one press must not open and close the box");
-  assert.deepEqual(result.traded, { ask: "ok", stop: "ok", talk: "" });
+  assert.deepEqual(result.traded, { ask: "ok", stop: "ok", talk: "", live: "" });
   assert.match(result.refused.ask, /already uses these keys for “Close window”/);
   assert.deepEqual([result.fallback.ask, result.own], ["ok", true], "a Ryoku that cannot bind leaves it to the app");
   const line = (verb, keys, command) => `desktop|keybind|${verb}|${keys}|${command}|`;
@@ -546,6 +552,117 @@ test("the talk command listens, sends once, and never leaves the microphone open
   assert.deepEqual(cold, { windows: ["Oni Vision"] });
 });
 
+/** Somebody saying something for a second, again and again, with quiet between. */
+function speechFile() {
+  const rate = 16000, count = rate * 3, body = Buffer.alloc(44 + count * 2);
+  body.write("RIFF", 0); body.writeUInt32LE(36 + count * 2, 4); body.write("WAVEfmt ", 8);
+  body.writeUInt32LE(16, 16); body.writeUInt16LE(1, 20); body.writeUInt16LE(1, 22);
+  body.writeUInt32LE(rate, 24); body.writeUInt32LE(rate * 2, 28); body.writeUInt16LE(2, 32); body.writeUInt16LE(16, 34);
+  body.write("data", 36); body.writeUInt32LE(count * 2, 40);
+  for (let i = 0; i < rate; i++) {
+    const t = i / rate, syllable = Math.max(0, Math.sin(2 * Math.PI * 4 * t)) + .15;
+    const voice = [1, 2, 3, 5, 8].reduce((sum, k) => sum + Math.sin(2 * Math.PI * 140 * k * t * (1 + .03 * Math.sin(9 * t))) / k, 0);
+    body.writeInt16LE(Math.round(9000 * syllable * voice / 2), 44 + (rate + i) * 2);
+  }
+  return body;
+}
+
+test("Live voice works without keys, takes no loose yes, and ends on a word, on the pill and with its box", async t => {
+  const { root, engine, start } = await stage(t);
+  engine.state.settings.speak = false;
+  engine.state.settings.livePause = "normal";
+  await engine.save();
+  await writeFile(join(root, "speech.wav"), speechFile());
+  const result = await start(`
+    await until("the main window", () => main()?.webContents.getURL().endsWith("index.html") && !main().webContents.isLoading());
+    const queue = [], asked1 = [];
+    let release;
+    let status = { ready: false, reason: "Download a speech model first.", models: [] };
+    ipcMain.removeHandler("ryoni:voice-status");
+    ipcMain.handle("ryoni:voice-status", () => status);
+    ipcMain.removeHandler("ryoni:voice-transcribe");
+    ipcMain.handle("ryoni:voice-transcribe", (_e, _id, bytes, options) => {
+      asked1.push({ head: Buffer.from(bytes).toString("latin1", 0, 4), seconds: (bytes.byteLength - 44) / 2 / Buffer.from(bytes).readUInt32LE(24), destination: options.destination });
+      return queue.shift() ?? "";
+    });
+    const live = () => command("--oni-vision-live");
+    const voice = async on => (await asked("vision-voice")).filter(r => r.on === on);
+    const heard = async words => until("heard " + words, async () => (await voice(true)).some(r => r.words?.includes(words)));
+
+    await live();
+    await until("no model is said", async () => box()?.isVisible() && (await text()).includes("Download a speech model first."));
+    status = { ready: true, models: [] };
+
+    await live();
+    await until("the pill takes over", async () => (await voice(true)).length && !box().isVisible());
+    queue.push("Open the file manager.");
+    await until("a task", async () => (await asked("computer-task")).length);
+    result.first = (await asked("computer-task")).map(r => [r.text, r.spoken, r.mode]);
+    result.sound = asked1[0];
+
+    queue.push("And sort it by size.");
+    await until("more words", async () => (await asked("computer-task")).length === 2);
+
+    const question = "May I delete these files?";
+    // Said before the question came up, so it answers something else.
+    queue.push(new Promise(resolve => { release = resolve; }));
+    await until("hearing it", () => release && asked1.length > 2 && queue.length === 0);
+    await engine({ task: { state: "paused", goal: "x", question, approve: true } });
+    await wait(200);
+    release("Yes, go on.");
+    await heard("Yes, go on.");
+    await wait(200);
+    result.early = (await asked("computer-control")).length;
+    queue.push("Yes.");
+    await heard("Yes.");
+    await wait(300);
+    result.loose = (await asked("computer-control")).length;
+    queue.push("Yes, go on.");
+    await until("a clear yes", async () => (await asked("computer-control")).length);
+    result.yes = (await asked("computer-control")).map(r => [r.action, r.question]);
+    result.tasks = (await asked("computer-task")).length;
+
+    queue.push("Stop listening.");
+    await until("ended by a word", async () => (await voice(false)).length === 2);
+
+    await live();
+    await until("on again", async () => !box().isVisible() && (await engine()).requests.at(-1)?.op.startsWith("vision-voice"));
+    await wait(300);
+    await engine({ mute: true });
+    await until("ended on the pill", async () => (await voice(false)).length === 3);
+    await wait(200);
+    const quiet = asked1.length;
+    await wait(3500);
+    result.after = asked1.length - quiet;
+
+    // Where no pill can be drawn the box stays, and says that the microphone is on.
+    await engine({ set: { shown: false } });
+    await live();
+    await until("the box says so", async () => box().isVisible() && (await text()).includes("Mic off") && (await voice(true)).at(-1));
+    await wait(400);
+    main().focus(); box().emit("blur");
+    result.stays = box().isVisible();
+    box().webContents.sendInputEvent({ type: "keyDown", keyCode: "Escape" });
+    await wait(200);
+    result.stays &&= box().isVisible();
+    await js(box(), "[...document.querySelectorAll('button')].find(b => b.textContent.includes('Mic off')).click()");
+    await until("ended in the box", async () => (await voice(false)).length === 4);
+    done();
+    app.exit();
+  `, [], ["--use-file-for-fake-audio-capture=" + join(root, "speech.wav")]);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result.first, [["Open the file manager.", true, null]], "the engine knows it was heard, and picks the mode saved now");
+  assert.equal(result.sound.head, "RIFF");
+  assert.equal(result.sound.destination, "local", "an open microphone never goes to a cloud service");
+  assert.ok(result.sound.seconds > .8 && result.sound.seconds < 3, `${result.sound.seconds} s`);
+  assert.equal(result.early, 0, "words from before the question do not answer it");
+  assert.equal(result.loose, 0, "a loose yes in the room lets nothing through");
+  assert.deepEqual(result.yes, [["yes", "May I delete these files?"]]);
+  assert.equal(result.tasks, 2);
+  assert.equal(result.after, 0, "nothing is heard once it is off");
+  assert.equal(result.stays, true);
+});
+
 test("the command line opens only the box, stops a task with no window open, and keeps what Ryoku had allowed", async t => {
   const { root, engine, start } = await stage(t);
   const report = `
@@ -581,7 +698,7 @@ test("the launcher passes Oni Vision's commands on", async t => {
   for (const folder of ["bin", "electron"]) await mkdir(join(root, folder));
   for (const file of ["ryoku-ryoni", "runtime.sh"]) await writeFile(join(root, "bin", file), await readFile(join(desktop, "../bin", file)), { mode: 0o755 });
   await writeFile(join(root, "electron/electron"), "#!/bin/sh\nshift\necho \"$@\"\n", { mode: 0o755 });
-  for (const argument of ["--oni-vision", "--oni-vision-stop", "--oni-vision-talk", "ryoni://vision"]) {
+  for (const argument of ["--oni-vision", "--oni-vision-stop", "--oni-vision-live", "ryoni://vision"]) {
     const { stdout } = await run(join(root, "bin/ryoku-ryoni"), [argument], { env: { PATH: "/usr/bin:/bin", HOME: root, RYONI_ENGINE_HOME: root } });
     assert.equal(stdout.trim(), argument);
   }

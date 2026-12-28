@@ -54,6 +54,35 @@ func flatten(s *scene, ground color.Color) *image.RGBA {
 	return out
 }
 
+// While Live listens the pill says so, and every state keeps the button that turns the microphone off.
+func TestLiveAlwaysOffersMicOff(t *testing.T) {
+	for _, state := range []string{"listening", "working", "paused", "waiting", "done", "failed"} {
+		s := testScene()
+		s.setStatus(statusLine{State: state, Title: "Listening", Detail: "Say what you want done", Voice: true, Approve: true})
+		run(s, 1)
+		if s.draw()["pill"] == nil {
+			t.Fatalf("%s: no pill", state)
+		}
+		found := false
+		for i, b := range s.pill.buttons {
+			if b.id == "mute" {
+				found = true
+				s.pill.point(b.x+b.w/2, b.y+b.h/2)
+				s.pill.press(true)
+				if s.pill.hover != i || s.pill.press(false) != "mute" {
+					t.Errorf("%s: Mic off cannot be pressed", state)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no Mic off", state)
+		}
+		if state == "listening" && s.draw()["arrow"] != nil {
+			t.Error("the pointer shows while Oni only listens")
+		}
+	}
+}
+
 // "Show Oni and its pointer" off: the pill with Stop stays, and no action waits for a flight.
 func TestHiddenLeavesThePill(t *testing.T) {
 	s := testScene()

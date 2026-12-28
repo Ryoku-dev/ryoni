@@ -8,12 +8,12 @@ target=("--bot=${1:-}" "--thread=${2:-}")
 if [[ ${1:-} == ryoni://* || ${1:-} == --oni-* ]]; then target=("$1"); fi
 electron="$root/electron/electron"
 if [[ ! -x $electron ]]; then electron="$root/desktop/node_modules/electron/dist/electron"; fi
-if [[ ${1:-} == --oni-vision-talk ]]; then
+if [[ ${1:-} == --oni-vision-talk || ${1:-} == --oni-vision-live ]]; then
     # A held shortcut starts this again and again on some desktops, so only the first press counts.
     exec 8< "${XDG_RUNTIME_DIR:-$HOME}"
     flock -n 8 || exit 0
     "$electron" "$root/desktop" "$1" 8<&- &
-    if oni-vision held 8<&-; then
+    if oni-vision held 8<&- && [[ $1 == --oni-vision-talk ]]; then
         "$electron" "$root/desktop" --oni-vision-talked 8<&-
     fi
     exit 0

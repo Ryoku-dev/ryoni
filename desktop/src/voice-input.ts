@@ -53,7 +53,7 @@ function releaseMicrophone(take: Take) {
   if (take.context?.state !== "closed") void take.context?.close().catch(() => undefined);
 }
 
-function microphoneError(error: unknown) {
+export function microphoneError(error: unknown) {
   if (error instanceof DOMException) {
     if (error.name === "NotAllowedError") return "Microphone access was denied.";
     if (error.name === "NotFoundError" || error.name === "OverconstrainedError") return "The selected microphone is unavailable. Try the system default in Voice settings.";
@@ -66,7 +66,7 @@ function microphoneError(error: unknown) {
 type Loopback = { receive: (file: Blob) => void };
 type CapturePreferences = VoicePreferences & { projectDictionary?: string };
 
-function cleanTranscript(text: string, prefs: CapturePreferences, translated?: boolean) {
+export function cleanTranscript(text: string, prefs: CapturePreferences, translated?: boolean) {
   const corrected = applyVoiceDictionary(text, prefs.dictionary, prefs.projectDictionary);
   return prefs.removeFillers ? removeSpeechFillerWords(corrected, translated ? "en" : prefs.language) : corrected.trim();
 }

@@ -8,7 +8,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { app, BrowserWindow, globalShortcut, ipcMain, screen, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { ryokuHere } from "./ryoku.mjs";
 
-type Keys = { ask: string; stop: string; talk: string };
+type Keys = { ask: string; stop: string; talk: string; live: string };
+const noKeys = (): Keys => ({ ask: "", stop: "", talk: "", live: "" });
 type Settings = { enabled?: unknown; speak?: unknown; keys?: Partial<Keys> };
 type Task = { id?: string; state?: string; question?: string; reply?: string };
 
@@ -43,8 +44,8 @@ async function deaf() {
   { timeout: 4000 }, error => resolve(!!error)));
 }
 
-const commands: Keys = { ask: "ryoni --oni-vision", stop: "ryoni --oni-vision-stop", talk: "ryoni --oni-vision-talk" };
-const which = ["ask", "stop", "talk"] as const;
+const commands: Keys = { ask: "ryoni --oni-vision", stop: "ryoni --oni-vision-stop", talk: "ryoni --oni-vision-talk", live: "ryoni --oni-vision-live" };
+const which = ["ask", "stop", "talk", "live"] as const;
 const keysyms: Record<string, string> = { Space: "space", Enter: "Return", PageUp: "Page_Up", PageDown: "Page_Down", Plus: "plus",
   Minus: "minus", "-": "minus", Equal: "equal", "=": "equal", Comma: "comma", ",": "comma", Period: "period", ".": "period",
   Slash: "slash", "/": "slash", Backslash: "backslash", "\\": "backslash", ";": "semicolon", "'": "apostrophe",
@@ -57,7 +58,7 @@ async function ryokuKeys(before: Partial<Keys>, next: Partial<Keys>): Promise<Ke
     { timeout: 15_000 }, (error, _out, said) => resolve(error ? said || error.message : "")));
   // all the old ones first, so that two shortcuts can trade keys
   for (const name of which) if (before[name] && before[name] !== next[name]) await hub("remove", name, before[name]);
-  const taken: Keys = { ask: "", stop: "", talk: "" };
+  const taken = noKeys();
   for (const name of which) {
     if (!next[name]) continue;
     const refused = await hub("add", name, next[name]);
@@ -82,12 +83,14 @@ export function registerVision(host: {
   open(): void;
   restarting(): boolean;
 }) {
-  let box: BrowserWindow | undefined, ready = false, wanted = false, listen = false, say: string | undefined;
+  let box: BrowserWindow | undefined, ready = false, wanted = false, first: "talk" | "live" | undefined, say: string | undefined;
   let idle: NodeJS.Timeout | undefined, retry: NodeJS.Timeout | undefined;
   let holding: ChildProcess | undefined;
   let watcher: ChildProcess | undefined, task: Task | null | undefined, heard: string | undefined, fresh = true;
   let on = false, bound = "", quitting = false;
-  let keys: Promise<Keys> = Promise.resolve({ ask: "", stop: "", talk: "" });
+  let keys: Promise<Keys> = Promise.resolve(noKeys());
+  // Live voice is on, and whether the pill on the screen says so. Without that the box itself has to stay in sight.
+  let living = false, signed = false;
 
   const send = (value: object) => { if (box && ready && !box.isDestroyed()) box.webContents.send("ryoni:vision-ask", value); };
   const fromBox = (event: IpcMainEvent | IpcMainInvokeEvent) =>
@@ -126,12 +129,12 @@ export function registerVision(host: {
     if (next === undefined) return;
     const key = next ? `${next.id} ${next.state} ${next.question ?? ""}` : "";
     // What stood there before the watch began is not news.
-    const first = fresh;
+    const begun = fresh;
     fresh = false;
     if (key === heard) return;
     heard = key;
-    if (first || saved().speak !== true) return;
-    const text = next?.state === "done" ? next.reply : next?.state === "paused" ? next.question : undefined;
+    if (begun || !living && saved().speak !== true) return;
+    const text = next?.state === "done" || living && next?.state === "failed" ? next.reply : next?.state === "paused" ? next.question : undefined;
     if (text) speak(text);
   }
 
@@ -158,7 +161,8 @@ export function registerVision(host: {
     win.on("closed", () => {
       if (box !== win) return;
       box = undefined;
-      ready = wanted = listen = false;
+      ready = wanted = living = false;
+      first = undefined;
       clearTimeout(idle);
       sync();
     });
@@ -174,11 +178,14 @@ export function registerVision(host: {
     send({ type: "open" });
     win.show();
     win.focus();
-    if (listen) { listen = false; send({ type: "talk" }); }
+    if (first) { send(first === "talk" ? { type: "talk" } : { type: "live", on: true }); first = undefined; }
   }
 
   function hide() {
-    wanted = listen = false;
+    // the only sign that the microphone is on
+    if (living && !signed) return;
+    wanted = false;
+    first = undefined;
     if (!box?.isVisible()) return;
     box.hide();
     send({ type: "close" });
@@ -190,7 +197,7 @@ export function registerVision(host: {
     clearTimeout(idle);
     idle = setTimeout(() => {
       if (box?.isVisible()) return;
-      if (busy()) rest();
+      if (busy() || living) rest();
       else box?.destroy();
     }, keep);
   }
@@ -210,11 +217,21 @@ export function registerVision(host: {
   }
 
   function talk() {
-    if (!app.isReady()) return;
+    if (!app.isReady() || living) return;
     if (!visionOn()) { hide(); host.open(); return; }
     if (box?.isVisible()) { send({ type: "talk" }); return; }
     // A second press while the box is still loading takes the first one back, so nothing records.
-    listen = !listen;
+    first = first === "talk" ? undefined : "talk";
+    if (!wanted) open();
+  }
+
+  /** Live voice on or off. The box shows itself first, so that a missing model or microphone can be said. */
+  function live() {
+    if (!app.isReady()) return;
+    if (living) { send({ type: "live", on: false }); return; }
+    if (!visionOn()) { hide(); host.open(); return; }
+    if (box?.isVisible()) { send({ type: "live", on: true }); return; }
+    first = first === "live" ? undefined : "live";
     if (!wanted) open();
   }
 
@@ -234,16 +251,16 @@ export function registerVision(host: {
   }
 
   function bind(next: Partial<Keys> = {}) {
-    const chosen = JSON.stringify([next.ask ?? "", next.stop ?? "", next.talk ?? ""]);
+    const chosen = JSON.stringify(which.map(name => next[name] ?? ""));
     // Registering again can make the desktop ask the owner again.
     if (chosen === bound) return;
-    const [ask, stopping, talking] = JSON.parse(bound || "[]") as string[];
+    const old = JSON.parse(bound || "[]") as string[], before: Partial<Keys> = Object.fromEntries(which.map((name, at) => [name, old[at] ?? ""]));
     bound = chosen;
     globalShortcut.unregisterAll();
     if (!ryokuHere()) { keys = own(next); return; }
     // one change at a time, and only the newest may fall back to the app's own keys
-    keys = keys.then(() => ryokuKeys({ ask, stop: stopping, talk: talking }, next))
-      .then(taken => taken ?? (bound === chosen ? own(next) : { ask: "", stop: "", talk: "" }));
+    keys = keys.then(() => ryokuKeys(before, next))
+      .then(taken => taken ?? (bound === chosen ? own(next) : noKeys()));
   }
 
   function own(next: Partial<Keys>): Promise<Keys> {
@@ -254,9 +271,8 @@ export function registerVision(host: {
           ? "ok" : "Another app already uses these keys. Choose other ones.";
       } catch { return "These keys cannot be a shortcut. Choose other ones."; }
     };
-    const taken = { ask: one(next.ask, toggle), stop: one(next.stop, stop), talk: one(next.talk, talkKey) };
-    return deaf().then(deafened => deafened
-      ? { ask: next.ask ? noShortcuts : "", stop: next.stop ? noShortcuts : "", talk: next.talk ? noShortcuts : "" } : taken);
+    const taken = { ask: one(next.ask, toggle), stop: one(next.stop, stop), talk: one(next.talk, talkKey), live: one(next.live, live) };
+    return deaf().then(deafened => deafened ? Object.fromEntries(which.map(name => [name, next[name] ? noShortcuts : ""])) as Keys : taken);
   }
 
   ipcMain.handle("ryoni:vision-keys", event => {
@@ -276,18 +292,32 @@ export function registerVision(host: {
       box!.setContentSize(width, Math.min(640, Math.max(96, Math.ceil(height))));
   });
   ipcMain.on("ryoni:vision-ask-close", event => { if (fromBox(event)) hide(); });
+  ipcMain.on("ryoni:vision-live", (event, on: unknown, shown: unknown) => {
+    if (!fromBox(event)) return;
+    living = on === true;
+    signed = living && shown === true;
+    // the pill takes over; a box with a reason in it stays to be read
+    if (signed && box?.isVisible()) hide();
+    if (living && !signed && !box?.isVisible()) show();
+    if (!living && !box?.isVisible()) { if (shown === true) rest(); else show(); }
+  });
+  ipcMain.handle("ryoni:vision-live-start", event => {
+    if (event.senderFrame?.url !== host.rendererUrl || event.senderFrame.parent) throw new Error("The workspace request was denied.");
+    if (!living) live();
+  });
   ipcMain.on("ryoni:vision-open", event => { if (fromBox(event)) { hide(); host.open(); } });
 
   return {
     toggle,
     talk,
     talked,
+    live,
     stop,
     sync,
     contents: () => box?.webContents,
     /** The box starts and steers a task and picks its mode. It reads the rest and changes nothing else. */
     may(event: IpcMainInvokeEvent, request: { op?: string; patch?: object }) {
-      return fromBox(event) && (["get", "ryoku-native", "vision-settings", "computer-task", "computer-control", "computer-status"].includes(request?.op ?? "")
+      return fromBox(event) && (["get", "ryoku-native", "vision-settings", "computer-task", "computer-control", "computer-status", "vision-voice", "vision-voice-wait"].includes(request?.op ?? "")
         || request?.op === "vision-settings-set" && Object.keys(request.patch ?? {}).join() === "mode");
     },
     start() {
@@ -302,7 +332,7 @@ export function registerVision(host: {
       sync();
     },
     /** A hidden box must not keep Ryoni running after its window is closed. */
-    mainClosed() { if (box && !box.isVisible()) box.destroy(); },
+    mainClosed() { if (box && !box.isVisible() && !living) box.destroy(); },
     quit() { quitting = true; sync(); },
   };
 }

@@ -83,7 +83,7 @@ async function transcribe(bytes: ArrayBuffer, options: VoiceOptions, signal: Abo
     const input = join(directory, "recording");
     const output = join(directory, "speech.wav");
     const audio = Buffer.from(bytes);
-    const format = audio.readUInt32BE(0) === 0x1a45dfa3 ? "matroska" : audio.subarray(0, 4).toString() === "OggS" ? "ogg" : undefined;
+    const format = audio.readUInt32BE(0) === 0x1a45dfa3 ? "matroska" : audio.subarray(0, 4).toString() === "OggS" ? "ogg" : audio.subarray(0, 4).toString() === "RIFF" ? "wav" : undefined;
     if (!format) throw new Error("The microphone recording is incomplete. Try recording for a few seconds.");
     await writeFile(input, audio, { mode: 0o600, signal });
     const silence = "silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB:start_silence=0.2";

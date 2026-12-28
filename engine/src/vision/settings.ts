@@ -29,7 +29,7 @@ export const visionDefaults: VisionSettings = {
   draw: true, seeDrawings: true, seeOni: false,
   press: "owner", countdown: 0, tolerance: "standard",
   privateApp: "", hideManagers: true, remember: true, history: true, speak: false,
-  keys: { ask: "", stop: "", talk: "" }, agreed: [],
+  livePause: "normal", keys: { ask: "", stop: "", talk: "", live: "" }, agreed: [],
 };
 
 /** What Ryoku's own settings say about computer use. The file outlives a removed Ryoku, so callers ask whether Ryoku is here. */
@@ -53,7 +53,7 @@ const fields: Record<Field, (value: unknown) => boolean> = {
   press: one("owner", "ask", "auto"), countdown: v => Number.isInteger(v) && (v as number) >= 0 && (v as number) <= 3600,
   tolerance: one("sensitive", "standard", "assistive"),
   privateApp: v => typeof v === "string" && v.length <= 256 && !/\p{Cc}/u.test(v),
-  hideManagers: flag, remember: flag, history: flag, speak: flag,
+  hideManagers: flag, remember: flag, history: flag, speak: flag, livePause: one("short", "normal", "long"),
   agreed: v => Array.isArray(v) && v.length <= 200 && v.every(p => typeof p === "string" && /^[a-z0-9_.-]{1,80}$/i.test(p)),
 };
 
@@ -92,8 +92,14 @@ export function visionSettings(): VisionSettings {
   // whoever chose a model here reads today's name, whatever an earlier Ryoni wrote
   for (const [name, fits] of Object.entries(fields)) if (fits(saved[name])) settings[name] = name === "model" ? plainModel(saved[name]) : saved[name];
   const key = (value: unknown) => { try { return accelerator(value); } catch { return ""; } };
-  const stop = key(keys.stop), ask = key(keys.ask), talk = key(keys.talk);
-  settings.keys = { ask: ask === stop ? "" : ask, stop, talk: talk === stop || talk === ask ? "" : talk };
+  const used = new Set<string>(), own: Record<string, string> = {};
+  // keys that are double in a file broken by hand go to Stop first
+  for (const which of ["stop", "ask", "talk", "live"]) {
+    const wish = key(keys[which]);
+    own[which] = used.has(wish) ? "" : wish;
+    used.add(wish);
+  }
+  settings.keys = own;
   return held(settings as unknown as VisionSettings);
 }
 
@@ -103,7 +109,7 @@ export function saveVisionSettings(patch: unknown): VisionSettings {
   for (const [name, value] of Object.entries(patch)) {
     if (name === "keys") {
       for (const [which, keys] of Object.entries(record(value))) {
-        if (which !== "ask" && which !== "stop" && which !== "talk") throw new Error(`There is no shortcut called ${which}.`);
+        if (which !== "ask" && which !== "stop" && which !== "talk" && which !== "live") throw new Error(`There is no shortcut called ${which}.`);
         next.keys[which] = accelerator(keys);
       }
       if (!value || typeof value !== "object") throw new Error("Write a shortcut like Super+Alt+O.");

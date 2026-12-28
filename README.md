@@ -78,6 +78,7 @@ A repository with multiple working copies appears once in combined results. You 
 - **Four ways to help** · Drive uses the mouse and keyboard. Background works through an app's own buttons while you keep the mouse. Guide points and draws, and you click. Dry run shows every step and touches nothing.
 - **The last press is yours** · Oni prepares a message, an order or a deletion and shows you the button. Let it press after a yes, or on its own for a plain send, in **Settings → Oni Vision → Safety**. Passwords and card numbers are never typed.
 - **You choose who sees the screen** · With Ryoku Ember there is nothing to set up. Any connected model that reads pictures works too, and one on your own computer keeps the screen there. A new provider gets nothing until you allow it. Limit Oni to one app, or keep password managers hidden, which is the default.
+- **Live voice** · Press **Live** in the ask box and just talk. Oni listens, works and answers until you say "stop listening". Your voice is turned into text on your computer.
 - **Ask from anywhere** · Give the ask box a shortcut in its settings, or bind `ryoni --oni-vision`, `ryoni --oni-vision-stop` and `ryoni --oni-vision-talk` in your compositor. Hold the talk key while you speak and let go to start.
 - **Desktops** · Ryoku, Hyprland, niri, Sway, other compositors with wlroots protocols, and X11. GNOME and KDE on Wayland are not supported yet. [What each part needs](docs/ONI-VISION.md#desktops)
 

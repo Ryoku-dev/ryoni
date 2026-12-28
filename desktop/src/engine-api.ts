@@ -62,7 +62,7 @@ export type EngineRequest =
   // Ryoku sends what the owner said when its own voice commands do not cover it.
   | { op: "voice-ask"; text: string }
   // wait: ms to wait for the job to end before answering with its state
-  | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[]; mode?: VisionMode | "show" }
+  | { op: "computer-task"; text: string; wait?: number | string; expected?: ComputerTarget | null; reviewedModels?: string[]; mode?: VisionMode | "show"; spoken?: boolean }
   | { op: "computer-control"; action: "pause" | "resume" | "cancel" | "yes" | "no"; expected?: ComputerTarget; question?: string }
   | { op: "computer-status" }
   | VisionRequest

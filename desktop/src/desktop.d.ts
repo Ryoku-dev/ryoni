@@ -15,6 +15,7 @@ import type { EnvironmentCatalog, RemoteFolderList, RemoteFolderRequest, SshChec
 
 declare global {
   type VisionAskEvent = { type: "open" | "close" | "quiet" | "talk" | "talked" }
+    | { type: "live"; on: boolean }
     /** task is undefined when the engine cannot be reached. */
     | { type: "task"; task?: import("./engine-api").ComputerResult | null }
     | { type: "say"; text: string };
@@ -49,12 +50,16 @@ declare global {
       watchRyokuLook?(receive: (status?: import("./integrations/ryoku/ryoku-native-api").RyokuNativeStatus) => void): () => void;
       watchComputer(receive: (task?: import("./engine-api").ComputerResult | null) => void): () => void;
       /** How each Oni Vision shortcut stands: "" unset, "ok", or why the desktop will not send it. */
-      visionKeys(): Promise<{ ask: string; stop: string; talk: string }>;
+      visionKeys(): Promise<{ ask: string; stop: string; talk: string; live: string }>;
       /** For the ask box alone, as are the calls below it. */
       onVisionAsk(receive: (event: VisionAskEvent) => void): () => void;
       visionAskReady(): Promise<void>;
       visionAskSize(height: number): void;
       visionAskClose(): void;
+      /** Live voice began or ended in the ask box; `shown`: the pill on the screen says so. */
+      visionLive(on: boolean, shown?: boolean): void;
+      /** Starts Live voice from the settings. */
+      visionLiveStart(): Promise<void>;
       visionOpen(): void;
       watchVisualBrowser(scope: string, receive: (state?: VisualBrowserReply & { error?: string }) => void): () => void;
       watchMachine(name: string, receive: (state?: { screen?: RyoportConsole; error?: string }) => void): () => void;

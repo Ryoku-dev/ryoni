@@ -54,8 +54,10 @@ export interface VisionSettings {
   history: boolean;
   speak: boolean;
 
+  /** How long a silence ends what the owner says while Live voice listens. */
+  livePause: "short" | "normal" | "long";
   /** Accelerators such as "Super+Alt+O", or "" for none. */
-  keys: { ask: string; stop: string; talk: string };
+  keys: { ask: string; stop: string; talk: string; live: string };
   /** The providers the owner agreed to send the screen to. No other gets it, so nothing is sent before they were asked. */
   agreed: string[];
 }
@@ -95,6 +97,10 @@ export type VisionRequest =
   | { op: "vision-apps" }
   /** Shows Oni on the real screen for a few seconds, with the settings as saved. Nothing is clicked. */
   | { op: "vision-demo" }
+  /** Live voice is on, so the pill says that the microphone is; `words` is what was heard last. */
+  | { op: "vision-voice"; on: boolean; words?: string }
+  /** Answers when the owner turns the microphone off on the pill, or after 20 seconds. */
+  | { op: "vision-voice-wait" }
   | { op: "vision-history"; query?: string }
   | { op: "vision-history-remove"; id?: string }
   | { op: "vision-memory" }
@@ -118,6 +124,7 @@ export interface VisionReply {
     ryoku: boolean;
   };
   visionCheck?: VisionCheck;
+  visionVoice?: { on: boolean; shown?: boolean; pause?: VisionSettings["livePause"] };
   visionApps?: { id: string; name: string }[];
   visionHistory?: VisionTask[];
   visionMemory?: VisionMemory[];

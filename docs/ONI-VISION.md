@@ -64,11 +64,26 @@ On another Hyprland or niri desktop, bind these commands yourself:
 
     ryoni --oni-vision         opens or closes the ask box
     ryoni --oni-vision-stop    pauses the task, also when no Ryoni window is open
+    ryoni --oni-vision-live    turns Live voice on or off
     ryoni --oni-vision-talk    opens the ask box and listens; run again, it starts the task with what you said
 
 Hold the talk key while you speak and let go to start, or press it once to speak and again to start. Bind only the press:
 most compositors do not tell when a shortcut is let go, so `oni-vision held` asks the kernel which key is still down. That
 needs the `input` group too; without it, press twice.
+
+## Live voice
+
+Live keeps the microphone open, so the owner talks while Oni works and answers, without a key. It is off until they start
+it, from the ask box, Settings or its shortcut, and the pill shows **Mic off** for as long as it is on. Where no pill can
+be drawn, the ask box stays in sight instead. "Stop listening" ends it too.
+
+- Speech becomes text on this computer, also when Voice settings name a cloud service: an open microphone hears the whole
+  room. Only the words go to the model, so it works with every model Oni Vision does.
+- `desktop/src/vision/ear.ts` cuts sentences at a pause and learns the noise of the room. The owner can talk over Oni.
+  Chromium takes Oni's voice out of the microphone, and a sentence made of what Oni just said is dropped.
+- A room is full of loose yeses. While Oni waits to be let to send, pay or delete, only the words on the button count:
+  "yes, go on". A bare "yes" does not.
+- A page that is gone, or an overlay that cannot come back, turns it off.
 
 ## Hands
 

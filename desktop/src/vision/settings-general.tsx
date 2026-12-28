@@ -3,6 +3,7 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import type { EngineCall } from "../engine-api";
 import type { VisionCheck, VisionMode, VisionSettings } from "../vision-api";
 import { modelLabel } from "../harness/pool-api";
+import { said } from "../components/computer-task";
 import { ModelPicker } from "../components/chat/model-picker";
 import { CopyControl } from "../components/chat/message-code";
 import { useSpeech } from "../components/read-aloud";
@@ -107,7 +108,7 @@ function chord(event: KeyboardEvent) {
   return [event.metaKey && "Super", event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", key].filter(Boolean).join("+");
 }
 
-function Shortcut({ page, which, label, help }: { page: Page; which: "ask" | "stop" | "talk"; label: string; help: string }) {
+function Shortcut({ page, which, label, help }: { page: Page; which: "ask" | "stop" | "talk" | "live"; label: string; help: string }) {
   const [recording, setRecording] = useState(false);
   const id = `vision-key-${which}`, keys = page.settings.keys[which];
   // saved is not the same as working: the desktop can refuse the keys
@@ -144,11 +145,12 @@ function Shortcut({ page, which, label, help }: { page: Page; which: "ask" | "st
   </Row>;
 }
 
-const commands = [["Open the ask box", "ryoni --oni-vision"], ["Stop Oni", "ryoni --oni-vision-stop"], ["Talk to Oni", "ryoni --oni-vision-talk"]] as const;
+const commands = [["Open the ask box", "ryoni --oni-vision"], ["Stop Oni", "ryoni --oni-vision-stop"], ["Talk to Oni", "ryoni --oni-vision-talk"], ["Live voice", "ryoni --oni-vision-live"]] as const;
 
 export function General({ page, call, navigate, checked }: { page: Page; call: EngineCall; navigate: (page: string) => void; checked: Checked }) {
   const { settings, errors, save } = page;
   const canSpeak = useSpeech().available;
+  const [liveError, setLiveError] = useState("");
   return <>
     <Status page={page} checked={checked} />
 
@@ -179,11 +181,27 @@ export function General({ page, call, navigate, checked }: { page: Page; call: E
       </Row>
     </SettingsGroup>
 
+    <h2 className="settings-subtitle">Live voice</h2>
+    <SettingsGroup>
+      <Row id="vision-live" label="Talk without keys" error={liveError}
+        help="Oni listens, works and answers until you say “stop listening”. Your voice becomes text on this computer; only the words go to your model. It hears everyone in the room.">
+        <Button type="button" size="sm" variant="secondary" disabled={!settings.enabled} onClick={() => {
+          setLiveError("");
+          void window.ryoni?.visionLiveStart().catch(cause => setLiveError(said(cause, "Live voice could not start.")));
+        }}>Start</Button>
+      </Row>
+      <Row id="vision-live-pause" label="Answer after a pause" help="Long suits you if you think while you speak." error={errors["vision-live-pause"]}>
+        <Segmented<VisionSettings["livePause"]> label="Answer after a pause" value={settings.livePause} change={livePause => void save({ livePause }, "vision-live-pause")}
+          options={[["short", "Short"], ["normal", "Normal"], ["long", "Long"]]} />
+      </Row>
+    </SettingsGroup>
+
     <h2 className="settings-subtitle">Shortcuts</h2>
     <SettingsGroup>
       <Shortcut page={page} which="ask" label="Open the ask box" help="Ask Oni from any app." />
       <Shortcut page={page} which="stop" label="Stop Oni" help="Pauses what Oni is doing." />
       <Shortcut page={page} which="talk" label="Talk to Oni" help="Hold it while you speak and let go to start. Or press once to speak and again to start." />
+      <Shortcut page={page} which="live" label="Live voice" help="Turns it on and off." />
       <div className="vision-commands">
         <p>Esc twice while Oni works stops it too, where the desktop allows it. To set the keys in your compositor’s own config, run these.</p>
         {commands.map(([name, command]) => <div key={command}>

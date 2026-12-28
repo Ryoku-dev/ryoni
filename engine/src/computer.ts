@@ -1317,7 +1317,7 @@ export function addUsage(task: Pick<Task, "usage" | "state">, messages: any[]) {
   return reply;
 }
 
-type Options = { expected?: ComputerTarget | null; question?: string; reviewedModels?: string[]; models?: Models; model?: Model<any>; hands?: ComputerHands; Agent?: any; usageLog?: boolean; hold?: number;
+type Options = { /** heard by an open microphone */ spoken?: boolean; expected?: ComputerTarget | null; question?: string; reviewedModels?: string[]; models?: Models; model?: Model<any>; hands?: ComputerHands; Agent?: any; usageLog?: boolean; hold?: number;
   select?: (choice: { provider: string; id: string }) => Promise<{ modelRuntime: Models; model: Model<any> }>; connected?: string[]; mode?: VisionMode;
   /** Whether plain commands skip the model. Off for a caller that brings its own. */ quick?: boolean };
 
@@ -1677,6 +1677,8 @@ export async function computerTask(text: string, options: Options & { wait?: num
       pauseRun(running, "Paused. Say continue when you want me to carry on.");
       return view(task, { steered: true });
     }
+    // A yes from an open microphone can be anybody's. Live voice sends the clear ones as the button would.
+    if (options.spoken && task.approve && yesOrNo(text) === "yes") return view(task);
     task.heard.push(text);
     if (running.answer) {
       answerStep(running, (task.hand ? pressedOrNot(text) : yesOrNo(text)) ?? text);

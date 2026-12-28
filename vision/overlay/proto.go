@@ -42,6 +42,8 @@ type statusLine struct {
 	Answer bool `json:"answer"`
 	// when the question turns into a no, in ms since 1970
 	Until int64 `json:"until"`
+	// the microphone is on, so every state has the button that turns it off
+	Voice bool `json:"voice"`
 	// steps done and planned
 	Progress []int `json:"progress"`
 	Esc      bool  `json:"esc"`

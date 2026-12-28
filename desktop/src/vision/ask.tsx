@@ -1,6 +1,6 @@
 // Oni Vision's ask box: its own small window, so asking Oni does not mean opening Ryoni.
 import "@fontsource-variable/ibm-plex-sans";
-import { CaretDownIcon, IconContext } from "@phosphor-icons/react";
+import { CaretDownIcon, IconContext, WaveformIcon } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { createRoot } from "react-dom/client";
 import { SpeechProvider, useSpeech } from "../components/read-aloud";
@@ -13,6 +13,7 @@ import { Button } from "../ui/button";
 import { TooltipProvider } from "../ui/tooltip";
 import { mayStart, type VisionMode, type VisionReply } from "../vision-api";
 import { updateVoicePreferences, useVoicePreferences } from "../voice-input";
+import { Live } from "./live";
 import { modeAbout, modeNames } from "./words";
 import "../styles.css";
 import "./ask.css";
@@ -53,6 +54,10 @@ function Ask() {
   const [error, setError] = useState("");
   const [told, setTold] = useState<string>();
   const [talks, setTalks] = useState({ times: 0, over: false });
+  // Live voice, and what Oni said last, to know its own voice by
+  const [listens, setListens] = useState(false);
+  const [said, setSaid] = useState("");
+  const stopped = useRef("");
   const dictates = useVoicePreferences().enabled;
   const root = useRef<HTMLElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -77,6 +82,8 @@ function Ask() {
   const words = live ? added : text;
   const setWords = live ? setAdded : setText;
 
+  function speak(text: string) { setSaid(text); setSay({ text }); }
+
   async function load() {
     void engine({ op: "get" }).then(reply => setWorkspace(reply.workspace), silent);
     try {
@@ -93,7 +100,8 @@ function Ask() {
       if (event.type === "task") {
         setLost(event.task === undefined);
         if (event.task !== undefined) setTask(event.task);
-      } else if (event.type === "say") setSay({ text: event.text });
+      } else if (event.type === "say") speak(event.text);
+      else if (event.type === "live") { setError(""); setListens(event.on); }
       else if (event.type === "quiet") setSay(undefined);
       else if (event.type === "talk") setTalks(last => ({ times: last.times + 1, over: false }));
       else if (event.type === "talked") setTalks(last => ({ times: last.times + 1, over: true }));
@@ -101,7 +109,8 @@ function Ask() {
         visible.current = event.type === "open";
         setShown(last => ({ now: event.type === "open", times: last.times + (event.type === "open" ? 1 : 0) }));
         setModes(false);
-        if (event.type === "open") setError("");
+        // Live voice opens the box to say why it ended.
+        if (event.type === "open") { setError(stopped.current); stopped.current = ""; }
         // An answer that was on screen has been read.
         else if (showing.current) setTold(showing.current);
       }
@@ -113,6 +122,7 @@ function Ask() {
   // Once before the first showing, so it opens filled in, then afresh every time.
   useEffect(() => { void load(); }, [shown.times]);
   useEffect(() => { input.current?.focus(); input.current?.select(); }, [shown.times, !!live]);
+  useEffect(() => { if (listens && vision && (noModel || !startable)) setListens(false); }, [listens, vision]);
   // What went wrong while starting says nothing about a task that is running now.
   useEffect(() => { setError(""); }, [live?.id]);
 
@@ -166,7 +176,7 @@ function Ask() {
 
   // The talk shortcut: the first press listens, the next one or letting go of a held key sends what was said.
   useEffect(() => {
-    if (!talks.times) return;
+    if (!talks.times || listens) return;
     if (talks.over) voice.current?.finalize(send);
     else if (!dictates) setError("Dictation is not set up. Turn it on in Ryoni's Voice settings.");
     else if (!pending && !voice.current!.finalize(send)) voice.current!.start();
@@ -175,6 +185,13 @@ function Ask() {
   function submit(event: FormEvent) {
     event.preventDefault();
     if (!voice.current?.finalize(send)) send();
+  }
+
+  // It asks what Start asks: a model that may take the task.
+  function listen() {
+    if (!listens && !startable) { window.ryoni?.visionOpen(); return; }
+    setError("");
+    setListens(on => !on);
   }
 
   const control = (action: "pause" | "resume" | "cancel" | "yes" | "no") => expected &&
@@ -204,6 +221,12 @@ function Ask() {
 
   return <SpeechProvider scope="oni-vision" notice={silent}>
     <Speaker say={say} />
+    {listens && settings && startable && !noModel && <Live task={live} said={said} engine={engine} say={speak} over={why => {
+      setListens(false);
+      setSay(undefined);
+      if (why) { setError(why); if (!visible.current) stopped.current = why; }
+      window.ryoni?.visionLive(false, !why);
+    }} />}
     <main className="vision-ask" aria-label="Ask Oni" ref={root}>
       <form onSubmit={submit}>
         {live && <header className="vision-ask-task">
@@ -236,7 +259,7 @@ function Ask() {
               event.preventDefault();
               event.currentTarget.form!.requestSubmit();
             }} />
-          <VoiceComposerControl ref={voice} composer={dictation} disabled={pending || !shown.now} label="Dictate" />
+          {!listens && <VoiceComposerControl ref={voice} composer={dictation} disabled={pending || !shown.now} label="Dictate" />}
         </div>
         {modes && !live && settings && <fieldset className="vision-ask-modes" id="vision-ask-modes">
           <legend>Mode</legend>
@@ -255,6 +278,8 @@ function Ask() {
         </fieldset>}
         {(error || lost) && <p className="vision-ask-error" role="alert">{error || "Connection lost. The task may still be running."}</p>}
         <footer>
+          {!noModel && settings && <Button size="sm" variant={listens ? "outline" : "ghost-muted"} aria-pressed={listens} onClick={listen}
+            title={listens ? "Turn the microphone off" : "Talk without keys while Oni listens, works and answers"}><WaveformIcon weight="bold" />{listens ? "Mic off" : "Live"}</Button>}
           {live ? <>
             <span className="vision-ask-hint">{live.mode ? `${modeNames[live.mode === "show" ? "guide" : live.mode]} mode` : ""}</span>
             <Button size="sm" variant="ghost-destructive" disabled={pending} onClick={() => control("cancel")}>End</Button>
