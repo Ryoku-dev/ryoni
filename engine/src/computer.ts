@@ -275,6 +275,8 @@ interface Run {
   focused?: Control;
   // the field last clicked, while nothing since moved the keys
   clicked?: Control;
+  // the lines of page text the model was shown, with their digits squashed
+  known?: Set<string>;
   // the last steps only clicked, set or typed in this field, so the keys still go there
   sure?: boolean;
   // ctrl+l or a new tab put the keys in the browser's address bar
@@ -511,6 +513,7 @@ const fieldKey = (control: Control) => `${control.role} ${control.name} ${contro
 async function shown(run: Run, look: Look) {
   let text = lookText(masked(look), run.seen && masked(run.seen));
   run.seen = look;
+  know(run, look);
   if (run.words) {
     // a small change in a picture is easy to miss, so its new words are spelled out
     const words = (await Promise.race([run.words, sleep(1200)]) || []).map(w => w.name ?? "").filter(Boolean);
@@ -529,6 +532,15 @@ async function shown(run: Run, look: Look) {
 
 // a name with a price or a clock in it can change from one reading to the next
 const still = (name = "") => name.replace(/\d+/g, "0");
+
+// Whether a step or a wait changed nothing. Page text counts only when it has not stood there before:
+// a clock or a counter differs in its digits, and a banner comes round again.
+function quiet(run: Run, look: Look, before?: Look): boolean {
+  const controls = (l: Look) => ({ ...l, text: undefined });
+  return lookText(controls(look), before && controls(before)).includes("did not change") && !look.text?.some(line => !run.known?.has(still(line)));
+}
+
+const know = (run: Run, look?: Look) => { for (const line of look?.text ?? []) (run.known ??= new Set()).add(still(line)); };
 
 // Turn what a step points at into something the hands can reach. Refs mean the
 // reading the model saw; when the screen was read again since, the same
@@ -1022,12 +1034,12 @@ function handTools(run: Run, hold: number): AgentTool<any>[] {
         const picture = /^\s*(click|double|triple|right|middle|drag)\s+\(?\d+,\d/m.test(text);
         let look = await takeLook(run, { settle: true, picture }, signal);
         // some apps take a moment to answer a click
-        if (batch.ran && !batch.failed && doing.test(text) && !look.picture && lookText(look, before).includes("did not change")) {
+        if (batch.ran && !batch.failed && doing.test(text) && !look.picture && quiet(run, look, before)) {
           await sleep(Math.min(hold, 350), signal);
           look = await takeLook(run, { settle: true }, signal);
         }
         // a small model can repeat one click for minutes
-        const nothing = lookText(look, before).includes("did not change");
+        const nothing = quiet(run, look, before);
         run.stuck = nothing && run.stuck?.lines === text ? { lines: text, times: run.stuck.times + 1 } : { lines: text, times: 1 };
         if (nothing && run.stuck.times >= 6 && task.mode !== "dry") {
           task.question = "I keep trying the same thing and nothing changes. How should I go on?";
@@ -1052,11 +1064,12 @@ function handTools(run: Run, hold: number): AgentTool<any>[] {
         // "Your turn" over an empty screen tells the owner nothing
         if (!run.drawn) return textResult("Nothing is drawn, so the owner does not know what to do. Draw it with annotate first, then watch.");
         const before = run.look, end = Date.now() + 180_000;
+        know(run, before);
         for (;;) {
           await sleep(Math.min(hold, 700), signal);
           if (signal?.aborted || run.task.state !== "working") return textResult("The task is paused.");
           const look = await takeLook(run, {}, signal);
-          const changed = look.window !== before?.window || !lookText(look, before).includes("did not change") && !look.picture || look.picture && look.picture.data !== before?.picture?.data;
+          const changed = look.window !== before?.window || !quiet(run, look, before) && !look.picture || look.picture && look.picture.data !== before?.picture?.data;
           if (changed && !look.ownerBusy) return { content: await shown(run, look), details: undefined };
           if (Date.now() > end) return textResult("Three minutes passed and nothing changed. Ask the owner if they need help.");
         }

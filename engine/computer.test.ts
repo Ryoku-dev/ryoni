@@ -3439,3 +3439,33 @@ test("what is typed after a click is judged for the clicked field as well", asyn
   }
   assert.deepEqual(through, []);
 });
+
+// A clock or a banner that goes round is no answer to a step, and results that appear are one.
+const banner = ["Free delivery this week", "New routes to Braga", "Rate our app"];
+function ticking(results: (clicks: number) => string[], ran: string[] = []) {
+  let reads = 0;
+  return { ...fakeHands(ran), look: async () => { reads++; return screen([button("e1", "Search")], { text: [`Updated 12:${reads}, ${reads * 7} viewing`, banner[reads % 3], ...results(ran.length)] }); } };
+}
+
+test("a clock and a rotating line do not keep a step that changes nothing going", async () => {
+  const clicks = () => Array.from({ length: 12 }, () => turn(act("click e1")));
+  const stuck = await computerTask("Search", { ...setup(clicks()), hands: ticking(() => []) });
+  assert.equal(stuck.state, "paused");
+  assert.match(stuck.question ?? "", /nothing changes/);
+  computerControl("cancel");
+  await computerSettled();
+  const found = await computerTask("Search", { ...setup([...clicks().slice(0, 9), done("€62.")]), hands: ticking(n => n >= 5 ? ["9:40 direct, €62"] : []) });
+  assert.equal(found.state, "done", "results that appear count as a change");
+});
+
+test("guide mode's wait is not woken by a clock, or by a rotating line it has shown", async () => {
+  let prompt = "", polls = 0;
+  const mark = { name: "annotate", label: "Draw", description: "Draw", parameters: { type: "object", additionalProperties: true, properties: {} } as any, execute: async () => ({ content: [], details: undefined }) };
+  const watch = () => turn(fauxToolCall("watch", {}));
+  // each banner line is news once: two more of them, then nothing until the message is sent
+  const options = setup([turn(fauxToolCall("annotate", { kind: "box", x: 1, y: 1, w: 5, h: 5 })), watch(), watch(), watch(),
+    (context: any) => { prompt = said(context); return done("Sent."); }]);
+  const hands = ticking(() => ++polls > 8 ? ["Your message was sent."] : []);
+  await computerTask("Show me how to send", { ...options, mode: "show", hands: { ...hands, tools: async () => [mark] } });
+  assert.match(prompt, /Your message was sent/);
+});
