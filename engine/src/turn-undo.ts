@@ -3,9 +3,9 @@
 // the turn is over (end). Undo puts back the files the two differ in, unless one was changed again
 // since. It keeps what it replaced (redo) and what it left (undone), so redo can tell the same.
 import { execFile } from "node:child_process";
-import { copyFile, lstat, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, lstat, mkdtemp, readdir, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { promisify } from "node:util";
 import type { TurnChanges } from "../../desktop/src/workspace-tools-api";
 import { OmpError } from "./harness/omp/client";
@@ -27,18 +27,26 @@ const ref = (kind: "turn" | "end" | "redo" | "undone", chatId: string) => {
   return `refs/ryoni/${kind}/${chatId}`;
 };
 
-/** The folder as it is on disk, as a commit nothing points to but our ref. Uses its own index, so the owner's staging is untouched. */
+/** The folder as it is on disk, as a commit nothing points to but our ref. Uses its own index, so the owner's staging is untouched.
+ *  Its message names what was there and is not in it, ignored or too big, so undo never takes that for new. */
 async function capture(cwd: string) {
   const work = await mkdtemp(join(tmpdir(), "ryoni-undo-"));
   try {
     const index = join(work, "index");
-    await copyFile(await git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]), index).catch(() => undefined);
+    const owned = await git(cwd, ["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+    // The copy keeps the index's time: with a newer one Git trusts a file written in the same tick as the index.
+    await copyFile(owned, index).then(() => stat(owned)).then(info => utimes(index, info.atime, info.mtime)).catch(() => undefined);
     const fresh = (await git(cwd, ["ls-files", "--others", "--exclude-standard", "-z", "--", "."])).split("\0").filter(Boolean);
     const sizes = await Promise.all(fresh.slice(0, 4000).map(file => lstat(join(cwd, file)).then(info => info.size, () => 0)));
     const skipped = fresh.filter((_, at) => (sizes[at] ?? 0) > bigFile).slice(0, 200);
     await git(cwd, ["add", "-A", "--", ".", ...skipped.map(file => `:(exclude,literal)${file}`)], { GIT_INDEX_FILE: index });
     const tree = await git(cwd, ["write-tree"], { GIT_INDEX_FILE: index });
-    return await git(cwd, ["commit-tree", tree, "-m", "Ryoni: the project folder at one moment"], identity);
+    const prefix = await git(cwd, ["rev-parse", "--show-prefix"]);
+    const ignored = (await git(cwd, ["status", "--porcelain", "-z", "--no-renames", "--ignored=matching", "--untracked-files=all", "--", "."], { GIT_INDEX_FILE: index }))
+      .split("\0").filter(row => row.startsWith(`!! ${prefix}`)).map(row => row.slice(3 + prefix.length));
+    const message = join(work, "message");
+    await writeFile(message, `Ryoni: the project folder at one moment\n\n${JSON.stringify([...skipped, ...ignored])}\n`);
+    return await git(cwd, ["commit-tree", tree, "-F", message], identity);
   } finally { await rm(work, { recursive: true, force: true }); }
 }
 
@@ -104,20 +112,50 @@ async function saved(cwd: string, name: string) {
   return git(cwd, ["rev-parse", "--verify", "--quiet", `${name}^{commit}`]).catch(() => "");
 }
 
+/** Files, and folders ending in a slash, that were there when `commit` was taken and are not in it. */
+async function unseen(cwd: string, commit: string): Promise<string[]> {
+  const text = await git(cwd, ["cat-file", "commit", commit]);
+  try { return JSON.parse(text.slice(text.indexOf("\n\n")).split("\n\n").pop()!) as string[]; } catch { return []; }
+}
+
+const folder = (path: string) => lstat(path).then(info => info.isDirectory(), () => false);
+
+/** Whether writing `path` would remove anything besides what `goes` removes first: a file in its
+ *  place or in place of a folder above it, or a folder with something in it. */
+async function inTheWay(cwd: string, path: string, goes: Set<string>) {
+  const parts = path.split("/");
+  for (let at = 1; at <= parts.length; at++) {
+    const name = parts.slice(0, at).join("/");
+    const info = await lstat(join(cwd, name)).catch(() => undefined);
+    if (!info || goes.has(name)) return false;
+    if (!info.isDirectory()) return true;
+  }
+  return (await readdir(join(cwd, path), { recursive: true, withFileTypes: true }))
+    .some(entry => !entry.isDirectory() && !goes.has(relative(cwd, join(entry.parentPath, entry.name))));
+}
+
 /** What putting `target` back would change in a folder that was left as `left`: only files that are still
  *  as they were left. What two threads write at the same moment cannot be told apart, so the dialog
  *  lists the files before anything happens. */
 async function plan(cwd: string, target: string, left: string) {
   const now = await capture(cwd);
   const since = left ? (await changed(cwd, left, now)).map(file => file.path) : [];
-  const files: TurnChanges["files"] = [];
+  const hidden = await unseen(cwd, target);
+  const files: TurnChanges["files"] = [], goes = new Set<string>();
   let kept = 0;
-  for (const file of await changed(cwd, target, left || now)) {
-    const again = since.some(path => path === file.path || path.startsWith(`${file.path}/`) || file.path.startsWith(`${path}/`))
-      // Gone when the folder was left and there again, but ignored or too big for a snapshot to see.
-      || !!left && file.status === "deleted" && await lstat(join(cwd, file.path)).then(info => !info.isDirectory(), () => false);
+  // What is removed comes first: it decides whether a file has room to come back.
+  const all = await changed(cwd, target, left || now);
+  for (const file of [...all.filter(file => file.status === "added"), ...all.filter(file => file.status !== "added")]) {
+    let again = since.some(path => path === file.path || path.startsWith(`${file.path}/`) || file.path.startsWith(`${path}/`));
+    // There before, only out of Git's sight then: not this turn's file, so neither listed nor counted.
+    if (file.status === "added" && hidden.some(path => path === file.path || path.endsWith("/") && file.path.startsWith(path))) continue;
+    if (!again && file.status === "added") {
+      again = await folder(join(cwd, file.path));
+      if (!again) goes.add(file.path);
+    } else if (!again && file.status === "deleted") again = await inTheWay(cwd, file.path, goes);
     if (again) kept++; else files.push(file);
   }
+  files.sort((a, b) => a.path < b.path ? -1 : 1);
   return { files, kept, now };
 }
 
@@ -143,17 +181,18 @@ export async function undoTurn(chatId: string, path: string, redo: boolean) {
     const cwd = await projectDirectory(path);
     const target = await saved(cwd, redo ? again : turn);
     if (!target) throw new OmpError(redo ? "There is nothing to redo." : "There is no saved state from before this turn.");
+    // Asked from a window that has not seen the undo yet: a second one would replace what redo brings back.
+    if (!redo && await saved(cwd, again)) throw new OmpError("This turn is already undone.");
     const { files, now } = await plan(cwd, target, await saved(cwd, redo ? undone : end));
     // Files the target does not hold were made since: they go. Everything else comes back from the target, into the folder only.
     const made = files.filter(file => file.status === "added").map(file => file.path);
     const back = files.filter(file => file.status !== "added").map(file => file.path);
-    for (let at = 0; at < back.length; at += 200) await git(cwd, ["restore", `--source=${target}`, "--worktree", "--", ...back.slice(at, at + 200).map(file => `:(literal)${file}`)]);
+    // Kept before anything is touched, so a failure half way still leaves redo.
+    if (!redo && files.length) await git(cwd, ["update-ref", again, now]);
     await Promise.all(made.map(file => rm(join(cwd, file), { force: true })));
+    for (let at = 0; at < back.length; at += 200) await git(cwd, ["restore", `--source=${target}`, "--worktree", "--", ...back.slice(at, at + 200).map(file => `:(literal)${file}`)]);
     if (redo) for (const name of [again, undone]) await git(cwd, ["update-ref", "-d", name]).catch(() => undefined);
-    else if (files.length) {
-      await git(cwd, ["update-ref", again, now]);
-      await git(cwd, ["update-ref", undone, await capture(cwd)]);
-    }
+    else if (files.length) await git(cwd, ["update-ref", undone, await capture(cwd)]);
     return files.length;
   });
 }

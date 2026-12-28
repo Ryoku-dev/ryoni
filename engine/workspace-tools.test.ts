@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { mkdtemp, mkdir, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, mkdir, rm, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -278,6 +278,128 @@ test("the end of a turn is noted before the next one is remembered", async t => 
   await rememberTurn(chat, cwd);
   await ending;
   assert.throws(() => git("rev-parse", "--verify", "--quiet", `refs/ryoni/end/${chat}`), "the first turn's end does not outlive it");
+});
+
+test("undo does not take a file that was there before the turn for a new one", async t => {
+  const chat = "chat-undo-unseen", { cwd } = await project(t), has = (file: string) => existsSync(join(cwd, file));
+  await writeFile(join(cwd, ".gitignore"), ".env\nlocal/\n");
+  await writeFile(join(cwd, ".env"), "SECRET\n");
+  await mkdir(join(cwd, "local"));
+  await writeFile(join(cwd, "local/db"), "data\n");
+  await writeFile(join(cwd, "dump.sql"), Buffer.alloc(6 * 1024 * 1024));
+  await rememberTurn(chat, cwd);
+  await writeFile(join(cwd, ".gitignore"), "dist/\n");
+  await writeFile(join(cwd, "dump.sql"), "trimmed\n");
+  await writeFile(join(cwd, "made.ts"), "m\n");
+  await endTurn(chat, cwd);
+  const seen = await turnChanges(chat, cwd);
+  assert.deepEqual([seen.files.map(file => file.path), seen.kept], [[".gitignore", "made.ts"], undefined]);
+  await undoTurn(chat, cwd, false);
+  assert.deepEqual([".env", "local/db", "dump.sql", "made.ts"].map(has), [true, true, true, false]);
+});
+
+test("redo does not delete a file the turn began to ignore", async t => {
+  const chat = "chat-redo-unseen", { cwd } = await project(t), has = (file: string) => existsSync(join(cwd, file));
+  await writeFile(join(cwd, ".env"), "SECRET\n");
+  await rememberTurn(chat, cwd);
+  await writeFile(join(cwd, ".gitignore"), ".env\n");
+  await endTurn(chat, cwd);
+  await undoTurn(chat, cwd, false);
+  await undoTurn(chat, cwd, true);
+  assert.equal(has(".env"), true);
+});
+
+test("undo keeps what would be removed to put a file of the turn back", async t => {
+  const chat = "chat-undo-room", { cwd } = await project(t), has = (file: string) => existsSync(join(cwd, file));
+  await writeFile(join(cwd, ".gitignore"), "*.log\nsrc\n");
+  await rememberTurn(chat, cwd);
+  // One file became a folder, one is gone, and so is a whole folder.
+  await rm(join(cwd, "gone.ts"));
+  await mkdir(join(cwd, "gone.ts"));
+  await writeFile(join(cwd, "gone.ts/main"), "m\n");
+  await writeFile(join(cwd, ".editorconfig"), "made\n");
+  await rm(join(cwd, "src"), { recursive: true });
+  await endTurn(chat, cwd);
+  // What Git cannot see now stands where they were.
+  await writeFile(join(cwd, "gone.ts/owner.log"), "precious\n");
+  await writeFile(join(cwd, "src"), "precious too\n");
+  assert.equal((await turnChanges(chat, cwd)).kept, 3);
+  await undoTurn(chat, cwd, false);
+  assert.equal(readFileSync(join(cwd, "gone.ts/owner.log"), "utf8"), "precious\n");
+  assert.equal(readFileSync(join(cwd, "src"), "utf8"), "precious too\n");
+  assert.equal(has(".editorconfig"), false);
+});
+
+test("a turn that swapped a file and a folder is undone and redone", async t => {
+  const chat = "chat-undo-swap", { cwd } = await project(t), read = (file: string) => readFileSync(join(cwd, file), "utf8");
+  await rememberTurn(chat, cwd);
+  await rm(join(cwd, "gone.ts"));
+  await mkdir(join(cwd, "gone.ts"));
+  await writeFile(join(cwd, "gone.ts/a"), "in a folder now\n");
+  await rm(join(cwd, "src"), { recursive: true });
+  await writeFile(join(cwd, "src"), "a file now\n");
+  await endTurn(chat, cwd);
+  await undoTurn(chat, cwd, false);
+  assert.deepEqual([read("gone.ts"), read("src/keep.ts")], ["bye\n", "one\ntwo\nthree\n"]);
+  await undoTurn(chat, cwd, true);
+  assert.deepEqual([read("gone.ts/a"), read("src")], ["in a folder now\n", "a file now\n"]);
+});
+
+test("a repository made inside the project does not stop undo half way", async t => {
+  const chat = "chat-undo-nested", { cwd } = await project(t);
+  await rememberTurn(chat, cwd);
+  await writeFile(join(cwd, "gone.ts"), "the turn\n");
+  await mkdir(join(cwd, "tool"));
+  await writeFile(join(cwd, "tool/f"), "f\n");
+  const inner = (...args: string[]) => execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], { cwd: join(cwd, "tool"), stdio: "pipe" });
+  inner("init", "--quiet"); inner("add", "."); inner("commit", "--quiet", "-m", "In");
+  await endTurn(chat, cwd);
+  await undoTurn(chat, cwd, false);
+  assert.equal(existsSync(join(cwd, "tool/f")), true);
+  await undoTurn(chat, cwd, true);
+  assert.equal(readFileSync(join(cwd, "gone.ts"), "utf8"), "the turn\n");
+});
+
+test("an undo that fails half way still offers redo", async t => {
+  const chat = "chat-undo-broke", { cwd } = await project(t);
+  await rememberTurn(chat, cwd);
+  await writeFile(join(cwd, "gone.ts"), "the turn\n");
+  await writeFile(join(cwd, "src/made.ts"), "m\n");
+  await endTurn(chat, cwd);
+  await chmod(join(cwd, "src"), 0o500);
+  t.after(() => chmod(join(cwd, "src"), 0o700).catch(() => undefined));
+  await assert.rejects(undoTurn(chat, cwd, false));
+  await chmod(join(cwd, "src"), 0o700);
+  assert.equal((await turnChanges(chat, cwd)).redo, true);
+});
+
+test("a second undo from a window that has not seen the first is refused", async t => {
+  const chat = "chat-undo-twice", { cwd } = await project(t);
+  await rememberTurn(chat, cwd);
+  await writeFile(join(cwd, "gone.ts"), "the turn\n");
+  await undoTurn(chat, cwd, false);
+  await writeFile(join(cwd, "mine.ts"), "the owner's\n");
+  await assert.rejects(undoTurn(chat, cwd, false), /already undone/);
+  assert.equal(existsSync(join(cwd, "mine.ts")), true);
+  await undoTurn(chat, cwd, true);
+  assert.equal(readFileSync(join(cwd, "gone.ts"), "utf8"), "the turn\n");
+});
+
+test("a change in the same tick as Git's index is still in the snapshot", async t => {
+  const chat = "chat-undo-racy", { cwd, git } = await project(t);
+  git("config", "core.trustctime", "false");
+  const at = new Date(Math.floor(Date.now() / 1000) * 1000 - 100_000), file = join(cwd, "gone.ts");
+  await utimes(file, at, at);
+  git("add", "gone.ts");
+  // Same size, same time as the index knows: only the index's own time says to read the file again.
+  await writeFile(file, "BYE\n");
+  await utimes(file, at, at);
+  await utimes(join(cwd, ".git/index"), at, at);
+  await rememberTurn(chat, cwd);
+  await writeFile(file, "the turn, longer\n");
+  await endTurn(chat, cwd);
+  await undoTurn(chat, cwd, false);
+  assert.equal(readFileSync(file, "utf8"), "BYE\n");
 });
 
 test("one change of a file is taken out and put back, and a file that moved on is refused", async t => {
