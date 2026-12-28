@@ -42,6 +42,13 @@ else if (action === 'run') console.log('Done');
 else if (action === 'search') console.log(JSON.stringify({ operations: manifest.operations.map(({ id, access, label }) => ({ id, access, label, arguments: [], source: 'desktop', hint: label })), apps: [], reference: [] }));
 else if (action === 'state') console.log('{}');
 else if (action === 'prompt') console.log('Fixture guide\\n1. Look first. When neither names it, ui.locate "<what it looks like>" sends a screenshot, or says it is not there. Use screen.capture to check.\\n2. Act.');
+else if (action === 'mcp') fs.writeFileSync(${JSON.stringify(join(root, "mcp.pid"))}, String(process.pid)), require('node:readline').createInterface({ input: process.stdin }).on('line', line => {
+  const { id, method, params } = JSON.parse(line), schema = { type: 'object', properties: {} };
+  const result = method === 'initialize' ? { protocolVersion: params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'fixture', version: '1' } }
+    : method === 'tools/list' ? { tools: ['search', 'run', 'screenshot'].map(name => ({ name, inputSchema: schema })) }
+    : { content: [{ type: 'text', text: JSON.stringify({ operations: manifest.operations }) }] };
+  if (id !== undefined) console.log(JSON.stringify({ jsonrpc: '2.0', id, result }));
+});
 else process.exitCode = 1;
 `, { mode: 0o700 });
 assert.equal(execFileSync("/bin/sh", ["-c", "command -v ryoku"], { encoding: "utf8" }).trim(), join(root, "ryoku"));
@@ -299,6 +306,17 @@ test("a model is never offered the operation that sends a picture", timeout, asy
   assert.doesNotMatch(found, /ui\.locate/, "not in a search");
   assert.doesNotMatch(await read({ action: "manifest" }), /ui\.locate/, "not in the manifest");
   assert.match(await read({ action: "guide" }), /^Fixture guide\n1\. Look first\. Use screen\.capture to check\.\n2\. Act\.\n/, "and the guide says nothing of it");
+});
+
+test("Oni Vision is never offered it either", timeout, async t => {
+  t.after(async () => process.kill(Number(await readFile(join(root, "mcp.pid"), "utf8"))));
+  const { ryokuComputer } = await import("./src/integrations/ryoku/computer");
+  const tools = await ryokuComputer.tools();
+  assert.deepEqual(tools.map(tool => tool.name), ["search", "run"]);
+  const answer = async (name: string) => JSON.stringify((await tools.find(tool => tool.name === name)!.execute("1", {}, AbortSignal.timeout(5000))).content);
+  assert.match(await answer("search"), /pointer\.click/, "the search still answers");
+  assert.doesNotMatch(await answer("search"), /ui\.locate/, "not in a search");
+  assert.match(await answer("run"), /ui\.locate/, "what an operation prints is left as it is");
 });
 
 test("a second bot turn reuses its client until permissions change", timeout, async t => {
