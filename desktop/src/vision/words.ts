@@ -21,6 +21,8 @@ export function modelName(key?: string, automatic?: { provider: string; id: stri
   return id ? modelLabel(provider, id) : key;
 }
 
+export const emberIsOff = "Ryoku Ember is off. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision.";
+
 const recipient = (id: string) => id === "ember" ? "Ryoku Ember" : id === "pool" ? "Ryoni Auto" : providerName(id);
 const list = new Intl.ListFormat("en");
 

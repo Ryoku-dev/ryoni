@@ -10,7 +10,7 @@ import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { History } from "./history";
 import { VisionPreview } from "./preview";
-import { modeAbout, modeNames, partNames, recipients } from "./words";
+import { emberIsOff, modeAbout, modeNames, partNames, recipients } from "./words";
 import "./page.css";
 
 type Vision = NonNullable<VisionReply["vision"]>;
@@ -74,7 +74,8 @@ const modelPage = ({ models }: Vision) => models.connected ? "vision" : "provide
 
 function Welcome({ vision, turnOn, openSettings }: { vision: Vision; turnOn: () => void; openSettings: (section: string) => void }) {
   const demo = useDemo();
-  const route = vision.models.route;
+  // Ember chosen by name and off gets nothing, so it is not named here either
+  const route = vision.models.emberOff ? [] : vision.models.route;
   const names = recipients(route);
   return <section className="vision-welcome">
     <VisionPreview settings={vision.settings} />
@@ -165,12 +166,14 @@ function Ask({ vision, save, start, pending, openSettings }: {
     </form>
     <div className="vision-under">
       <p>{modeAbout[settings.mode]}</p>
-      {!route.length ? <p>{needsModel(vision)}
+      {vision.models.emberOff ? <p>{emberIsOff}
+        <button type="button" onClick={() => openSettings("vision")}>Change</button></p>
+        : !route.length ? <p>{needsModel(vision)}
         <button type="button" onClick={() => openSettings(modelPage(vision))}>Choose a model</button></p>
         : !newRecipients.length && <p>{names ? `Your screen goes to ${names} while Oni works.` : "Your screen stays on this computer."}
           <button type="button" onClick={() => openSettings("vision")}>Change</button></p>}
     </div>
-    {!!newRecipients.length && <div className="vision-new" role="status">
+    {!vision.models.emberOff && !!newRecipients.length && <div className="vision-new" role="status">
       <p>{mayStart(vision) ? <>New since you agreed: {newNames}. Your screen is not sent there until you allow it.</>
         : <>While Oni works, pictures of your screen and the text of the app in use go to {newNames}. Nothing is sent until you allow it.</>}</p>
       <Button size="sm" variant="outline" onClick={() => save({ agreed: [...new Set([...settings.agreed, ...newRecipients])] })}>Allow</Button>

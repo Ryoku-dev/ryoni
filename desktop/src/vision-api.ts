@@ -5,7 +5,7 @@ export const staysHere = (key: string) => key === "pool/local" || /^(this-comput
 
 /** Whether a task could start: some model of the route runs here or was agreed to. */
 export const mayStart = ({ models, settings }: Pick<NonNullable<VisionReply["vision"]>, "models" | "settings">) =>
-  models.route.some(key => staysHere(key) || settings.agreed.includes(key.split("/")[0]));
+  !models.emberOff && models.route.some(key => staysHere(key) || settings.agreed.includes(key.split("/")[0]));
 
 /** Settings of Oni Vision, Ryoni's computer use. The engine keeps them; every field has a default. */
 export type VisionMode = "drive" | "background" | "guide" | "dry";
@@ -105,7 +105,8 @@ export interface VisionReply {
   vision?: {
     settings: VisionSettings;
     /** "provider/id" in the order they are tried, and the one that is taken when none was chosen. `connected`: there are models to choose from. */
-    models: { route: string[]; automatic: { provider: string; id: string } | null; connected: boolean };
+    models: { route: string[]; automatic: { provider: string; id: string } | null; connected: boolean;
+      /** Ryoku Ember was chosen by name and is turned off: a task would send nothing and stop. */ emberOff?: boolean };
     /** The providers in that route the owner has not agreed to yet, when they were asked before. */
     newRecipients: string[];
     /** This is a Ryoku desktop, and Ryoku's own settings turn computer use off. */

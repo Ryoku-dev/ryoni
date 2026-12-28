@@ -85,7 +85,8 @@ export async function visionState(connected = connectedProviders()): Promise<Non
   if (onlyOwn(computerChoices(connected)) && !emberTurnedOff() && await accountKey()) connected = [...connected, "ember"];
   return {
     settings: visionSettings(),
-    models: { route: shownRoute(connected).map(modelKey), automatic: computerChoices(connected, "")[0] ?? null, connected: !!connected.length },
+    models: { route: shownRoute(connected).map(modelKey), automatic: computerChoices(connected, "")[0] ?? null, connected: !!connected.length,
+      emberOff: emberTurnedOff() && savedComputerModel() === "ember/ember" },
     newRecipients: [...new Set(computerChoices(connected).filter(choice => !allowed(choice)).map(choice => choice.provider))],
     ryoku: !!await desktop(), ryokuOff: await ryokuOff(),
   };

@@ -3485,6 +3485,11 @@ test("after a no the page is not told Ember connects itself", async () => {
       assert.deepEqual(await state(), [["ember/ember"], ["ember"], true], "while Ember may run, a task connects it by itself");
       writeFileSync(said, JSON.stringify({ off: true }));
       assert.deepEqual(await state(), [[], [], false], "after a no Ember is not added to connected, to the route or to the new readers");
+      assert.equal((await visionState([])).models.emberOff, false, "nobody chose Ember by name");
+      saveVision({ model: "ember/ember" });
+      for (const connected of [[], ["anthropic"]]) assert.equal((await visionState(connected)).models.emberOff, true, "chosen by name and off: the page says so");
+      writeFileSync(said, JSON.stringify({ off: false }));
+      assert.equal((await visionState(["ember"])).models.emberOff, false);
     });
   } finally {
     before === undefined ? rmSync(said, { force: true }) : writeFileSync(said, before);

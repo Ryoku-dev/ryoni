@@ -6,7 +6,7 @@ import { ChoiceSelect } from "../ui/choice-select";
 import { Overlay } from "../ui/overlay";
 import { SettingsGroup } from "../ui/settings-group";
 import { ask, Choices, Row, Toggle, type Page } from "./settings-parts";
-import { recipients } from "./words";
+import { emberIsOff, recipients } from "./words";
 
 export type App = { id: string; name: string };
 
@@ -64,7 +64,7 @@ function Recipients({ page }: { page: Page }) {
   const route = vision.models.route, names = recipients(route), added = recipients(vision.newRecipients);
   return <SettingsGroup>
     <Row id="vision-recipients" error={errors["vision-recipients"]} label="Pictures of your screen"
-      help={!route.length ? "No model is connected, so nothing is sent." : names ? `Go to ${names} while Oni works, with the text of the app in use.` : "Stay on this computer."}>
+      help={vision.models.emberOff ? emberIsOff : !route.length ? "No model is connected, so nothing is sent." : names ? `Go to ${names} while Oni works, with the text of the app in use.` : "Stay on this computer."}>
       <Button type="button" size="sm" variant="outline" disabled={!settings.agreed.length}
         onClick={() => void save({ agreed: [] }, "vision-recipients")}>Ask me again</Button>
     </Row>

@@ -19,7 +19,7 @@ const fixture = `
     pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: false, follow: false, draw: true, privateApp: "", history: true, agreed: [] };
   const past = { id: "old", goal: "Find the biggest file", mode: "background", state: "done", reply: "It is a 1 GB image.", model: "ember/ember", trail: ["Opened Files"], steps: 1, at: Date.now(), ms: 9000,
     clocks: { look: 1000, think: 5000, act: 3000, owner: 0 } };
-  let history = [past], fresh = [];
+  let history = [past], fresh = [], emberOff = false;
   window.actions = [];
   window.opened = [];
   // a frame may come between the preview leaving the page and React's late cleanup
@@ -43,7 +43,7 @@ const fixture = `
     watchComputer: receive => { window.computer = receive; receive(null); return () => {}; },
     engine: async request => {
       window.actions.push(request);
-      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true }, newRecipients: fresh, ryokuOff: false, ryoku: false };
+      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true, emberOff }, newRecipients: fresh, ryokuOff: false, ryoku: false };
       if (request.op === "vision-settings") return { vision };
       if (request.op === "vision-settings-set") {
         Object.assign(settings, request.patch);
@@ -60,6 +60,7 @@ const fixture = `
     },
   };
   window.forget = () => { settings.agreed = []; fresh = ["ember"]; window.dispatchEvent(new Event("focus")); };
+  window.ember = off => { emberOff = off; window.dispatchEvent(new Event("focus")); };
   window.newRecipient = () => { fresh = ["openai"]; window.dispatchEvent(new Event("focus")); };
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}><DesktopTasks enabled>
     <div style={{ display: "flex", height: "100%" }}>
@@ -165,6 +166,14 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     await until("!document.querySelector('.vision-composer [type=submit]').disabled");
     out.agreedFirst = (await sent("vision-settings-set")).at(-1).patch.agreed;
 
+    // Ember chosen by name and turned off: the page says so, and names nobody who would get the screen.
+    await run("window.ember(true)");
+    await until("document.querySelector('.vision-under').innerText.includes('Ryoku Ember is off')");
+    out.off = [await text(".vision-under"), await run("document.querySelector('.vision-composer [type=submit]').disabled")];
+    await run("window.ember(false)");
+    await until("!document.querySelector('.vision-composer [type=submit]').disabled");
+    out.on = [await text(".vision-under"), await run("document.querySelector('.vision textarea').value")];
+
     await press("Open Oni Vision", ".desktop-task");
     out.opened = await run("window.opened");
     done(out);
@@ -192,5 +201,10 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
   assert.match(seen.firstTime, /pictures of your screen .* go to Ryoku Ember\. Nothing is sent until you allow it/);
   assert.equal(seen.waits, true);
   assert.deepEqual(seen.agreedFirst, ["ember"]);
+  assert.match(seen.off[0], /Ryoku Ember is off\. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision\./);
+  assert.doesNotMatch(seen.off[0], /Your screen goes to/);
+  assert.equal(seen.off[1], true, "Start waits");
+  assert.match(seen.on[0], /Your screen goes to Ryoku Ember/);
+  assert.equal(seen.on[1], "Open my mail", "what was typed stays");
   assert.deepEqual(seen.opened, [{ kind: "view", view: "vision" }]);
 });
