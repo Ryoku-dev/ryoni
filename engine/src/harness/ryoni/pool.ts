@@ -854,8 +854,21 @@ export async function poolRequest(request: PoolRequest): Promise<PoolReply> {
 /** Something in the pool could serve, without asking for keys. */
 export const poolConfigured = () => Object.entries(readPool().members).some(([id, member]) => member.on && (member.key || catalogById.get(id)?.ryoni || catalogById.get(id)?.keyless) && catalogById.has(id));
 
+/** The names of the providers in the pool that could serve one tier, in its order. */
+const laneNames = (tier: PoolTier) => {
+  const { order, members } = readPool();
+  return order.flatMap(id => {
+    const provider = catalogById.get(id), member = members[id];
+    return provider?.tier === tier && member?.on && (member.key || provider.ryoni || provider.keyless) ? [provider.name] : [];
+  });
+};
+
+export const paidNames = () => laneNames("paid");
 /** Something in the pool could serve Ryoni Paid: a paid member is on, as routesFor(["paid"]) would find it. */
-export const paidConfigured = () => Object.entries(readPool().members).some(([id, member]) => member.on && catalogById.get(id)?.tier === "paid");
+export const paidConfigured = () => paidNames().length > 0;
+
+/** Something in the pool could serve Ryoni Free. The free providers are known without the first read. */
+export const freeConfigured = () => laneNames("free").length > 0;
 
 /** The pool's models for pi, when at least one provider can serve them. */
 export async function poolModelsFor(): Promise<{ id: PoolModelId; name: string; context: number }[]> {

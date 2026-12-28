@@ -20,7 +20,7 @@ const fixture = `
   const s = window.__s = { settings, sent: [], refuse: "",
     memory: [{ id: "1", kind: "preference", text: "I prefer dark mode", at: 1 }, { id: "2", kind: "task", text: "Sort the Downloads folder by type -> Done, 41 files moved.", at: 2 }],
     notes: [{ app: "thunderbird", name: "Thunderbird", notes: [{ id: "n", text: "Sign emails with just my first name" }] }] };
-  const vision = () => ({ settings: structuredClone(s.settings), models: { route: ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" }, connected: true, off: s.paid ? "paid" : s.emberOff ? "ember" : undefined },
+  const vision = () => ({ settings: structuredClone(s.settings), models: { route: s.route ?? ["ember/ember", "anthropic/claude-sonnet-5"], automatic: { provider: "ember", id: "ember" }, connected: true, off: s.paid ? "paid" : s.free ? "free" : s.emberOff ? "ember" : undefined, paid: s.names, textOnly: s.quiet },
     newRecipients: ["anthropic"], ryokuOff: false, ryoku: false });
   const check = { desktop: "niri", backend: "wayland", parts: ["screen", "pointer", "keyboard", "controls", "windows", "stop", "overlay", "follow", "words"]
     .map(id => id === "follow" ? { id, ok: false, why: "niri does not say where your pointer is." } : { id, ok: true }) };
@@ -153,6 +153,18 @@ test("Oni Vision settings save at once, hold every row the search names, and put
       one("#vision-trail").click(); await wait(100);
       await tab("Safety and privacy");
       out.paid = row("vision-recipients").textContent;
+      // Ryoni Free with none on: the third reason, the same shape.
+      window.__s.paid = false; window.__s.free = true;
+      await tab("Look");
+      one("#vision-trail").click(); await wait(100);
+      await tab("Safety and privacy");
+      out.free = row("vision-recipients").textContent;
+      // and the row when one name is told words only: the sentence, exactly as the page speaks it
+      window.__s.free = false; window.__s.route = ["pool/paid", "ember/ember"]; window.__s.names = ["OpenAI", "Anthropic"]; window.__s.quiet = ["pool/paid"];
+      await tab("Look");
+      one("#vision-trail").click(); await wait(100);
+      await tab("Safety and privacy");
+      out.quiet = row("vision-recipients").textContent;
       return out;
     })()\`));` });
 
@@ -183,4 +195,8 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.doesNotMatch(result.emberOff, /Go to/);
   assert.match(result.paid, /Ryoni Paid has no paid provider on\. Add one in Ryoni Settings, or choose another model for computer use\./);
   assert.doesNotMatch(result.paid, /Go to|Ryoku Ember|Turn it on in Settings/);
+  assert.match(result.free, /Ryoni Free has no free provider on\. Add one in Ryoni Settings, or choose another model for computer use\./);
+  assert.doesNotMatch(result.free, /Go to|Ryoku Ember|paid provider/);
+  assert.match(result.quiet, /OpenAI and Anthropic get no picture, only the text of the app Oni works in and the titles of your open windows\./);
+  assert.match(result.quiet, /Go to Ryoku Ember while Oni works, with the text of the app in use\./);
 });

@@ -153,7 +153,7 @@ test("just after a start, Ryoni Paid waits for the first read, and a read that f
   await stop();
   const folder = join(home, "harness", "ryoni"), save = (name, value) => writeFile(join(home, name), JSON.stringify(value));
   await mkdir(folder, { recursive: true });
-  await save("pool.json", { token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: false } }, order: ["openai"] });
+  await save("harness/ryoni/pool.json", { token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: false } }, order: ["openai"] });
   await save("computer-settings.json", { enabled: true, agreed: ["ember", "pool"], model: "pool/paid" });
   await save("harness/ryoni/providers.json", { ember: "account" });
   buildSync({ stdin: { resolveDir: import.meta.dirname, sourcefile: "paid-start-probe.ts", contents: `
@@ -162,7 +162,8 @@ test("just after a start, Ryoni Paid waits for the first read, and a read that f
     import { readFileSync, writeFileSync } from "node:fs";
     const file = process.argv[2], broken = process.argv[3] === "broken", good = readFileSync(file, "utf8");
     if (broken) writeFileSync(file, JSON.stringify({ ember: "account", "custom.mine": {} }));
-    const { off } = (await visionState(["ember"])).models;
+    const { off, textOnly } = (await visionState(["ember"])).models;
+    if (process.argv[3] === "page") { process.stdout.write(JSON.stringify({ off, textOnly }), () => process.exit()); await new Promise(() => {}); }
     const look = async () => { writeFileSync(file, good); return { windows: [{ id: "a1", app: "files", title: "Files", focused: true }], window: "a1", controls: [], width: 100, height: 100 }; };
     const task = await computerTask("Tell me what is there", { wait: 20_000, quick: false, hands: { guide: async () => "", look, act: async () => "ok", tools: async () => [], status: async () => {} } });
     process.stdout.write(JSON.stringify({ off, state: task.state, note: task.reply === paidEmptyNote, reply: task.reply }), () => process.exit());
@@ -176,6 +177,10 @@ test("just after a start, Ryoni Paid waits for the first read, and a read that f
   assert.deepEqual([waited.off, waited.state, waited.note], ["paid", "failed", true], waited.reply);
   assert.deepEqual([failed.off, failed.state], [undefined, "failed"], failed.reply);
   assert.deepEqual(asked, [], "nobody was asked");
+  // the first page also says at once that the pool's models get no picture
+  await save("harness/ryoni/pool.json", { token: `ryoni-pool-${"0".repeat(40)}`, members: { groq: { on: true, key: "gsk_made_up" } }, order: ["groq"] });
+  await save("computer-settings.json", { enabled: true, agreed: ["ember", "pool"], model: "pool/free" });
+  assert.deepEqual(await start("page"), { textOnly: ["pool/free"] });
 });
 
 // The answer about Ryoku Ember must land whole. The old save opened ember.json first and wrote after, so a disk

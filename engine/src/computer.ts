@@ -13,11 +13,11 @@ import type { Model } from "@earendil-works/pi-ai";
 import type { ModelRuntime } from "@earendil-works/pi-coding-agent";
 import { localModels, localPick } from "./local/local";
 import { accountKey, checkEmber, connectedProviders, connectEmber, EmberOff, emberRefusal, emberTurnedOff, emberUsable, selectedModel } from "./harness/ryoni/providers";
-import { paidConfigured, paidLearned, taskFailure } from "./harness/ryoni/pool";
+import { freeConfigured, paidConfigured, paidLearned, paidNames, taskFailure } from "./harness/ryoni/pool";
 import { readyModels } from "./harness/registry";
 import { emberStandsIn } from "../../desktop/src/harness/harness-api";
 import { isRyoniLocal, ollamaCloud, thisComputer } from "../../desktop/src/harness/local-api";
-import { modelLabel, paidEmptyNote } from "../../desktop/src/harness/pool-api";
+import { freeEmptyNote, modelLabel, paidEmptyNote } from "../../desktop/src/harness/pool-api";
 import type { ComputerResult, ComputerState, ComputerTarget } from "../../desktop/src/engine-api";
 import { OmpError } from "./harness/omp/client";
 import { staysHere, type VisionMode, type VisionPress, type VisionReply, type VisionTask } from "../../desktop/src/vision-api";
@@ -85,11 +85,14 @@ const ryokuOff = async () => !!await desktop() && ryokuSays() === false;
 export async function visionState(connected = connectedProviders()): Promise<NonNullable<VisionReply["vision"]>> {
   // signed in to a Ryoku Account with nothing connected: a task connects Ember by itself, but never after a no
   if (onlyOwn(computerChoices(connected)) && !emberTurnedOff() && await accountKey()) connected = [...connected, "ember"];
+  const route = shownRoute(connected).map(modelKey);
+  const off = emberTurnedOff() && savedComputerModel() === "ember/ember" ? "ember" : await emptyLane();
+  const quiet = await textOnly(route);
   return {
     settings: visionSettings(),
-    models: { route: shownRoute(connected).map(modelKey), automatic: computerChoices(connected, "")[0] ?? null, connected: !!connected.length,
-      /** Why no model can take the task: Ember chosen by name and off, or Paid chosen with no paid provider on. */
-      off: emberTurnedOff() && savedComputerModel() === "ember/ember" ? "ember" : await paidIsEmpty() ? "paid" : undefined },
+    models: { route, automatic: computerChoices(connected, "")[0] ?? null, connected: !!connected.length,
+      /** Why no model can take the task: Ember chosen by name and off, or a chosen pool with nothing of its kind on. */
+      off, ...(chosenComputerModel() === "pool/paid" ? { paid: paidNames() } : {}), ...(quiet.length ? { textOnly: quiet } : {}) },
     newRecipients: [...new Set(computerChoices(connected).filter(choice => !allowed(choice)).map(choice => choice.provider))],
     ryoku: !!await desktop(), ryokuOff: await ryokuOff(),
   };
@@ -144,10 +147,20 @@ const emberIsOff = `Ryoku Ember is off, so no model was shown your screen. Turn 
 const emberStoppedTask = "Ryoku Ember was turned off, so this task stopped. Turn it on in Settings › Models, or choose another model for computer use in Ryoni Settings › Oni Vision.";
 // Right after a start the paid providers are not named yet: feedPool writes them once the runtime has been read.
 // A judgement about Paid waits for that one read; a read that fails says nothing, so the usual answers stand.
-async function paidIsEmpty() {
-  if (chosenComputerModel() !== "pool/paid") return false;
+// Free needs no read: its providers are in the static catalogue, so the page and a task answer at once.
+async function emptyLane(): Promise<"paid" | "free" | undefined> {
+  const chosen = chosenComputerModel();
+  if (chosen === "pool/free") return freeConfigured() ? undefined : "free";
+  if (chosen !== "pool/paid") return undefined;
   if (!paidLearned()) await readyModels("ryoni").catch(() => undefined);
-  return paidLearned() && !paidConfigured();
+  return paidLearned() && !paidConfigured() ? "paid" : undefined;
+}
+
+// Which models of the route read no picture, by what the model itself says. One that is not found counts as one that does.
+// Only the first page after a start waits here, for the read that every start makes anyway.
+async function textOnly(route: string[]) {
+  const models = route.every(staysHere) ? [] : await readyModels("ryoni").catch(() => []);
+  return route.filter(key => models.some(row => `${row.provider}/${row.id}` === key && row.image === false));
 }
 
 /** What the next task uses, or what it would use once the owner says yes to it. */
@@ -1295,8 +1308,11 @@ async function drive(run: Run, options: Options) {
   try {
     // the pool log entries of this very request, for what a chosen Ryoni Paid or Free answers with
     const taskBegan = Date.now();
-    // Paid promises only what the owner pays for: it is judged before the first look, so no picture is taken
-    if (!options.models && !options.model && await paidIsEmpty()) throw new Error(paidEmptyNote);
+    // a chosen pool promises only what is on for it: it is judged before the first look, so no picture is taken
+    if (!options.models && !options.model) {
+      const empty = await emptyLane();
+      if (empty) throw new Error(empty === "free" ? freeEmptyNote : paidEmptyNote);
+    }
     screen = reading();
     if ((options.quick ?? !options.model) && !task.mode && !task.log.length && await quickly(run, screen, options.hold ?? 1500)) return;
     let { models, model } = options;

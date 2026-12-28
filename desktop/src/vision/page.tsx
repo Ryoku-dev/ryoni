@@ -10,7 +10,7 @@ import { Button } from "../ui/button";
 import { ChoiceSelect } from "../ui/choice-select";
 import { History } from "./history";
 import { VisionPreview } from "./preview";
-import { modeAbout, modeNames, offNote, partNames, recipients } from "./words";
+import { modeAbout, modeNames, offNote, partNames, recipients, screenGoes, worksGoes } from "./words";
 import "./page.css";
 
 type Vision = NonNullable<VisionReply["vision"]>;
@@ -76,7 +76,7 @@ function Welcome({ vision, turnOn, openSettings }: { vision: Vision; turnOn: () 
   const demo = useDemo();
   // a model that cannot take the task gets nothing, so it is not named here either
   const route = vision.models.off ? [] : vision.models.route;
-  const names = recipients(route);
+  const names = recipients(vision, route);
   return <section className="vision-welcome">
     <VisionPreview settings={vision.settings} />
     <h2>Oni can use this computer for you</h2>
@@ -84,7 +84,7 @@ function Welcome({ vision, turnOn, openSettings }: { vision: Vision; turnOn: () 
     <ul>
       <li><EyeIcon aria-hidden="true" />Oni sees your screen, moves the mouse and types. You can watch every step.</li>
       <li>{route.length && !names ? <><LockSimpleIcon aria-hidden="true" />Nothing leaves this computer.</>
-        : <><CloudArrowUpIcon aria-hidden="true" />While Oni works, pictures of your screen and the text of the app in use go to {names || "the model you choose"}.</>}</li>
+        : <><CloudArrowUpIcon aria-hidden="true" />{route.length ? worksGoes(vision, route) : <>While Oni works, pictures of your screen and the text of the app in use go to the model you choose.</>}</>}</li>
       <li><HandPalmIcon aria-hidden="true" />To stop it, press Stop on the screen or take the mouse.</li>
     </ul>
     {vision.ryokuOff ? <p className="vision-quiet">Ryoku’s own settings turn computer use off. <RyokuSettingsButton page="voice-typing" /></p> : <>
@@ -126,7 +126,7 @@ function Ask({ vision, save, start, pending, openSettings }: {
   }, []);
 
   const { settings, models: { route }, newRecipients } = vision;
-  const names = recipients(route), newNames = recipients(newRecipients) || newRecipients.join(", ");
+  const newNames = recipients(vision, newRecipients) || newRecipients.join(", ");
   const chosen = settings.privateApp;
   const blocked = pending || !mayStart(vision) || disconnected;
   // Read from the box: dictation may have added words since this was rendered.
@@ -170,12 +170,12 @@ function Ask({ vision, save, start, pending, openSettings }: {
         <button type="button" onClick={() => openSettings("vision")}>Change</button></p>
         : !route.length ? <p>{needsModel(vision)}
         <button type="button" onClick={() => openSettings(modelPage(vision))}>Choose a model</button></p>
-        : !newRecipients.length && <p>{names ? `Your screen goes to ${names} while Oni works.` : "Your screen stays on this computer."}
+        : !newRecipients.length && <p>{screenGoes(vision)}
           <button type="button" onClick={() => openSettings("vision")}>Change</button></p>}
     </div>
     {!vision.models.off && !!newRecipients.length && <div className="vision-new" role="status">
       <p>{mayStart(vision) ? <>New since you agreed: {newNames}. Your screen is not sent there until you allow it.</>
-        : <>While Oni works, pictures of your screen and the text of the app in use go to {newNames}. Nothing is sent until you allow it.</>}</p>
+        : <>{worksGoes(vision, newRecipients)} Nothing is sent until you allow it.</>}</p>
       <Button size="sm" variant="outline" onClick={() => save({ agreed: [...new Set([...settings.agreed, ...newRecipients])] })}>Allow</Button>
     </div>}
     <ul className="vision-examples" aria-label="Examples">

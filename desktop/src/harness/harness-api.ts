@@ -80,6 +80,8 @@ export interface HarnessModel {
   context?: number;
   /** US dollars per million tokens, when the catalogue knows them. */
   cost?: { input: number; output: number };
+  /** Whether this model can see a picture, read off the model itself. */
+  image?: boolean;
 }
 
 export interface HarnessStatus {

@@ -106,7 +106,9 @@ export interface VisionReply {
     settings: VisionSettings;
     /** "provider/id" in the order they are tried, and the one that is taken when none was chosen. `connected`: there are models to choose from. */
     models: { route: string[]; automatic: { provider: string; id: string } | null; connected: boolean;
-      /** Why Start waits, whatever else is connected: "ember" chosen by name and turned off, "paid" chosen with no paid provider on. */ off?: "ember" | "paid" };
+      /** Why Start waits, whatever else is connected: "ember" chosen by name and turned off, "paid" or "free" chosen with nothing of that kind on. */ off?: "ember" | "paid" | "free";
+      /** The paid providers a chosen Ryoni Paid sends to, in the pool's order. */ paid?: string[];
+      /** The route keys whose model reads words, not pictures. */ textOnly?: string[] };
     /** The providers in that route the owner has not agreed to yet, when they were asked before. */
     newRecipients: string[];
     /** This is a Ryoku desktop, and Ryoku's own settings turn computer use off. */

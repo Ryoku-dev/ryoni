@@ -6,7 +6,7 @@ import { ChoiceSelect } from "../ui/choice-select";
 import { Overlay } from "../ui/overlay";
 import { SettingsGroup } from "../ui/settings-group";
 import { ask, Choices, Row, Toggle, type Page } from "./settings-parts";
-import { offNote, recipients } from "./words";
+import { offNote, recipients, screenHelp } from "./words";
 
 export type App = { id: string; name: string };
 
@@ -61,16 +61,16 @@ function Sight({ page }: { page: Page }) {
 
 function Recipients({ page }: { page: Page }) {
   const { settings, errors, save, vision } = page;
-  const route = vision.models.route, names = recipients(route), added = recipients(vision.newRecipients);
+  const route = vision.models.route, added = recipients(vision, vision.newRecipients);
   return <SettingsGroup>
     <Row id="vision-recipients" error={errors["vision-recipients"]} label="Pictures of your screen"
-      help={vision.models.off ? offNote(vision.models.off) : !route.length ? "No model is connected, so nothing is sent." : names ? `Go to ${names} while Oni works, with the text of the app in use.` : "Stay on this computer."}>
+      help={vision.models.off ? offNote(vision.models.off) : !route.length ? "No model is connected, so nothing is sent." : screenHelp(vision)}>
       <Button type="button" size="sm" variant="outline" disabled={!settings.agreed.length}
         onClick={() => void save({ agreed: [] }, "vision-recipients")}>Ask me again</Button>
     </Row>
     <div className="settings-row vision-note">
       {added && <p data-tone="attention">New since you agreed: {added}. Oni asks before it sends anything there.</p>}
-      <p>{settings.agreed.length ? `You agreed to ${recipients(settings.agreed) || "a model on this computer"}.` : "You have not been asked yet. Oni asks before the first task."}</p>
+      <p>{settings.agreed.length ? `You agreed to ${recipients(vision, settings.agreed) || "a model on this computer"}.` : "You have not been asked yet. Oni asks before the first task."}</p>
     </div>
   </SettingsGroup>;
 }

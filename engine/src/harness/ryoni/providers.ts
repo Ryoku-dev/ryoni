@@ -444,6 +444,8 @@ export async function probe(): Promise<HarnessProbe> {
       const first = provider === "local" ? config.local?.model : preferred[provider];
       return newestFirst(catalog.getModels(provider)).map(model => ({
         provider, id: model.id, name: model.name, context: model.contextWindow, cost: { input: model.cost.input, output: model.cost.output },
+        // read off the model itself, so a model that starts seeing pictures changes the page by itself
+        image: model.input.includes("image"),
         default: (opensEmber && catalog.getModel("ember", "ember") ? provider === "ember" : pooled || own.length ? provider === "pool" && model.id === "auto" : isRyoniLocal(provider, model.id)) || undefined,
         efforts: model.reasoning ? getSupportedThinkingLevels(model) : [],
         effort: model.reasoning ? clampThinkingLevel(model, "medium") : undefined,

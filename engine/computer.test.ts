@@ -11,7 +11,8 @@ import { addUsage, brief, computerBusy, computerChoice, computerChoices, compute
 import { OmpError } from "./src/harness/omp/client";
 import { agentDir, changeProvider, connectedProviders, emberTurnedOff, selectedModel } from "./src/harness/ryoni/providers";
 import { logDirect, setPaid } from "./src/harness/ryoni/pool";
-import { paidEmptyNote } from "../desktop/src/harness/pool-api";
+import { readyModels } from "./src/harness/registry";
+import { freeEmptyNote, paidEmptyNote } from "../desktop/src/harness/pool-api";
 import { closeHands, visionHands } from "./src/vision/hands";
 import { history, removeHistory } from "./src/vision/history";
 import { forget, memories } from "./src/vision/memory";
@@ -335,7 +336,10 @@ test("a chosen model that is not connected is never passed over: nobody sees the
     return { modelRuntime: models, model };
   };
   const run = { ...options, hands: fakeHands([]), select, connected: ["anthropic", "ember"] };
+  const pool = join(agentDir, "pool.json");
   try {
+    // a free member is on, so this proves the model is not connected, not that the lane is empty
+    writeFileSync(pool, JSON.stringify({ members: { groq: { on: true, key: "fixture-key" } } }));
     for (const [saved, name, handover] of [["openai/gpt-6-luna", "gpt-6-luna", true], ["pool/free", "Ryoni Free", false]] as [string, string, boolean][]) {
       saveComputerModel(saved); picked.length = 0;
       const result = await computerTask("Play Track 47", run);
@@ -353,7 +357,7 @@ test("a chosen model that is not connected is never passed over: nobody sees the
       assert.deepEqual([whole.state, picked], handover ? ["done", [saved.split("/")[0], route[1].split("/")[0]]] : ["failed", [saved.split("/")[0]]],
         handover ? "with it the next one named there goes on" : "with it the pool still asks nobody else");
     }
-  } finally { saveComputerModel(""); }
+  } finally { saveComputerModel(""); rmSync(pool, { force: true }); }
 });
 
 test("Ember connects by itself only for someone who never decided; turned off, it stays off until they turn it on", async () => {
@@ -537,7 +541,9 @@ test("a chosen model that refuses stops with its reason; only Automatic, or a ti
   // Ember is one of the agreed readers here; what is proved is who may take over
   const was = visionSettings().agreed;
   saveVisionSettings({ agreed: [...was, "ember"] });
+  const pool = join(agentDir, "pool.json");
   try {
+    writeFileSync(pool, JSON.stringify({ members: { groq: { on: true, key: "fixture-key" } } })); // keeps the free lane non-empty: here it is the refusal that stops the task
     assert.deepEqual(await work("", ["anthropic", "openai"]), ["done", [haiku, "openai/gpt-6-luna"], second], "a key with no credit first in the list: the next one goes on");
     assert.deepEqual(await work(haiku, ["anthropic", "openai", "ember"]), ["failed", [haiku], stopped("claude-haiku-5-5")]);
     assert.deepEqual(await work("pool/free", ["pool", "anthropic", "ember"]), ["failed", ["pool/free"], "Ryoni Free did not take this task. None of the free providers answered. Try again later, or choose another model in Ryoni Settings › Oni Vision."], "the pool's own words, neither a plan nor a paid key");
@@ -546,7 +552,7 @@ test("a chosen model that refuses stops with its reason; only Automatic, or a ti
     assert.deepEqual(await work(haiku, ["anthropic", "openai"], false), ["failed", [haiku], stopped("claude-haiku-5-5")], "the form without the tick");
     assert.deepEqual(await work(haiku, ["anthropic", "openai"], true), ["done", [haiku, "openai/gpt-6-luna"], second], "and with it");
     assert.deepEqual(await work(haiku, ["anthropic", "openai"]), ["failed", [haiku], stopped("claude-haiku-5-5")], "a tick is for one task: the next one starts with the chosen model again");
-  } finally { saveComputerModel(""); saveVisionSettings({ agreed: was }); }
+  } finally { saveComputerModel(""); saveVisionSettings({ agreed: was }); rmSync(pool, { force: true }); }
 });
 
 // After an engine restart a paused task came back, and "keep going" started it
@@ -3550,6 +3556,7 @@ test("Ryoni Paid with no paid provider on asks nobody and sees nothing", () => v
     // turned on later: the next task runs on it, and this commit changes nothing about the choice itself
     on();
     assert.equal((await visionState(["ember"])).models.off, undefined, "the read picks up a paid provider that came on");
+    on(); // the page read the real providers, and this one is made up
     assert.deepEqual([(await task({ connected: ["pool", "ember"] })).state, picked], ["done", ["pool/paid"]], "the paid one takes the task");
     off();
     assert.deepEqual([(await task()).state, (await visionState(["ember"])).models.off], ["failed", "paid"], "turned off again, it stops again");
@@ -3565,6 +3572,82 @@ test("Ryoni Paid with no paid provider on asks nobody and sees nothing", () => v
     assert.deepEqual([computerStatus()?.state, picked.slice(seen[0])], ["done", []], "handed back, nobody new was asked");
   } finally {
     before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
+  }
+}));
+
+// The same for Ryoni Free: no free provider on stops the task before the first look and asks nobody.
+// The free providers are known without the runtime, so nothing waits for a first read.
+test("Ryoni Free with no free provider on asks nobody and sees nothing", () => vision({ agreed: ["ember", "pool"] }, async () => {
+  const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
+  const { models, model, ...options } = setup([done("Seen.")]);
+  const ran: string[] = [], picked: string[] = [];
+  let looks = 0;
+  const eyes = fakeHands(ran);
+  const hands: ComputerHands = { ...eyes, look: async () => { looks++; return eyes.look(); } };
+  const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: models, model }; };
+  const task = (extra: object = {}) => computerTask("Play Track 47", { ...options, hands, select, connected: ["ember"], ...extra });
+  const pool = (members: object) => writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members }));
+  try {
+    saveComputerModel("pool/free");
+    // turned off, and on without a key: neither can answer
+    pool({ groq: { on: false, key: "fixture-key" }, cerebras: {} });
+    // the task from a chat, and the one the page started with the list it showed
+    for (const extra of [[], [{ reviewedModels: ["ember/ember"] }]]) {
+      const { state, reply } = await task(extra);
+      assert.deepEqual([state, reply, looks, picked, ran], ["failed", freeEmptyNote, 0, [], []], "the sentence, nobody asked, no look, nothing done");
+    }
+    assert.equal((await visionState(["ember"])).models.off, "free", "the page is told why nothing starts");
+    // one free provider turned on: the page says nothing more, and the next task runs on it
+    pool({ groq: { on: true, key: "fixture-key" } });
+    assert.equal((await visionState(["ember"])).models.off, undefined, "the read picks up a free provider that came on");
+    assert.deepEqual([(await task()).state, picked], ["done", ["pool/free"]], "the free one takes the task");
+  } finally {
+    before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
+    saveComputerModel("");
+  }
+}));
+
+// The names the page speaks for a chosen Ryoni Paid are the pool's own: only providers that are
+// on, in the pool's order, with the catalog's name. Nothing is said while another lane is chosen.
+test("a chosen Ryoni Paid names the paid providers that are on, in the pool's order", () => vision({ agreed: ["pool"] }, async () => {
+  const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
+  const paying: [object, object] = [
+    { id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000 }] },
+    { id: "anthropic", name: "Anthropic", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "claude-haiku-5-5", name: "Haiku", context: 200000 }] }];
+  const pool = (order: string[], on: string[]) => writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, order, members: { openai: { on: on.includes("openai"), key: "fixture-key" }, anthropic: { on: on.includes("anthropic"), key: "fixture-key" } } }));
+  try {
+    setPaid(paying as any);
+    saveComputerModel("pool/paid");
+    pool(["anthropic", "openai"], ["openai"]);
+    assert.deepEqual((await visionState(["pool"])).models.paid, ["OpenAI"], "the one turned off is left out");
+    pool(["anthropic", "openai"], ["openai", "anthropic"]);
+    assert.deepEqual((await visionState(["pool"])).models.paid, ["Anthropic", "OpenAI"], "both, in the pool's order");
+    saveComputerModel("pool/auto");
+    assert.equal((await visionState(["pool"])).models.paid, undefined, "no names while a lane other than paid is chosen");
+  } finally {
+    before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
+    saveComputerModel(""); setPaid([]);
+  }
+}));
+
+// textOnly is read off the model itself: the pool's models name themselves while a provider's
+// picture model beside them does not, and a model the runtime does not have counts as one that gets pictures.
+test("a text-only route model is named from its own input, beside one that sees pictures", () => vision({ agreed: ["pool", "openai"] }, async () => {
+  const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
+  try {
+    changeProvider({ op: "harness-connect", id: "ryoni", provider: "openai", apiKey: "fixture-only" });
+    writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members: { groq: { on: true, key: "fixture-key" } } }));
+    saveComputerModel("pool/auto");
+    await readyModels("ryoni"); // the read takes in the pool and OpenAI as models, each with its own input
+    const v = await visionState(["pool", "openai"]);
+    assert.ok(v.models.route.includes("pool/auto") && v.models.route.includes("openai/gpt-6-luna"), "both on the route: " + v.models.route.join(" "));
+    assert.deepEqual(v.models.textOnly, ["pool/auto"], "the pool has no image in its input; OpenAI's model has one");
+    saveComputerModel("ollama-account/nothing:cloud"); // a model the runtime never heard of
+    assert.equal((await visionState(["pool", "openai"])).models.textOnly, undefined, "not found counts as one that gets pictures");
+  } finally {
+    before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
+    saveComputerModel("");
+    changeProvider({ op: "harness-disconnect", id: "ryoni", provider: "openai" });
   }
 }));
 
@@ -3590,7 +3673,8 @@ test("a chosen Ryoni Paid or Ryoni Free that refuses asks nobody else, beside a 
   const refused: [string, string][] = [["pool/paid", broke("402", "Insufficient credits, add credit")], ["pool/free", broke("401", "Incorrect API key provided")]];
   try {
     setPaid([{ id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000 }] }]);
-    writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: true, key: "fixture-key" } } }));
+    // groq keeps the free lane non-empty, so the free case below is a refusal and not an empty lane
+    writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: true, key: "fixture-key" }, groq: { on: true, key: "fixture-key" } } }));
     const lane = (saved: string) => saved === "pool/paid" ? "paid" : "free";
     const none = (saved: string) => `Ryoni ${saved === "pool/paid" ? "Paid" : "Free"} did not take this task. ${saved === "pool/paid" ? "None of your paid providers answered." : "None of the free providers answered."} Try again later, or choose another model in Ryoni Settings › Oni Vision.`;
     for (const [saved, message] of refused) {

@@ -6,20 +6,23 @@ import { runFixture } from "./electron-fixture.mjs";
 const fixture = `
   import { createRoot } from "react-dom/client";
   import { VisionPage } from "./src/vision/page";
-  import { recipients } from "./src/vision/words";
+  import { recipients, screenGoes, screenHelp, worksGoes } from "./src/vision/words";
   import { ComputerTask, DesktopTasks } from "./src/components/computer-task";
   import { ActivityRail } from "./src/components/sidebar";
   import { TooltipProvider } from "./src/ui/tooltip";
   import { parseLaunchLink } from "./electron/chat-links-api.mts";
   import "./src/styles.css";
 
-  window.recipients = recipients;
+  window.recipients = keys => recipients({ settings: { model: "" }, models: { route: keys, automatic: null, connected: true } }, keys);
+  // the sentences are functions of the state, so they can be spoken here without a rendered page
+  window.sentences = (route, paid, textOnly) => { const vision = { settings: { model: route[0] }, models: { route, automatic: null, connected: true,
+    ...(paid ? { paid } : {}), ...(textOnly ? { textOnly } : {}) } }; return [screenGoes(vision), worksGoes(vision, route), screenHelp(vision)]; };
   window.links = [parseLaunchLink("ryoni://vision"), parseLaunchLink("ryoni://view/vision")];
   const settings = { enabled: false, mode: "drive", drive: true, pace: "normal", model: "", mascot: "crown", pointer: "tail", size: "normal",
     pointerSpeed: "normal", trail: true, glow: true, labels: true, idle: false, follow: false, draw: true, privateApp: "", history: true, agreed: [] };
   const past = { id: "old", goal: "Find the biggest file", mode: "background", state: "done", reply: "It is a 1 GB image.", model: "ember/ember", trail: ["Opened Files"], steps: 1, at: Date.now(), ms: 9000,
     clocks: { look: 1000, think: 5000, act: 3000, owner: 0 } };
-  let history = [past], fresh = [], emberOff = false, paidOff = false;
+  let history = [past], fresh = [], emberOff = false, paidOff = false, freeOff = false;
   window.actions = [];
   window.opened = [];
   // a frame may come between the preview leaving the page and React's late cleanup
@@ -43,7 +46,7 @@ const fixture = `
     watchComputer: receive => { window.computer = receive; receive(null); return () => {}; },
     engine: async request => {
       window.actions.push(request);
-      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true, off: paidOff ? "paid" : emberOff ? "ember" : undefined }, newRecipients: fresh, ryokuOff: false, ryoku: false };
+      const vision = { settings: { ...settings }, models: { route: ["ember/ember"], automatic: null, connected: true, off: paidOff ? "paid" : freeOff ? "free" : emberOff ? "ember" : undefined }, newRecipients: fresh, ryokuOff: false, ryoku: false };
       if (request.op === "vision-settings") return { vision };
       if (request.op === "vision-settings-set") {
         Object.assign(settings, request.patch);
@@ -62,6 +65,7 @@ const fixture = `
   window.forget = () => { settings.agreed = []; fresh = ["ember"]; window.dispatchEvent(new Event("focus")); };
   window.ember = off => { emberOff = off; window.dispatchEvent(new Event("focus")); };
   window.paid = off => { paidOff = off; window.dispatchEvent(new Event("focus")); };
+  window.free = off => { freeOff = off; window.dispatchEvent(new Event("focus")); };
   window.newRecipient = () => { fresh = ["openai"]; window.dispatchEvent(new Event("focus")); };
   createRoot(document.getElementById("root")).render(<TooltipProvider delay={0}><DesktopTasks enabled>
     <div style={{ display: "flex", height: "100%" }}>
@@ -182,6 +186,19 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
     await run("window.paid(false)");
     await until("!document.querySelector('.vision-composer [type=submit]').disabled");
 
+    // Ryoni Free chosen with no free provider on: the third reason Start waits.
+    await run("window.free(true)");
+    await until("document.querySelector('.vision-under').innerText.includes('Ryoni Free has no free provider on')");
+    out.free = [await text(".vision-under"), await run("document.querySelector('.vision-composer [type=submit]').disabled")];
+    await run("window.free(false)");
+    await until("!document.querySelector('.vision-composer [type=submit]').disabled");
+
+    // who gets words only, who gets the picture: the same sentences in all three places
+    out.quiet = await run("window.sentences(['pool/paid'], ['OpenAI', 'Anthropic'], ['pool/paid'])");
+    out.oneQuiet = await run("window.sentences(['pool/paid'], ['OpenAI'], ['pool/paid'])");
+    out.someQuiet = await run("window.sentences(['pool/paid', 'ember/ember'], ['OpenAI', 'Anthropic'], ['pool/paid'])");
+    out.plain = await run("window.sentences(['ember/ember'], undefined, undefined)");
+
     await press("Open Oni Vision", ".desktop-task");
     out.opened = await run("window.opened");
     done(out);
@@ -217,5 +234,22 @@ test("Oni Vision asks first, starts and steers tasks, and keeps history", { time
   assert.match(seen.paid[0], /Ryoni Paid has no paid provider on\. Add one in Ryoni Settings, or choose another model for computer use\./);
   assert.doesNotMatch(seen.paid[0], /Ryoku Ember|Your screen goes to|Turn it on in Settings/);
   assert.deepEqual(seen.paid.slice(1), [true, 1], "Start waits for the paid reason too, and Change leads to another model");
+  assert.match(seen.free[0], /Ryoni Free has no free provider on\. Add one in Ryoni Settings, or choose another model for computer use\./);
+  assert.doesNotMatch(seen.free[0], /paid provider|Ryoku Ember|Your screen goes to/);
+  assert.equal(seen.free[1], true, "Start waits for the free reason too");
+  const TEXT = "text of the app Oni works in and the titles of your open windows";
+  assert.deepEqual(seen.quiet, [
+    `The ${TEXT} go to OpenAI and Anthropic. They get no picture, so Oni can miss what is only drawn.`,
+    `OpenAI and Anthropic get no picture, only the ${TEXT}.`,
+    `OpenAI and Anthropic get no picture, only the ${TEXT}.`], "everywhere the screen goes, when a name gets words only");
+  assert.equal(seen.oneQuiet[0], `The ${TEXT} go to OpenAI. It gets no picture, so Oni can miss what is only drawn.`, "one name says it gets");
+  assert.deepEqual(seen.someQuiet, [
+    `The ${TEXT} go to OpenAI and Anthropic. They get no picture, so Oni can miss what is only drawn. If Ryoku Ember takes over, it gets your screen.`,
+    `While Oni works, pictures of your screen and the text of the app in use go to Ryoku Ember. OpenAI and Anthropic get no picture, only the ${TEXT}.`,
+    `Go to Ryoku Ember while Oni works, with the text of the app in use. OpenAI and Anthropic get no picture, only the ${TEXT}.`], "the ones that see pictures keep the sentence they had");
+  assert.deepEqual(seen.plain, [
+    "Your screen goes to Ryoku Ember while Oni works.",
+    "While Oni works, pictures of your screen and the text of the app in use go to Ryoku Ember.",
+    "Go to Ryoku Ember while Oni works, with the text of the app in use."], "as today when nobody is words-only");
   assert.deepEqual(seen.opened, [{ kind: "view", view: "vision" }]);
 });
