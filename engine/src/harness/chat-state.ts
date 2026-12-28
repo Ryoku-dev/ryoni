@@ -24,6 +24,8 @@ export interface ChatHarness {
   goal?: ChatGoal;
   /** Why the last answer failed. It stays, also after a restart, until the next message. */
   error?: string;
+  /** The owner stopped the last turn. It stays, also after a restart, until the next message, and never sits beside an error. */
+  stopped?: true;
   /** Set once, when Ryoni writes the chat file. A delete only moves a chat it is present on. */
   origin?: "ryoni";
   used: number;
@@ -107,8 +109,11 @@ export function saveChatGoal(chatId: string, goal: ChatGoal | undefined) {
   if (saved.chats[chatId]) void updateChatHarness(chatId, { goal });
 }
 
-export function saveChatError(chatId: string, error?: string) {
-  if (saved.chats[chatId] && saved.chats[chatId].error !== error) void updateChatHarness(chatId, { error });
+export function saveChatError(chatId: string, error?: string, stopped?: true) {
+  const row = saved.chats[chatId];
+  // A failure is the more useful answer, so the mark only goes on a chat that did not fail.
+  const mark = error ? undefined : stopped;
+  if (row && (row.error !== error || row.stopped !== mark)) void updateChatHarness(chatId, { error, stopped: mark });
 }
 
 /** Ryoni wrote this chat file. Only this mark lets a delete move it, and a harness switch never takes it away. */

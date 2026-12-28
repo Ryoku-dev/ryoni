@@ -1055,6 +1055,81 @@ test("why an answer failed stays with the chat until the next message", async t 
   await waitFor(async () => !(await detail()).busy);
 });
 
+test("a chat the owner stopped is listed as stopped until the next message", async t => {
+  const log = join(root, "omp-stop");
+  // A stand-in OMP that answers every request but never finishes a prompt: its turns stay open.
+  await Promise.all([
+    writeFile(join(root, "omp"), `#!/usr/bin/env node
+const fs = require("node:fs");
+if (process.argv[2] === "config") { console.log(__dirname); process.exit(); }
+const session = { sessionId: "omp-stop", sessionFile: __dirname + "/omp-stop.jsonl",
+  model: { provider: "example", id: "one" }, thinkingLevel: "low", thinkingLevels: ["low"] };
+let turns = 0;
+console.log(JSON.stringify({ type: "ready" }));
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const req = JSON.parse(line);
+  if (req.type === "prompt") {
+    fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify(req.message) + "\\n");
+    // The first prompt stays open, the second one answers: a turn to stop, and a turn that finished.
+    if (++turns > 1) console.log(JSON.stringify({ type: "prompt_result", id: req.id, status: "completed", agentInvoked: true }));
+    return;
+  }
+  const data = req.type === "get_model_picker" ? { rows: [{ provider: "example", id: "one", name: "One" }] } : session;
+  console.log(JSON.stringify({ type: "response", id: req.id, success: true, data }));
+});
+`, { mode: 0o755 }),
+    // Silent stand-ins, so the engine never reaches a real desktop while it decides what to send.
+    writeFile(join(root, "ryoku"), "#!/bin/sh\nexit 0\n", { mode: 0o755 }),
+    writeFile(join(root, "ryoku-shell"), "#!/bin/sh\nexit 0\n", { mode: 0o755 }),
+    writeFile(join(root, "ryoport"), "#!/bin/sh\nexit 1\n", { mode: 0o755 }),
+  ]);
+  const { forgetRyokuDesktop } = await import("./src/integrations/ryoku/ryoku-agent");
+  forgetRyokuDesktop();
+  const { ompChatRequest, stopOmpChats } = await import("./src/chat/session");
+  const { chatHarness } = await import("./src/harness/chat-state");
+  t.after(async () => {
+    for (const name of ["ryoku", "ryoku-shell", "ryoport", "omp"]) await rm(join(root, name), { force: true });
+    await rm(log, { force: true });
+    await stopOmpChats();
+  });
+  const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "omp", model: { provider: "example", id: "one" } });
+  const chatId = ompNewChat!.id;
+  const listed = async () => (await ompChatRequest({ op: "omp-chats" })).ompChats!.find(chat => chat.id === chatId);
+  const prompted = async () => (await readFile(log, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).length;
+  await ompChatRequest({ op: "omp-connect", chatId });
+  // A stop while the words are still on their way to OMP hands them back, and says nothing was stopped.
+  await ompChatRequest({ op: "omp-send", chatId, text: "Hold these words" });
+  const unsent = await ompChatRequest({ op: "omp-cancel", chatId });
+  assert.equal(unsent.ompStoppedDraft, "Hold these words");
+  await waitFor(async () => !(await ompChatRequest({ op: "omp-chat", chatId })).ompChat?.busy, "the stopped turn did not settle");
+  assert.equal(await prompted(), 0, "a stopped message must not reach OMP");
+  assert.equal(chatHarness(chatId)?.stopped, undefined, "nothing was stopped before OMP had it");
+  assert.equal((await listed())?.stopped, undefined);
+  // A stop with the turn open leaves the mark behind, on its own.
+  await ompChatRequest({ op: "omp-send", chatId, text: "Think about this" });
+  await waitFor(prompted, "OMP never received the message");
+  const stopped = await ompChatRequest({ op: "omp-cancel", chatId });
+  assert.equal(stopped.ompStoppedDraft, "", "OMP had the message; no words go back");
+  assert.equal(chatHarness(chatId)?.stopped, true);
+  assert.equal(chatHarness(chatId)?.error, undefined);
+  const stored = async () => JSON.parse(await readFile(join(root, "harnesses.json"), "utf8").catch(() => "{}"))?.chats?.[chatId];
+  await waitFor(async () => (await stored())?.stopped === true, "a restart reads the mark from here");
+  const chat = await listed();
+  assert.equal(chat?.stopped, true);
+  assert.equal(chat?.failed, undefined, "a stopped chat is not a failed one");
+  const again = await ompChatRequest({ op: "omp-cancel", chatId });
+  assert.equal(again.ompStoppedDraft, "", "a second Stop has no words to give back");
+  assert.equal(chatHarness(chatId)?.stopped, true, "a second Stop leaves the chat stopped");
+  // The next message starts clean, like a failure does.
+  await ompChatRequest({ op: "omp-send", chatId, text: "A new message" });
+  assert.equal(chatHarness(chatId)?.stopped, undefined, "a new message clears the mark");
+  await waitFor(async () => !(await ompChatRequest({ op: "omp-chat", chatId })).ompChat?.busy, "the answer did not finish");
+  // A Stop that comes late, when nothing runs, says nothing new about the finished answer.
+  await ompChatRequest({ op: "omp-cancel", chatId });
+  assert.equal(chatHarness(chatId)?.stopped, undefined, "a late Stop does not mark a finished answer");
+  assert.equal((await listed())?.stopped, undefined);
+});
+
 test("an owner message whose turn failed is said again in the next round", async () => {
   const chat = await goalChat("goal-unheard");
   void chat.start("Draw the map");

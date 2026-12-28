@@ -243,7 +243,8 @@ export function publicEntry({ path: _path, draftOnly: _draftOnly, ...chat }: Ent
   if (!own) return chat;
   // `own` is who wrote the file; the harness and model say where it goes on from here.
   // The saved error is cleared as soon as a turn starts again, so it is the last turn's.
-  const publicChat: OmpChat = { ...chat, own: own.origin === "ryoni", workdir: own.workdir, ...(own.error && { failed: true as const }) };
+  const publicChat: OmpChat = { ...chat, own: own.origin === "ryoni", workdir: own.workdir,
+    ...(own.error && { failed: true as const }), ...(own.stopped && !own.error && { stopped: true as const }) };
   return own.harness !== "omp" ? { ...publicChat, harness: own.harness, model: own.model } : publicChat;
 }
 

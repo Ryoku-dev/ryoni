@@ -23,6 +23,8 @@ export interface OmpChat {
   forkedFrom?: { id: string; title: string; createdAt?: number };
   /** The last turn ended in an error and nothing ran since. Left out when Ryoni does not know. */
   failed?: true;
+  /** The owner stopped the last turn and nothing ran since. A chat that failed is never also stopped. */
+  stopped?: true;
 }
 
 export function displayOmpTitle(title: string, draft?: string) {

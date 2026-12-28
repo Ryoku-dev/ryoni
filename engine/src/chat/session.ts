@@ -386,6 +386,8 @@ function driveGoal(session: Session) {
 
 async function stopTurn(session: Session) {
   if (session.interrupting) throw new OmpError("Wait for the current interrupt to finish.");
+  // Read this before anything below changes it: only a Stop over a running turn has something to say.
+  const busy = session.detail.busy || session.pending;
   session.interrupting = "stop";
   session.stopped = true;
   rememberWork(session);
@@ -404,7 +406,8 @@ async function stopTurn(session: Session) {
     session.detail.queuedMessages = [];
     session.detail.status = undefined;
     session.detail.error = undefined;
-    saveChatError(session.entry.id);
+    // A stop on a message that never left only gave its words back; with nothing running, only an earlier stop stays marked.
+    saveChatError(session.entry.id, undefined, busy && unsent === undefined ? true : chatHarness(session.entry.id)?.stopped);
     session.detail.dialogs = [];
     return {
       text: [unsent, ...[...(restored.steering ?? []), ...(restored.followUp ?? [])]
@@ -794,7 +797,8 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
       await session.client.turn(turnContext(text, [seen?.block, mentionBlock(modelContext)]),
         controller.signal, blocks.length ? blocks : undefined);
       seen?.accepted();
-      saveChatError(chatId);
+      // A stop racing this line decides the mark itself; a late clear here would wipe it.
+      if (session.interruptions === interruptions) saveChatError(chatId);
     }
     catch (error) {
       if (!controller.signal.aborted && session.interruptions === interruptions) {
