@@ -2329,6 +2329,7 @@ async function check(capture) {
     const rows = () => read(() => document.querySelectorAll('[aria-label="Edit and resend"]').length);
     const whole = await rows();
     assert.ok(await read(() => !window.actions.some(a => a.op === "omp-chat-action")), "the conversation stays whole while the question is changed");
+    await picture("edit-and-resend");
     await read(() => [...document.querySelectorAll(".omp-status button")].find(b => b.textContent === "Cancel").click());
     await until(() => document.querySelector(".ProseMirror")?.textContent === "Keep this draft");
     assert.equal(await rows(), whole, "Cancel leaves every message and gives the draft back");
