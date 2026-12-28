@@ -114,7 +114,7 @@ export function modelLabel(provider: string, id: string) {
 }
 
 export const poolModels: Record<PoolModelId, { name: string; tiers: PoolTier[]; blurb: string }> = {
-  free: { name: "Ryoni Free", tiers: ["free"], blurb: "Free providers only. Never charges you." },
+  free: { name: "Ryoni Free", tiers: ["free"], blurb: "Only the free providers you turned on, within their limits. Never charges you." },
   auto: { name: "Ryoni Auto", tiers: ["free", "paid"], blurb: "Free providers first. A paid one you turned on answers only when no free one can." },
   paid: { name: "Ryoni Paid", tiers: ["paid"], blurb: "Your paid keys, in your order." },
   // no tier: it never goes to a provider, and nothing stands in for it

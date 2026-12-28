@@ -777,6 +777,7 @@ test("the end of a usage limit is read from what the program says", async () => 
     ["429 Too Many Requests", undefined], ["You exceeded your current quota of 100 requests per 5 months", undefined],
     ["The tests failed. Try again in 20 minutes.", undefined],
   ] as [string, number | undefined][]) assert.equal(limitEnds(said, now), end, said);
+  assert.equal(readableFailure("OpenCode", "Free limit reached"), "The provider of this model reached its limit. Try again later, or choose another model.");
   assert.match(readableFailure("Codex", "Usage limit reached. Try again in 200 minutes."), /^Codex reached its usage limit\. Try again (?:at \d\d:\d\d|on \d+ \w+ at \d\d:\d\d), or carry on/);
   assert.match(readableFailure("Codex", "429"), /Try again later/);
   // What a provider says when a stream dies half way, or the network is gone, is not shown raw.

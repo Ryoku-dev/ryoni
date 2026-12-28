@@ -142,8 +142,8 @@ export function readableFailure(name: string, reason = "") {
   }
   if (atLimit.test(reason)) {
     const end = limitEnds(reason), when = !end ? "later" : clockTime(end).includes(" at ") ? `on ${clockTime(end)}` : `at ${clockTime(end)}`;
-    // Ryoni sets no limit of its own, so it never says "Ryoni reached its limit".
-    return own ? `The provider of this model reached its limit. Try again ${when}, or choose another model.`
+    // Ryoni and OpenCode set no limit of their own. OpenCode's free models each have one, while the next still answers.
+    return own || name === "OpenCode" ? `The provider of this model reached its limit. Try again ${when}, or choose another model.`
       : `${name} reached its usage limit. Try again ${when}, or carry on in another harness.`;
   }
   if (/context (?:window|length|overflow)|too long|maximum context/i.test(reason)) return `This chat is too long for the model in ${name}. Choose one with more context.`;
