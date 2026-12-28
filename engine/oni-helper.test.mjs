@@ -523,7 +523,7 @@ test("Oni Helper gives the account server's reason for refusing Ember, not advic
       [403, "unsupported_country", country, /^Ember isn't available in your country yet\. Write to contact@ryoku\.dev for a refund\.$/],
       [403, "account_on_hold", "This account is on hold. Write to contact@ryoku.dev.", /^This account is on hold\. Write to contact@ryoku\.dev\.$/],
       [403, "consent_required", "Accept the current Account terms at ai.ryoku.dev/account first.", /Accept the updated Ryoku Ember terms/],
-      [403, "not_entitled", "Ember's assistant comes with Ryoku Ember. See what it gives you at ai.ryoku.dev/pricing.", /Ember comes with Ryoku Ember/],
+      [403, "not_entitled", "Ember's assistant comes with Ryoku Ember. See what it gives you at ai.ryoku.dev/pricing.", /Ember needs the Ryoku Ember plan/],
       [429, "limit_reached", "This month's Ember allowance is used up. It renews on 2027-01-01.", /renews on 2027-01-01\. Until then, choose Ryoni Auto from the model menu\.$/],
     ]) {
       answer = [status, { type: "forbidden", message, reason }];

@@ -71,7 +71,7 @@ function providerProblem(error: unknown) {
     // a free person has no plan to have terms for, so the server words it
     return new HelperError("terms", emberMark && refusal ? refusal.message : "Accept the updated Ryoku Ember terms at ai.ryoku.dev/account, then retry.");
   if (/comes with ryoku ember|not_entitled/i.test(reason))
-    return new HelperError("entitlement", "Ember comes with Ryoku Ember. See ai.ryoku.dev/pricing or choose another model from the model menu.");
+    return new HelperError("entitlement", "Ember needs the Ryoku Ember plan. See the plans, or choose another model from the model menu.");
   // Ryoku's own server wrote these for the person, so they carry nothing of the selection.
   if (refusal) return new HelperError(refusal.reason, refusal.message);
   // The pool's own words; the time it gives is the useful part of them.
