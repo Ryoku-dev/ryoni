@@ -12,7 +12,7 @@ import { after, test } from "node:test";
 const root = await mkdtemp(join(tmpdir(), "ryoni-way-back-")), home = join(root, "engine");
 // An Ollama with one model and the account server with Ember, both here: who was asked to answer?
 const asked = [];
-let ollama = true, slow = 0;
+let ollama = true;
 const outside = createServer(async (request, response) => {
   let body = ""; for await (const part of request) body += part;
   const json = data => response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(data)), path = request.url;
@@ -21,8 +21,6 @@ const outside = createServer(async (request, response) => {
   if (path === "/api/tags") return json({ models: [{ name: "tiny:1b", size: 1e8, digest: "ab" }] });
   if (path === "/api/show") return json({ capabilities: ["completion", "tools"], model_info: { "general.architecture": "tiny", "tiny.context_length": 65536, "tiny.block_count": 4, "tiny.embedding_length": 512, "tiny.attention.head_count": 4 } });
   if (path.startsWith("/api/") || request.method === "GET") return json({ active: true });
-  // a read that takes its time: the paid providers are named only after the runtime was read
-  if (slow) await new Promise(resolve => setTimeout(resolve, slow));
   asked.push(path.includes("ember") ? "Ember" : "this computer");
   response.writeHead(200, { "content-type": "text/event-stream" }).end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { role: "assistant", content: "Yes." }, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
 });
@@ -149,20 +147,35 @@ test("a new name in Ryoni's pool is not saved before somebody wrote down what 0.
 // A little time after a start the paid providers are not known yet, so neither the first computer task nor the first
 // page read may say there is no paid provider: both wait for that one read. What the page is told is the same sentence
 // the task answers with, because both read it from desktop/src/harness/pool-api.ts.
-test("a task and a page read just after a start whose runtime loads slowly wait for the paid read", { timeout: 90_000 }, async () => {
-  buildSync({ entryPoints: [join(import.meta.dirname, "../desktop/src/harness/pool-api.ts")], outfile: join(root, "pool-api.mjs"), bundle: true, format: "esm" });
-  const { paidEmptyNote } = await import(join(root, "pool-api.mjs"));
-  await mkdir(home, { recursive: true });
-  // nothing paid is on, and the read that would name one takes its time: an answer before it is a guess
-  await writeFile(join(home, "pool.json"), JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: false } }, order: ["openai"] }));
-  slow = 2500;
-  await rpc({ op: "vision-settings-set", patch: { enabled: true } });
-  await rpc({ op: "computer-settings-set", model: "pool/paid" });
-  const task = (await rpc({ op: "computer-task", text: "Open the file manager" })).computerTask, page = await rpc({ op: "vision-settings" });
-  slow = 0;
-  assert.deepEqual([task.state, task.reply, page.vision.models.off, JSON.parse(await readFile(join(home, "computer-settings.json"), "utf8")).model],
-    ["failed", paidEmptyNote, "paid", "pool/paid"], `the answer after the read: ${JSON.stringify([task.state, task.reply, page.vision.models.off])}`);
+// Right after a start nobody has read which paid providers are on. The probe is such a start: its page is the first
+// thing asked, and while `broken` its first read fails, as it does with a provider's entry that nobody can read.
+test("just after a start, Ryoni Paid waits for the first read, and a read that failed hands nothing to Ember", { timeout: 60_000 }, async () => {
   await stop();
+  const folder = join(home, "harness", "ryoni"), save = (name, value) => writeFile(join(home, name), JSON.stringify(value));
+  await mkdir(folder, { recursive: true });
+  await save("pool.json", { token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: false } }, order: ["openai"] });
+  await save("computer-settings.json", { enabled: true, agreed: ["ember", "pool"], model: "pool/paid" });
+  await save("harness/ryoni/providers.json", { ember: "account" });
+  buildSync({ stdin: { resolveDir: import.meta.dirname, sourcefile: "paid-start-probe.ts", contents: `
+    import { computerTask, visionState } from "./src/computer";
+    import { paidEmptyNote } from "../desktop/src/harness/pool-api";
+    import { readFileSync, writeFileSync } from "node:fs";
+    const file = process.argv[2], broken = process.argv[3] === "broken", good = readFileSync(file, "utf8");
+    if (broken) writeFileSync(file, JSON.stringify({ ember: "account", "custom.mine": {} }));
+    const { off } = (await visionState(["ember"])).models;
+    const look = async () => { writeFileSync(file, good); return { windows: [{ id: "a1", app: "files", title: "Files", focused: true }], window: "a1", controls: [], width: 100, height: 100 }; };
+    const task = await computerTask("Tell me what is there", { wait: 20_000, quick: false, hands: { guide: async () => "", look, act: async () => "ok", tools: async () => [], status: async () => {} } });
+    process.stdout.write(JSON.stringify({ off, state: task.state, note: task.reply === paidEmptyNote, reply: task.reply }), () => process.exit());
+  ` }, outfile: join(root, "paid-start.mjs"), bundle: true, format: "esm", platform: "node", loader: { ".svg": "text" },
+    nodePaths: [join(import.meta.dirname, "../desktop/node_modules")],
+    banner: { js: "import {createRequire} from 'node:module';const require=createRequire(import.meta.url);" } });
+  const start = how => new Promise((resolve, reject) => execFile(process.execPath, [join(root, "paid-start.mjs"), join(folder, "providers.json"), how], { env, timeout: 30_000 },
+    (error, stdout) => error ? reject(error) : resolve(JSON.parse(stdout))));
+  asked.length = 0;
+  const waited = await start("whole"), failed = await start("broken");
+  assert.deepEqual([waited.off, waited.state, waited.note], ["paid", "failed", true], waited.reply);
+  assert.deepEqual([failed.off, failed.state], [undefined, "failed"], failed.reply);
+  assert.deepEqual(asked, [], "nobody was asked");
 });
 
 // The answer about Ryoku Ember must land whole. The old save opened ember.json first and wrote after, so a disk

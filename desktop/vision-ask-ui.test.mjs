@@ -24,7 +24,7 @@ async function standIn(home) {
   const viewers = new Set();
   const save = () => writeFile(join(home, "computer-settings.json"), JSON.stringify(state.settings));
   const push = task => { state.task = task; for (const view of viewers) view.write(JSON.stringify(task) + "\n"); };
-  const vision = () => ({ settings: state.settings, models: { route: ["ember/ember"], automatic: null, connected: true }, newRecipients: state.settings.agreed.length ? [] : ["ember"], ryoku: false, ryokuOff: false });
+  const vision = () => ({ settings: state.settings, models: { route: ["ember/ember"], automatic: null, connected: true, off: state.off }, newRecipients: state.settings.agreed.length ? [] : ["ember"], ryoku: false, ryokuOff: false });
   const base = { id: "t1", plan: [], reply: "", model: "ember/ember", steps: 1, ms: 100 };
   async function answer(request) {
     state.requests.push(request);
@@ -352,6 +352,28 @@ test("the ask box asks, steers, speaks and follows the switch", async t => {
   assert.match(result.off.task, /Turn on Oni Vision first\./);
   assert.equal(result.onAgain, true);
   assert.ok(engine.state.requests.length);
+});
+
+test("with Ryoni Paid empty the ask box sends nothing", async t => {
+  const { engine, start } = await stage(t);
+  engine.state.off = "paid";
+  const result = await start(`
+    await until("the main window", () => main()?.webContents.getURL().endsWith("index.html") && !main().webContents.isLoading());
+    await command("--oni-vision");
+    await until("the box read who is asked", async () => box() && (await asked("vision-settings")).length && (await text()).includes("Drive"));
+    await js(box(), "document.querySelector('input').focus()");
+    await box().webContents.insertText("Find the biggest file in Downloads");
+    result.words = await until("the words", () => js(box(), "document.querySelector('input').value"));
+    const go = "document.querySelector('button[type=submit]')";
+    result.disabled = await js(box(), go + ".disabled");
+    key("Enter");
+    await js(box(), go + ".click()");
+    await wait(500);
+    result.kept = await js(box(), "document.querySelector('input').value");
+    result.sent = await asked("computer-task");
+    done(); app.exit(0);`);
+  assert.equal(result.error, undefined);
+  assert.deepEqual(result, { words: "Find the biggest file in Downloads", disabled: true, kept: "Find the biggest file in Downloads", sent: [] });
 });
 
 test("on Ryoku the keys go into Ryoku's own shortcuts, and a refusal is said", async t => {

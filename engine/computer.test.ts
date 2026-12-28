@@ -336,7 +336,7 @@ test("a chosen model that is not connected is never passed over: nobody sees the
   };
   const run = { ...options, hands: fakeHands([]), select, connected: ["anthropic", "ember"] };
   try {
-    for (const [saved, name] of [["openai/gpt-6-luna", "gpt-6-luna"], ["pool/free", "Ryoni Free"]]) {
+    for (const [saved, name, handover] of [["openai/gpt-6-luna", "gpt-6-luna", true], ["pool/free", "Ryoni Free", false]] as [string, string, boolean][]) {
       saveComputerModel(saved); picked.length = 0;
       const result = await computerTask("Play Track 47", run);
       assert.deepEqual([result.state, picked], ["failed", [saved.split("/")[0]]]);
@@ -344,12 +344,14 @@ test("a chosen model that is not connected is never passed over: nobody sees the
       // the form names the model, and offers the others by name
       const { route } = computerSettings(run.connected);
       assert.equal(route[0], saved);
+      assert.equal(route.length > 1, handover, "Ryoni Free keeps the page to its own name");
       picked.length = 0;
       assert.equal((await computerTask("Play Track 47", { ...run, expected: null, reviewedModels: route.slice(0, 1) })).state, "failed");
       assert.deepEqual(picked, [saved.split("/")[0]], "without the tick nothing takes over");
       picked.length = 0;
-      assert.equal((await computerTask("Play Track 47", { ...run, expected: null, reviewedModels: route })).state, "done");
-      assert.deepEqual(picked, [saved.split("/")[0], route[1].split("/")[0]], "with it the next one named there goes on");
+      const whole = await computerTask("Play Track 47", { ...run, expected: null, reviewedModels: route });
+      assert.deepEqual([whole.state, picked], handover ? ["done", [saved.split("/")[0], route[1].split("/")[0]]] : ["failed", [saved.split("/")[0]]],
+        handover ? "with it the next one named there goes on" : "with it the pool still asks nobody else");
     }
   } finally { saveComputerModel(""); }
 });
@@ -3564,6 +3566,97 @@ test("Ryoni Paid with no paid provider on asks nobody and sees nothing", () => v
   } finally {
     before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
   }
+}));
+
+// A refusal at a chosen Ryoni Paid or Ryoni Free stops there: the chat without a list,
+// and the page with the whole list it showed, both ask only the pool itself. Ryoni Auto
+// keeps its handover, and a refusal after one step changes nothing for anyone.
+test("a chosen Ryoni Paid or Ryoni Free that refuses asks nobody else, beside a connected Ember and OpenAI", () => vision({ agreed: ["ember", "pool", "openai"] }, async () => {
+  const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
+  const { models, model, ...options } = setup([]);
+  const ran: string[] = [];
+  const hands = fakeHands(ran);
+  const connected = ["pool", "ember", "openai"];
+  const work = async (answers: any[], saved: string, reviewed: boolean) => {
+    const faux = setup(answers);
+    const picked: string[] = [];
+    const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: faux.models, model: faux.model }; };
+    saveComputerModel(saved);
+    const { route } = computerSettings(connected);
+    const result = await computerTask("Play Track 47", { ...options, hands, select, connected, ...reviewed ? { expected: null, reviewedModels: route } : {} });
+    return [result.state, picked, result.reply];
+  };
+  const broke = (code: string, why: string) => `${code} {"error":{"message":"${why}"}}`;
+  const refused: [string, string][] = [["pool/paid", broke("402", "Insufficient credits, add credit")], ["pool/free", broke("401", "Incorrect API key provided")]];
+  try {
+    setPaid([{ id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000 }] }]);
+    writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: true, key: "fixture-key" } } }));
+    for (const [saved, message] of refused) {
+      const why = message.match(/"message":"([^"]+)"/)![1];
+      for (const reviewed of [false, true]) {
+        const [state, picked, reply] = await work([
+          fauxAssistantMessage("", { stopReason: "error", errorMessage: message }),
+          done("Ember should have been asked."),
+        ], saved, reviewed);
+        assert.deepEqual([state, picked], ["failed", [saved]], `${saved} refused before the first step, ${reviewed ? "with" : "without"} the page's list`);
+        assert.match(reply!, new RegExp(`did not take this task: ${why}`), "its own refusal, nobody else's");
+      }
+      // the same refusal after one step taken: nobody new is asked either
+      const [state, picked] = await work([
+        turn(act("click e1")),
+        fauxAssistantMessage("", { stopReason: "error", errorMessage: message }),
+        done("Ember should have been asked."),
+      ], saved, true);
+      assert.deepEqual([state, picked], ["failed", [saved]], "a refusal after one step stays with the pool");
+      assert.equal(ran.splice(0).length, 1, "the step ran");
+    }
+    // Ryoni Auto goes on with the next one, as today
+    const [auto, autoPicked] = await work([
+      fauxAssistantMessage("", { stopReason: "error", errorMessage: broke("402", "Insufficient credits, add credit") }),
+      done("The next one took it on."),
+    ], "pool/auto", true);
+    assert.deepEqual([auto, autoPicked], ["done", ["pool/auto", "openai/gpt-6-luna"]], "Ryoni Auto still hands the job on");
+  } finally {
+    before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
+    saveComputerModel(""); setPaid([]);
+  }
+}));
+
+// The runtime lets Ember stand in for a pool/paid it does not have: the task stops
+// with the paid sentence right there, and Ember is never asked to answer anything.
+test("a pool/paid that select gives back as Ember fails with the paid sentence, not an answer from Ember", () => vision({ agreed: ["ember", "pool"] }, async () => {
+  const file = join(agentDir, "pool.json"), before = (() => { try { return readFileSync(file, "utf8"); } catch { return undefined; } })();
+  try {
+    setPaid([{ id: "openai", name: "OpenAI", subscription: false, gateway: "http://127.0.0.1:1/v1", models: [{ id: "gpt-6-luna", name: "GPT-6 Luna", context: 128000 }] }]);
+    writeFileSync(file, JSON.stringify({ token: `ryoni-pool-${"0".repeat(40)}`, members: { openai: { on: true, key: "fixture-key" } } }));
+    const { models, ...options } = setup([done("Should never be asked.")]);
+    const picked: string[] = [];
+    const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: models, model: { provider: "ember", id: "ember" } }; };
+    saveComputerModel("pool/paid");
+    const task = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select, connected: ["pool", "ember"] });
+    assert.deepEqual([task.state, task.reply, picked], ["failed", paidEmptyNote, ["pool/paid"]], "the stand-in is refused the screen before anything is asked of it");
+    assert.ok(!task.model, "the task never came to run on Ember");
+  } finally {
+    before === undefined ? rmSync(file, { force: true }) : writeFileSync(file, before);
+    saveComputerModel(""); setPaid([]);
+  }
+}));
+
+// The list the owner reads before they say yes holds only the pool they chose.
+test("the page's model list for a chosen pool is that pool alone, with Ember and OpenAI connected", () => vision({ agreed: ["ember", "pool", "openai"] }, async () => {
+  const connected = ["pool", "ember", "openai"];
+  assert.deepEqual(computerChoices(connected, "pool/paid"), [{ provider: "pool", id: "paid" }]);
+  assert.deepEqual(computerChoices(connected, "pool/free"), [{ provider: "pool", id: "free" }]);
+  saveComputerModel("pool/paid");
+  assert.deepEqual((await visionState(connected)).models.route, ["pool/paid"]);
+  assert.deepEqual(computerSettings(connected).route, ["pool/paid"]);
+  saveComputerModel("pool/free");
+  assert.deepEqual((await visionState(connected)).models.route, ["pool/free"]);
+  assert.deepEqual(computerSettings(connected).route, ["pool/free"]);
+  // Ryoni Auto keeps the list it has today
+  saveComputerModel("pool/auto");
+  assert.deepEqual(computerChoices(connected, "pool/auto"), [{ provider: "pool", id: "auto" }, { provider: "openai", id: "gpt-6-luna" }, { provider: "ember", id: "ember" }]);
+  saveComputerModel("");
 }));
 
 // With a model on this computer in hand, as the page has it once it asked: that model is no mark for an older

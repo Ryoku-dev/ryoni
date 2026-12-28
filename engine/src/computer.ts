@@ -110,6 +110,8 @@ export function computerChoices(connected: string[], override = chosenComputerMo
   const [provider, id] = override?.split(/\/(.*)/s) ?? [];
   // a model from Settings › Local models was chosen for where the screen goes: nothing takes over when it fails
   if (id && [thisComputer, ollamaCloud].includes(provider)) return [{ provider, id }];
+  // a chosen Ryoni Paid or Ryoni Free is just that pool: never Ember, never another provider
+  if (provider === "pool" && (id === "paid" || id === "free")) return [{ provider, id }];
   const pinned = !provider || !id ? [] : !connected.includes(provider) && emberStandsIn(provider, id) && connected.includes("ember")
     ? [{ provider: "ember", id: "ember" }] : [{ provider, id }];
   const usual = ember ? [computerModels.at(-1)!, ...computerModels.slice(0, -1)] : computerModels;
@@ -1320,7 +1322,11 @@ async function drive(run: Run, options: Options) {
       if (!choices.length) throw new Error(first || !options.connected && await accountKey() ? "Nobody may see your screen yet. Open Oni Vision in Ryoni and choose who gets it, then ask again." : "Choose a model in Settings › Oni Vision, or sign in to Ryoku Ember.");
       while (!models || !model) {
         const choice = choices.shift()!;
-        try { ({ modelRuntime: models, model } = await select(choice)); }
+        try {
+          ({ modelRuntime: models, model } = await select(choice));
+          // a pool the runtime does not have lets Ember stand in; the paid pool must never show the screen to Ember
+          if (choice.provider === "pool" && choice.id === "paid" && model.provider === "ember") throw new Error(paidEmptyNote);
+        }
         catch (error) {
           if (!chosenComputerModel() || !(error instanceof OmpError)) throw error;
           // the owner allowed the next ones by name on the form
