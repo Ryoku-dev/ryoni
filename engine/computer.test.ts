@@ -3469,3 +3469,50 @@ test("guide mode's wait is not woken by a clock, or by a rotating line it has sh
   await computerTask("Show me how to send", { ...options, mode: "show", hands: { ...hands, tools: async () => [mark] } });
   assert.match(prompt, /Your message was sent/);
 });
+
+test("an act that only says something is the finished answer", async () => {
+  const ran: string[] = [];
+  const result = await computerTask("Find the cheapest train", { ...setup([
+    turn(act('say "Done with summary: The 9:40 is cheapest."')),
+    done("the loop went on"),
+  ]), hands: fakeHands(ran) });
+  assert.equal(result.state, "done");
+  assert.equal(result.reply, "The 9:40 is cheapest.");
+  assert.deepEqual(ran, []);
+});
+
+test("say is held to the same checks as done", async () => {
+  const ran: string[] = [], seen: string[] = [];
+  const result = await computerTask("Find the cheapest train", { ...setup([
+    turn(fauxToolCall("plan", { steps: [{ text: "Compare the trains" }] }), act("click e1"), act("say Too early.")),
+    (context: any) => { seen.push(said(context)); return turn(act("say Still open.")); },
+    (context: any) => { seen.push(said(context)); return turn(act(`say ${"long ".repeat(200)}`)); },
+  ]), hands: fakeHands(ran) });
+  assert.match(seen[0], /You have not seen what your last steps did/);
+  assert.match(seen[1], /Not done yet: Compare the trains/);
+  assert.equal(result.state, "done");
+  assert.equal(result.reply?.length, 600);
+});
+
+test("say beside real steps runs the steps and points to done", async () => {
+  const ran: string[] = [];
+  let report = "";
+  const result = await computerTask("Open it", { ...setup([
+    turn(act("say Opening it.\nclick e1\nsay It is open.")),
+    (context: any) => { report = said(context); return done("It is open."); },
+  ]), hands: fakeHands(ran) });
+  assert.equal(ran.length, 1);
+  assert.match(report, /1 step ran\./);
+  assert.match(report, /give it with done/);
+  assert.doesNotMatch(report, /is not a step/);
+  assert.equal(result.reply, "It is open.");
+});
+
+test("a line that is no step is pointed to done", async () => {
+  let report = "";
+  await computerTask("Find it", { ...setup([
+    turn(act("answer The 9:40.")),
+    (context: any) => { report = said(context); return done("The 9:40."); },
+  ]), hands: fakeHands([]) });
+  assert.match(report, /is not a step.*call the tool done/);
+});

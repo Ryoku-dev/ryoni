@@ -166,7 +166,7 @@ export function parseStep(line: string): Step {
       if (seconds > 0) return { do: "wait", seconds: Math.min(10, seconds) };
     }
   }
-  throw new Error(`"${line.slice(0, 80)}" is not a step. ${stepHelp}`);
+  throw new Error(`"${line.slice(0, 80)}" is not a step. ${stepHelp} To answer the owner, call the tool done.`);
 }
 
 /** A mark written as a step, which models do beside their clicks: annotate kind=circle ref=e12 text="Cheapest". */
@@ -192,14 +192,17 @@ const asCall = (line: string) => { try { const all = JSON.parse(line); return !!
 
 const callTags = /<\s*\|?\s*\/?\s*(?:tool[ _]?call|tool[ _]?use|function[ _]?call)\s*\|?\s*>/gi;
 
+/** The words of a "say" line. It is no step: a model writes it to answer. */
+export const sayLine = (line: string) => /^say\s+(.+)$/.exec(line.trim())?.[1].replace(/^["“]([\s\S]*)["”]$/, "$1");
+
 /** A call written out whose lines only say something already holds the answer: those words. */
 export function saidInCall(text: string): string | undefined {
   const bare = text.replace(callTags, "").trim();
   let lines: unknown = /^act\b:?\s+([\s\S]*)$/.exec(bare)?.[1];
   if (bare.startsWith("{")) try { const call = JSON.parse(bare); if (call?.name === "act") lines = (call.arguments ?? call.parameters)?.lines; } catch { /* not a call */ }
   if (typeof lines !== "string") return undefined;
-  const said = unescape(lines).split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => /^say\s+(.+)$/.exec(line)?.[1]);
-  return said.length && said.every(Boolean) ? said.map(words => words!.replace(/^["“]([\s\S]*)["”]$/, "$1")).join(" ") : undefined;
+  const said = unescape(lines).split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(sayLine);
+  return said.length && said.every(Boolean) ? said.join(" ") : undefined;
 }
 
 /**

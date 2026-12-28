@@ -21,7 +21,7 @@ import { staysHere, type VisionMode, type VisionPress, type VisionReply, type Vi
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, pressLevel, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
-import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, saidInCall, stepHelp, stepLabel, textual, untail, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
+import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, saidInCall, sayLine, stepHelp, stepLabel, textual, untail, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop } from "./desktop";
 import { visionHands } from "./vision/hands";
 import { recordTask } from "./vision/history";
@@ -234,7 +234,7 @@ interface Task {
   usage: ComputerResult["usage"];
 }
 
-interface Batch { session: object; taken: number; ran: number; left: string[]; failed?: string; ready?: string }
+interface Batch { session: object; taken: number; ran: number; left: string[]; said: string[]; failed?: string; ready?: string }
 
 interface Run {
   task: Task;
@@ -986,7 +986,7 @@ async function heldBack(run: Run, held: HandsHeld, hold: number, signal?: AbortS
 
 function batchFor(run: Run, id: string): Batch {
   let batch = run.batches!.get(id);
-  if (!batch) run.batches!.set(id, batch = { session: run.session!, taken: 0, ran: 0, left: [] });
+  if (!batch) run.batches!.set(id, batch = { session: run.session!, taken: 0, ran: 0, left: [], said: [] });
   return batch;
 }
 
@@ -1002,6 +1002,8 @@ function feed(run: Run, batch: Batch, text: string, whole: boolean, hold: number
   for (const written of whole ? fresh.flatMap(line => line.split(packed)) : fresh) {
     const line = written.trim();
     if (!line) continue;
+    const words = sayLine(line);
+    if (words) { batch.said.push(words); continue; }
     run.queue = (run.queue ?? Promise.resolve()).then(async () => {
       if (run.halted || run.task.state !== "working" || run.session !== batch.session || signal?.aborted) { batch.left.push(line); return; }
       try { await runStep(run, line, hold, signal, () => batch.ready); batch.ran++; }
@@ -1016,7 +1018,7 @@ function feed(run: Run, batch: Batch, text: string, whole: boolean, hold: number
 const doing = /^(click|double|triple|right|middle|set|type|key|drag|open)\b/m;
 
 // act and look, the model's eyes and hands
-function handTools(run: Run, hold: number): AgentTool<any>[] {
+function handTools(run: Run, hold: number, finish: AgentTool<any>["execute"]): AgentTool<any>[] {
   const { task } = run;
   const object = (properties: Record<string, unknown>, required: string[]) => ({ type: "object", properties, required }) as any;
   return [
@@ -1028,8 +1030,11 @@ function handTools(run: Run, hold: number): AgentTool<any>[] {
         feed(run, batch, text, true, hold, signal);
         await run.queue;
         run.batches!.delete(id);
+        const idle = run.task.state !== "working" || signal?.aborted;
+        // nothing but say is the answer, and passes the checks of done
+        if (!idle && batch.said.length && !batch.ran && !batch.failed && !batch.left.length) return finish(id, { summary: batch.said.join(" ") });
         run.unseen = true;
-        if (run.task.state !== "working" || signal?.aborted) return textResult("The task is paused.");
+        if (idle) return textResult("The task is paused.");
         // steps aimed at a picture are checked on one
         const picture = /^\s*(click|double|triple|right|middle|drag)\s+\(?\d+,\d/m.test(text);
         let look = await takeLook(run, { settle: true, picture }, signal);
@@ -1049,7 +1054,8 @@ function handTools(run: Run, hold: number): AgentTool<any>[] {
         const again = nothing && run.stuck.times >= 3 && task.mode !== "dry" ? `\nThe same steps ran ${run.stuck.times} times and nothing changed. Do not repeat them: try another way, or call ask.` : "";
         const report = batch.failed ? [batch.ran ? `${batch.ran} ran, then ${batch.failed}` : batch.failed, batch.left.length ? `Not run: ${batch.left.join("; ").slice(0, 300)}` : ""].filter(Boolean).join("\n")
           : batch.left.length ? `Not run, since a step before failed: ${batch.left.join("; ").slice(0, 300)}` : `${batch.ran} ${batch.ran === 1 ? "step" : "steps"} ran.`;
-        return { content: [{ type: "text" as const, text: task.mode === "dry" ? `${report} Nothing was touched, so the screen is the same.` : `${report}${again}` }, ...await shown(run, look)], details: undefined };
+        const answering = batch.said.length ? "\nsay is no step and was skipped. When you have your answer for the owner, give it with done." : "";
+        return { content: [{ type: "text" as const, text: task.mode === "dry" ? `${report} Nothing was touched, so the screen is the same.${answering}` : `${report}${again}${answering}` }, ...await shown(run, look)], details: undefined };
       } },
     { name: "look", label: "Look", description: "Read the screen again without doing anything. picture adds a screenshot; zoom shows one region of it at full detail; window reads another window than the one in front.",
       ...desktopParameters(object({ picture: { type: "boolean" }, zoom: { type: "array", items: { type: "integer" }, minItems: 4, maxItems: 4, description: "x0, y0, x1, y1" }, window: { type: "string", description: "such as w2" } }, [])),
@@ -1278,9 +1284,9 @@ async function drive(run: Run, options: Options) {
       if (task.state !== "working") continue;
       await publish(task, "Thinking");
       if (task.state !== "working") continue;
-      const stream = models.streamSimple.bind(models);
+      const stream = models.streamSimple.bind(models), own = taskTools(run);
       const agent = new Agent({
-        initialState: { systemPrompt: system, model, thinkingLevel: thinking, tools: [...handTools(run, hold), ...extraTools(run, tools, hold), ...taskTools(run)] },
+        initialState: { systemPrompt: system, model, thinkingLevel: thinking, tools: [...handTools(run, hold, own.find(tool => tool.name === "done")!.execute), ...extraTools(run, tools, hold), ...own] },
         // the model's own lower limit stays; a reasoning one is left alone
         streamFn: (m: any, context: any, opts: any) => stream(m, context, m.reasoning
           ? opts : { ...opts, maxTokens: Math.min(answerTokens, opts?.maxTokens ?? m.maxTokens ?? answerTokens) }),
