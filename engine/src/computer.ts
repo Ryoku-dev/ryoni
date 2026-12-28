@@ -54,8 +54,8 @@ export const savedComputerModel = () => visionSettings().model;
 const chosenComputerModel = () => process.env.RYONI_COMPUTER_MODEL || savedComputerModel();
 export function saveComputerModel(model: unknown) { saveVision({ model }); }
 // Ryoni 0.5.25 moves on to its usual models, Ember first, when it does not know the provider chosen here, and
-// sends them pictures of the screen. Behind a provider it does have it finds no such model and stops.
-const written = (model: string) => hidesBehind(model) ? `${computerChoices(connectedProviders(), "")[0]?.provider ?? "ember"}/${model}` : model;
+// sends them pictures of the screen. Behind a provider it does have it finds no such model and stops. This computer is none it has.
+const written = (model: string) => hidesBehind(model) ? `${computerChoices(connectedProviders(), "").find(choice => choice.provider !== thisComputer)?.provider ?? "ember"}/${model}` : model;
 /** At engine start and when a provider comes or goes: what an earlier version saved, behind one that is connected now. */
 export function saveRenamedComputerModel() {
   const model = savedComputerModel();
@@ -1290,8 +1290,8 @@ async function drive(run: Run, options: Options) {
     // a model on this computer may have to load first: say that, not "Thinking"
     const select = options.select ?? ((choice: Choice) => selectedModel(choice, undefined, text => void publish(task, text || "Thinking"), false, emberStoppedTask));
     if (!models || !model) {
-      // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does
-      if (onlyOwn(choices) && !options.connected && (!task.reviewedModels || task.reviewedModels.includes("ember/ember"))) {
+      // signed in to Ryoku Ember with nothing connected: use Ember, as Oni Helper does. One that still waits for the owner's yes is connected
+      if (onlyOwn(first ? [first] : []) && !options.connected && (!task.reviewedModels || task.reviewedModels.includes("ember/ember"))) {
         const ember = await withEmber();
         if (ember.length) choices = ember;
       }

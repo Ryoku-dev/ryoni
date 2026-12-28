@@ -7,7 +7,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { Agent } from "@earendil-works/pi-agent-core";
-import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, saveVision, taskTitle, visionState, watchComputer, type ComputerHands } from "./src/computer";
+import { addUsage, brief, computerBusy, computerChoice, computerChoices, computerControl, computerSettings, computerSettled, computerStatus, computerTask, freshModels, keepNewestImages, resetComputer, saveComputerModel, savedComputerModel, saveRenamedComputerModel, saveVision, taskTitle, visionState, watchComputer, type ComputerHands } from "./src/computer";
 import { OmpError } from "./src/harness/omp/client";
 import { agentDir, changeProvider, connectedProviders, emberTurnedOff, selectedModel } from "./src/harness/ryoni/providers";
 import { closeHands, visionHands } from "./src/vision/hands";
@@ -15,6 +15,7 @@ import { history, removeHistory } from "./src/vision/history";
 import { forget, memories } from "./src/vision/memory";
 import { addNote, removeNote } from "./src/vision/notes";
 import { saveVisionSettings, visionSettings } from "./src/vision/settings";
+import { save as saveLocal } from "./src/local/store";
 import { ownersOwn, ryokuStamp } from "./src/integrations/ryoku/computer";
 import { leftToOwner } from "./src/integrations/ryoku/ryoku-agent";
 import { actingAddress, cardNumber, chord, emptyPrompt, lastLine, onlyReads, pressLevel, pressedOrNot, riskWord, risk, yesOrNo } from "./src/computer-safety";
@@ -3490,6 +3491,45 @@ test("after a no the page is not told Ember connects itself", async () => {
     process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; rmSync(bin, { recursive: true, force: true });
   }
 });
+
+// With a model on this computer in hand, as the page has it once it asked: that model is no mark for an older
+// Ryoni, it goes on when Ember is off, and it does not hide a provider that only waits for the owner's yes.
+test("a model on this computer in hand marks nothing, goes on without Ember, and hides no provider that waits for a yes", () => vision({ agreed: [] }, async () => {
+  const { models, model, ...options } = setup([done("Seen.")]);
+  const bin = mkdtempSync(join(tmpdir(), "hub-")), path = process.env.PATH, said = join(agentDir, "ember.json"), picked: string[] = [];
+  const before = (() => { try { return readFileSync(said, "utf8"); } catch { return undefined; } })();
+  const select = async (choice: { provider: string; id: string }) => { picked.push(`${choice.provider}/${choice.id}`); return { modelRuntime: models, model }; };
+  const task = async () => { const { state, reply } = await computerTask("Play Track 47", { ...options, hands: fakeHands([]), select }); return [state, reply]; };
+  const anthropic = { id: "ryoni", provider: "anthropic", apiKey: "fixture-only" } as const;
+  writeFileSync(join(bin, "ryoku-hub"), `#!/bin/sh\necho '{"key":"emb_fixture_device_key"}'\n`, { mode: 0o700 });
+  process.env.PATH = `${bin}:${path}`;
+  process.env.RYOKU_ACCOUNTS_URL = "http://127.0.0.1:1"; // never the real server
+  try {
+    saveLocal({ strata: [{ family: "lab", model: "sees", name: "Sees", size: 1e9, images: true, context: 65536 }] });
+    await freshModels();
+    assert.deepEqual(computerSettings().route, ["this-computer/strata/lab:sees"]);
+    for (const chosen of ["this-computer/strata/lab:sees", "this-computer/ryoni-local", "ollama-account/big:cloud", "pool/free"]) {
+      saveVision({ model: chosen });
+      assert.equal(JSON.parse(readFileSync(join(process.env.RYONI_ENGINE_HOME!, "computer-settings.json"), "utf8")).model, `ember/${chosen}`, "0.5.25 does not know this computer, and would pass it over for Ember");
+    }
+    saveVision({ model: "", agreed: [] });
+    writeFileSync(said, JSON.stringify({ off: true }));
+    assert.deepEqual([await task(), picked, connectedProviders().includes("ember")], [["done", "Seen."], ["this-computer/strata/lab:sees"], false], "Ember is off: the model here does it");
+    changeProvider({ op: "harness-connect", ...anthropic });
+    for (const off of [true, false]) {
+      writeFileSync(said, JSON.stringify({ off }));
+      const [state, reply] = await task();
+      assert.equal(state, "failed");
+      assert.match(reply!, /^Nobody may see your screen yet/, "what is missing is a yes, not Ember");
+      assert.ok(!connectedProviders().includes("ember"), "Ember does not come in beside a provider that is there");
+    }
+    assert.equal(picked.length, 1);
+  } finally {
+    changeProvider({ op: "harness-disconnect", ...anthropic }); saveLocal({ strata: undefined }); await freshModels();
+    before === undefined ? rmSync(said, { force: true }) : writeFileSync(said, before);
+    process.env.PATH = path; delete process.env.RYOKU_ACCOUNTS_URL; rmSync(bin, { recursive: true, force: true });
+  }
+}));
 
 test("an act written as words is a call the model never made", () => {
   const wrote = [
