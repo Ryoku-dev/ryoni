@@ -361,13 +361,21 @@ test("on Ryoku the keys go into Ryoku's own shortcuts, and a refusal is said", a
   const log = join(root, "hub.log");
   await writeFile(join(root, "bin/ryoku-shell"), "#!/bin/sh\n", { mode: 0o755 });
   await writeFile(join(root, "bin/ryoku-hub"), `#!/bin/sh
+    if [ "$1" = dictation ]; then
+      [ "$2" = remove ] && : > '${root}/removed-'"$3"
+      [ -e '${root}/removed-tiny' ] && has=false || has=true
+      echo '{"model":"","models":[{"id":"tiny","label":"Tiny","installed":'$has',"path":"/none"}]}'; exit
+    fi
     printf '%s|' "$@" >> '${log}'; echo >> '${log}'
     case "$3 $4" in
       "add Super + Q") echo "keybind: Super + Q is already used by Close window" >&2; exit 1;;
       "add Super + F9") echo "no compositor" >&2; exit 1;;
     esac`, { mode: 0o755 });
+  for (const name of ["ryoku-dictate", "ffmpeg"]) await writeFile(join(root, "bin", name), "#!/bin/sh\n", { mode: 0o755 });
   const result = await start(`
     await until("the main window", () => main()?.webContents.getURL().endsWith("index.html") && !main().webContents.isLoading());
+    const remove = id => js(main(), "window.ryoni.voiceRemove(" + JSON.stringify(id) + ").then(s => s.models.map(m => m.installed), e => e.message)");
+    result.removed = [await remove("../tiny"), await remove("tiny"), await remove("tiny")];
     const keys = () => js(main(), "window.ryoni.visionKeys()");
     const set = next => js(main(), "window.ryoni.engine({ op: 'vision-settings-set', patch: { keys: " + JSON.stringify(next) + " } })").then(keys);
     result.first = await keys();
@@ -381,6 +389,9 @@ test("on Ryoku the keys go into Ryoku's own shortcuts, and a refusal is said", a
   `);
   assert.equal(result.error, undefined);
   assert.deepEqual(result.first, { ask: "ok", stop: "ok", talk: "" });
+  assert.match(result.removed[0], /not on this computer/);
+  assert.deepEqual(result.removed[1], [false]);
+  assert.match(result.removed[2], /not on this computer/);
   assert.equal(result.twice, false, "one press must not open and close the box");
   assert.deepEqual(result.traded, { ask: "ok", stop: "ok", talk: "" });
   assert.match(result.refused.ask, /already uses these keys for “Close window”/);

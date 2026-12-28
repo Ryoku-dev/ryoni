@@ -87,6 +87,7 @@ contextBridge.exposeInMainWorld("ryoni", {
   voiceOpenRouterSignIn: (id: string, persist: boolean) => ipcRenderer.invoke("ryoni:voice-openrouter-sign-in", id, persist),
   voiceTranscribe: (id: string, bytes: ArrayBuffer, options: object) => ipcRenderer.invoke("ryoni:voice-transcribe", id, bytes, options),
   voiceCancel: (id: string) => ipcRenderer.invoke("ryoni:voice-cancel", id),
+  voiceRemove: (model: string) => ipcRenderer.invoke("ryoni:voice-remove", model),
   voiceInstall: (id: string, model: string) => ipcRenderer.invoke("ryoni:voice-install", id, model),
   onVoiceDownload: (receive: (id: string, progress: number) => void) => {
     const listener = (_event: IpcRendererEvent, id: string, progress: number) => receive(id, progress);

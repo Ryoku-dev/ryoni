@@ -100,7 +100,7 @@ export function Safety({ page }: { page: Page }) {
     <h2 className="settings-subtitle">What Oni sees</h2>
     <Sight page={page} />
     <SettingsGroup>
-      <Toggle page={page} id="vision-managers" name="hideManagers" label="Hide password managers" help="Their windows are blacked out in the pictures." />
+      <Toggle page={page} id="vision-managers" name="hideManagers" label="Hide password managers" help="Their windows are blacked out in the pictures. While the system asks for a password there is no picture at all." />
     </SettingsGroup>
 
     <h2 className="settings-subtitle">Who gets your screen</h2>

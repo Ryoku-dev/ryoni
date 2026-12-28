@@ -143,6 +143,17 @@ async function installModel(modelId: string, signal: AbortSignal, progress: (val
   }
 }
 
+async function removeModel(id: unknown) {
+  // only a model on the list, so the path is never the caller's
+  const model = (await inventory()).models.find(candidate => candidate.id === id && candidate.installed);
+  if (!model) throw new Error("This speech model is not on this computer.");
+  if (model.id.startsWith("whisper:")) await rm(model.path!);
+  else await exec("ryoku-hub", ["dictation", "remove", model.id], { timeout: 10_000 }).catch(error => {
+    throw new Error(/system-wide/.test(error.stderr ?? "") ? "This model came with the system, so it stays." : "The speech model could not be removed.");
+  });
+  return voiceStatus();
+}
+
 export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBackend, askUrl?: string) {
   const jobs = new Map<string, AbortController>();
   // Oni's ask box may dictate and read aloud. Keys, models and sign-in stay with the main window.
@@ -213,5 +224,6 @@ export function registerVoiceIpc(rendererUrl: string, remote?: RemoteVoiceBacken
     const selected = model === "whisper:import" ? await importWhisper(event.sender, signal) : await downloadWhisper(progress, signal);
     return selected ? { ...await voiceStatus(), selected } : undefined;
   }));
+  ipcMain.handle("ryoni:voice-remove", (event, model: unknown) => { trusted(event); return removeModel(model); });
   ipcMain.handle("ryoni:voice-cancel", (event, id: string) => { trusted(event, true); jobs.get(`${event.sender.id}:${id}`)?.abort(); });
 }

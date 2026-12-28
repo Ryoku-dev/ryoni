@@ -325,6 +325,20 @@ func TestAnUnknownPlaceGivesNoPicture(t *testing.T) {
 	}
 }
 
+func TestNoPictureWhileTheSystemAsksForAPassword(t *testing.T) {
+	old := passwordAsked
+	passwordAsked = func() bool { return true }
+	t.Cleanup(func() { passwordAsked = old })
+	withDesk(t, pair())
+	for managers, blind := range map[bool]bool{true: true, false: false} {
+		configured(t, config{Managers: managers})
+		s, err := currentShield(context.Background())
+		if err != nil || (s.blind != "") != blind {
+			t.Errorf("managers %v: %q, %v", managers, s.blind, err)
+		}
+	}
+}
+
 func TestPasswordManagersAreCoveredAndUnread(t *testing.T) {
 	allowedBox(t)
 	spies(t)
@@ -343,7 +357,8 @@ func TestPasswordManagersAreCoveredAndUnread(t *testing.T) {
 	if err != nil || len(seen.Controls) != 0 || seen.Windows[0].Title != "" || !strings.Contains(seen.Note, "password manager") {
 		t.Errorf("read %+v, %v", seen, err)
 	}
-	for _, app := range []string{"Bitwarden", "org.keepassxc.KeePassXC", "org.gnome.seahorse.Application", "org.gnome.World.Secrets", "org.kde.kwalletmanager5", "proton-pass", "com.yubico.authenticator"} {
+	for _, app := range []string{"Bitwarden", "org.keepassxc.KeePassXC", "org.gnome.seahorse.Application", "org.gnome.World.Secrets", "org.kde.kwalletmanager5", "proton-pass", "com.yubico.authenticator",
+		"org.kde.polkit-kde-authentication-agent-1", "org.gnupg.pinentry-qt", "gcr-prompter"} {
 		if !isManager(app) {
 			t.Errorf("%s is not known", app)
 		}

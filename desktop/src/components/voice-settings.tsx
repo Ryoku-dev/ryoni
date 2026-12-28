@@ -7,6 +7,7 @@ import { ChoiceSelect } from "../ui/choice-select";
 import { SettingsGroup } from "../ui/settings-group";
 import { Switch } from "../ui/switch";
 import { updateVoicePreferences, useVoiceCapture, useVoicePreferences, voiceTranslationModel } from "../voice-input";
+import { Confirmed } from "../vision/settings-parts";
 import { VoiceTake } from "./voice-composer-control";
 import { SpokenReplies } from "./spoken-replies";
 import { VoiceProjectDictionary } from "./voice-project-dictionary";
@@ -181,7 +182,16 @@ export function VoiceSettings({ project, projects }: { project?: string; project
             <option value="default">{localDefault ? `Default · ${localDefault.label}` : "Default model"}</option>
             {installed.map(model => <option value={model.id} key={model.id}>{model.label}</option>)}
           </ChoiceSelect>
-        </label></>}
+        </label>
+        {installed.map(model => <div key={model.id} className="field settings-row" data-model={model.id}>
+          <span>{model.label}<small>{[model.detail, model.size].filter(Boolean).join(" · ") || "On this computer"}</small></span>
+          <Confirmed label="Remove" title={`Remove ${model.label}?`} description={model.id.startsWith("whisper:file:")
+            ? "Ryoni's copy is deleted. The file you imported it from stays." : "Its file is deleted. Everything that uses it on this computer needs another one, or a new download."}
+            disabled={!!download || capture.phase !== "idle"} run={async () => {
+              setStatus(await window.ryoni!.voiceRemove(model.id));
+              if (prefs.model === model.id) updateVoicePreferences({ model: undefined });
+            }} />
+        </div>)}</>}
         {cloud && <CloudVoiceSettings key={cloud} provider={cloud} model={prefs.cloudModels?.[cloud]} onReady={markCloudReady}
           selectModel={model => updateVoicePreferences({ cloudModels: { ...prefs.cloudModels, [cloud]: model } })} />}
         {destination === "environment" && <>

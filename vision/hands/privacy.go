@@ -4,6 +4,8 @@ import (
 	"context"
 	"image"
 	"image/draw"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -15,7 +17,19 @@ import (
 // managerApps are substrings of the app ids password managers run under.
 var managerApps = []string{"1password", "bitwarden", "keepassxc", "dashlane", "lastpass", "protonpass", "proton-pass", "proton pass",
 	"seahorse", "org.gnome.world.secrets", "org.gnome.passwordsafe", "kwalletmanager", "enpass", "nordpass",
-	"authenticator", "authy"}
+	"authenticator", "authy",
+	// windows that only ever ask for a password
+	"polkit", "policykit", "pinentry", "gcr-prompter", "askpass", "kwalletd"}
+
+// passwordAsked is whether the system is asking for a password now. Many prompts are part of the
+// desktop's own shell and no window at all, but polkit runs its helper as long as one is open.
+var passwordAsked = func() bool {
+	names, _ := filepath.Glob("/proc/[0-9]*/comm")
+	return slices.ContainsFunc(names, func(name string) bool {
+		comm, _ := os.ReadFile(name)
+		return strings.HasPrefix(string(comm), "polkit-agent-he")
+	})
+}
 
 func isManager(app string) bool {
 	app = appKey(app)
@@ -53,6 +67,9 @@ func shieldFor(ctx context.Context, state State) shield {
 	s := shield{private: c.Private != ""}
 	if !s.private && !c.Managers {
 		return s
+	}
+	if c.Managers && passwordAsked() {
+		s.blind = "The system is asking for a password, so there is no picture. The owner answers that, not you."
 	}
 	windows := slices.Clone(state.Windows)
 	for i := range windows {

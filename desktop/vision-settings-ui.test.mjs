@@ -41,7 +41,9 @@ const fixture = `
     if (request.op === "vision-notes-add") return { visionNotes: s.notes = [...s.notes, { app: request.app, name: request.name, notes: [{ id: "m", text: request.text }] }] };
     return {};
   };
-  const known = { engine, speechAvailable: async () => !!s.reader, visionKeys: async () => ({ ask: "ok", stop: "", talk: "Ryoku already uses these keys." }), copyText: async text => { s.copied = text; return true; }, runtime: async () => ({ version: "0.9.0" }) };
+  const known = { engine, speechAvailable: async () => !!s.reader,
+    voiceStatus: async () => ({ ready: true, models: [{ id: "tiny", label: "Tiny", installed: !s.removed }] }),
+    voiceRemove: async id => { s.removed = id; return { ready: false, models: [{ id: "tiny", label: "Tiny", installed: false }] }; }, visionKeys: async () => ({ ask: "ok", stop: "", talk: "Ryoku already uses these keys." }), copyText: async text => { s.copied = text; return true; }, runtime: async () => ({ version: "0.9.0" }) };
   window.ryoni = new Proxy(known, { get: (bridge, key) => bridge[key] ?? (String(key).startsWith("on") ? () => () => {} : () => new Promise(() => {})) });
   const models = [{ provider: "ember", id: "ember", name: "Ryoku Ember" }];
   const call = async () => ({ harnesses: [{ id: "ryoni", enabled: true, installed: true, connections: ["ember"], models }], providers: [], ompModelPicker: { rows: models, total: 1 } });
@@ -129,6 +131,17 @@ test("Oni Vision settings save at once, hold every row the search names, and put
       button(one(".settings-search-results"), "What Oni sees").click(); await wait(200);
       out.search = { tab: one(".vision-settings [role=tab][data-state=active]").textContent, pulsed: row("vision-private")?.classList.contains("settings-search-target-pulse") };
 
+      const nav = name => { const b = [...document.querySelectorAll("nav button, aside button, [role=tab]")].find(b => b.textContent.trim() === name);
+        b.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true })); b.click(); };
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(search, "");
+      search.dispatchEvent(new Event("input", { bubbles: true })); await wait(100);
+      nav("Voice"); await wait(300);
+      button(one('[data-model="tiny"]'), "Remove").click(); await wait(100);
+      out.asksFirst = !window.__s.removed;
+      button(one(".settings-confirm-popup"), "Remove").click(); await wait(200);
+      out.model = { removed: window.__s.removed, gone: !one('[data-model="tiny"]') };
+      nav("Oni Vision"); await wait(300);
+
       window.__s.emberOff = true;
       await tab("Look");
       one("#vision-trail").click(); await wait(100);
@@ -151,6 +164,8 @@ test("Oni Vision settings save at once, hold every row the search names, and put
   assert.doesNotMatch(result.reads.words, /Install/);
   assert.deepEqual(result.escape, { closed: false, open: true }, "Escape while recording leaves Settings open");
   assert.deepEqual(result.keys.sent, { keys: { ask: "Super+Alt+O", stop: "", talk: "" } });
+  assert.equal(result.asksFirst, true);
+  assert.deepEqual(result.model, { removed: "tiny", gone: true });
   assert.equal(result.works, true);
   assert.equal(result.deadKey, "Ryoku already uses these keys.", "a saved key that cannot work says so");
   assert.equal(result.keys.shown, "Super + Alt + O");

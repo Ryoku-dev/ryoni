@@ -78,6 +78,7 @@ declare global {
       voiceOpenRouterSignIn(id: string, persist: boolean): Promise<CloudVoiceCredential | undefined>;
       voiceTranscribe(id: string, bytes: ArrayBuffer, options: VoiceOptions): Promise<string | undefined>;
       voiceCancel(id: string): Promise<void>;
+      voiceRemove(model: string): Promise<VoiceStatus>;
       voiceInstall(id: string, model: string): Promise<VoiceStatus | undefined>;
       onVoiceDownload(receive: (id: string, progress: number) => void): () => void;
       openGitHubPage(url: string): Promise<boolean>;
