@@ -1634,6 +1634,13 @@ test("a usable Ember plan is the untouched default, and its refusals say what th
   await now({ active: true, reason: null, plan: "free", asks: { limit: 20, left: 13 } });
   assert.deepEqual(await defaults(), all("pool/auto"));
 
+  // the same person before this computer's mark went along: the server only knows there is no plan
+  for (const [counts, note] of [[true, /^Free asks work in Ryoku's apps/], [undefined, /no Ryoku Ember plan/]] as const) {
+    await now({ active: false, reason: "not_entitled", plan: null, asks: null, counts });
+    assert.deepEqual(await defaults(), all("pool/auto"));
+    assert.match((await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.emberNote ?? "", note);
+  }
+
   // the server says no before anything is asked
   for (const reason of ["unsupported_country", "not_entitled", "consent_required", "account_on_hold"]) {
     await now({ active: false, reason });

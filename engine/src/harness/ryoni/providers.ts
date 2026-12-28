@@ -211,7 +211,8 @@ export async function checkEmber() {
     const said = record(await reply.json()), reason = string(said.reason) ?? string(record(said.error).reason);
     if (reply.ok && typeof said.active === "boolean") {
       // free asks are for questions from an app: a chat here would be refused, so they make Ember no default
-      if (said.plan === "free") return setEmber(false, emberNotes.free_apps_only);
+      // until this computer's mark went along once, the server says "no plan" to the same person
+      if (said.plan === "free" || said.counts === true && reason === "not_entitled") return setEmber(false, emberNotes.free_apps_only);
       const renews = reason === "limit_reached" && typeof said.resetsAt === "number" ? ` It renews on ${new Date(said.resetsAt).toISOString().slice(0, 10)}.` : "";
       return setEmber(said.active, reason && (emberNotes[reason] ?? "Ember isn't open for this account yet.") + renews);
     }
