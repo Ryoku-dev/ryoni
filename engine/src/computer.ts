@@ -997,6 +997,9 @@ function batchFor(run: Run, id: string): Batch {
 
 // A small model can write all its steps as one line, with "\\n" between them; the text it typed then held the next steps.
 const packed = /\\n(?=(?:click|double|right|hover|set) e\d+\b|key (?:enter|tab|escape|(?:ctrl|alt|shift|super)\+\S+)(?: \d+)?(?:\\n|$))/;
+// A click takes no text, so typing after one is packed too. Once a line is, every "type" in it is a step.
+const clickThenType = /^(?:click|double|right|hover) e\d+(?: "[^"\\]*")?\\n(?=type )/;
+const unpack = (line: string) => packed.test(line) || clickThenType.test(line) ? line.split(new RegExp(`${packed.source}|\\\\n(?=type )`)) : [line];
 
 // Queue the lines of an act that are complete. Called again as more arrive.
 function feed(run: Run, batch: Batch, text: string, whole: boolean, hold: number, signal?: AbortSignal) {
@@ -1004,7 +1007,7 @@ function feed(run: Run, batch: Batch, text: string, whole: boolean, hold: number
   if (!whole) lines.pop();
   const fresh = lines.slice(batch.taken);
   batch.taken = Math.max(batch.taken, lines.length);
-  for (const written of whole ? fresh.flatMap(line => line.split(packed)) : fresh) {
+  for (const written of whole ? fresh.flatMap(unpack) : fresh) {
     const line = written.trim();
     if (!line) continue;
     const words = sayLine(line);

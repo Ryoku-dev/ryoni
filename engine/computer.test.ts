@@ -1010,6 +1010,16 @@ test("steps packed into one line are still steps, and text keeps its new lines",
   assert.deepEqual(steps.map(step => [step.do, "text" in step ? step.text : undefined]), [["set", "one\ntwo keys"], ["click", undefined]]);
 });
 
+test("typing packed behind a click is its own step, not part of the text before it", async () => {
+  const steps: Step[] = [];
+  const keep = (step: Step) => void steps.push(step);
+  const form = () => screen([{ ref: "e1", role: "entry", name: "From", box: [10, 10, 100, 20] }, { ref: "e2", role: "entry", name: "Note", box: [10, 40, 100, 20] }]);
+  await computerTask("Fill it in", { ...setup([turn(act('click e1 "From"\\ntype Porto'), act('set e2 one\\ntype two')), turn(act('click e1\\ntype Lisbon\\nkey tab')), done("Done.")]),
+    hands: fakeHands([], { click: keep, type: keep, set: keep, key: keep }, [form()]) });
+  assert.deepEqual(steps.map(step => [step.do, "text" in step ? step.text : undefined]),
+    [["click", undefined], ["type", "Porto"], ["set", "one\ntype two"], ["click", undefined], ["type", "Lisbon"], ["key", undefined]]);
+});
+
 test("steps read the way a person writes them", () => {
   const same = (line: string, step: Step) => assert.deepEqual(parseStep(line), step, line);
   same("click e12", { do: "click", target: { ref: "e12" } });
