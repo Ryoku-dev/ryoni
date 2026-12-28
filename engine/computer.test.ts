@@ -3516,3 +3516,19 @@ test("a line that is no step is pointed to done", async () => {
   ]), hands: fakeHands([]) });
   assert.match(report, /is not a step.*call the tool done/);
 });
+
+test("a list open over a button is closed by focusing the button, which is then judged and clicked once", async () => {
+  const search: Control = { ref: "e27", role: "button", name: "Search", box: [670, 345, 77, 36] };
+  const list: Control[] = [{ ref: "e2", role: "menu", box: [670, 331, 234, 98] }, { ref: "e3", role: "menu item", name: "Lisbon Delete Lisbon from form history", box: [676, 337, 222, 41] }];
+  const field: Control = { ref: "e26", role: "entry", name: "To", box: [670, 289, 277, 38] };
+  for (const closes of [true, false]) {
+    const ran: string[] = [];
+    let open = true;
+    const hands: ComputerHands = { ...fakeHands(ran, { focus: () => { open = !closes; } }), look: async () => screen(open ? [...list, field, search] : [field, search]) };
+    const result = await computerTask("Search", { ...setup([turn(act("click e27")), done("Searched.")]), hands, wait: 2000 });
+    assert.deepEqual(ran.map(step => step.split(" ")[0]), closes ? ["focus", "click"] : ["focus"]);
+    assert.equal(result.state, closes ? "done" : "paused", result.question);
+    computerControl("cancel");
+    await computerSettled();
+  }
+});

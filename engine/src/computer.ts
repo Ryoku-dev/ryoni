@@ -21,7 +21,7 @@ import { staysHere, type VisionMode, type VisionPress, type VisionReply, type Vi
 import { sdkModule } from "./harness/ryoni/sdk";
 import { engineHome } from "./paths";
 import { addressBar, breaks, cardNumber, chord, controlKeys, emptyPrompt, pastes, pressedOrNot, pressesFocus, inFiles, pressLevel, renamingAfter, lastLine, holdsSecret, risk, searching, yesOrNo, type Renaming, type Risk } from "./computer-safety";
-import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, saidInCall, sayLine, stepHelp, stepLabel, textual, untail, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
+import { controlAt, findControl, HandsHeld, looping, lookText, markLine, NeedsMouse, parseStep, saidInCall, sayLine, stepHelp, stepLabel, textual, underList, untail, writtenCall, type ComputerHands, type Control, type HandTool, type Look, type Step, type Target } from "./computer-steps";
 import { desktop } from "./desktop";
 import { visionHands } from "./vision/hands";
 import { recordTask } from "./vision/history";
@@ -809,6 +809,11 @@ async function runStep(run: Run, line: string, hold: number, signal?: AbortSigna
     await takeLook(run, { window: keys || places ? undefined : run.look?.window, settle: true, picture: (keys || places) && !!run.look?.typing || undefined, clipboard }, signal);
     first = await judge();
   };
+  // Such a list takes the click. Focus on the control closes it and presses nothing; what is there then is judged.
+  if (step.do === "click" && !("at" in step.target) && control && task.mode !== "background" && underList(run.look!.controls, control)) {
+    try { await run.hands.act({ do: "focus", target: step.target }, signal); } catch { /* judged as it lies */ }
+    await again();
+  }
   if (first.danger?.hand || first.danger?.ask) await again();
   if (first.danger?.hand && first.about?.off) throw new Error("That is scrolled out of view, and the owner has to see what they press. Scroll until it is in view, then write this line again.");
   // a set leaves the keys where they were, so the owner's Enter would go nowhere

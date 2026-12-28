@@ -293,6 +293,10 @@ export function controlAt(controls: Control[], [x, y]: Point): Control | undefin
     .sort((a, b) => area(a) - area(b))[0];
 }
 
+/** A list or menu lies over the middle of a control that is in none, such as the earlier entries a browser offers under a filled field. */
+export const underList = (controls: Control[], c: Control) => !!c.box && !/menu|list|option/.test(c.role)
+  && !!controlAt(controls.filter(other => other.role === "menu" || other.role === "list box"), centre(c.box));
+
 const shown = { on: 170, off: 120 };
 
 const centre = ([x, y, w, h]: number[]): Point => [Math.round(x + w / 2), Math.round(y + h / 2)];
