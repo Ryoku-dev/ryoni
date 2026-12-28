@@ -40,7 +40,7 @@ import "./transcript.css";
 
 const elements = ["a", "p", "strong", "em", "del", "ol", "ul", "li", "input", "pre", "code", "blockquote", "hr", "br",
   "h1", "h2", "h3", "h4", "h5", "h6", "table", "thead", "tbody", "tr", "th", "td"];
-const statusLabels: Record<OmpActivityState, string> = { running: "Running", complete: "Complete", error: "Failed", cancelled: "Interrupted" };
+const statusLabels: Record<OmpActivityState, string> = { running: "Running", complete: "Complete", error: "Failed", cancelled: "Interrupted", denied: "Denied by you" };
 // A step that reports the action it took is named by its surface, and the action carries the tense.
 const surfaces = new Map([["ryoni_ryoku", "Ryoku"], ["ryoni_ryoport", "Ryoport"], ["ryoni_bots", "Bots"],
   ["ryoni_automations", "Automations"]]);

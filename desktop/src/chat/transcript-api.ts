@@ -2,7 +2,7 @@ import type { Message } from "../model";
 import type { ChatImageRef } from "../chat-images-api";
 import type { ShownMedia } from "../shown-media-api";
 
-export type OmpActivityState = "running" | "complete" | "error" | "cancelled";
+export type OmpActivityState = "running" | "complete" | "error" | "cancelled" | "denied";
 
 export interface OmpSource {
   url: string;

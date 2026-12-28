@@ -14,6 +14,10 @@ import { fitDetails } from "../desktop/src/lib/conversation-details";
 import { checkpoint, interruptedChats, onlyTurn, recoveryAction } from "./src/harness/omp/recovery";
 import { cutReply, leftReplying, noteReplying } from "./src/bot-replying";
 import { childSessions, readOmpMessages, searchOmpMessages } from "./src/chat/saved-chats";
+import { toolReceipt } from "./src/team-runtime";
+import { madeFiles } from "../desktop/src/lib/turn-fold";
+import { runResult } from "../desktop/src/lib/bot-runs";
+import { newBot } from "../desktop/src/model";
 import { applyTranscriptEvent, keepStopMark, nativeTranscript, transcriptEntry } from "./src/chat/transcript";
 import { ompWorkspaceStatus } from "./src/projects/workspace-status";
 import { initializeProject } from "./src/projects/projects";
@@ -121,9 +125,20 @@ test("a command the owner denied is a denied step with no instruction text", () 
   for (const text of [DECLINED_ACTION, DECLINED_CONVERSATION, "The user declined this action.",
     "The user did not approve this conversation action. Do not retry it without a new user request."]) {
     const row = saved(text);
-    assert.deepEqual([row.state, row.denied, row.error], ["complete", true, undefined], text);
+    assert.deepEqual([row.state, row.denied, row.error], ["denied", true, undefined], text);
   }
   assert.equal(saved("command not found").state, "error");
+});
+
+test("a refused step is not counted as done anywhere", () => {
+  const turn: { streamActivity: OmpActivity[] } = { streamActivity: [] };
+  applyTranscriptEvent(turn, { type: "tool_execution_start", toolName: "write", toolCallId: "w1", args: { path: "/w/notes.md" } });
+  applyTranscriptEvent(turn, { type: "tool_execution_end", toolName: "write", toolCallId: "w1", isError: true,
+    args: { path: "/w/notes.md" }, result: { content: [{ type: "text", text: DECLINED_ACTION }] } });
+  const rows = turn.streamActivity;
+  assert.deepEqual(madeFiles(rows), [], "no file was made");
+  assert.equal(toolReceipt(rows), "write · denied × 1", "Controller is not told it ran");
+  assert.doesNotMatch(runResult(newBot(), rows), /wrote|edited/i);
 });
 
 test("the engine and the desktop make the same chat title", () => {
