@@ -98,7 +98,7 @@ test("bundled RTK compacts Git and preserves a failed test's exit status", { ski
   execFileSync("git", ["init", "-q"], { cwd });
   await writeFile(join(cwd, "sample.txt"), "sample\n");
   await writeFile(join(cwd, "sample.test.cjs"), "process.exit(1)\n");
-  const run = (command: string) => execFileSync("/bin/bash", ["-c", rewrite(command)], { cwd, encoding: "utf8" });
+  const run = (command: string) => execFileSync("/bin/bash", ["-c", rewrite(command)], { cwd, encoding: "utf8", env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
   assert.match(run("git status"), /sample\.txt/);
   assert.throws(() => run("node --test sample.test.cjs"), { status: 1 });
   const gain = execFileSync(join(runtime, "rtk"), ["gain", "--format", "json"], { cwd, encoding: "utf8" });
