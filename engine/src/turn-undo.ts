@@ -146,6 +146,8 @@ async function plan(cwd: string, target: string, left: string) {
   // What is removed comes first: it decides whether a file has room to come back.
   const all = await changed(cwd, target, left || now);
   for (const file of [...all.filter(file => file.status === "added"), ...all.filter(file => file.status !== "added")]) {
+    // A name that is not UTF-8 cannot be handed back to Git, and trying would stop the undo half way.
+    if (file.path.includes("\uFFFD")) { kept++; continue; }
     let again = since.some(path => path === file.path || path.startsWith(`${file.path}/`) || file.path.startsWith(`${path}/`));
     // There before, only out of Git's sight then: not this turn's file, so neither listed nor counted.
     if (file.status === "added" && hidden.some(path => path === file.path || path.endsWith("/") && file.path.startsWith(path))) continue;

@@ -345,6 +345,23 @@ test("a turn that swapped a file and a folder is undone and redone", async t => 
   assert.deepEqual([read("gone.ts/a"), read("src")], ["in a folder now\n", "a file now\n"]);
 });
 
+test("a file whose name is not UTF-8 stays, and does not stop undo half way", async t => {
+  const chat = "chat-undo-latin", { cwd, git } = await project(t);
+  const old = Buffer.concat([Buffer.from(`${cwd}/caf`), Buffer.from([0xe9]), Buffer.from(".txt")]);
+  await writeFile(old, "before\n");
+  git("add", "."); git("commit", "--quiet", "-m", "Old name");
+  await rememberTurn(chat, cwd);
+  await writeFile(old, "the turn\n");
+  await writeFile(join(cwd, "gone.ts"), "the turn\n");
+  await writeFile(join(cwd, "fresh.ts"), "new\n");
+  await endTurn(chat, cwd);
+  const { files, kept } = await turnChanges(chat, cwd);
+  assert.deepEqual([files.map(file => file.path), kept], [["fresh.ts", "gone.ts"], 1]);
+  await undoTurn(chat, cwd, false);
+  assert.equal(readFileSync(join(cwd, "gone.ts"), "utf8"), "bye\n");
+  assert.equal(readFileSync(old, "utf8"), "the turn\n");
+});
+
 test("a repository made inside the project does not stop undo half way", async t => {
   const chat = "chat-undo-nested", { cwd } = await project(t);
   await rememberTurn(chat, cwd);
