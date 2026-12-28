@@ -113,6 +113,12 @@ test("the shared bot model tells an untouched default from a choice of Ryoni Aut
   assert.doesNotMatch(html(ryoniAuto), /Bots use Ryoku Ember/);
 });
 
+test("search finds the buttons and headings its pages show", () => {
+  const shown = { "chat browser": "browser-computer", passphrase: "secrets", "add ssh": "remote-machines", "check for updates": "about", "discover skills": "skills",
+    "import manifest": "connectors", "add agent": "agents" };
+  for (const [words, page] of Object.entries(shown)) assert.ok(hit(words).some(item => item.id === page), words);
+});
+
 test("search finds Usage, and a word like approve finds the row about approval", () => {
   assert.ok(hit("usage").some(item => item.id === "usage" && !item.row), "a Usage page");
   assert.equal(row("allowance")?.row, "usage-allowance");

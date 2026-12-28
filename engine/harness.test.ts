@@ -1043,7 +1043,11 @@ test("why an answer failed stays with the chat until the next message", async t 
   const { ompNewChat } = await ompChatRequest({ op: "omp-chat-new", cwd: root, harness: "codex", model: { provider: "example", id: "fallback" } });
   const chatId = ompNewChat!.id, detail = async () => (await ompChatRequest({ op: "omp-chat", chatId })).ompChat!;
   await ompChatRequest({ op: "omp-connect", chatId });
+  const { findOmpChat } = await import("./src/chat/saved-chats");
+  const listed = async () => (await findOmpChat(chatId)).title;
+  assert.equal(await listed(), "New conversation");
   await ompChatRequest({ op: "omp-send", chatId, text: "Hello" });
+  assert.equal(await listed(), "Hello", "the list tells chats apart by what was asked first");
   await waitFor(async () => !(await detail()).busy);
   const why = (await detail()).error;
   assert.match(why!, /Codex/);

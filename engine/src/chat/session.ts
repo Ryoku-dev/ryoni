@@ -770,6 +770,12 @@ async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, 
     throw new OmpError("This command is unavailable in this chat. Use the command picker to see its commands.");
   }
   const command = own && !!name && !name.startsWith("skill:");
+  // OMP names its own chats. Any other is listed by its first message, from the moment that goes out.
+  const title = !own && session.entry.title === "New conversation" && shortTitle(text);
+  if (title) {
+    session.entry = { ...session.entry, title };
+    rememberOmpChat(session.entry);
+  }
   const controller = new AbortController();
   const interruptions = session.interruptions;
   session.controller = controller;
