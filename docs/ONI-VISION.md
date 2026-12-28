@@ -47,6 +47,9 @@ Where an app offers none, `tesseract` reads the words in the picture. **Ready** 
 The owner's own hands are read from `/dev/input`, which needs the `input` group. Without it, taking the
 mouse does not pause Oni, Esc twice does nothing, and Stop on the screen and the shortcut remain.
 
+A stop ends with its task: Cancel, or the next task you start, lifts the one made with Esc twice. A stop made while no task
+was at work is for every agent, and stays until you resume it.
+
 ## Who gets the screen
 
 `agreed` in the settings lists the providers the owner said yes to. Nothing goes to any other, and before

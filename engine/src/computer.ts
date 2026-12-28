@@ -309,6 +309,8 @@ interface Task {
   // what was done, newest last, for the owner to read
   trail?: string[];
   why?: string;
+  /** When it last stopped working, which `updated` does not keep. */
+  pausedAt?: number;
   started: number;
   updated: number;
   steps: number;
@@ -428,6 +430,7 @@ async function publish(task: Task, detail?: string, say?: string) {
   // A cancelled run can unwind after a new task has taken its place.
   if (current?.task !== task) return;
   task.updated = Date.now();
+  task.pausedAt = task.state === "paused" ? task.pausedAt ?? task.updated : undefined;
   for (const send of viewers) send(view(task, { detail: say ?? detail ?? task.why }));
   const pill = { working: "working", paused: task.question ? "waiting" : "paused", done: "done", failed: "failed", cancelled: "idle" }[task.state];
   const shown = { id: task.id, state: task.state, pill, title: taskTitle(task), goal: task.goal, updated: task.updated,
@@ -467,6 +470,7 @@ function restore() {
     if (task?.id && (task.state === "working" || task.state === "paused")) {
       task.state = "paused";
       task.why ??= "Ryoni restarted. Say continue to pick it up.";
+      task.pausedAt ??= task.updated;
       current = { task, hands: visionHands, finished: Promise.resolve(), typed: " ", edited: true, restarted: true };
     }
   } catch {}
@@ -1655,6 +1659,9 @@ function checkedRun(expected: Options["expected"]) {
 // "show me how to crop this" wants pointing at, not doing; "show me my photos" does not
 const wantsShowing = /\b(show me (how|where)|teach me|guide me|walk me through)\b/i;
 
+// how long after a step the hands take Esc twice for a stop (drivingFor in vision/hands)
+const stillAtWork = 20_000;
+
 // words that only stop it, in any order: "ok stop that now, please"
 const stops = (text: string) => {
   const words = text.toLowerCase().replace(/[^\p{L} ]+/gu, " ").trim().split(/\s+/);
@@ -1709,6 +1716,9 @@ export async function computerTask(text: string, options: Options & { wait?: num
   const mode = wanted === "dry" ? "dry" : wanted === "guide" || wantsShowing.test(text) ? "show" : wanted === "background" || !settings.drive ? "background" : undefined;
   const task: Task = { id: randomUUID(), goal: text, reviewedModels, mode, state: "working", plan: [], notes: [], heard: [], log: [], started: Date.now(), updated: Date.now(), steps: 0, usage: emptyUsage() };
   const run: Run = { task, hands: options.hands ?? visionHands, finished: Promise.resolve() };
+  // Esc twice as the last task ended, or just after, found nothing left to pause and must not hold this one. What came before a Cancel was settled there.
+  const last = current?.task;
+  if (last) run.hands.resume?.({ from: last.state === "cancelled" ? last.updated : last.started, to: last.updated + stillAtWork });
   current = run;
   void publish(task, "Starting");
   run.finished = drive(run, options);
@@ -1744,12 +1754,17 @@ export function computerControl(action: "pause" | "resume" | "cancel" | "yes" | 
     void publish(task, "Resuming");
   }
   if (action === "cancel") {
+    // Esc twice ends with the task it was for, also when pressed again as it paused. A stop
+    // from before that task, or from later in its pause, is for every agent and stays.
+    const made = { from: task.started, to: Math.min(Date.now(), (task.pausedAt ?? Infinity) + stillAtWork) };
     task.state = "cancelled";
     task.reply = "Cancelled.";
     run.agent?.abort();
     if (run.answer) answerStep(run, "");
     run.wake?.();
     void publish(task);
+    const lift = () => run.hands.resume?.(made); // once its last step has let go
+    void run.finished.then(lift, lift);
   }
   return view(task);
 }
@@ -1786,6 +1801,6 @@ function copyText(text: string) {
   child.stdin?.end(text);
 }
 
-// for tests: forget the task in memory
-export function resetComputer() { current = undefined; earlier = []; restored = true; }
+// for tests: forget the task in memory, and read the saved one again when asked
+export function resetComputer(reload = false) { current = undefined; earlier = []; restored = !reload; }
 export async function computerSettled() { await current?.finished; }

@@ -1,7 +1,7 @@
 import { strict as assert } from "node:assert";
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, rmdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -258,6 +258,85 @@ test("cancel ends a paused task", async () => {
   assert.equal(computerControl("cancel")?.state, "cancelled");
   await computerSettled();
   assert.equal(pills.at(-1).state, "idle");
+});
+
+// Esc twice, then Cancel, left the stop in place: every task after it paused at its first step
+test("a stop ends with the task it was for, and any other stays", async () => {
+  const stopped = join(process.env.XDG_RUNTIME_DIR!, "ryoku-agent", "stopped");
+  const press = () => { mkdirSync(join(stopped, ".."), { recursive: true }); writeFileSync(stopped, ""); };
+  const rest = (ms = 20) => new Promise(resolve => setTimeout(resolve, ms));
+  const hands = (stop = () => {}) => ({ ...fakeHands([], { click: () => {
+    stop();
+    if (existsSync(stopped)) throw new HandsHeld("stopped", "the owner stopped computer use");
+  } }), resume: visionHands.resume });
+  const pausedBy = async (stop?: () => void) => {
+    const task = await computerTask("Open it", { ...setup([turn(act("click e1"))]), hands: hands(stop), wait: 2000 });
+    assert.equal(task.state, "paused");
+    assert.match(pills.at(-1).detail, /You stopped me/);
+    await rest();
+  };
+  const cancel = async () => { computerControl("cancel"); await computerSettled(); await rest(); };
+  try {
+    await pausedBy(() => press());
+    await cancel();
+    assert.equal(existsSync(stopped), false, "Cancel takes the stop of its task along");
+
+    press();
+    utimesSync(stopped, 1000, 1000);
+    await pausedBy();
+    await cancel();
+    assert.equal(existsSync(stopped), true, "a stop from before the task stays");
+
+    rmSync(stopped);
+    await pausedBy(() => press());
+    press();
+    await cancel();
+    assert.equal(existsSync(stopped), false, "Esc twice once more, as it paused, is the same stop");
+
+    // a minute into a pause or a question, the shortcut stops every agent, and pauses this task again
+    const late = async () => {
+      const now = Date.now;
+      Date.now = () => now() + 60_000;
+      try {
+        press();
+        utimesSync(stopped, new Date(Date.now()), new Date(Date.now()));
+        computerControl("pause");
+        await rest();
+        await cancel();
+      } finally { Date.now = now; }
+      assert.equal(existsSync(stopped), true, "a stop from later in the pause stays");
+      rmSync(stopped);
+    };
+    await pausedBy(() => press());
+    await late();
+    const asking = await computerTask("Ask me", { ...setup([turn(fauxToolCall("ask", { question: "Which one?" }))]), hands: hands(), wait: 2000 });
+    assert.equal(asking.question, "Which one?");
+    await late();
+    const removing = await computerTask("Remove it", { ...setup([turn(act("click e1"))]), hands: { ...hands(), look: async () => screen([button("e1", "Delete account")]) }, wait: 2000 });
+    assert.ok(removing.approve || removing.hand, `a step that waits for the owner: ${JSON.stringify(removing)}`);
+    await late();
+
+    // Ryoni restarted a minute ago with this task at work: it was paused from then on
+    const file = join(process.env.RYONI_ENGINE_HOME!, "computer-task.json"), { status } = visionHands;
+    const saved = JSON.parse(readFileSync(file, "utf8")), ago = Date.now() - 60_000;
+    writeFileSync(file, JSON.stringify({ task: { ...saved.task, state: "working", started: ago - 1000, updated: ago, pausedAt: undefined } }));
+    visionHands.status = undefined; // nothing is to be drawn on a real screen
+    try {
+      resetComputer(true);
+      press();
+      await cancel();
+    } finally { visionHands.status = status; }
+    assert.equal(computerStatus()?.state, "cancelled");
+    assert.equal(existsSync(stopped), true, "a stop from after the restart stays");
+    rmSync(stopped);
+
+    // pressed while the model wrote its answer: that task ends by itself, and the next one works
+    const options = setup([() => { press(); return done("Read it."); }, turn(act("click e1")), done("Opened.")]);
+    assert.equal((await computerTask("Read it", { ...options, hands: hands() })).state, "done");
+    await computerSettled();
+    assert.equal(existsSync(stopped), true, "nobody but the owner's next word lifts it");
+    assert.equal((await computerTask("Open it", { ...options, hands: hands(), wait: 2000 })).reply, "Opened.");
+  } finally { rmSync(stopped, { force: true }); }
 });
 
 // The owner's machine had an Anthropic key with no credit saved first: every

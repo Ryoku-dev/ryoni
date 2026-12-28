@@ -101,8 +101,9 @@ export interface ComputerHands {
   point?(target: Target): Promise<unknown>;
   /** What the desktop's own model calls used since then, for the usage log. */
   spent?(since: number): Promise<{ calls: number; inputTokens: number }>;
-  /** The owner said carry on: lift a stop they put on the mouse and keyboard. At once, so a stop pressed after it holds. */
-  resume?(): void;
+  /** The owner said carry on: lift a stop they put on the mouse and keyboard. At once, so a stop pressed after it holds.
+   *  With a span, only a stop made in it is lifted: a cancelled task takes its own along. */
+  resume?(made?: { from: number; to: number }): void;
 }
 
 const buttons: Record<string, Pick<Extract<Step, { do: "click" }>, "button" | "count">> = {

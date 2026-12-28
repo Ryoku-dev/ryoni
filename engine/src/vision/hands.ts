@@ -2,7 +2,7 @@
 // between tasks, and what the desktop itself adds.
 import { execFile } from "node:child_process";
 import { mkdir, rename, writeFile } from "node:fs/promises";
-import { rmSync } from "node:fs";
+import { rmSync, statSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import type { McpClient } from "@earendil-works/pi-mcp";
 import type { VisionCheck } from "../../../desktop/src/vision-api";
@@ -155,5 +155,11 @@ export const visionHands: ComputerHands = {
   point: async target => "ref" in target ? call("ui_act", { ref: target.ref, do: "show" })
     : "at" in target ? call("point", { x: target.at[0], y: target.at[1], label: target.label ?? "" }) : undefined,
   spent: async since => (await desktop())?.computer.spent(since) ?? { calls: 0, inputTokens: 0 },
-  resume: () => { if (process.env.XDG_RUNTIME_DIR) rmSync(join(process.env.XDG_RUNTIME_DIR, "ryoku-agent", "stopped"), { force: true }); },
+  resume(made) {
+    if (!process.env.XDG_RUNTIME_DIR) return;
+    const path = join(process.env.XDG_RUNTIME_DIR, "ryoku-agent", "stopped");
+    const at = made && statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+    // a file's time runs up to a kernel tick behind the clock, and counts parts of a millisecond
+    if (!made || at !== undefined && at >= made.from - 10 && Math.floor(at) <= made.to) rmSync(path, { force: true });
+  },
 };
