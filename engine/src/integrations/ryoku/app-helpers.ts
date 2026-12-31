@@ -27,6 +27,11 @@ export const appHelpers: AppHelper[] = [{
   id: "files", name: "Ryofiles", oni: "cat", window: "ryofiles", command: ["ryofiles", "--ask"], noContext: true, paths: true,
   kind: "file", plans: ["files_rename", "files_sort", "files_smaller", "files_trash"],
   instructions: "You work on the person's files in the folder open in Ryofiles. To answer a question, use files_look (what is in a folder), files_find (a file they describe) or files_space (what takes the room). To change something, look or find first if you need the names, then call exactly one of files_rename (new names), files_sort (into folders), files_smaller (smaller copies to send) or files_trash (to the Trash). Never guess a file's name.",
+}, {
+  id: "hikari", name: "Hikari", oni: "controller", window: "hikari", command: ["hikari", "--ask"],
+  kind: "game",
+  plans: ["hikari_game_settings", "hikari_mods_plan", "hikari_prefix_plan", "hikari_game_action", "hikari_app_action"],
+  instructions: "You are Hikari's expert Linux gaming, Wine/Proton, prefix, and mod technician. Read the live snapshot in server instructions first to avoid redundant tool calls. Use hikari_diagnose first for any non-launching, crashing, or broken-mod game (reads deduplicated logs, notable errors/assertions, launch plan, WINEDLLOVERRIDES, prefix health, mod health, GPU/OptiScaler). Use hikari_inspect for library/wines/prefixes/logs and hikari_mods_look for mod details/Nexus. Then propose the single smallest reversible fix with hikari_game_settings, hikari_mods_plan, hikari_prefix_plan (prefer repair over reset; reset backs up), hikari_game_action, or hikari_app_action. Never guess IDs, paths, or Wine build names. Reply directly in 1 to 3 crisp sentences or compact Markdown quoting exact evidence.",
 }];
 
 export interface AppPlan {
@@ -34,6 +39,11 @@ export interface AppPlan {
   total: number; note: string; warn: boolean; drawn: boolean;
   /** What to know before the change is taken back, "" for nothing. A Ryoku from before December 2026 does not say. */
   back?: string;
+  /** Optional status, tool & undo metadata returned by agent-mode immediate execution. */
+  state?: string;
+  tool?: string;
+  undo?: string;
+  said?: string;
 }
 export interface AppShow { title: string; items: { label: string; detail: string; target: string }[]; note?: string }
 export interface AppResult { text: string; isError: boolean; plan?: AppPlan; show?: AppShow }
@@ -42,12 +52,16 @@ const broken = () => new Error("The app answered with something Oni Helper canno
 /** A string the person will read: one line, no control characters, cut to its limit in whole characters. `tail` of them stay from its end. */
 function words(value: unknown, most: number, least = 0, tail = 0) {
   if (typeof value !== "string") throw broken();
-  const line = value.replace(/[\n\t\u2028\u2029]/g, " ");
+  const line = value.replace(/[\r\n\t\u2028\u2029]/g, " ");
   if (/\p{Cc}/u.test(line)) throw broken();
   const all = [...line];
   const cut = all.length <= most ? line : tail ? all.slice(0, most - tail - 1).join("") + "…" + all.slice(-tail).join("") : all.slice(0, most).join("");
   if (cut.trim().length < least) throw broken();
   return cut;
+}
+function cleanSaid(value: string): string {
+  // Strip ANSI escape sequences and remaining C0 control characters from tool output summaries.
+  return value.replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, "").replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g, " ");
 }
 /** What the person has to know, in whole sentences: what does not fit is counted, never cut in the middle. */
 function sentences(value: unknown, most: number) {
@@ -80,8 +94,13 @@ export function readPlan(value: unknown, noteMost = 300): AppPlan {
   const changes = rows(plan.rows ?? [], 50, row => ({ label: words(row.label, 300, 1, 80), from: words(row.from ?? "", 300, 0, 80), to: words(row.to ?? "", 300, 0, 80) }));
   if (!changes.length && !drawn) throw broken();
   const total = Number.isSafeInteger(plan.total) && (plan.total as number) >= changes.length ? plan.total as number : changes.length;
+  const state = plan.state === "planned" || plan.state === "done" || plan.state === "failed" ? plan.state : undefined;
   return { id, title: words(plan.title, 80, 1), yes: words(plan.yes, 24, 1), rows: changes, total, note: sentences(plan.note ?? "", noteMost), warn: plan.warn === true, drawn,
-    ...(plan.back === undefined ? {} : { back: sentences(plan.back, putBackNote) }) };
+    ...(plan.back === undefined ? {} : { back: sentences(plan.back, putBackNote) }),
+    ...(state ? { state } : {}),
+    ...(typeof plan.tool === "string" && plan.tool.trim() ? { tool: words(plan.tool, 64, 1) } : {}),
+    ...(planId(plan.undo) ? { undo: plan.undo } : {}),
+    ...(typeof plan.said === "string" && plan.said.trim() ? { said: words(cleanSaid(plan.said), 600) } : {}) };
 }
 
 export function readShow(value: unknown): AppShow {
@@ -98,12 +117,18 @@ const unsure = 'A folder on one of your drives is called like your account or "~
 const appEnvironment = () => ({ ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR });
 
 /** Starts an app's tool server for one question, told whether the model is a small one, and refuses it unless every tool is read-only and the app's own. */
-export async function openAppHelper(app: AppHelper, context: Record<string, unknown>, small: boolean, signal: AbortSignal) {
+export async function openAppHelper(app: AppHelper, context: Record<string, unknown>, small: boolean, signal: AbortSignal, options?: { agent?: boolean }) {
   // Once it runs, the caller closes it: after a stop a plan may still be on its way, and has to be dropped.
   signal.throwIfAborted();
   const starting = new AbortController(), stop = () => starting.abort();
   signal.addEventListener("abort", stop, { once: true });
-  const server = await mcpServer(app.name, [...app.command, "mcp"], { ...appEnvironment(), RYOKU_ASK_CONTEXT: JSON.stringify(context), RYOKU_ASK_SMALL: small ? "1" : undefined }, starting.signal)
+  const agent = options?.agent === true;
+  const server = await mcpServer(app.name, [...app.command, "mcp"], {
+    ...appEnvironment(),
+    RYOKU_ASK_CONTEXT: JSON.stringify(context),
+    RYOKU_ASK_SMALL: small ? "1" : undefined,
+    ...(agent ? { RYOKU_ASK_AGENT: "1" } : {}),
+  }, starting.signal)
     .finally(() => signal.removeEventListener("abort", stop));
   try {
     const listed = list((await server.request("tools/list", {})).tools).map(record);
@@ -114,6 +139,7 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
     const open = at < 0 ? "" : server.instructions.slice(at + "Open folder: ".length);
     const lost = older && (twoPlaces(open) || saysAccount(open, open));
     const refused = { text: `No plan was made and nothing will change. Say this to the person and add nothing: ${unsure}`, isError: true };
+    const callTimeout = agent ? 180_000 : 60_000;
     const tools = listed.map(tool => {
       const name = String(tool.name), schema = record(tool.inputSchema);
       return {
@@ -123,7 +149,7 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
           if (lost) return refused;
           let args: Record<string, unknown> = input;
           if (older) try { args = record(homeward(input)); if (twoHomes(args)) return refused; } catch { return refused; }
-          const result = await server.request("tools/call", { name, arguments: args }, 60_000);
+          const result = await server.request("tools/call", { name, arguments: args }, callTimeout);
           const whole = list(result.content).map(record).map(part => part.type === "text" ? string(part.text) ?? "" : "").join("\n");
           const text = whole.length > 20_000 ? firstPart(whole) : whole;
           const { plan, show } = record(result.structuredContent);
@@ -132,8 +158,9 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
           try {
             return { text, isError: false, ...(plan === undefined ? {} : { plan: readPlan(plan) }), ...(show === undefined ? {} : { show: readShow(show) }) };
           } catch (error) {
-            const id = record(plan).id;
-            if (planId(id)) await dropPlan(app, id);
+            const p = record(plan), id = p.id;
+            const alreadyApplied = p.state === "done" || p.state === "failed";
+            if (planId(id) && !alreadyApplied) await dropPlan(app, id);
             throw error;
           }
         },
