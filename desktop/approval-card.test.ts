@@ -20,6 +20,12 @@ test("a Ryoni tool without its own card reads as plain fields, not as a JSON blo
   assert.equal(toolRequest("Allow tool: bash", "Arguments: npm run check")?.title, "Run this command?");
 });
 
+test("no parameter of an ask is shortened on its card", () => {
+  const goal = "step ".repeat(200) + "LAST-WORD";
+  const request = toolRequest("Allow tool: ryoni_tasks", "Arguments: " + JSON.stringify({ goal }));
+  assert.equal(request?.fields.at(-1)?.[1], goal);
+});
+
 test("a chat stopped on a shell approval is an Inbox item, unless its approval is already one", () => {
   const workspace = initialWorkspace();
   const stopped = [{ id: "chat-1", title: "Keyboard navigation" }, { id: "chat-2", title: "News" }];

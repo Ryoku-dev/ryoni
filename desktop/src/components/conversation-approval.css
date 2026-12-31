@@ -3,8 +3,11 @@
 .conversation-approval > header svg { color: var(--warning); flex: none; }
 .conversation-approval > header small { margin-inline-start: auto; }
 .conversation-approval small { color: var(--muted); font-size: 12px; }
-.conversation-approval-body { display: grid; gap: 3px; padding: 4px 14px 8px; min-width: 0; overflow-wrap: anywhere; }
-.conversation-approval-detail { color: var(--ink); white-space: pre-wrap; max-height: min(156px, 26vh); overflow: auto; padding: 8px 10px; margin-top: 4px; border-radius: 8px; background: var(--raised); font: 12px/1.5 var(--font-mono, monospace); }
+/* The answer buttons stay on screen: a long ask scrolls here, whole, in one scroll box. */
+.conversation-approval-body { display: grid; gap: 3px; padding: 4px 14px 8px; min-width: 0; max-height: min(40vh, 460px); overflow-y: auto; overflow-wrap: anywhere; }
+.omp-active-dialog .conversation-approval-body { max-height: min(28vh, 340px); }
+.conversation-approval-body .tool-request :is(code, pre) { max-height: none; }
+.conversation-approval-detail { color: var(--ink); white-space: pre-wrap; padding: 8px 10px; margin-top: 4px; border-radius: 8px; background: var(--raised); font: 12px/1.5 var(--font-mono, monospace); }
 .memory-suggestion { field-sizing: content; resize: vertical; width: 100%; min-height: 42px; border: 1px solid var(--edge); color: var(--ink); padding: 8px 10px; margin-block: 4px; background: var(--raised); line-height: 1.55; font-size: 14px; border-radius: var(--control-radius); overflow-y: auto; max-height: min(180px, 24vh); }
 .conversation-approval > footer { display: flex; justify-content: flex-end; gap: 6px; padding: 2px 10px 10px; }
 .conversation-approval[data-tool] { grid-template-rows: auto minmax(0, 1fr) auto; }
@@ -37,12 +40,15 @@
 .tool-request summary { width: fit-content; cursor: pointer; color: var(--muted); }
 .tool-request summary:hover { color: var(--ink); }
 .tool-request pre { margin-top: 4px; }
-.tool-change { min-width: 0; border: 1px solid var(--edge); border-radius: var(--control-radius); overflow: hidden; }
+.tool-change { min-width: 0; border: 1px solid var(--edge); border-radius: var(--control-radius); overflow: clip; }
 .tool-change > div { display: flex; align-items: start; gap: 10px; padding: 4px 10px; background: color-mix(in srgb, var(--change) 10%, transparent); }
 .tool-change [data-kind=remove] { --change: var(--danger); }
 .tool-change [data-kind=add] { --change: var(--success); }
 .tool-change span { flex: none; width: 1ch; color: var(--change); font: 600 13px/18px monospace; user-select: none; }
 .tool-change em { color: var(--muted); }
 .tool-change code { max-height: none; tab-size: 4; }
-.omp-dialog .tool-request:has(.tool-change) { max-height: min(32vh, 340px); overflow-y: auto; }
+.omp-dialog[data-approval] :is(.tool-request, .omp-dialog-description) { max-height: min(32vh, 340px); overflow-y: auto; }
+.omp-dialog[data-approval] .tool-request :is(code, pre) { max-height: none; }
+/* OMP puts the whole ask in the title. */
+.omp-dialog[data-approval] .omp-dialog-title h3 { min-width: 0; max-height: min(32vh, 340px); overflow-y: auto; white-space: pre-wrap; }
 .omp-dialog .tool-request:has(.tool-change) > div { position: sticky; top: 0; }

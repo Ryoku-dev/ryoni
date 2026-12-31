@@ -62,10 +62,11 @@ function DeskCard({ desk, selected, dim, select, drop, call, actions, style }: {
   const [over, setOver] = useState(false);
   const [pending, setPending] = useState(false);
   const settled = useSettled(approval?.id ?? "");
-  async function answer(allow: boolean, event: { detail: number }) {
+  // The desk shows two lines of an ask, so it can only refuse. Yes is said where the ask is whole.
+  async function deny(event: { detail: number }) {
     if (!approval || !settled(event)) return;
     setPending(true);
-    await call({ op: "conversation-approval", approvalId: approval.id, allow });
+    await call({ op: "conversation-approval", approvalId: approval.id, allow: false });
     setPending(false);
   }
   return <article className="canvas-desk" data-size={desk.size} data-state={desk.state || undefined} data-selected={selected || undefined} data-dim={dim || undefined} data-over={over || undefined} style={style}
@@ -83,11 +84,11 @@ function DeskCard({ desk, selected, dim, select, drop, call, actions, style }: {
       {job ? <button type="button" className="desk-job" {...lift(job)} onClick={() => actions.openTask(job)}>{job.title}</button>
         : approval && <span className="desk-job">{approval.origin.title}</span>}
       {approval ? <code>{askedFor(approval)}</code> : <p>{desk.live?.text ? plain(desk.live.text).slice(-160) : desk.line}</p>}
-      {desk.size === "ask" && <footer>{approval?.action === "remember" || approval?.action === "settings" || approval?.secret
-        ? <Button size="compact" variant="outline" onClick={() => job ? actions.openTask(job) : actions.openThread(approval.origin.id)}>
-          {approval.action === "remember" ? "Review note" : "Answer"}</Button> : approval ? <>
-        <Button size="compact" variant="ghost-muted" disabled={pending} onClick={event => void answer(false, event)}>Deny</Button>
-        <Button size="compact" variant="outline" disabled={pending} onClick={event => void answer(true, event)}>Allow once</Button></>
+      {desk.size === "ask" && <footer>{approval ? <>
+        {!(approval.action === "remember" || approval.action === "settings" || approval.secret) &&
+          <Button size="compact" variant="ghost-muted" disabled={pending} onClick={event => void deny(event)}>Deny</Button>}
+        <Button size="compact" variant="outline" onClick={() => job ? actions.openTask(job) : actions.openThread(approval.origin.id)}>
+          {approval.action === "remember" ? "Review note" : approval.action === "settings" || approval.secret ? "Answer" : "Review"}</Button></>
         : job && <Button size="compact" variant="outline" onClick={() => actions.openTask(job)}>Answer</Button>}</footer>}
     </div>}
     {selected && <div className="desk-tools" role="toolbar" aria-label={bot.name}>

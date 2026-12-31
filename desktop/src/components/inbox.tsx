@@ -15,6 +15,7 @@ import { Button } from "../ui/button";
 import { announce } from "../lib/notice";
 import { displayOmpTitle } from "../chat/chat-api";
 import { approvalTitle, ConversationApprovalNotice, toolAsk, useSettled } from "./conversation-approval";
+import { ToolRequest } from "./tool-request";
 import { SecretCard } from "./secret-card";
 import "./inbox.css";
 
@@ -30,16 +31,13 @@ function lastReply(workspace: Workspace, run?: Run) {
 }
 
 /** Lets a long path break after a slash, never inside a folder name. */
-function Breakable({ text }: { text: string }) {
-  return text.split("/").map((part, index, all) => <span key={index}>{part}{index < all.length - 1 && <>/<wbr /></>}</span>);
-}
-
-function Row({ icon, title, meta, why, detail, open, children }: { icon: ReactNode; title: string; meta: string; why?: string; detail?: ReactNode; open?: () => void; children: ReactNode }) {
+function Row({ icon, title, meta, why, detail, body, open, children }: { icon: ReactNode; title: string; meta: string; why?: string; detail?: ReactNode; body?: ReactNode; open?: () => void; children: ReactNode }) {
   return <li className="inbox-row">
     <button type="button" className="inbox-open" disabled={!open} onClick={open}>
       <span className="inbox-icon">{icon}</span>
       <span className="inbox-copy"><strong>{title}</strong><small>{meta}</small>{why && <small className="inbox-why">{why}</small>}{detail && <span>{detail}</span>}</span>
     </button>
+    {body && <div className="inbox-body">{body}</div>}
     <div className="inbox-actions">{children}</div>
   </li>;
 }
@@ -109,13 +107,15 @@ export function Inbox({ workspace, active, approvals, chats, call, approved, ope
   function row(item: InboxItem) {
     if (item.kind === "approval") {
       const { approval } = item;
-      if (approval.action === "remember" || approval.action === "settings") return <li key={item.id} className="inbox-row inbox-secret">
+      if (approval.action === "remember" || approval.action === "settings" || approval.projectTool || approval.ryoportCommand) return <li key={item.id} className="inbox-row inbox-secret">
         <ConversationApprovalNotice approval={approval} inline count={1} call={call} onApproved={approved} />
       </li>;
       if (approval.secret) return <li key={item.id} className="inbox-row inbox-secret"><SecretCard approval={approval} count={1} placement="inbox" call={call} /></li>;
+      const request = toolAsk(approval);
       return <Row key={item.id} icon={<ShieldCheckIcon size={18} />} title={approvalTitle(approval)} meta={askedLine(approval.target, askedBy(approval), approval.origin.kind === "bot" ? why(approval) : undefined)}
         why={approval.origin.kind === "bot" ? why(approval) : undefined}
-        detail={<span className="inbox-ask"><Breakable text={toolAsk(approval)?.fields.map(([, value]) => value).join("\n") || approval.detail || approval.projectTool?.command || ""} /></span>}
+        // Whole, as in the chat: nobody can say yes to what is cut off.
+        body={request ? <ToolRequest request={request} raw={approval.detail!} /> : approval.detail && <div className="conversation-approval-detail">{approval.detail}</div>}
         open={approval.origin.kind === "bot" ? () => openThread(approval.origin.id) : () => window.dispatchEvent(new CustomEvent("ryoni:open-thread", { detail: { kind: "omp", id: approval.origin.id } }))}>
         <Button size="compact" variant="ghost-muted" disabled={!!answering} onClick={event => void answer(approval, false, event)}>Deny</Button>
         <Button size="compact" disabled={!!answering} onClick={event => void answer(approval, true, event)}>Allow once</Button>

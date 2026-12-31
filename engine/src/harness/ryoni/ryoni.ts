@@ -255,8 +255,9 @@ async function start(options: HarnessStart, events: HarnessEvents): Promise<Harn
     const hostTool = name === "ryoni_ryoku" || name === "ryoni_ryoport" || name.startsWith("studio_");
     if ((full || hostTool) && (options.access !== "full" || planning && (name === "bash" || hostTool)) && !ryoku?.studio.reads.includes(name) && !pageTools.includes(name) && !["read", "ls", "ask_user", "todo", "skill", "load_tool", "ryoni_prowl", "ryoni_ask_owner", "ryoni_memory", "ryoni_remember", "ryoni_recall", "ryoni_goal"].includes(name)) {
       const { command, path, ...rest } = record(args);
+      // Never cut: a yes runs all of it, so all of it is shown.
       const detail = maskSecrets(name === "bash" && typeof command === "string" ? command : JSON.stringify({ path, command, ...rest }));
-      const approval = await events.approve({ title: name, detail: detail.length > 4000 ? detail.slice(0, 4000) + "… (truncated)" : detail });
+      const approval = await events.approve({ title: name, detail });
       const reason = approvalBlock(approval, signal?.aborted);
       if (reason) return { block: true, reason };
     }

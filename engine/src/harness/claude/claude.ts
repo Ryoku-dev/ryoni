@@ -109,7 +109,7 @@ async function start(options: HarnessStart, events: HarnessEvents) {
         : { behavior: "deny", message: "The user did not answer." });
     }
     const about = tool === "ExitPlanMode" ? string(input.plan) : string(input.command) ?? string(input.file_path) ?? JSON.stringify(input);
-    const decision = await events.approve({ title: tool === "ExitPlanMode" ? "Carry out this plan" : names[tool] ?? tool, detail: [about, string(request.decision_reason)].filter(Boolean).join("\n").slice(0, 8000), lasting: tool !== "ExitPlanMode" });
+    const decision = await events.approve({ title: tool === "ExitPlanMode" ? "Carry out this plan" : names[tool] ?? tool, detail: [about, string(request.decision_reason)].filter(Boolean).join("\n"), lasting: tool !== "ExitPlanMode" });
     answer(decision === "deny" ? { behavior: "deny", message: "The user declined this." }
       : { behavior: "allow", updatedInput: input, ...(decision === "always" && list(request.permission_suggestions).length ? { updatedPermissions: list(request.permission_suggestions).map(row => ({ ...record(row), destination: "session" })) } : {}) });
   }

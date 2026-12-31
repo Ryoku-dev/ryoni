@@ -44,7 +44,7 @@ function hostRequest(tool: string, input: string): RequestSummary | undefined {
   for (const [key, value] of Object.entries(params)) {
     if (value === undefined || value === null || value === "") continue;
     const text = typeof value === "string" ? value : typeof value === "number" || typeof value === "boolean" ? String(value) : JSON.stringify(value);
-    fields.push([key.replace(/([A-Z])/g, letter => " " + letter.toLowerCase()).replace(/^./, letter => letter.toUpperCase()), text.length > 240 ? text.slice(0, 240) + "…" : text]);
+    fields.push([key.replace(/([A-Z])/g, letter => " " + letter.toLowerCase()).replace(/^./, letter => letter.toUpperCase()), text]);
   }
   return { title: "Allow this action?", scope: "Allow this action in this chat", fields };
 }

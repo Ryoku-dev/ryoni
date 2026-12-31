@@ -37,7 +37,7 @@ export default async function (pi) {
   pi.on("tool_call", async (event, ctx) => {
     if (quiet.has(event.toolName) || allowed.has(event.toolName)) return;
     const about = event.input.command ?? event.input.path ?? JSON.stringify(event.input);
-    const answer = await ctx.ui.select("Allow tool: " + event.toolName + "\\n" + String(about).slice(0, 4000), ["Approve Once", "Approve for This Chat", "Deny"]);
+    const answer = await ctx.ui.select("Allow tool: " + event.toolName + "\\n" + String(about), ["Approve Once", "Approve for This Chat", "Deny"]);
     if (answer === "Approve for This Chat") allowed.add(event.toolName);
     if (answer !== "Approve Once" && answer !== "Approve for This Chat") return { block: true, reason: "The user declined this." };
   });

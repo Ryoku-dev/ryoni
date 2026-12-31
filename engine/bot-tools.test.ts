@@ -392,6 +392,21 @@ test("a denied tool request is not asked again in the same run", timeout, async 
   stop.abort();
 });
 
+test("a long ask reaches the card whole: a yes runs all of it", timeout, async () => {
+  const { watchBotToolApprovals } = await import("./src/bot-tool-approval");
+  const bot = botFor("ask"), thread = newThread(bot.id);
+  let listener: (frame: any) => void = () => {};
+  const client: any = { subscribe: (fn: typeof listener) => { listener = fn; return () => {}; }, send: () => {} };
+  const stop = new AbortController(), stopWatching = watchBotToolApprovals(client, bot, thread, stop.signal);
+  const command = "echo step\n".repeat(5000) + "echo LAST-LINE";
+  listener({ type: "extension_ui_request", method: "select", approval: true, id: "long", title: "Allow tool: bash", message: "Arguments: " + command, options: ["Approve Once", "Deny"] });
+  for (let i = 0; i < 200 && !pendingConversationApprovals().length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(pendingConversationApprovals()[0].detail, "Allow tool: bash\nArguments: " + command);
+  answerConversationApproval(pendingConversationApprovals()[0].id, false);
+  stopWatching();
+  stop.abort();
+});
+
 test("a denied tool request ends the run once, and a stopped run is not a denial", timeout, async () => {
   const { watchBotToolApprovals } = await import("./src/bot-tool-approval");
   const bot = botFor("ask"), thread = newThread(bot.id), sent: any[] = [], denials: string[] = [];

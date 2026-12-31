@@ -27,7 +27,7 @@ export function watchBotToolApprovals(client: OmpClient, bot: Bot, thread: Threa
     const abort = new AbortController();
     pending.set(id, abort);
     const decision = AbortSignal.any([signal, abort.signal]);
-    const detail = [frame.title, frame.message].filter((value): value is string => typeof value === "string").join("\n").slice(0, 8000);
+    const detail = [frame.title, frame.message].filter((value): value is string => typeof value === "string").join("\n");
     const remembered = `${bot.permission}\n${detail}`;
     if (denied.has(remembered) && options.includes("Deny")) { pending.delete(id); client.send({ id, type: "extension_ui_response", value: "Deny" }); return; }
     void (async () => {

@@ -15,8 +15,12 @@
 .inbox-copy strong { font-size: 14px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inbox-copy small { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .inbox-copy > span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; margin-top: 4px; color: var(--muted); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
-.inbox-copy > span.inbox-ask, .inbox-copy .inbox-ask { white-space: pre-line; overflow-wrap: break-word; }
 .inbox-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.inbox-row:has(.inbox-body) { flex-wrap: wrap; padding-bottom: 10px; }
+.inbox-row:has(.inbox-body) .inbox-open { flex-basis: 100%; }
+.inbox-row:has(.inbox-body) .inbox-actions { margin-inline-start: auto; }
+.inbox-body { flex-basis: 100%; min-width: 0; max-height: min(30vh, 280px); overflow-y: auto; margin-bottom: 8px; padding-inline-start: 60px; overflow-wrap: anywhere; }
+.inbox-body :is(code, pre) { max-height: none; }
 .inbox-failed { order: -1; color: var(--danger); }
 .inbox-working { margin-inline-end: 4px; }
 .inbox-empty { margin: auto; display: grid; justify-items: center; gap: 4px; text-align: center; color: var(--subtle); }

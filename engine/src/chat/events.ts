@@ -124,8 +124,8 @@ function dialogFrom(frame: OmpFrame): OmpDialog | undefined {
   if (method !== "select" && method !== "confirm" && method !== "input" && method !== "editor"
     && method !== "ask" && method !== "form" && method !== "open_url") return;
   return {
-    id, kind: method, title: copy(frame.title) ?? (method === "open_url" ? "Open sign-in link" : method === "ask" || method === "form" ? "Your input is needed" : "Request"),
-    text: copy(frame.message ?? frame.instructions, 20000), prefill: copy(frame.prefill, 20000), placeholder: copy(frame.placeholder), secret: frame.secret === true,
+    id, kind: method, title: copy(frame.title, frame.approval === true ? Infinity : undefined) ?? (method === "open_url" ? "Open sign-in link" : method === "ask" || method === "form" ? "Your input is needed" : "Request"),
+    text: copy(frame.message ?? frame.instructions, frame.approval === true ? Infinity : 20000), prefill: copy(frame.prefill, 20000), placeholder: copy(frame.placeholder), secret: frame.secret === true,
     options: items(frame.options).filter((option): option is string => typeof option === "string").slice(0, 1000),
     descriptions: items(frame.optionDetails).map(item => copy(record(item).description)).slice(0, 1000),
     html: copy(frame.html, 125000), url: copy(frame.url, 8192), approval: frame.approval === true,
