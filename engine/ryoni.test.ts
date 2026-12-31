@@ -210,6 +210,30 @@ async function localModel(t: TestContext, replies: ModelStep[], contextWindow?: 
   return { requests, model, baseUrl };
 }
 
+test("a server of your own gets the picture only when its models see pictures (#19)", { timeout: 30_000 }, async t => {
+  const { requests, baseUrl } = await localModel(t, ["answer"]);
+  const connect = { op: "harness-connect" as const, id: "ryoni" as const, provider: "custom.eyes", name: "Eyes", baseUrl, models: ["eyes-1"] };
+  t.after(async () => {
+    for (const provider of ["custom.eyes", "local"]) await harnessRequest({ op: "harness-disconnect", id: "ryoni", provider });
+  });
+  const data = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
+  const picture = { type: "image" as const, mimeType: "image/png" as const, data };
+  for (const image of [false, true]) {
+    await harnessRequest({ ...connect, image });
+    const model = harnessModels("ryoni").find(row => row.provider === "custom.eyes");
+    assert.ok(model);
+    const client = await openChatClient(harnessAdapter("ryoni"), { model, instructions: "Be brief.", models: () => harnessModels("ryoni"), remember() {},
+      chat: { id: `eyes-${image}`, path: join(root, `eyes-${image}.jsonl`), cwd: root } });
+    try {
+      const asked = client.prompt("What is this?", undefined, [picture]);
+      if (image) await asked;
+      else await assert.rejects(asked, /Choose a model with image support/);
+      assert.equal(requests.length, image ? 1 : 0, "a text-only server is not asked at all");
+    } finally { await client.close(); }
+  }
+  assert.ok(JSON.stringify(requests[0].messages).includes(`data:image/png;base64,`), "the request holds the picture");
+});
+
 test("Ryoni streams from a local model, honours approvals and resumes without a CLI", { timeout: 30_000 }, async t => {
   const write = { name: "write", args: { path: "note.txt", content: "approved" } };
   const { requests, model } = await localModel(t, [write, "answer", write, "answer", "wait"]);
