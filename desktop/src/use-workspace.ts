@@ -121,7 +121,7 @@ export function useWorkspace() {
       });
     };
     listen();
-    const timer = window.setInterval(() => void backend.refresh(), 5000);
+    const timer = window.setInterval(() => void backend.refresh(), 60000);
     return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearInterval(timer); };
   }, [backend]);
 

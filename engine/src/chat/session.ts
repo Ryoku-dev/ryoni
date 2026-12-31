@@ -3,6 +3,7 @@ import { lstat, mkdtemp, rm } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import type { OmpChat, OmpChatDetail, OmpChatModel, OmpChatReply, OmpChatRequest, HarnessChatRequest, OmpGoal, OmpHistoryEntry, OmpLiveState, OmpModelRow, OmpSubagent, OmpTodoPhase } from "../../../desktop/src/chat/chat-api";
+import type { OmpTranscriptMessage } from "../../../desktop/src/chat/transcript-api";
 import type { ComposerMentionRef } from "../../../desktop/src/composer-mentions-api";
 import { chatMessageLimit, type Message, type ProjectChatAccess } from "../../../desktop/src/model";
 import type { OmpThreadActivity } from "../../../desktop/src/chat/thread-state";
@@ -731,7 +732,70 @@ function stillSaved(items?: LearnedItem[]) {
   });
 }
 
-async function getDetail(chatId: string): Promise<OmpChatDetail> {
+const MAX_ENGINE_MESSAGE_TEXT = 4_000;
+const MAX_ENGINE_SEQUENCE_TEXT = 4_000;
+const MAX_ENGINE_ACTIVITY_TEXT = 2_000;
+const MAX_ENGINE_ACTIVITY_OUTPUT = 2_000;
+
+function capEngineText(value: string | undefined, limit: number): string | undefined {
+  if (!value || value.length <= limit) return value;
+  const cut = value.slice(0, limit);
+  let flat = cut;
+  try { flat = new TextDecoder().decode(new TextEncoder().encode(cut)); } catch { /* Keep the slice if the runtime cannot flatten it. */ }
+  return `${flat}\n\n[Output trimmed: kept ${limit.toLocaleString()} of ${value.length.toLocaleString()} characters]`;
+}
+
+function capEngineActivity(activity: NonNullable<OmpTranscriptMessage["activity"]>[number]) {
+  const next = { ...activity };
+  if (activity.summary) next.summary = capEngineText(activity.summary, MAX_ENGINE_ACTIVITY_TEXT);
+  if (activity.error) next.error = capEngineText(activity.error, MAX_ENGINE_ACTIVITY_TEXT);
+  if (activity.output) next.output = capEngineText(activity.output, MAX_ENGINE_ACTIVITY_OUTPUT);
+  if (activity.children?.length) next.children = activity.children.map(capEngineActivity);
+  return next;
+}
+
+function capEngineMessage(message: OmpTranscriptMessage): OmpTranscriptMessage {
+  const next: OmpTranscriptMessage = { ...message };
+  next.text = capEngineText(message.text, MAX_ENGINE_MESSAGE_TEXT) ?? "";
+  if (message.activity?.length) next.activity = message.activity.map(capEngineActivity);
+  if (message.sequence?.length) {
+    next.sequence = message.sequence.map((entry): NonNullable<OmpTranscriptMessage["sequence"]>[number] => entry.kind === "text"
+      ? { kind: "text", text: capEngineText(entry.text, MAX_ENGINE_SEQUENCE_TEXT) ?? "" }
+      : entry);
+  }
+  return next;
+}
+
+function capEngineMessages(messages: readonly OmpTranscriptMessage[]): OmpTranscriptMessage[] {
+  return messages.map(capEngineMessage);
+}
+
+const MAX_ENGINE_DETAIL_TEXT = 4_000;
+const ENGINE_KEEP_KEYS = new Set([
+  "id", "chatId", "botId", "threadId", "parentId", "promptId", "taskId", "approvalId", "messageId", "routineId", "goalId", "agentId",
+  "cwd", "path", "url", "href", "src", "data", "model", "provider", "harness", "role", "kind", "type", "status",
+  "at", "startedAt", "endedAt", "updatedAt", "createdAt", "retryAt", "waited", "tokensUsed", "tokenBudget", "round",
+]);
+
+function capEngineDeep<T>(value: T, key = "", depth = 0, seen = new WeakMap<object, unknown>()): T {
+  if (typeof value === "string") {
+    return (ENGINE_KEEP_KEYS.has(key) ? value : capEngineText(value, MAX_ENGINE_DETAIL_TEXT)) as T;
+  }
+  if (!value || typeof value !== "object" || depth > 10) return value;
+  const held = seen.get(value as object);
+  if (held !== undefined) return held as T;
+  if (Array.isArray(value)) {
+    const next = value.map(item => capEngineDeep(item, key, depth + 1, seen));
+    seen.set(value, next);
+    return next as T;
+  }
+  const next: Record<string, unknown> = {};
+  seen.set(value as object, next);
+  for (const [name, item] of Object.entries(value)) next[name] = capEngineDeep(item, name, depth + 1, seen);
+  return next as T;
+}
+
+async function getDetail(chatId: string, limit?: number): Promise<OmpChatDetail> {
   const entry = await findOmpChat(chatId);
   const session = await sessions.get(chatId)?.catch(() => undefined);
   if (session) session.touched = Date.now();
@@ -743,10 +807,12 @@ async function getDetail(chatId: string): Promise<OmpChatDetail> {
     const index = messages.findLastIndex(message => message.at <= event.at);
     messages.splice(index + 1, 0, event);
   }
-  return {
-    ...session?.detail, goal: session ? session.detail.goal : savedGoal(chatId), harness: harnessOf(chatId), plan: chatHarness(chatId)?.plan, model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()], messages, usage, busy: !!(session && isWorking(session)),
+  const detail: OmpChatDetail = {
+    ...session?.detail, goal: session ? session.detail.goal : savedGoal(chatId), harness: harnessOf(chatId), plan: chatHarness(chatId)?.plan, model: session?.detail.model ?? chatHarness(chatId)?.model, agents: session && [...session.roster.values()],
+    messages: capEngineMessages(limit && messages.length > limit ? messages.slice(-limit) : messages), usage, busy: !!(session && isWorking(session)),
     connected: session?.bound, nextChat: redirects.get(chatId), error: session?.detail.error ?? errors.get(chatId) ?? (session && isWorking(session) ? undefined : chatHarness(chatId)?.error), learned: stillSaved(learnedIn(chatId)),
   };
+  return capEngineDeep(detail);
 }
 
 async function sendToChat(request: Extract<OmpChatRequest, { op: "omp-send" }>, modelContext = "") {
@@ -1017,13 +1083,13 @@ export async function ompChatRequest(request: HarnessChatRequest, modelContext =
   switch (request.op) {
     case "omp-chat": {
       if (deletingChats.has(chatId)) return {};
-      const ompChat = await getDetail(chatId).catch(async error => {
+      const ompChat = await getDetail(chatId, request.limit).catch(async error => {
         if (deletingChats.has(chatId) || await trashedChatIds().then(ids => ids.has(chatId), () => false)) return undefined;
         throw error;
       });
       return { ompChat };
     }
-    case "omp-connect": await connect(chatId, request.refresh); return { ompChat: await getDetail(chatId) };
+    case "omp-connect": await connect(chatId, request.refresh); return { ompChat: await getDetail(chatId, request.limit) };
     case "omp-send": return { ompChat: await sendToChat(request, modelContext) };
     case "omp-disconnect": {
       const session = await sessions.get(chatId)?.catch(() => undefined);

@@ -16,13 +16,15 @@ export function MessageTimeline({ messages, viewport, content, jump }: {
   const [hovered, setHovered] = useState<number>();
   const [focused, setFocused] = useState(false);
   const jumpOffset = useRef<number | undefined>(undefined);
+  const latest = useRef(messages);
+  latest.current = messages;
   const count = messages.length;
   const position = Math.max(0, Math.min(count - 1, active ?? count - 1));
   const preview = hovered ?? (focused ? position : undefined);
   const message = preview === undefined ? undefined : messages[preview];
 
   function target(index: number) {
-    const id = messages[index]?.id;
+    const id = latest.current[index]?.id;
     const element = id && document.getElementById(`message-${id}`);
     return element && viewport.current?.contains(element) ? element : undefined;
   }
@@ -69,7 +71,7 @@ export function MessageTimeline({ messages, viewport, content, jump }: {
     pane.addEventListener("scroll", scroll, { passive: true });
     scroll();
     return () => { pane.removeEventListener("scroll", scroll); cancelAnimationFrame(frame); };
-  }, [count, messages, scrollable, viewport]);
+  }, [count, scrollable, viewport]);
 
   if (!count || !scrollable) return null;
 
