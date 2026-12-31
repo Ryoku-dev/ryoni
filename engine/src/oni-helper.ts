@@ -299,7 +299,9 @@ async function readRequest() {
   try { data = record(JSON.parse(Buffer.concat(chunks).toString("utf8"))); }
   catch { throw invalid; }
   const { model, provider, tools, names } = data;
-  const app = record(tools).kind === "app" ? record(tools) : undefined;
+  // Agent mode is off: it hands the model a shell and files with nobody asked (PR 21). The flag stops here, wherever
+  // the request holds it and however it is spelled, since Go reads keys without regard to case.
+  const app = record(tools).kind === "app" ? record(JSON.parse(JSON.stringify(tools, (key, value) => /^agent$/i.test(key) ? undefined : value))) : undefined;
   const studio = tools === undefined || app ? undefined : await cardStudio(tools);
   const harness = oniHelperCapabilities.harnesses.find(id => data.harness === id);
   // Settings › All harnesses can turn one off after Oni Helper's model was chosen.

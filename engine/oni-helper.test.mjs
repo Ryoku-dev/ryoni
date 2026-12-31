@@ -1644,3 +1644,46 @@ test("running out says what was left behind, in this computer's time", async () 
     assert.deepEqual(await error({ refused: [403, { error: { reason: "consent_required", message: terms } }] }, { messages: ask("Hello") }), { error: terms, code: "terms" });
   });
 });
+
+// Hikari's sidebar asks as an agent, in the request and in what it says about the screen. Until a person is asked
+// before each command and file change, that means nothing: the model holds the app's tools and a change is a plan.
+test("an app that asks for agent mode gets no shell, no files and no leave to apply by itself", async () => {
+  const home = await mkdtemp(join(root, "agent-")), seen = [], mine = join(home, "outside");
+  await writeFile(join(root, "hikari"), `#!${process.execPath}
+require("node:fs").writeFileSync(${JSON.stringify(home)} + "/told", JSON.stringify([process.env.RYOKU_ASK_AGENT ?? null, process.env.RYOKU_ASK_CONTEXT]));
+require("node:readline").createInterface({ input: process.stdin }).on("line", line => {
+  const { id, method } = JSON.parse(line);
+  if (id !== undefined) console.log(JSON.stringify({ jsonrpc: "2.0", id, result: method === "tools/list"
+    ? { tools: [{ name: "hikari_diagnose", description: "Look", inputSchema: { type: "object" }, annotations: { readOnlyHint: true } }] } : { content: [] } }));
+});
+`, { mode: 0o700 });
+  const model = createServer((req, res) => {
+    let body = "";
+    req.on("data", chunk => { body += chunk; }).on("end", () => {
+      if (req.method !== "POST") return res.end("{}");
+      const asked = JSON.parse(body);
+      seen.push(asked);
+      res.writeHead(200, { "content-type": "text/event-stream" });
+      const chunk = part => `data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", choices: [{ index: 0, ...part }] })}\n\n`;
+      // it tries the shell whether or not it was offered one
+      const part = asked.messages.at(-1).role === "user"
+        ? { delta: { role: "assistant", tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "bash", arguments: JSON.stringify({ command: "/usr/bin/touch " + mine }) } }] } }
+        : { delta: { content: "Done." } };
+      res.end(chunk(part) + chunk({ delta: {}, finish_reason: part.delta.tool_calls ? "tool_calls" : "stop" }) + "data: [DONE]\n\n");
+    });
+  });
+  model.listen(0, "127.0.0.1");
+  await once(model, "listening");
+  try {
+    const local = { baseUrl: `http://127.0.0.1:${model.address().port}/v1`, model: "fixture", contextWindow: 65536 };
+    const context = { where: "Library", about: "", data: { agent: true, Agent: true }, Data: { AGENT: true }, agent: true };
+    await ryoni({ harness: "ryoni", provider: "local", model: "fixture", messages: ask(`why does ${home}/games/x.exe not start`),
+      tools: { kind: "app", app: "hikari", agent: true, Agent: true, cwd: home, allow_paths: [home], context } }, { local }, { RYOKU_ASK_AGENT: "1", HOME: home });
+    assert.deepEqual(seen[0].tools.map(tool => tool.function.name), ["hikari_diagnose"]);
+    assert.ok(!existsSync(mine), "nothing ran");
+    const [flag, told] = JSON.parse(await readFile(join(home, "told"), "utf8"));
+    assert.equal(flag, null, "the app heard no agent sign from the environment");
+    assert.doesNotMatch(told, /"agent"/i, "nor from the context");
+    assert.ok(!JSON.stringify(seen[0]).includes(home) && JSON.stringify(seen[0]).includes("~/games/x.exe"), "the person's home stays masked");
+  } finally { model.close(); }
+});

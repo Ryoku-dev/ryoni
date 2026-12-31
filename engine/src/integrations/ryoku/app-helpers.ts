@@ -114,7 +114,8 @@ export function readShow(value: unknown): AppShow {
 }
 
 const unsure = 'A folder on one of your drives is called like your account or "~", and this version of Ryofiles cannot tell which one is meant. Nothing was changed. Ask about another folder, or try again after the next update of Ryofiles.';
-const appEnvironment = () => ({ ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR });
+// An app never hears that it may apply a change by itself, not even from this process's own environment.
+const appEnvironment = () => ({ ...shellEnvironment(process.cwd()), RYOKU_SHELL_DIR: process.env.RYOKU_SHELL_DIR, RYOKU_ASK_AGENT: undefined });
 
 /** Starts an app's tool server for one question, told whether the model is a small one, and refuses it unless every tool is read-only and the app's own. */
 export async function openAppHelper(app: AppHelper, context: Record<string, unknown>, small: boolean, signal: AbortSignal, options?: { agent?: boolean }) {
@@ -127,7 +128,6 @@ export async function openAppHelper(app: AppHelper, context: Record<string, unkn
     ...appEnvironment(),
     RYOKU_ASK_CONTEXT: JSON.stringify(context),
     RYOKU_ASK_SMALL: small ? "1" : undefined,
-    ...(agent ? { RYOKU_ASK_AGENT: "1" } : {}),
   }, starting.signal)
     .finally(() => signal.removeEventListener("abort", stop));
   try {
