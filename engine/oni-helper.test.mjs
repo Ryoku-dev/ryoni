@@ -752,7 +752,7 @@ test("the engine advertises Oni capabilities and gates live Studio tools with de
     req.end(JSON.stringify({ op, ...data }));
   });
   for (let i = 0; i < 200 && !(await readdir(home)).includes("engine.sock"); i++) await delay(20);
-  assert.deepEqual((await rpc("harnesses")).oniHelper, { harnesses: ["ryoni", "pi", "omp", "claude", "codex"], tools: ["card-studio"] });
+  assert.deepEqual((await rpc("harnesses")).oniHelper, { harnesses: ["ryoni", "pi", "omp", "opencode", "claude", "codex"], tools: ["card-studio"] });
   await rpc("harness-connect", { id: "ryoni", provider: "local", baseUrl: "http://127.0.0.1:" + model.address().port + "/v1", model: "fixture", contextWindow: 65536 });
   // A Code chat has every tool at hand; a Chat chat loads Studio by name.
   const project = join(home, "project");
@@ -1045,7 +1045,7 @@ async function helperModels(seed = {}, path = root) {
   if (seed.slow) {
     // where Ryoni looks for harnesses it installed: each one hangs
     await mkdir(join(home, ".local", "bin"), { recursive: true });
-    for (const name of ["pi", "omp"]) await writeFile(join(home, ".local", "bin", name), "#!/bin/sh\nexec sleep 30\n", { mode: 0o700 });
+    for (const name of ["pi", "omp", "opencode"]) await writeFile(join(home, ".local", "bin", name), "#!/bin/sh\nexec sleep 30\n", { mode: 0o700 });
   }
   const env = { HOME: home, PATH: path, TMPDIR: home, RYONI_ENGINE_HOME: home, XDG_RUNTIME_DIR: home };
   const started = Date.now();
@@ -1060,15 +1060,20 @@ async function helperModels(seed = {}, path = root) {
 }
 const cached = (id, models) => ({ id, installed: true, checkedAt: Date.now(), models });
 
-test("Oni Helper's model list holds Ryoni's three pool rows, Ember and the cached Pi and OMP models", async () => {
+test("Oni Helper's model list holds Ryoni's three pool rows, Ember and the cached Pi, OMP and OpenCode models", async () => {
   const { code, rows } = await helperModels({ status: [
     cached("pi", [{ provider: "local", id: "vendor/chat:v1", name: "Chat", default: true }]),
     cached("omp", [{ provider: "anthropic", id: "claude-x" }]),
+    cached("opencode", [
+      { provider: "opencode", id: "hy4-flash-free", name: "Hy4.1 flash Free", default: true },
+      { provider: "lmstudio", id: "openai/gpt-oss-20b", name: "GPT OSS 20B" },
+    ]),
   ] });
   assert.equal(code, 0);
   assert.deepEqual(rows.map(row => [row.group, row.harness, row.provider, row.model]), [
     ["ryoni", "ryoni", "pool", "auto"], ["ryoni", "ryoni", "pool", "free"], ["ryoni", "ryoni", "pool", "paid"],
     ["ember", "ryoni", "ember", "ember"], ["pi", "pi", "local", "vendor/chat:v1"], ["omp", "omp", "anthropic", "claude-x"],
+    ["opencode", "opencode", "opencode", "hy4-flash-free"], ["opencode", "opencode", "lmstudio", "openai/gpt-oss-20b"],
   ]);
   assert.deepEqual(rows.slice(0, 3).map(row => row.name), ["Ryoni Auto", "Ryoni Free", "Ryoni Paid"]);
   // nothing is connected in this home, so every pool tier says what it needs
@@ -1099,7 +1104,7 @@ test("Oni Helper's run errors point to the popup's model menu, not Ryoni Setting
 });
 
 test("Oni Helper's model list answers with cached rows when a harness does not", async () => {
-  const { code, rows, took } = await helperModels({ slow: true, status: [cached("omp", [{ provider: "anthropic", id: "claude-x" }])] }, "/usr/bin:/bin");
+  const { code, rows, took } = await helperModels({ off: ["opencode"], slow: true, status: [cached("omp", [{ provider: "anthropic", id: "claude-x" }])] }, "/usr/bin:/bin");
   assert.equal(code, 0);
   // Pi and OMP wait side by side under one 4 s limit, well inside the daemon's 8 s
   assert.ok(took > 3_500 && took < 6_000, "waited " + took + " ms");
@@ -1109,7 +1114,7 @@ test("Oni Helper's model list answers with cached rows when a harness does not",
 
 // with nothing cached both harnesses are asked; read one after the other, two slow ones passed the daemon's 8 s
 test("Oni Helper's model list waits for Pi and OMP side by side", async () => {
-  const { code, rows, took } = await helperModels({ slow: true }, "/usr/bin:/bin");
+  const { code, rows, took } = await helperModels({ off: ["opencode"], slow: true }, "/usr/bin:/bin");
   assert.equal(code, 0);
   assert.ok(took > 3_500 && took < 6_000, "waited " + took + " ms");
   assert.deepEqual([...new Set(rows.map(row => row.group))], ["ryoni", "ember"]);
@@ -1162,7 +1167,8 @@ test("oni-helper apps prints the table without opening anything", async () => {
   proc.stdout.setEncoding("utf8").on("data", chunk => { stdout += chunk; });
   await once(proc, "close");
   assert.deepEqual(JSON.parse(stdout), [{ id: "settings", name: "Settings", oni: "lightbulb", window: "ryoku-hub", command: ["ryoku", "agent", "settings"] },
-    { id: "files", name: "Ryofiles", oni: "cat", window: "ryofiles", command: ["ryofiles", "--ask"], noContext: true }]);
+    { id: "files", name: "Ryofiles", oni: "cat", window: "ryofiles", command: ["ryofiles", "--ask"], noContext: true },
+    { id: "hikari", name: "Hikari", oni: "controller", window: "hikari", command: ["hikari", "--ask"] }]);
 });
 
 test("a job reads, plans, and the plan ends the turn", async () => {
@@ -1631,7 +1637,7 @@ test("running out says what was left behind, in this computer's time", async () 
       `You have no free asks left. The next one comes back on ${new Date(midnight(10)).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "UTC" })} at 00:00, or choose another model from the model menu.`);
     assert.equal((await error({}, settingsJob("use settings_show"))).error, `You have no free asks left. Nothing was changed. ${choose}`);
     const card = await error({ left: [0], refuse: 2 }, { messages: ask("use studio_get"), tools, credits: true });
-    assert.equal(card.error, `You have no free asks left. What is already changed on the card stays; the rest is not done. ${choose}`);
+    assert.equal(card.error, `You have no free asks left. Changes already applied stay in place; the rest is not done. ${choose}`);
     const paused = "Free asks are used up for everyone today. Choose another model.";
     assert.deepEqual(await error({ refused: [429, { error: { reason: "free_asks_paused", message: paused } }] }, { messages: ask("Hello") }), { error: paused, code: "free_asks_paused" });
     const terms = "Accept the current Account terms at ai.ryoku.dev/account first.";

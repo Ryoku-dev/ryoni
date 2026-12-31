@@ -79,7 +79,11 @@ export function createPace(assigned: boolean, now = () => Date.now(), project = 
   return {
     /** A new owner message: the count and the clock start again. `work` is a message that asks for work, not an answer. */
     turn(work = false) { started = now(); calls = 0; reads = 0; told = false; working = project || work; },
-    step(tool = "") { if (tool === "edit" || tool === "write") working = true; if (research.test(tool)) reads += 1; else calls += 1; },
+    step(tool = "") {
+      if (tool === "edit" || tool === "write" || tool === "hikari_game_settings" || tool === "hikari_prefix_plan" || tool === "hikari_mods_plan" || tool === "hikari_game_action" || tool === "hikari_app_action")
+        working = true;
+      if (research.test(tool)) reads += 1; else calls += 1;
+    },
     /** The line for the next model call, once per turn, or "" inside the budget. */
     line() {
       const spent = now() - started;
