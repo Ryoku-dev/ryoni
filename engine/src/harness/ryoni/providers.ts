@@ -33,7 +33,7 @@ const signedIn = (): string[] => { try { return Object.keys(JSON.parse(readFileS
 type Change = Extract<HarnessRequest, { op: "harness-connect" | "harness-disconnect" }>;
 type Local = { baseUrl: string; model: string; contextWindow: number };
 // an OpenAI-compatible endpoint the owner added by URL, under a custom.<slug> id
-export type Custom = { name: string; baseUrl: string; apiKey?: string; models: string[]; contextWindow: number };
+export type Custom = { name: string; baseUrl: string; apiKey?: string; models: string[]; contextWindow: number; image?: boolean };
 type Providers = { [id: string]: string | Local | Custom | undefined; local?: Local };
 const keyOf = (config: Providers, id: string) => typeof config[id] === "string" ? config[id] as string : undefined;
 const fromLocal = (id: unknown) => id === thisComputer || id === ollamaCloud;
@@ -50,7 +50,7 @@ function validate(provider: string, value: unknown) {
   if (!providerId(provider)) throw new OmpError("Choose a Ryoni provider.");
   if (isCustom(provider)) {
     if (!/^custom\.[a-z0-9][a-z0-9._-]{0,56}$/.test(provider)) throw new OmpError("Use a custom provider ID like custom.my-server.");
-    const { name, baseUrl, apiKey, models, contextWindow = 32768 } = record(value);
+    const { name, baseUrl, apiKey, models, contextWindow = 32768, image } = record(value);
     if (typeof contextWindow !== "number" || !Number.isSafeInteger(contextWindow) || contextWindow < 4096 || contextWindow > 1048576)
       throw new OmpError("Enter a context window between 4,096 and 1,048,576 tokens.");
     const url = typeof baseUrl === "string" && baseUrl.length <= 2048 && URL.parse(baseUrl.trim());
@@ -65,7 +65,7 @@ function validate(provider: string, value: unknown) {
     // a server of one's own may take any key, "lab" too
     if (key && !/^[!-~]{1,8192}$/.test(key)) throw new OmpError("Enter the API key without spaces.");
     if (key) rememberSecret(key);
-    return { name: shown, baseUrl: url.href.replace(/\/+$/, ""), models: ids, contextWindow, ...(key ? { apiKey: key } : {}) } as Custom;
+    return { name: shown, baseUrl: url.href.replace(/\/+$/, ""), models: ids, contextWindow, ...(image === true ? { image: true } : {}), ...(key ? { apiKey: key } : {}) } as Custom;
   }
   if (provider === "local") {
     const { baseUrl, model, contextWindow = 32768 } = record(value);
@@ -336,7 +336,7 @@ export async function runtime(config: Providers = readProviders()) {
     if (!isCustom(id) || !value || typeof value !== "object") continue;
     const custom = value as Custom;
     models.registerProvider(id, { baseUrl: custom.baseUrl, api: "openai-completions", apiKey: custom.apiKey ?? "ryoni-custom",
-      models: custom.models.map(modelId => ({ id: modelId, name: modelId, input: ["text"], reasoning: false, contextWindow: custom.contextWindow,
+      models: custom.models.map(modelId => ({ id: modelId, name: modelId, input: custom.image ? ["text", "image"] : ["text"], reasoning: false, contextWindow: custom.contextWindow,
         maxTokens: Math.min(16_384, Math.floor(custom.contextWindow / 2)), cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })) });
   }
   feedPool(models, config);

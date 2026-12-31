@@ -107,7 +107,7 @@ export interface HarnessStatus {
 
 export type HarnessRequest =
   | { op: "harnesses"; refresh?: boolean }
-  | { op: "harness-connect"; id: "ryoni"; provider: RyoniProvider; apiKey?: string; baseUrl?: string; model?: string; models?: string[]; name?: string; contextWindow?: number }
+  | { op: "harness-connect"; id: "ryoni"; provider: RyoniProvider; apiKey?: string; baseUrl?: string; model?: string; models?: string[]; name?: string; contextWindow?: number; image?: boolean }
   | { op: "harness-disconnect"; id: "ryoni"; provider: RyoniProvider }
   | { op: "harness-fetch-models"; id: "ryoni"; baseUrl: string; apiKey?: string }
   // Ryoni's own providers, or Claude Code, Codex and OpenCode through their own sign-in.

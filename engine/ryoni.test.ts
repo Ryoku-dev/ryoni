@@ -129,6 +129,12 @@ test("Ryoni saves custom OpenAI-compatible providers and fetches their model lis
   const row = status.harnesses?.find(item => item.id === "ryoni");
   assert.ok(row?.connections?.includes("custom.acme"));
   assert.ok(row?.models.some(model => model.provider === "custom.acme" && model.id === "acme-1"));
+  // pictures are refused unless the owner says the models can see them, and the tick is kept (#19)
+  const sees = async () => (await harnessRequest({ op: "harnesses" })).harnesses?.find(item => item.id === "ryoni")?.models
+    .filter(model => model.provider === "custom.acme").map(model => model.image);
+  assert.deepEqual(await sees(), [false]);
+  await harnessRequest({ ...connect, image: true });
+  assert.deepEqual(await sees(), [true]);
   assert.ok(!JSON.stringify(status).includes(apiKey));
   const listed = await harnessRequest({ op: "harness-catalog", id: "ryoni" });
   const entry = listed.catalog?.find(item => item.id === "custom.acme");

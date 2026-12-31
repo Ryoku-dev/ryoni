@@ -34,6 +34,7 @@
 .ryoni-connections .choice-select { min-height: 34px; }
 .ryoni-connections > .harness-actions { min-height: 34px; }
 .ryoni-connections > p { flex-basis: 100%; overflow-wrap: anywhere; }
+.ryoni-connections > .custom-image { flex-basis: 100%; display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 12.5px; }
 @media (max-width: 560px) {
   .harness-row { grid-template-columns: auto minmax(0, 1fr); align-items: start; }
   .harness-facts { display: block; margin-inline-start: 0; }

@@ -6,7 +6,7 @@ import { SettingsDialog } from "../ui/settings-dialog";
 import type { CatalogEntry, HarnessRequest, HarnessStatus } from "./harness-api";
 import "./harness-settings.css";
 
-const empty = { name: "", baseUrl: "", apiKey: "", models: "", contextWindow: "32768" };
+const empty = { name: "", baseUrl: "", apiKey: "", models: "", contextWindow: "32768", image: false };
 // the engine reserves the custom. prefix; the slug only has to be stable and readable
 const slug = (name: string, baseUrl: string) => {
   let base = name;
@@ -27,7 +27,7 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
   const [fetching, setFetching] = useState(false);
   const [deleting, setDeleting] = useState<CatalogEntry>();
   const [host] = useState(() => window.ryoni?.currentEnvironment() ? "the SSH host" : "this computer");
-  const set = (key: keyof typeof empty) => (event: { target: { value: string } }) => setForm(value => ({ ...value, [key]: event.target.value }));
+  const set = (key: Exclude<keyof typeof empty, "image">) => (event: { target: { value: string } }) => setForm(value => ({ ...value, [key]: event.target.value }));
 
   async function fetchModels() {
     if (fetching || busy || !form.baseUrl.trim()) return;
@@ -49,7 +49,7 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
     const provider = editing ?? slug(form.name, form.baseUrl);
     const ok = await change({ op: "harness-connect", id: "ryoni", provider, name: form.name.trim() || undefined,
       baseUrl: form.baseUrl.trim(), apiKey: form.apiKey.trim() || undefined,
-      models: form.models.split(",").map(id => id.trim()).filter(Boolean), contextWindow: Number(form.contextWindow) });
+      models: form.models.split(",").map(id => id.trim()).filter(Boolean), contextWindow: Number(form.contextWindow), image: form.image });
     if (ok) {
       setNotice(`${form.name.trim() || "The provider"} is saved. Pick its models in any chat.`);
       setForm(empty);
@@ -63,7 +63,7 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
     setEditing(entry.id);
     setNotice("");
     setForm({ name: entry.name, baseUrl: entry.baseUrl ?? "", apiKey: "",
-      models: models.map(model => model.id).join(", "), contextWindow: String(models[0]?.context ?? 32768) });
+      models: models.map(model => model.id).join(", "), contextWindow: String(models[0]?.context ?? 32768), image: !!models[0]?.image });
   }
 
   async function remove(entry: CatalogEntry) {
@@ -104,6 +104,8 @@ export function CustomProviders({ entries, row, busy, change, call, refresh }: {
         <input required value={form.models} onChange={set("models")} placeholder="model-a, model-b" disabled={busy} spellCheck={false} /></label>
       <label className="field"><span>Context window (tokens)</span>
         <input type="number" required min={4096} max={1048576} value={form.contextWindow} onChange={set("contextWindow")} disabled={busy} /></label>
+      <label className="custom-image"><input type="checkbox" checked={form.image} disabled={busy}
+        onChange={event => { const image = event.target.checked; setForm(value => ({ ...value, image })); }} /> These models can see pictures</label>
       <div className="harness-actions">
         <Button size="sm" variant="ghost" disabled={busy || fetching || !form.baseUrl.trim()} onClick={() => void fetchModels()}>
           <ArrowsClockwiseIcon /> {fetching ? "Fetching…" : "Fetch models"}</Button>

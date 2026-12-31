@@ -15,7 +15,7 @@ const fixture = `
   window.actions = [];
   const entries = [{ id: "custom.old", name: "Old server", key: false, models: 1, source: "ryoni", custom: true, baseUrl: "https://old.example/v1", connected: true }];
   const row = { id: "ryoni", installed: true, enabled: true, checkedAt: 0, connections: ["custom.old"],
-    models: [{ provider: "custom.old", id: "old-model", context: 8192 }] };
+    models: [{ provider: "custom.old", id: "old-model", context: 8192, image: true }] };
   const call = async action => {
     if (action.op === "harness-fetch-models") {
       window.actions.push(action);
@@ -70,6 +70,8 @@ test("custom server form fetches models live, saves by URL and keeps the saved k
         await until(() => models.value === "model-a, model-b");
         const fetched = window.actions.find(a => a.op === "harness-fetch-models");
         type(document.querySelector('input[placeholder="My server"]'), "Example");
+        document.querySelector('input[type="checkbox"]').click();
+        await new Promise(resolve => setTimeout(resolve, 50));
         button("Add provider").click();
         const added = await until(() => window.actions.find(a => a.op === "harness-connect" && a.provider === "custom.example"));
         // editing the saved provider prefills its models and context, and sends no key
@@ -84,8 +86,8 @@ test("custom server form fetches models live, saves by URL and keeps the saved k
         return {
           fetch: fetched.baseUrl === "https://api.example.com/v1" && fetched.apiKey === "fixture-only",
           added: added.name === "Example" && added.baseUrl === "https://api.example.com/v1" && added.apiKey === "fixture-only"
-            && JSON.stringify(added.models) === JSON.stringify(["model-a", "model-b"]) && added.contextWindow === 32768,
-          edited: context === "8192" && edited.apiKey === undefined && JSON.stringify(edited.models) === JSON.stringify(["old-model"]),
+            && JSON.stringify(added.models) === JSON.stringify(["model-a", "model-b"]) && added.contextWindow === 32768 && added.image === true,
+          edited: context === "8192" && edited.apiKey === undefined && edited.image === true && JSON.stringify(edited.models) === JSON.stringify(["old-model"]),
           removed: removed.provider === "custom.old",
           refreshed: window.actions.filter(a => a.op === "refresh").length >= 2,
         };
