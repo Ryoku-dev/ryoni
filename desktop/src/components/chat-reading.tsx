@@ -1,5 +1,5 @@
 import { BrainIcon, CaretDownIcon, CaretUpIcon, ChatsCircleIcon, ChatTeardropTextIcon, QuotesIcon, RobotIcon, XIcon } from "@phosphor-icons/react";
-import { createContext, lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
+import { createContext, lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
 import { Button } from "../ui/button";
 import type { ChatReading } from "../model";
 import "./chat-reading.css";
@@ -14,54 +14,98 @@ export const quoted = (text: string) => text.trim().slice(0, quoteLimit).split("
 /** Puts the quote on its own lines after what is already written. */
 export const withQuote = (draft: string, quote: string) => `${draft.trim() ? `${draft.trimEnd()}\n\n` : ""}${quote}\n\n`;
 
+type AnswerSelectionState = { text: string; x: number; y: number } | undefined;
+
+// One listener per target/type is enough: a superseded effect must replace its predecessor,
+// or a remounting chat view accumulates listeners that each pin their render scope.
+const answerSelectionListeners = new WeakMap<EventTarget, Map<string, EventListenerOrEventListenerObject>>();
+function addAnswerSelectionListener(target: EventTarget, type: string, handler: EventListener, options: boolean | AddEventListenerOptions) {
+  const capture = typeof options === "boolean" ? options : options.capture === true;
+  const key = `${type}:${capture ? 1 : 0}`;
+  const listeners = answerSelectionListeners.get(target) ?? new Map<string, EventListenerOrEventListenerObject>();
+  answerSelectionListeners.set(target, listeners);
+  const previous = listeners.get(key);
+  if (previous) target.removeEventListener(type, previous, capture);
+  listeners.set(key, handler);
+  target.addEventListener(type, handler, options);
+}
+function removeAnswerSelectionListener(target: EventTarget, type: string, handler: EventListener, options: boolean | AddEventListenerOptions) {
+  const capture = typeof options === "boolean" ? options : options.capture === true;
+  const key = `${type}:${capture ? 1 : 0}`;
+  const listeners = answerSelectionListeners.get(target);
+  if (listeners?.get(key) !== handler) return;
+  target.removeEventListener(type, handler, capture);
+  listeners.delete(key);
+}
+
+/**
+ * Lives at module scope on purpose: the effect below is a render-scope closure in the
+ * chat view, and a listener closure created inside it would pin that render's whole
+ * props scope (including threads/messages) for as long as the listener lives.
+ */
+function attachAnswerSelection(scroll: RefObject<HTMLElement | null>, setSelected: Dispatch<SetStateAction<AnswerSelectionState>>) {
+  let held = false;
+  function read() {
+    const selection = document.getSelection(), pane = scroll.current;
+    const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
+    const inside = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(".omp-native-response");
+    const text = selection?.toString().trim();
+    if (held || !range || !pane || !text || !pane.contains(range.commonAncestorContainer) || !inside(range.startContainer) || !inside(range.endContainer)) { setSelected(undefined); return; }
+    const box = range.getBoundingClientRect(), frame = pane.getBoundingClientRect();
+    if (box.bottom < frame.top || box.top > frame.bottom) { setSelected(undefined); return; }
+    const above = box.top - frame.top > 44;
+    const margin = Math.min(frame.width / 2, 160);
+    setSelected({ text, x: Math.max(margin, Math.min(frame.width - margin, box.left + box.width / 2 - frame.left)),
+      y: above ? box.top - frame.top - 38 : Math.min(frame.height - 40, box.bottom - frame.top + 8) });
+  }
+  const down = (event: PointerEvent) => { if (!(event.target as Element).closest?.(".answer-selection")) { held = true; setSelected(undefined); } };
+  const up = () => { held = false; window.setTimeout(read, 0); };
+  const pane = scroll.current;
+  addAnswerSelectionListener(document, "selectionchange", read, false);
+  addAnswerSelectionListener(document, "pointerdown", down as EventListener, true);
+  addAnswerSelectionListener(document, "pointerup", up as EventListener, true);
+  addAnswerSelectionListener(document, "pointercancel", up as EventListener, true);
+  addAnswerSelectionListener(window, "resize", read, false);
+  if (pane) addAnswerSelectionListener(pane, "scroll", read, { passive: true });
+  return () => {
+    removeAnswerSelectionListener(document, "selectionchange", read, false);
+    removeAnswerSelectionListener(document, "pointerdown", down as EventListener, true);
+    removeAnswerSelectionListener(document, "pointerup", up as EventListener, true);
+    removeAnswerSelectionListener(document, "pointercancel", up as EventListener, true);
+    removeAnswerSelectionListener(window, "resize", read, false);
+    if (pane) removeAnswerSelectionListener(pane, "scroll", read, { passive: true });
+  };
+}
+
+/** Keeps the listeners in a child whose own scope holds only the pane ref and the setter. */
+function AnswerSelectionListeners({ scroll, setSelected }: { scroll: RefObject<HTMLElement | null>; setSelected: Dispatch<SetStateAction<AnswerSelectionState>> }) {
+  const target = useRef(scroll);
+  target.current = scroll;
+  const setter = useRef(setSelected);
+  setter.current = setSelected;
+  useEffect(() => attachAnswerSelection(
+    { get current() { return target.current.current; } } as RefObject<HTMLElement | null>,
+    value => setter.current(value)
+  ), []);
+  return null;
+}
+
 /** Offers to quote the selected part of an answer. Sits in the same positioned box as the scrolling transcript. */
 export function AnswerSelection({ scroll, quote, ask, remember, discuss, helperSettings }: { helperSettings: () => void; scroll: RefObject<HTMLElement | null>; quote: (text: string) => void; ask?: (text: string) => void; remember?: (text: string) => void; discuss?: (text: string) => void }) {
   const [oni, setOni] = useState("");
   const [local] = useState(() => !window.ryoni?.currentEnvironment());
-  const [selected, setSelected] = useState<{ text: string; x: number; y: number }>();
-  useEffect(() => {
-    let held = false;
-    function read() {
-      const selection = document.getSelection(), pane = scroll.current;
-      const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
-      const inside = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(".omp-native-response");
-      const text = selection?.toString().trim();
-      if (held || !range || !pane || !text || !pane.contains(range.commonAncestorContainer) || !inside(range.startContainer) || !inside(range.endContainer)) { setSelected(undefined); return; }
-      const box = range.getBoundingClientRect(), frame = pane.getBoundingClientRect();
-      if (box.bottom < frame.top || box.top > frame.bottom) { setSelected(undefined); return; }
-      const above = box.top - frame.top > 44;
-      const margin = Math.min(frame.width / 2, 160);
-      setSelected({ text, x: Math.max(margin, Math.min(frame.width - margin, box.left + box.width / 2 - frame.left)),
-        y: above ? box.top - frame.top - 38 : Math.min(frame.height - 40, box.bottom - frame.top + 8) });
-    }
-    const down = (event: PointerEvent) => { if (!(event.target as Element).closest?.(".answer-selection")) { held = true; setSelected(undefined); } };
-    const up = () => { held = false; window.setTimeout(read, 0); };
-    const pane = scroll.current;
-    document.addEventListener("selectionchange", read);
-    document.addEventListener("pointerdown", down, true);
-    document.addEventListener("pointerup", up, true);
-    document.addEventListener("pointercancel", up, true);
-    window.addEventListener("resize", read);
-    pane?.addEventListener("scroll", read, { passive: true });
-    return () => {
-      document.removeEventListener("selectionchange", read);
-      document.removeEventListener("pointerdown", down, true);
-      document.removeEventListener("pointerup", up, true);
-      document.removeEventListener("pointercancel", up, true);
-      window.removeEventListener("resize", read);
-      pane?.removeEventListener("scroll", read);
-    };
-  }, [scroll]);
-  if (oni) return <Suspense fallback={null}>
+  const [selected, setSelected] = useState<AnswerSelectionState>();
+  const listeners = <AnswerSelectionListeners scroll={scroll} setSelected={setSelected} />;
+  if (oni) return <>{listeners}<Suspense fallback={null}>
     <OniQuestion text={oni} close={() => setOni("")} settings={helperSettings} insert={quote} />
-  </Suspense>;
-  if (!selected) return null;
+  </Suspense></>;
+  if (!selected) return listeners;
   const run = (action: (text: string) => void, raw = false) => {
     document.getSelection()?.removeAllRanges();
     setSelected(undefined);
     action(raw ? selected.text : quoted(selected.text));
   };
-  return <div className="answer-selection" role="toolbar" aria-label="Selected text" style={{ left: selected.x, top: selected.y }}
+  return <>{listeners}<div className="answer-selection" role="toolbar" aria-label="Selected text" style={{ left: selected.x, top: selected.y }}
     onMouseDown={event => event.preventDefault()}>
     <Button type="button" size="xs" variant="ghost-muted" onClick={() => run(quote)}><QuotesIcon /> {selected.text.length > quoteLimit ? "Quote first 4,000" : "Quote"}</Button>
     {local && <Button type="button" size="xs" variant="ghost-muted" aria-label="Ask Oni about selection" title="Ask Oni about this selection"
@@ -69,7 +113,7 @@ export function AnswerSelection({ scroll, quote, ask, remember, discuss, helperS
     {remember && <Button type="button" size="xs" variant="ghost-muted" onClick={() => run(remember, true)}><BrainIcon /> Remember</Button>}
     {discuss && <Button type="button" size="icon-xs" variant="ghost-muted" title="Discuss with a bot or assign a task" aria-label="Discuss with a bot" onClick={() => run(discuss, true)}><RobotIcon /></Button>}
     {ask && <Button type="button" size="xs" variant="ghost-muted" onClick={() => run(ask)}><ChatsCircleIcon /> Ask in side chat</Button>}
-  </div>;
+  </div></>;
 }
 
 function findRanges(root: HTMLElement, query: string) {
