@@ -112,6 +112,7 @@ import { turnChanges, undoTurn } from "./turn-undo";
 import { serveShown, showCode, shownFromAnswer, shownText, showTool } from "./shown-media";
 import { answerSecretRequest, clearSecretFiles, secretContext, secretTool } from "./secret-requests";
 import { closeTerminal, closeTerminals, holdTerminal, openTerminal, resizeTerminal, terminalsBusy, watchTerminal, writeTerminal } from "./terminal";
+import { limitReply } from "./limit-reply";
 
 process.umask(0o077);
 clearSecretFiles();
@@ -1328,7 +1329,7 @@ const server = createServer(async (request, response) => {
     response.flushHeaders();
     // Every chunk matters here, so this skips the latest-state buffer below.
     const unwatch = watchTerminal(liveTerminal[1], frame => {
-      if (!response.destroyed && !response.write(JSON.stringify(frame) + "\n")) holdTerminal(liveTerminal[1], true);
+      if (!response.destroyed && !response.write(JSON.stringify(limitReply(frame)) + "\n")) holdTerminal(liveTerminal[1], true);
     });
     response.on("drain", () => holdTerminal(liveTerminal[1], false));
     response.once("close", () => { unwatch(); holdTerminal(liveTerminal[1], false); });
@@ -1347,7 +1348,7 @@ const server = createServer(async (request, response) => {
       if (!response.writableNeedDrain && !response.destroyed && pending !== last) { response.write(pending); last = pending; }
     }
     response.on("drain", flush);
-    function send(state: unknown) { pending = JSON.stringify(state) + "\n"; flush(); }
+    function send(state: unknown) { pending = JSON.stringify(limitReply(state)) + "\n"; flush(); }
     if (pulse) { response.once("close", watchPulse(send)); return; }
     if (liveLook) { response.once("close", ryoku!.watch(send)); return; }
     if (path === "/computer-live") { response.once("close", watchComputer(send)); return; }
@@ -1361,7 +1362,7 @@ const server = createServer(async (request, response) => {
   }
   response.setHeader("content-type", "application/json");
   if (request.method !== "POST" || request.url !== "/rpc") { response.writeHead(404).end(); return; }
-  try { response.end(JSON.stringify(await handle(await readRequest(request)))); }
+  try { response.end(JSON.stringify(limitReply(await handle(await readRequest(request))))); }
   catch (error) {
     response.writeHead(400).end(JSON.stringify({ error: error instanceof Error ? error.message : "Ryoni could not complete the request." }));
   }
