@@ -237,7 +237,7 @@ process.stdin.on("data", d => { buf += d; let i; while ((i = buf.indexOf("\\n"))
   await stop();
   // a saved models.dev list whose newest model reads pictures: as OpenAI's or Anthropic's own rows, at this server's address.
   // It is written before the process reads the list the first time, or the connect would not find the provider.
-  await save("harness/ryoni/models-dev.json", { at: Date.now(), providers: [{ id: "neura", name: "Neura", api: `${there}/neura/v1`,
+  await save("harness/ryoni/models-dev.json", { version: 2, at: Date.now(), providers: [{ id: "neura", name: "Neura", api: `${there}/neura/v1`,
     models: [{ id: "one", name: "One", context: 65536, output: 8192, reasoning: false, image: true, cost: { input: 1, output: 1 }, released: "2026-06-01" }] }] });
   await rpc({ op: "harness-connect", id: "ryoni", provider: "custom.yours", name: "Yours", baseUrl: `${there}/yours/v1`, models: ["sees"], contextWindow: 65536, apiKey: "sk_made_up" });
   await rpc({ op: "harness-connect", id: "ryoni", provider: "neura", apiKey: "sk_made_up" });

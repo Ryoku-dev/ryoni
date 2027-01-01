@@ -609,18 +609,29 @@ assert.equal(contacts, 1);
 const windows = leftFromHeaders(new Headers({ "anthropic-ratelimit-unified-7d-utilization": "0.25", "x-codex-primary-used-percent": "40", "x-codex-primary-reset-after-seconds": "60" }));
 assert.deepEqual(windows.map(row => [row.label, row.remaining]), [["% of the 5-hour window", 60], ["% of the weekly limit", 75]]);
 
-// 7c. models.dev: only OpenAI-compatible https providers pi lacks, tool-calling models, newest first
+// 7c. models.dev: OpenAI-compatible https providers (pi's own too, so their model lists can be topped up), tool-calling models, newest first
 const trimmed = trimModelsDev({
   acme: { id: "acme", name: "Acme", npm: "@ai-sdk/openai-compatible", api: "https://api.acme.dev/v1/", models: {
     old: { id: "acme-1", name: "Acme 1", tool_call: true, release_date: "2025-01-01", limit: { context: 8000, output: 1000 } },
     new: { id: "acme-2", name: "Acme 2", tool_call: true, release_date: "2026-10-01", modalities: { input: ["text", "image"] } },
     chat: { id: "acme-chat", tool_call: false } } },
+  "moonshotai-cn": { id: "moonshotai-cn", name: "Moonshot AI (China)", npm: "@ai-sdk/openai-compatible", api: "https://api.moonshot.cn/v1", models: {
+    flash: { id: "kimi-k3.2-flash", name: "Kimi K3.2 Flash", tool_call: true, reasoning: true, release_date: "2026-12-22",
+      reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+      modalities: { input: ["text", "image", "video"] }, limit: { context: 1048576, output: 1048576 },
+      cost: { input: 0.2991, output: 1.1966, cache_read: 0.006, cache_write: 0.2991 } } } },
   plain: { id: "plain", npm: "@ai-sdk/openai-compatible", api: "http://insecure.dev/v1", models: { a: { id: "a", tool_call: true } } },
   groq: { id: "groq", npm: "@ai-sdk/openai-compatible", api: "https://api.groq.com/openai/v1", models: { a: { id: "a", tool_call: true } } },
   other: { id: "other", npm: "@ai-sdk/anthropic", api: "https://other.dev", models: { a: { id: "a", tool_call: true } } },
-}, new Set());
-assert.deepEqual(trimmed.map(item => [item.id, item.api, item.models.map(model => model.id)]), [["acme", "https://api.acme.dev/v1", ["acme-2", "acme-1"]]]);
+});
+assert.deepEqual(trimmed.map(item => [item.id, item.api, item.models.map(model => model.id)]),
+  [["acme", "https://api.acme.dev/v1", ["acme-2", "acme-1"]], ["moonshotai-cn", "https://api.moonshot.cn/v1", ["kimi-k3.2-flash"]]]);
 assert.equal(trimmed[0].models[0].image, true);
+const kimi = trimmed[1].models[0];
+assert.equal(kimi.image, true);
+assert.deepEqual(kimi.efforts, ["low", "medium", "high", "xhigh", "max"]);
+assert.deepEqual([kimi.cost.input, kimi.cost.output, kimi.cacheRead, kimi.cacheWrite], [0.2991, 1.1966, 0.006, 0.2991]);
+assert.equal(kimi.toggle, undefined);
 assert.deepEqual(newestFirst([{ id: "claude-sonnet-4-6" }, { id: "gpt-6" }, { id: "claude-sonnet-5-5" }, { id: "gpt-6.2" }]).map(item => item.id),
   ["gpt-6.2", "gpt-6", "claude-sonnet-5-5", "claude-sonnet-4-6"]);
 // a paid provider without credit is not asked again at every step of a task because one behind it may see the screen

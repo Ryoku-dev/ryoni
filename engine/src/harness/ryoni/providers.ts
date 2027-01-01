@@ -13,13 +13,15 @@ import { record, string, list, type Choice, type HarnessProbe } from "../adapter
 import { OmpError } from "../omp/client";
 import { poolChain, poolConfigured, poolMembers, poolModelsFor, poolRevision, readPool, setDirectTester, setPaid, setupPool, startPool, type PoolMembers } from "./pool";
 import { visionSettings } from "../../vision/settings";
-import { downloads, extraProviders, featured, freeTwin, modelsDevReady, needsMore, newestFirst, setupCatalog, signup } from "./catalog";
+import { downloads, extraProviders, featured, freeTwin, modelsDevFor, modelsDevReady, needsMore, newestFirst, setupCatalog, signup, type ExtraModel } from "./catalog";
 import { poolModels } from "../../../../desktop/src/harness/pool-api";
 import { failover } from "./pool-direct";
 import { thinkingLimit } from "./thinking";
 import type { CatalogEntry } from "../../../../desktop/src/harness/harness-api";
 import { isRyoniLocal, ollamaCloud, renamedLocal, ryoniLocal, thisComputer, type LocalModel } from "../../../../desktop/src/harness/local-api";
 import { localConfigured, localModels, localPick, localRevision, useModel, type Used } from "../../local/local";
+import type { ProviderModelConfig } from "@earendil-works/pi-coding-agent";
+type ChatModelConfig = Extract<ProviderModelConfig, { reasoning: boolean }>;
 
 export const loadSdk = (): Promise<typeof import("@earendil-works/pi-coding-agent")> => sdkModule("pi-coding-agent");
 const loadModels = (): Promise<typeof import("@earendil-works/pi-ai")> => sdkModule("pi-ai");
@@ -308,6 +310,16 @@ function offered(row: LocalModel) {
       ...(byEffort ? { thinkingFormat: "openai" as const } : on === "switch" ? { thinkingFormat: "qwen-chat-template" as const } : on ? { thinkingFormat: "chat-template" as const, chatTemplateKwargs: { reasoning_effort: { $var: "thinking.effort" as const } } } : {}) } };
 }
 
+/** The effort levels models.dev lists as a pi thinking-level map: every level it leaves out stays off the picker. */
+function thinkingLevels(model: ExtraModel): ChatModelConfig["thinkingLevelMap"] {
+  if (!model.reasoning || !model.efforts?.length) return undefined;
+  const supported = new Set(model.efforts);
+  const map: NonNullable<ChatModelConfig["thinkingLevelMap"]> = {};
+  if (!model.toggle) map.off = null;
+  for (const level of ["minimal", "low", "medium", "high", "xhigh", "max"] as const) map[level] = supported.has(level) ? level : null;
+  return map;
+}
+
 export async function runtime(config: Providers = readProviders()) {
   const { ModelRuntime } = await loadSdk();
   // Ryoni keeps no copy of the Ember key: signing out in Ryoku Hub turns Ember off here too
@@ -316,6 +328,9 @@ export async function runtime(config: Providers = readProviders()) {
   const models = await ModelRuntime.create({ credentials: signIns, modelsPath: join(agentDir, "models.json"), allowModelNetwork: true, refreshOnCreate: false });
   fresh(models);
   const piIds = new Set(models.getProviders().map(item => item.id));
+  // a missing or old models.dev list is waited for, so its models appear on this first look too
+  extraProviders(piIds);
+  await modelsDevReady();
   // a models.dev provider with a saved key joins as an OpenAI-compatible one
   for (const extra of extraProviders(piIds)) {
     const key = keyOf(config, extra.id);
@@ -323,6 +338,29 @@ export async function runtime(config: Providers = readProviders()) {
     models.registerProvider(extra.id, { baseUrl: extra.api, api: "openai-completions", apiKey: key,
       models: extra.models.map(model => ({ id: model.id, name: model.name, input: model.image ? ["text", "image"] : ["text"], reasoning: model.reasoning,
         contextWindow: model.context, maxTokens: Math.min(model.output, Math.floor(model.context / 2)), cost: { input: model.cost.input, output: model.cost.output, cacheRead: 0, cacheWrite: 0 } })) });
+  }
+  // pi's built-in catalog can lag behind models.dev: add the chat models it does not list yet for the same provider
+  for (const row of modelsDevFor(piIds)) {
+    const existing = models.getAllModels(row.id), openai = models.getModelsOfType("chat", row.id).filter(model => model.api === "openai-completions");
+    const baseUrl = models.getProvider(row.id)?.baseUrl?.replace(/\/+$/, "");
+    if (!openai.length || !baseUrl || row.api.replace(/\/+$/, "") !== baseUrl) continue;
+    const known = new Set(existing.map(model => model.id));
+    const additions = row.models.filter(model => !known.has(model.id));
+    if (!additions.length) continue;
+    const score = (model: typeof openai[number], wanted: ExtraModel) => (model.reasoning === wanted.reasoning ? 4 : 0)
+      + (model.input.includes("image") === wanted.image ? 2 : 0)
+      + (wanted.efforts?.length && (model.compat as { supportsReasoningEffort?: boolean } | undefined)?.supportsReasoningEffort ? 4 : 0);
+    models.registerProvider(row.id, { models: [...existing.map(model => ({ ...model })), ...additions.map(model => {
+      // inherit the wire API, base URL and compatibility flags from the closest model pi already lists
+      const sibling = [...openai].sort((a, b) => score(b, model) - score(a, model))[0];
+      const contextWindow = Math.max(4096, Math.floor(model.context)), maxTokens = Math.max(1, Math.min(Math.floor(model.output), contextWindow));
+      const thinkingLevelMap = thinkingLevels(model);
+      return { id: model.id, name: model.name, api: "openai-completions", baseUrl: sibling.baseUrl,
+        input: model.image ? ["text", "image"] : ["text"], reasoning: model.reasoning, contextWindow, maxTokens,
+        cost: { input: model.cost.input, output: model.cost.output, cacheRead: model.cacheRead ?? 0, cacheWrite: model.cacheWrite ?? 0 },
+        ...(thinkingLevelMap ? { thinkingLevelMap } : {}), ...(sibling.compat ? { compat: sibling.compat } : {}),
+        ...(sibling.inputLimits && model.image ? { inputLimits: sibling.inputLimits } : {}) } satisfies ChatModelConfig;
+    })] as ProviderModelConfig[] });
   }
   if (ember) models.registerProvider("ember", { baseUrl: emberUrl(), api: "openai-completions", apiKey: ember,
     models: [{ id: "ember", name: "Ember", input: ["text", "image"], reasoning: false, contextWindow: 272_000, maxTokens: 16_384,
