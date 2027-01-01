@@ -1,5 +1,5 @@
 import { BrainIcon, CaretDownIcon, CaretUpIcon, ChatsCircleIcon, ChatTeardropTextIcon, QuotesIcon, RobotIcon, XIcon } from "@phosphor-icons/react";
-import { createContext, lazy, Suspense, useEffect, useEffectEvent, useRef, useState, type Dispatch, type RefObject, type SetStateAction } from "react";
+import { createContext, lazy, Suspense, useEffect, useEffectEvent, useRef, useState, useSyncExternalStore, type RefObject } from "react";
 import { Button } from "../ui/button";
 import type { ChatReading } from "../model";
 import "./chat-reading.css";
@@ -15,6 +15,23 @@ export const quoted = (text: string) => text.trim().slice(0, quoteLimit).split("
 export const withQuote = (draft: string, quote: string) => `${draft.trim() ? `${draft.trimEnd()}\n\n` : ""}${quote}\n\n`;
 
 type AnswerSelectionState = { text: string; x: number; y: number } | undefined;
+
+/**
+ * The card's state sits at module scope with its listeners, because one view can have two cards
+ * mounted at once — a chat view that mounts the newer one without unmounting the older. The
+ * listeners above keep only the newest effect's handlers, so a per-instance state would leave the
+ * other card painted for a selection that is long gone and could never be dismissed. Every mounted
+ * card reads this one value instead, so a press, a copy or Escape takes all of them away.
+ */
+let answerSelection: AnswerSelectionState;
+const answerSelectionSubscribers = new Set<() => void>();
+function setAnswerSelection(next: AnswerSelectionState) {
+  if (next?.text === answerSelection?.text && next?.x === answerSelection?.x && next?.y === answerSelection?.y) return;
+  answerSelection = next;
+  for (const notify of answerSelectionSubscribers) notify();
+}
+const subscribeAnswerSelection = (notify: () => void) => { answerSelectionSubscribers.add(notify); return () => { answerSelectionSubscribers.delete(notify); }; };
+const readAnswerSelection = () => answerSelection;
 
 // One listener per target/type is enough: a superseded effect must replace its predecessor,
 // or a remounting chat view accumulates listeners that each pin their render scope.
@@ -43,7 +60,7 @@ function removeAnswerSelectionListener(target: EventTarget, type: string, handle
  * chat view, and a listener closure created inside it would pin that render's whole
  * props scope (including threads/messages) for as long as the listener lives.
  */
-function attachAnswerSelection(scroll: RefObject<HTMLElement | null>, setSelected: Dispatch<SetStateAction<AnswerSelectionState>>) {
+function attachAnswerSelection(scroll: RefObject<HTMLElement | null>, setSelected: (next: AnswerSelectionState) => void) {
   // The card belongs to a selection the owner is still working with. A press anywhere else takes it
   // away at once, and only a press that could have drawn a selection offers it again — a drag, or the
   // repeat press of a double or triple click. A selection event is not enough on its own: a click on
@@ -121,7 +138,7 @@ function attachAnswerSelection(scroll: RefObject<HTMLElement | null>, setSelecte
 }
 
 /** Keeps the listeners in a child whose own scope holds only the pane ref and the setter. */
-function AnswerSelectionListeners({ scroll, setSelected }: { scroll: RefObject<HTMLElement | null>; setSelected: Dispatch<SetStateAction<AnswerSelectionState>> }) {
+function AnswerSelectionListeners({ scroll, setSelected }: { scroll: RefObject<HTMLElement | null>; setSelected: (next: AnswerSelectionState) => void }) {
   const target = useRef(scroll);
   target.current = scroll;
   const setter = useRef(setSelected);
@@ -137,7 +154,9 @@ function AnswerSelectionListeners({ scroll, setSelected }: { scroll: RefObject<H
 export function AnswerSelection({ scroll, quote, ask, remember, discuss, helperSettings }: { helperSettings: () => void; scroll: RefObject<HTMLElement | null>; quote: (text: string) => void; ask?: (text: string) => void; remember?: (text: string) => void; discuss?: (text: string) => void }) {
   const [oni, setOni] = useState("");
   const [local] = useState(() => !window.ryoni?.currentEnvironment());
-  const [selected, setSelected] = useState<AnswerSelectionState>();
+  // One value for every mounted card: see the note beside the store above.
+  const selected = useSyncExternalStore(subscribeAnswerSelection, readAnswerSelection, readAnswerSelection);
+  const setSelected = setAnswerSelection;
   const listeners = <AnswerSelectionListeners scroll={scroll} setSelected={setSelected} />;
   if (oni) return <>{listeners}<Suspense fallback={null}>
     <OniQuestion text={oni} close={() => setOni("")} settings={helperSettings} insert={quote} />
