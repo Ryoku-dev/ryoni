@@ -134,6 +134,16 @@ app.commandLine.appendSwitch("class", "ryoku-ryoni");
 app.commandLine.appendSwitch("enable-features", "GlobalShortcutsPortal");
 
 app.setPath("userData", join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), "ryoku", "ryoni-desktop"));
+// A driver that cannot bring up Electron's GPU process takes the whole app with it:
+// "GPU process isn't usable. Goodbye." leaves its last frame on screen, so a window that died looks
+// like a window that ignored a click. One such death writes the marker below, and the next start
+// runs without the graphics card rather than dying again.
+const softwareMarker = join(app.getPath("userData"), "no-gpu");
+if (existsSync(softwareMarker)) app.commandLine.appendSwitch("disable-gpu");
+app.on("child-process-gone", (_event, details) => {
+  if (details.type !== "GPU" || details.reason === "clean-exit") return;
+  void writeFile(softwareMarker, `${details.reason}\n`).catch(() => {});
+});
 const ssh = new SshEnvironments(app.getPath("userData"), launcher);
 const sshPrompts = interactivePrompts(prompt => window?.webContents.send("ryoni:ssh-prompt", prompt));
 let remoteFolder: { id: number; resolve: (path?: string) => void } | undefined;
