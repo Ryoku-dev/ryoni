@@ -37,8 +37,15 @@ async function fakeRyoku(t: { after(fn: () => unknown): void }) {
 // OpenCode's provider list comes from models.dev: a small stand-in, slow like the real 7 MB one
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => String(input) === "https://models.dev/api.json"
-  ? new Promise(resolve => setTimeout(() => resolve(Response.json({ acme: { id: "acme", name: "Acme AI", npm: "@ai-sdk/openai-compatible", api: "https://api.acme.dev/v1",
-    models: { a: { id: "acme-1", name: "Acme 1", tool_call: true } } } })), 300))
+  ? new Promise(resolve => setTimeout(() => resolve(Response.json({
+    acme: { id: "acme", name: "Acme AI", npm: "@ai-sdk/openai-compatible", api: "https://api.acme.dev/v1",
+      models: { a: { id: "acme-1", name: "Acme 1", tool_call: true } } },
+    "moonshotai-cn": { id: "moonshotai-cn", name: "Moonshot AI (China)", npm: "@ai-sdk/openai-compatible", api: "https://api.moonshot.cn/v1", models: {
+      "kimi-k3.2-flash": { id: "kimi-k3.2-flash", name: "Kimi K3.2 Flash", tool_call: true, reasoning: true, release_date: "2026-12-22",
+        reasoning_options: [{ type: "effort", values: ["low", "medium", "high", "xhigh", "max"] }],
+        modalities: { input: ["text", "image", "video"], output: ["text"] }, limit: { context: 1048576, output: 1048576 },
+        cost: { input: 0.2991, output: 1.1966, cache_read: 0.006, cache_write: 0.2991 } },
+      "kimi-k3": { id: "kimi-k3", name: "Kimi K3 (models.dev)", tool_call: true, reasoning: true, cost: { input: 99, output: 99 }, limit: { context: 4096, output: 100 } } } } })), 300))
   : realFetch(input, init)) as typeof fetch;
 process.on("exit", () => { globalThis.fetch = realFetch; });
 const { harnessIds } = await import("../desktop/src/harness/harness-api");
@@ -1270,6 +1277,28 @@ test("the first look at Settings › Models already has OpenCode's providers", a
   const first = await catalog();
   assert.deepEqual(first.filter(item => item.source === "models.dev").map(item => [item.id, item.name, item.models]), [["acme", "Acme AI", 1]]);
   assert.ok(first.some(item => item.id === "ember") && first.some(item => item.id === "anthropic" && item.subscription), "Ember and pi's providers are there too");
+});
+
+test("models.dev tops up a built-in provider with models pi's catalog does not list yet", async () => {
+  const { runtime } = await import("./src/harness/ryoni/providers");
+  const { getSupportedThinkingLevels } = await import("@earendil-works/pi-ai");
+  const rt = await runtime({ "moonshotai-cn": "fixture-moonshot-key" });
+  const models = rt.getModels("moonshotai-cn");
+  const flash = models.find(model => model.id === "kimi-k3.2-flash");
+  assert.ok(flash, "the missing model joins the built-in provider");
+  assert.equal(flash.name, "Kimi K3.2 Flash");
+  assert.equal(flash.api, "openai-completions");
+  assert.equal(flash.baseUrl, "https://api.moonshot.cn/v1");
+  assert.deepEqual(flash.input, ["text", "image"]);
+  assert.equal(flash.contextWindow, 1048576);
+  assert.equal(flash.maxTokens, 1048576);
+  assert.deepEqual([flash.cost.input, flash.cost.output, flash.cost.cacheRead, flash.cost.cacheWrite], [0.2991, 1.1966, 0.006, 0.2991]);
+  assert.deepEqual(getSupportedThinkingLevels(flash), ["low", "medium", "high", "xhigh", "max"]);
+  const compat = flash.compat as { thinkingFormat?: string; supportsReasoningEffort?: boolean } | undefined;
+  assert.equal(compat?.thinkingFormat, "openai", "effort support takes the K3 compatibility shape, not K2.6's deepseek one");
+  assert.equal(compat?.supportsReasoningEffort, true);
+  assert.equal(models.filter(model => model.id === "kimi-k3").length, 1);
+  assert.equal(models.find(model => model.id === "kimi-k3")?.name, "Kimi K3", "a model pi already lists keeps pi's copy");
 });
 
 test("Ryoni lists the live desktop groups in plain words", async t => {

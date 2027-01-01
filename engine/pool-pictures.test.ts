@@ -34,7 +34,7 @@ globalThis.fetch = (async (input: any, init: any) => {
 
 // a saved models.dev list, written before the catalog is read the first time
 mkdirSync(agentDir, { recursive: true, mode: 0o700 });
-writeFileSync(join(agentDir, "models-dev.json"), JSON.stringify({ at: Date.now(), providers: [{ id: "neura", name: "Neura", api: `${nowhere}/neura/v1`,
+writeFileSync(join(agentDir, "models-dev.json"), JSON.stringify({ version: 2, at: Date.now(), providers: [{ id: "neura", name: "Neura", api: `${nowhere}/neura/v1`,
   models: [{ id: "one", name: "One", context: 65536, output: 8192, reasoning: false, image: true, cost: { input: 1, output: 1 }, released: "2026-06-01" }] }] }));
 
 // charm, a provider added by URL and the models.dev list all join through Ryoni's own runtime
