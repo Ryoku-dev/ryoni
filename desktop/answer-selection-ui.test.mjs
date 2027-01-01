@@ -325,6 +325,7 @@ const twinFixture = `
     </div>;
   }
   createRoot(document.getElementById("root")).render(<Harness />);
+
 `;
 
 const twinJourney = String.raw`
@@ -338,7 +339,8 @@ const twinJourney = String.raw`
     win.setContentSize(1100, 760);
     await wait(500);
     const read = (fn, ...args) => web.executeJavaScript("(" + fn.toString() + ")(" + args.map(a => JSON.stringify(a)).join(",") + ")");
-    const cards = () => read(() => document.querySelectorAll(".answer-selection").length);
+    const cards = () => read(() => JSON.stringify({ visible: document.querySelectorAll(".answer-selection:not([hidden])").length,
+      present: document.querySelectorAll(".answer-selection").length }));
     const box = await read(() => { const r = document.getElementById("elsewhere").getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
     const click = async point => {
@@ -347,7 +349,16 @@ const twinJourney = String.raw`
       web.sendInputEvent({ type: "mouseUp", x: Math.round(point.x), y: Math.round(point.y), button: "left", clickCount: 1 });
       await wait(200);
     };
-    const steps = { start: await cards() };
+    // A view that stops rendering leaves its card exactly as it was; nothing updates it again.
+    const leaveCardBehind = () => read(() => {
+      const live = document.querySelector(".answer-selection");
+      if (!live) return 0;
+      const copy = live.cloneNode(true);
+      copy.removeAttribute("hidden");
+      (document.querySelector(".bot-transcript-viewport, .omp-transcript-viewport") || document.body).appendChild(copy);
+      return document.querySelectorAll(".answer-selection").length;
+    });
+    const steps = { start: JSON.parse(await cards()) };
     await read(() => {
       const range = document.createRange();
       range.selectNodeContents(document.querySelector("[data-answer] p"));
@@ -356,9 +367,11 @@ const twinJourney = String.raw`
       selection.addRange(range);
     });
     await wait(200);
-    steps.selected = await cards();
+    steps.selected = JSON.parse(await cards());
+    steps.leftBehind = await leaveCardBehind();
+    steps.withLeftover = JSON.parse(await cards());
     await click(box);
-    steps.afterControlPress = await cards();
+    steps.afterControlPress = JSON.parse(await cards());
     // And the card's own button, the way the owner pressed it. The second selection differs from the
     // first (re-applying an identical range fires no selection change) and follows the press by more
     // than the moment in which a release ignores selection changes.
@@ -373,11 +386,11 @@ const twinJourney = String.raw`
       selection.addRange(range);
     });
     await wait(200);
-    steps.selectedAgain = await cards();
+    steps.selectedAgain = JSON.parse(await cards());
     const quote = await read(() => { const node = document.querySelector(".answer-selection button");
       const r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
     await click(quote);
-    steps.afterQuote = await cards();
+    steps.afterQuote = JSON.parse(await cards());
     console.log("JOURNEY " + JSON.stringify(steps));
     app.exit(0);
   }).catch(error => { console.error("JOURNEY FAILED", error); app.exit(1); });
@@ -404,9 +417,13 @@ test("two mounted cards over one transcript go away together", async t => {
   assert.ok(line, `the journey printed no result:\n${output}`);
   const steps = JSON.parse(line.slice(8));
 
-  assert.equal(steps.start, 0, "a card was painted before anything was selected");
-  assert.equal(steps.selected, 2, "both mounted cards should show the one selection");
-  assert.equal(steps.afterControlPress, 0, "a press on a control left a card behind");
-  assert.equal(steps.selectedAgain, 2, "the second selection did not reach both cards");
-  assert.equal(steps.afterQuote, 0, "the card's own Quote left the other card behind");
+  assert.equal(steps.start.present, 0, "a card existed before anything was selected");
+  assert.equal(steps.selected.visible, 1, "the selection should show exactly one card");
+  // The leftover looks exactly like a card, which is what the owner sees after a dead view.
+  assert.equal(steps.leftBehind, steps.selected.present + 1,
+    `the card should have been left behind: ${JSON.stringify({ before: steps.selected.present, after: steps.leftBehind })}`);
+  assert.equal(steps.withLeftover.visible, 2, "the leftover card was not showing before the press");
+  assert.equal(steps.afterControlPress.visible, 0, "a press on a control left a card showing");
+  assert.equal(steps.selectedAgain.visible, 1, "the second selection should show exactly one card");
+  assert.equal(steps.afterQuote.visible, 0, "the card's own Quote left a card showing");
 });
