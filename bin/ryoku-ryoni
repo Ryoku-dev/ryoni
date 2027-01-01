@@ -18,4 +18,20 @@ if [[ ${1:-} == --oni-vision-talk || ${1:-} == --oni-vision-live ]]; then
     fi
     exit 0
 fi
-exec "$electron" "$root/desktop" "${target[@]}"
+# A driver that cannot bring up Electron's GPU process ends the whole app with
+# "GPU process isn't usable. Goodbye.", and its last frame stays on screen, so the window looks like
+# one that ignored a click. That failure is a property of this computer, not of one launch, so it is
+# recorded here and every later start runs without the graphics card. The app reads the same marker.
+marker="${XDG_STATE_HOME:-$HOME/.local/state}/ryoku/ryoni-desktop/no-gpu"
+gpu=()
+[[ -e $marker ]] && gpu=(--disable-gpu)
+report="${RYONI_GPU_LOG:-${XDG_RUNTIME_DIR:-/tmp}/ryoni-desktop.log}"
+"$electron" "${gpu[@]}" "$root/desktop" "${target[@]}" 2>>"$report"
+status=$?
+if [[ ${#gpu[@]} -eq 0 ]] && grep -q "GPU process isn't usable" "$report" 2>/dev/null; then
+    mkdir -p "$(dirname -- "$marker")"
+    printf 'gpu-process\n' > "$marker"
+    printf 'Ryoni: the graphics card could not start Electron, so it runs without it from now on.\n' >&2
+    exec "$electron" --disable-gpu "$root/desktop" "${target[@]}"
+fi
+exit "$status"
