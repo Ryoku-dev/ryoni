@@ -44,13 +44,25 @@ function removeAnswerSelectionListener(target: EventTarget, type: string, handle
  * props scope (including threads/messages) for as long as the listener lives.
  */
 function attachAnswerSelection(scroll: RefObject<HTMLElement | null>, setSelected: Dispatch<SetStateAction<AnswerSelectionState>>) {
-  let held = false;
+  // The card belongs to a selection the owner is still working with. A press anywhere else takes it
+  // away at once, and only a press that could have drawn a selection offers it again — a drag, or the
+  // repeat press of a double or triple click. A selection event is not enough on its own: a click on
+  // a control leaves the document selection alive, and the view can re-apply one mid-press, so
+  // re-reading on every release or on every selection change pinned the card to a selection the owner
+  // had already left behind. Copying, Escape and leaving the window end the request as well.
+  let press: { x: number; y: number; drawn: boolean } | undefined;
+  let last: { at: number; x: number; y: number } | undefined;
+  // A selection change is delivered a frame late, so the app re-applying the selection under a press
+  // arrives after that press has ended. Those late changes are ignored for a moment after a press
+  // that drew nothing; the press that did draw re-reads the selection itself.
+  let quiet = 0;
   function read() {
+    if (press || performance.now() < quiet) { setSelected(undefined); return; }
     const selection = document.getSelection(), pane = scroll.current;
     const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
     const inside = (node: Node) => (node instanceof Element ? node : node.parentElement)?.closest(".omp-native-response");
     const text = selection?.toString().trim();
-    if (held || !range || !pane || !text || !pane.contains(range.commonAncestorContainer) || !inside(range.startContainer) || !inside(range.endContainer)) { setSelected(undefined); return; }
+    if (!range || !pane || !text || !pane.contains(range.commonAncestorContainer) || !inside(range.startContainer) || !inside(range.endContainer)) { setSelected(undefined); return; }
     const box = range.getBoundingClientRect(), frame = pane.getBoundingClientRect();
     if (box.bottom < frame.top || box.top > frame.bottom) { setSelected(undefined); return; }
     const above = box.top - frame.top > 44;
@@ -58,20 +70,51 @@ function attachAnswerSelection(scroll: RefObject<HTMLElement | null>, setSelecte
     setSelected({ text, x: Math.max(margin, Math.min(frame.width - margin, box.left + box.width / 2 - frame.left)),
       y: above ? box.top - frame.top - 38 : Math.min(frame.height - 40, box.bottom - frame.top + 8) });
   }
-  const down = (event: PointerEvent) => { if (!(event.target as Element).closest?.(".answer-selection")) { held = true; setSelected(undefined); } };
-  const up = () => { held = false; window.setTimeout(read, 0); };
+  /**
+   * Only this press can be the one that drew something: a plain click cannot, however the selection
+   * moves under it. The second and third presses of a double or triple click take a word or a line,
+   * and they are counted here rather than read from `detail`, which a synthetic press does not set.
+   */
+  const down = (event: PointerEvent) => {
+    if ((event.target as Element).closest?.(".answer-selection")) return;
+    const repeat = !!last && event.timeStamp - last.at < 500 && Math.abs(event.clientX - last.x) + Math.abs(event.clientY - last.y) < 5;
+    last = { at: event.timeStamp, x: event.clientX, y: event.clientY };
+    press = { x: event.clientX, y: event.clientY, drawn: repeat };
+    setSelected(undefined);
+  };
+  const move = (event: PointerEvent) => {
+    if (press && !press.drawn && Math.abs(event.clientX - press.x) + Math.abs(event.clientY - press.y) > 4) press.drawn = true;
+  };
+  const up = () => {
+    const drawn = press?.drawn === true;
+    press = undefined;
+    quiet = drawn ? 0 : performance.now() + 250;
+    if (drawn) window.setTimeout(read, 0);
+  };
+  const away = () => { press = undefined; quiet = performance.now() + 250; setSelected(undefined); };
+  const key = (event: KeyboardEvent) => { if (event.key === "Escape") away(); };
   const pane = scroll.current;
   addAnswerSelectionListener(document, "selectionchange", read, false);
   addAnswerSelectionListener(document, "pointerdown", down as EventListener, true);
+  addAnswerSelectionListener(document, "pointermove", move as EventListener, true);
   addAnswerSelectionListener(document, "pointerup", up as EventListener, true);
   addAnswerSelectionListener(document, "pointercancel", up as EventListener, true);
+  addAnswerSelectionListener(document, "copy", away as EventListener, true);
+  addAnswerSelectionListener(document, "cut", away as EventListener, true);
+  addAnswerSelectionListener(document, "keydown", key as EventListener, true);
+  addAnswerSelectionListener(window, "blur", away, false);
   addAnswerSelectionListener(window, "resize", read, false);
   if (pane) addAnswerSelectionListener(pane, "scroll", read, { passive: true });
   return () => {
     removeAnswerSelectionListener(document, "selectionchange", read, false);
     removeAnswerSelectionListener(document, "pointerdown", down as EventListener, true);
+    removeAnswerSelectionListener(document, "pointermove", move as EventListener, true);
     removeAnswerSelectionListener(document, "pointerup", up as EventListener, true);
     removeAnswerSelectionListener(document, "pointercancel", up as EventListener, true);
+    removeAnswerSelectionListener(document, "copy", away as EventListener, true);
+    removeAnswerSelectionListener(document, "cut", away as EventListener, true);
+    removeAnswerSelectionListener(document, "keydown", key as EventListener, true);
+    removeAnswerSelectionListener(window, "blur", away, false);
     removeAnswerSelectionListener(window, "resize", read, false);
     if (pane) removeAnswerSelectionListener(pane, "scroll", read, { passive: true });
   };
