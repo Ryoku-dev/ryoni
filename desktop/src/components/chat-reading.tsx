@@ -22,12 +22,22 @@ type AnswerSelectionState = { text: string; x: number; y: number } | undefined;
  * listeners above keep only the newest effect's handlers, so a per-instance state would leave the
  * other card painted for a selection that is long gone and could never be dismissed. Every mounted
  * card reads this one value instead, so a press, a copy or Escape takes all of them away.
+ *
+ * A card can also outlive its own React tree: a view that is re-rendered or replaced leaves the
+ * element in the document, where nothing ever updates it again — the owner measures one stale card
+ * per selection, all of them painted. So the state hides every stray card in the document as it
+ * changes; the cards that are still rendered put themselves back when they render, and a cleared
+ * selection leaves none showing.
  */
 let answerSelection: AnswerSelectionState;
 const answerSelectionSubscribers = new Set<() => void>();
+function hideStrayAnswerSelection(keep: Element | null) {
+  for (const node of document.querySelectorAll(".answer-selection")) if (node !== keep) (node as HTMLElement).hidden = true;
+}
 function setAnswerSelection(next: AnswerSelectionState) {
   if (next?.text === answerSelection?.text && next?.x === answerSelection?.x && next?.y === answerSelection?.y) return;
   answerSelection = next;
+  hideStrayAnswerSelection(null);
   for (const notify of answerSelectionSubscribers) notify();
 }
 const subscribeAnswerSelection = (notify: () => void) => { answerSelectionSubscribers.add(notify); return () => { answerSelectionSubscribers.delete(notify); }; };
@@ -158,6 +168,15 @@ export function AnswerSelection({ scroll, quote, ask, remember, discuss, helperS
   const selected = useSyncExternalStore(subscribeAnswerSelection, readAnswerSelection, readAnswerSelection);
   const setSelected = setAnswerSelection;
   const listeners = <AnswerSelectionListeners scroll={scroll} setSelected={setSelected} />;
+  const card = useRef<HTMLDivElement | null>(null);
+  // A card left behind by a view that no longer renders cannot be reached through React, so the
+  // state hides it; this puts the card that is really being rendered back on screen.
+  useEffect(() => {
+    const node = card.current;
+    if (!node) return;
+    node.hidden = false;
+    hideStrayAnswerSelection(node);
+  }, [selected]);
   if (oni) return <>{listeners}<Suspense fallback={null}>
     <OniQuestion text={oni} close={() => setOni("")} settings={helperSettings} insert={quote} />
   </Suspense></>;
@@ -167,7 +186,7 @@ export function AnswerSelection({ scroll, quote, ask, remember, discuss, helperS
     setSelected(undefined);
     action(raw ? selected.text : quoted(selected.text));
   };
-  return <>{listeners}<div className="answer-selection" role="toolbar" aria-label="Selected text" style={{ left: selected.x, top: selected.y }}
+  return <>{listeners}<div ref={card} className="answer-selection" role="toolbar" aria-label="Selected text" style={{ left: selected.x, top: selected.y }}
     onMouseDown={event => event.preventDefault()}>
     <Button type="button" size="xs" variant="ghost-muted" onClick={() => run(quote)}><QuotesIcon /> {selected.text.length > quoteLimit ? "Quote first 4,000" : "Quote"}</Button>
     {local && <Button type="button" size="xs" variant="ghost-muted" aria-label="Ask Oni about selection" title="Ask Oni about this selection"
