@@ -317,6 +317,13 @@ function openWindow() {
   });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", event => event.preventDefault());
+  // A renderer that dies (out of memory, a GPU reset) leaves the window blank with no way back.
+  // Bring the view up again instead of waiting for the owner to restart the app.
+  window.webContents.on("render-process-gone", (_event, details) => {
+    if (details.reason === "clean-exit") return;
+    console.error(`Ryoni's window stopped (${details.reason}). Reloading it.`);
+    setImmediate(() => { if (window && !window.isDestroyed()) window.reload(); });
+  });
   keepShownFrames(window);
   window.webContents.session.setDisplayMediaRequestHandler((request, callback) => {
     const parent = window;

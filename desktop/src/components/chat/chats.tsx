@@ -130,7 +130,9 @@ function isOpenThread(chat: OmpChat, states: Record<string, OmpThreadState> | un
 const recentChats = new Map<string, OmpChatDetail>();
 function remember(id: string, { messages, usage, model, thinking, levels, commands }: OmpChatDetail) {
   recentChats.delete(id);
-  if (messages.length) recentChats.set(id, { busy: false, messages: compactMessages(messages.slice(-120)), usage, model, thinking, levels, commands });
+  // The caller hands us messages that went through compactDetail already, so slicing is enough:
+  // compacting them again on every poll was rebuilding the whole transcript for nothing.
+  if (messages.length) recentChats.set(id, { busy: false, messages: messages.slice(-120), usage, model, thinking, levels, commands });
   if (recentChats.size > 6) recentChats.delete(recentChats.keys().next().value!);
 }
 
@@ -244,10 +246,12 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const historyLimitRef = useRef(800);
   const detailRef = useRef<{ chatId: string; value: OmpChatDetail } | undefined>(undefined);
   const detail = chatDetail?.chatId === selected ? chatDetail.value : undefined;
-  const setDetail = useCallback((value?: OmpChatDetail) => {
+  const setDetail = useCallback((value?: OmpChatDetail, compacted = false) => {
     if (selectedId.current !== selected) return;
     const previous = detailRef.current?.chatId === selected ? detailRef.current.value : undefined;
-    const next = value ? compactDetail(limitDetail(value, historyLimitRef.current), previous) : undefined;
+    // A caller that already compacted the value (the poll does) passes compacted so the transcript is
+    // not rebuilt a second time on every update; reuse of unchanged messages stays in compactDetail.
+    const next = value ? (compacted ? value : compactDetail(limitDetail(value, historyLimitRef.current), previous)) : undefined;
     detailRef.current = next ? { chatId: selected, value: next } : undefined;
     setChatDetail(next ? { chatId: selected, value: next } : undefined);
   }, [selected, historyLimitRef]);
@@ -533,8 +537,11 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     const canReadChat = () => live && !pendingRemoval.current.has(selected) && selectedId.current === selected;
     const update = (value?: OmpChatDetail) => {
       if (!canReadChat() || !value) return;
-      const ready = compactDetail(limitDetail(value, historyLimitRef.current));
-      setDetail(ready);
+      // Compact against the value already on screen so unchanged messages are reused rather than
+      // rebuilt: a poll that rebuilds every message leaves the previous copy behind in the renderer.
+      const previous = detailRef.current?.chatId === selected ? detailRef.current.value : undefined;
+      const ready = compactDetail(limitDetail(value, historyLimitRef.current), previous);
+      setDetail(ready, true);
       remember(selected, ready);
       if (value.connected) wasConnected = true;
       else if (wasConnected && !value.busy && !value.nextChat && !reconnectTimer) {
@@ -582,8 +589,14 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       if (live) unwatch = window.ryoni?.watchOmpChat?.(selected, receiveStream);
     }
     attachStream();
+    let lastIdlePoll = 0;
     async function poll() {
       if (pending || !canReadChat() || document.hidden) return;
+      // The stream carries a live turn; the poll is the safety net for a missed push. While nothing is
+      // streaming, one check every half minute is enough — a full refresh every 4s rebuilt the whole
+      // transcript and left the previous copy of it behind in the renderer.
+      if (!wasStreaming && Date.now() - lastIdlePoll < 30_000) return;
+      lastIdlePoll = Date.now();
       pending = true;
       try { update((await call({ op: "omp-chat", chatId: selected, limit: historyLimitRef.current }))?.ompChat); }
       finally { pending = false; }
@@ -1489,7 +1502,10 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     project: folder ? { cwd: folder, open: openFile } : undefined, approval: waiting === "approval",
   }), [call, selected, browseUrl, panel.show, folder, openFile, waiting]);
   const forkDivider = origin ? <OmpForkOrigin key="fork-origin" origin={origin} open={sourceChat ? () => show(sourceChat) : undefined} /> : null;
-  const messages = historyRows ? compactMessages(historyRows) : detail?.messages ?? [];
+  const messages = useMemo(
+    () => (historyRows ? compactMessages(historyRows) : detail?.messages ?? []),
+    [historyRows, detail]
+  );
   const [historyLimit, setHistoryLimit] = useState(800);
   historyLimitRef.current = historyLimit;
   const windowMessages = useMemo(

@@ -23,6 +23,7 @@ export function useWorkspace() {
     let confirmed: EngineResponse | undefined;
     let connecting: Promise<EngineResponse> | undefined;
     let writes = Promise.resolve();
+    let refreshing = false, again = false;
     const pending: Edit[] = [];
 
     function render() {
@@ -71,8 +72,16 @@ export function useWorkspace() {
 
     return {
       refresh: async () => {
+        // One full fetch at a time: stacked refreshes each carried a fresh copy of the whole workspace
+        // into the renderer, and the older copies stayed behind.
+        if (refreshing) { again = true; return; }
+        refreshing = true;
         try { if (confirmed) receive(await request({ op: "get" })); else await connect(); }
         catch (cause) { report(cause); }
+        finally {
+          refreshing = false;
+          if (again) { again = false; void backend.refresh(); }
+        }
       },
       edit: (edit: Edit) => {
         pending.push(edit);
@@ -108,7 +117,7 @@ export function useWorkspace() {
 
   useEffect(() => {
     void backend.refresh();
-    let open = true, unwatch: (() => void) | undefined, retry = 0;
+    let open = true, unwatch: (() => void) | undefined, retry = 0, pulseTimer = 0;
     let seen = "";
     // The engine pushes every change. The slow check covers a stream that dropped, or an older engine on another machine.
     const listen = () => {
@@ -117,12 +126,14 @@ export function useWorkspace() {
         if (!pulse) { unwatch?.(); unwatch = undefined; seen = ""; retry = window.setTimeout(listen, 3000); return; }
         setLive(pulse.live);
         const now = [pulse.revision, pulse.approvals, ...pulse.active].join();
-        if (now !== seen) { seen = now; void backend.refresh(); }
+        // A burst of pulses is one refresh: each refresh brings a fresh copy of the whole workspace.
+        if (now !== seen) { seen = now; window.clearTimeout(pulseTimer); pulseTimer = window.setTimeout(() => void backend.refresh(), 250); }
       });
     };
     listen();
-    const timer = window.setInterval(() => void backend.refresh(), 60000);
-    return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearInterval(timer); };
+    // A fallback for a stream that dropped without saying so, or an older engine on another machine.
+    const timer = window.setInterval(() => void backend.refresh(), 300000);
+    return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearTimeout(pulseTimer); window.clearInterval(timer); };
   }, [backend]);
 
   return { workspace, live, active, error, engineChatAlerts, conversationApprovals, startNotice, botLearned, setWorkspace: backend.edit, call: backend.call };
