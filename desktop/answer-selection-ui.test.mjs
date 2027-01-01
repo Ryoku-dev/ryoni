@@ -23,8 +23,24 @@ const fixture = `
 
   function Harness() {
     const scroll = useRef<HTMLDivElement | null>(null);
+    const editor = useRef<HTMLDivElement | null>(null);
     const [draft, setDraft] = useState("");
     const [remembered, setRemembered] = useState("");
+    // The app appends the quote and hands the caret to its composer on the next frame.
+    const quote = (text: string) => {
+      setDraft(previous => previous + text);
+      requestAnimationFrame(() => {
+        const node = editor.current;
+        if (!node) return;
+        node.focus();
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        range.collapse(false);
+        const selection = document.getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+      });
+    };
     // A rebuilt view can touch the selection while a press is in flight, as this one does.
     const reapply = () => {
       const selection = document.getSelection();
@@ -43,10 +59,10 @@ const fixture = `
             </div></article>
           </div>
         </div>
-        <AnswerSelection scroll={scroll} quote={setDraft} remember={setRemembered} helperSettings={() => {}} />
+        <AnswerSelection scroll={scroll} quote={quote} remember={setRemembered} helperSettings={() => {}} />
       </div>
       <div style={{ padding: "10px 14px" }}>
-        <textarea id="composer" rows={3} style={{ width: "60%" }} />
+        <div id="composer" ref={editor} contentEditable suppressContentEditableWarning style={{ minHeight: 40, width: "60%", border: "1px solid #888" }}>{draft}</div>
         <button id="elsewhere" type="button" style={{ marginInlineStart: 10 }}>Some control</button>
         <button id="reapplying" type="button" style={{ marginInlineStart: 10 }} onMouseDown={reapply}>Panel tab</button>
       </div>
@@ -119,6 +135,8 @@ const journey = String.raw`
     const over = index => drag({ x: box.paragraphs[index].x + 6, y: box.paragraphs[index].y + box.paragraphs[index].h / 2 },
       { x: box.paragraphs[index].x + Math.min(box.paragraphs[index].w - 4, 240), y: box.paragraphs[index].y + box.paragraphs[index].h / 2 });
     const middle = area => ({ x: area.x + area.w / 2, y: area.y + area.h / 2 });
+    const cardButton = match => read(match => { const node = [...document.querySelectorAll(".answer-selection button")].find(b => b.textContent.includes(match));
+      const r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }, match);
     // A press on a plain control first, so the next drag never starts under the card it left behind.
     const select = async index => { await click({ x: box.paragraphs[index].x + 6, y: box.paragraphs[index].y + box.paragraphs[index].h / 2 }); await over(index); };
     const steps = { start: await state() };
@@ -184,10 +202,13 @@ const journey = String.raw`
     // The card's own button quotes the selection and takes the card away.
     await select(0);
     steps.beforeQuote = await state();
-    const quote = await read(() => { const node = [...document.querySelectorAll(".answer-selection button")].find(b => /Quote/.test(b.textContent));
-      const r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
-    await click(quote);
+    await click(await cardButton("Quote"));
     steps.quote = await state();
+    // The app hands the caret to its composer; leaving that editor must not offer the card again.
+    await wait(220);
+    steps.quoteWithCaret = await state();
+    await click(middle(box.elsewhere));
+    steps.afterLeavingTheEditor = await state();
 
     // Empty space in the pane's own scroll box, and the composer the owner lands in after a copy.
     await select(0);
@@ -227,7 +248,8 @@ test("the card over a selected answer goes away when the owner moves on", async 
   const steps = JSON.parse(line.slice(8));
   if (process.env.JOURNEY_DUMP) console.error(output); // the whole journey, with each step's event order
   const names = ["start", "dragged", "copy", "beforeReapplying", "reapplying", "beforeElsewhere", "elsewhere", "beforeRightClick", "rightClick",
-    "doubleClick", "afterDoubleClick", "keys", "escape", "beforeBlur", "blur", "beforeQuote", "quote", "emptyClick", "composer"];
+    "doubleClick", "afterDoubleClick", "keys", "escape", "beforeBlur", "blur", "beforeQuote", "quote", "quoteWithCaret", "afterLeavingTheEditor",
+    "emptyClick", "composer"];
   for (const name of names) assert.ok(steps[name] && typeof steps[name] === "object", `${name}: no state was read`);
   const alive = step => { assert.equal(step.collapsed, false, "the selection under test had already gone"); return step; };
 
@@ -265,6 +287,126 @@ test("the card over a selected answer goes away when the owner moves on", async 
   assert.equal(steps.quote.draft.includes(`> ${steps.beforeQuote.selection}`), true,
     `the card's Quote did not quote the selection: ${JSON.stringify({ draft: steps.quote.draft, selection: steps.beforeQuote.selection })}`);
   assert.equal(steps.quote.collapsed, true, "the card's Quote left the selection behind");
+  assert.equal(steps.quoteWithCaret.card, false, "the card came back while the composer held the caret");
+  assert.equal(steps.afterLeavingTheEditor.card, false, "the card came back after the composer gave up the caret");
   assert.equal(steps.emptyClick.card, false, "the card stayed after a press on empty pane space");
   assert.equal(steps.composer.card, false, "the card stayed after a press in the composer");
+});
+
+// The live bot view can have two cards mounted at once: the newer effect takes the listeners, so a
+// card whose own state was left behind could never be dismissed — the owner reports that as "the
+// card stays" after pressing Quote or Remember. The state is shared, so one press takes all away.
+const twinFixture = `
+  import { useRef, useState } from "react";
+  import { createRoot } from "react-dom/client";
+  import { AnswerSelection } from "./src/components/chat-reading";
+  import "./src/styles.css";
+
+  function Harness() {
+    const scroll = useRef<HTMLDivElement | null>(null);
+    const [draft, setDraft] = useState("");
+    return <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+      <div className="omp-transcript-viewport">
+        <div className="conversation-scroll" ref={scroll} style={{ overflow: "auto", height: "100%" }}>
+          <div className="reading-thread">
+            <article className="bot-message"><div className="message-body">
+              <div className="message-content omp-native-response" data-answer>
+                <p>Done — I have handed this to Researcher for a read-only check of each model's documented input types.</p>
+              </div>
+            </div></article>
+          </div>
+        </div>
+        <AnswerSelection scroll={scroll} quote={setDraft} remember={setDraft} helperSettings={() => {}} />
+        <AnswerSelection scroll={scroll} quote={setDraft} remember={setDraft} helperSettings={() => {}} />
+      </div>
+      <div style={{ padding: "10px 14px" }}><textarea id="composer" rows={3} style={{ width: "60%" }} />
+        <button id="elsewhere" type="button" style={{ marginInlineStart: 10 }}>Some control</button></div>
+      <output id="draft">{draft}</output>
+    </div>;
+  }
+  createRoot(document.getElementById("root")).render(<Harness />);
+`;
+
+const twinJourney = String.raw`
+  const { app, BrowserWindow } = require("electron");
+  const { setTimeout: wait } = require("node:timers/promises");
+  app.whenReady().then(async () => {
+    const win = new BrowserWindow({ width: 1100, height: 760, show: true, webPreferences: { backgroundThrottling: false } });
+    const web = win.webContents;
+    web.on("console-message", event => console.log("RENDERER " + event.level + " " + event.message));
+    await win.loadFile(__dirname + "/index.html");
+    win.setContentSize(1100, 760);
+    await wait(500);
+    const read = (fn, ...args) => web.executeJavaScript("(" + fn.toString() + ")(" + args.map(a => JSON.stringify(a)).join(",") + ")");
+    const cards = () => read(() => document.querySelectorAll(".answer-selection").length);
+    const box = await read(() => { const r = document.getElementById("elsewhere").getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    const click = async point => {
+      web.sendInputEvent({ type: "mouseMove", x: Math.round(point.x), y: Math.round(point.y) });
+      web.sendInputEvent({ type: "mouseDown", x: Math.round(point.x), y: Math.round(point.y), button: "left", clickCount: 1 });
+      web.sendInputEvent({ type: "mouseUp", x: Math.round(point.x), y: Math.round(point.y), button: "left", clickCount: 1 });
+      await wait(200);
+    };
+    const steps = { start: await cards() };
+    await read(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector("[data-answer] p"));
+      const selection = document.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await wait(200);
+    steps.selected = await cards();
+    await click(box);
+    steps.afterControlPress = await cards();
+    // And the card's own button, the way the owner pressed it. The second selection differs from the
+    // first (re-applying an identical range fires no selection change) and follows the press by more
+    // than the moment in which a release ignores selection changes.
+    await wait(320);
+    await read(() => {
+      const node = document.querySelector("[data-answer] p").firstChild;
+      const range = document.createRange();
+      range.setStart(node, 0);
+      range.setEnd(node, 28);
+      const selection = document.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+    });
+    await wait(200);
+    steps.selectedAgain = await cards();
+    const quote = await read(() => { const node = document.querySelector(".answer-selection button");
+      const r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await click(quote);
+    steps.afterQuote = await cards();
+    console.log("JOURNEY " + JSON.stringify(steps));
+    app.exit(0);
+  }).catch(error => { console.error("JOURNEY FAILED", error); app.exit(1); });
+`;
+
+test("two mounted cards over one transcript go away together", async t => {
+  const home = await mkdtemp(join(tmpdir(), "answer-selection-twin-"));
+  t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }));
+  const entry = join(import.meta.dirname, "answer-selection-twin-entry.tsx");
+  await build({
+    root: import.meta.dirname, logLevel: "error", define: { "process.env.NODE_ENV": '"production"' },
+    plugins: [{ name: "answer-selection-twin", resolveId: id => id === entry ? entry : null, load: id => id === entry ? twinFixture : null }],
+    build: { outDir: home, lib: { entry, name: "AnswerSelectionTwin", formats: ["iife"], fileName: () => "render.js", cssFileName: "render" } },
+  });
+  await writeFile(join(home, "index.html"), '<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="render.css"><div id="root"></div><script src="render.js"></script>');
+  await writeFile(join(home, "journey.cjs"), twinJourney);
+  const script = join(home, "journey.cjs");
+  const xvfb = (() => { try { return execFileSync("which", ["xvfb-run"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return ""; } })();
+  const [command, args] = xvfb
+    ? [xvfb, ["-a", "-s", "-screen 0 1280x1024x24", electron, "--disable-gpu", "--ozone-platform=x11", script]]
+    : [electron, ["--disable-gpu", "--no-sandbox", "--ozone-platform=headless", script]];
+  const output = execFileSync(command, args, { timeout: 120_000, env: { PATH: process.env.PATH, HOME: home, XDG_RUNTIME_DIR: home, MESA_SHADER_CACHE_DISABLE: "true" }, encoding: "utf8", stdio: "pipe" });
+  const line = output.trim().split("\n").filter(l => l.startsWith("JOURNEY ")).at(-1);
+  assert.ok(line, `the journey printed no result:\n${output}`);
+  const steps = JSON.parse(line.slice(8));
+
+  assert.equal(steps.start, 0, "a card was painted before anything was selected");
+  assert.equal(steps.selected, 2, "both mounted cards should show the one selection");
+  assert.equal(steps.afterControlPress, 0, "a press on a control left a card behind");
+  assert.equal(steps.selectedAgain, 2, "the second selection did not reach both cards");
+  assert.equal(steps.afterQuote, 0, "the card's own Quote left the other card behind");
 });
