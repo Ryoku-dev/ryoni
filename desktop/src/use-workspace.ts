@@ -4,6 +4,7 @@ import type { EngineRequest, EngineResponse } from "./engine-api";
 import type { StartNotice } from "./bot-automation-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 import type { Workspace } from "./model";
+import { reuseWorkspace } from "./workspace-reuse";
 import type { TaskLive } from "./task-flow-api";
 
 type Edit = (workspace: Workspace) => Workspace;
@@ -40,6 +41,9 @@ export function useWorkspace() {
     }
 
     function receive(response: EngineResponse) {
+      // The window holds a few of these copies at a time through props and closures. Sharing the bot
+      // messages that did not change keeps each copy from costing a copy of every message's text.
+      if (confirmed?.workspace && response.workspace) response.workspace = reuseWorkspace(confirmed.workspace, response.workspace);
       if (!confirmed || response.revision >= confirmed.revision) confirmed = response;
       setConversationApprovals(response.conversationApprovals ?? []);
       setStartNotice(response.startNotice);
