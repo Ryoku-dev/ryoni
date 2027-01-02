@@ -47,7 +47,10 @@ rm -rf -- "$out/oni-helper/ui/tests"
 CGO_ENABLED=0 go -C vision build -buildvcs=false -mod=readonly -trimpath -ldflags "-s -w" -o "$out/oni-vision" .
 {
   printf 'Go\n\n'
-  cat "$(go env GOROOT)/LICENSE"
+  # Arch and other distro packages keep the licence beside the package rather than in GOROOT.
+  goLicense="$(go env GOROOT)/LICENSE"
+  [[ -f $goLicense ]] || goLicense="$(dirname "$(command -v go)")/../share/licenses/go/LICENSE"
+  cat "$goLicense"
   go -C vision list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' . | sort -u |
     while read -r module version folder; do
       printf '\n\n%s %s\n\n' "$module" "$version"

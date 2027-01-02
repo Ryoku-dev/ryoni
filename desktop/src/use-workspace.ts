@@ -4,6 +4,7 @@ import type { EngineRequest, EngineResponse } from "./engine-api";
 import type { StartNotice } from "./bot-automation-api";
 import type { ConversationApproval } from "./conversation-tools-api";
 import type { Workspace } from "./model";
+import { shareWorkspace } from "./workspace-reuse";
 import type { TaskLive } from "./task-flow-api";
 
 type Edit = (workspace: Workspace) => Workspace;
@@ -23,6 +24,7 @@ export function useWorkspace() {
     let confirmed: EngineResponse | undefined;
     let connecting: Promise<EngineResponse> | undefined;
     let writes = Promise.resolve();
+    let refreshing = false, again = false;
     const pending: Edit[] = [];
 
     function render() {
@@ -39,6 +41,10 @@ export function useWorkspace() {
     }
 
     function receive(response: EngineResponse) {
+      // The window holds a copy of the workspace in the props of every view that has not re-rendered
+      // since it arrived. Sharing everything that did not change keeps those copies from each
+      // carrying a copy of every bot, thread and message.
+      if (confirmed?.workspace && response.workspace) response.workspace = shareWorkspace(confirmed.workspace, response.workspace);
       if (!confirmed || response.revision >= confirmed.revision) confirmed = response;
       setConversationApprovals(response.conversationApprovals ?? []);
       setStartNotice(response.startNotice);
@@ -71,8 +77,16 @@ export function useWorkspace() {
 
     return {
       refresh: async () => {
+        // One full fetch at a time: stacked refreshes each carried a fresh copy of the whole workspace
+        // into the renderer, and the older copies stayed behind.
+        if (refreshing) { again = true; return; }
+        refreshing = true;
         try { if (confirmed) receive(await request({ op: "get" })); else await connect(); }
         catch (cause) { report(cause); }
+        finally {
+          refreshing = false;
+          if (again) { again = false; void backend.refresh(); }
+        }
       },
       edit: (edit: Edit) => {
         pending.push(edit);
@@ -108,7 +122,7 @@ export function useWorkspace() {
 
   useEffect(() => {
     void backend.refresh();
-    let open = true, unwatch: (() => void) | undefined, retry = 0;
+    let open = true, unwatch: (() => void) | undefined, retry = 0, pulseTimer = 0;
     let seen = "";
     // The engine pushes every change. The slow check covers a stream that dropped, or an older engine on another machine.
     const listen = () => {
@@ -117,12 +131,14 @@ export function useWorkspace() {
         if (!pulse) { unwatch?.(); unwatch = undefined; seen = ""; retry = window.setTimeout(listen, 3000); return; }
         setLive(pulse.live);
         const now = [pulse.revision, pulse.approvals, ...pulse.active].join();
-        if (now !== seen) { seen = now; void backend.refresh(); }
+        // A burst of pulses is one refresh: each refresh brings a fresh copy of the whole workspace.
+        if (now !== seen) { seen = now; window.clearTimeout(pulseTimer); pulseTimer = window.setTimeout(() => void backend.refresh(), 250); }
       });
     };
     listen();
-    const timer = window.setInterval(() => void backend.refresh(), 5000);
-    return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearInterval(timer); };
+    // A fallback for a stream that dropped without saying so, or an older engine on another machine.
+    const timer = window.setInterval(() => void backend.refresh(), 300000);
+    return () => { open = false; unwatch?.(); window.clearTimeout(retry); window.clearTimeout(pulseTimer); window.clearInterval(timer); };
   }, [backend]);
 
   return { workspace, live, active, error, engineChatAlerts, conversationApprovals, startNotice, botLearned, setWorkspace: backend.edit, call: backend.call };

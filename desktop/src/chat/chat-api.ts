@@ -179,8 +179,8 @@ export type OmpChatRequest =
   | { op: "omp-chat-trash" }
   | { op: "omp-chat-purge"; chatId: string }
   | { op: "omp-chat-show-trash"; chatId: string }
-  | { op: "omp-chat" | "omp-cancel" | "omp-disconnect"; chatId: string }
-  | { op: "omp-connect"; chatId: string; refresh?: boolean }
+  | { op: "omp-chat" | "omp-cancel" | "omp-disconnect"; chatId: string; limit?: number }
+  | { op: "omp-connect"; chatId: string; refresh?: boolean; limit?: number }
   | { op: "omp-send"; chatId: string; text: string; images?: OmpImage[]; mentions?: ComposerMentionRef[] }
   | { op: "omp-model-picker"; chatId?: string; query: string; limit?: number; harness?: HarnessId }
   | { op: "omp-chat-model"; chatId: string; model: OmpChatModel; role?: string; thinkingLevel?: string }

@@ -11,6 +11,7 @@ import { ChatComposerInput, type ComposerInputHandle } from "../chat-composer-in
 import { ChatAccessMenu, type ChatAccessChoice } from "../chat-access-menu";
 import type { OmpImage } from "../../chat-images-api";
 import type { ComposerMentionRef } from "../../composer-mentions-api";
+import { compactDetail, compactLiveState, compactMessages } from "../../chat/compact-detail";
 import {
   ArrowRightIcon, BrowserIcon, BookOpenIcon, ArrowDownIcon as ArrowDown, ArrowLeftIcon as ArrowLeft, ArrowUpIcon as ArrowUp,
   CaretDownIcon as ChevronDown, WarningCircleIcon as CircleAlert, InfoIcon, FolderIcon as Folder, FolderOpenIcon as FolderOpen,
@@ -127,10 +128,16 @@ function isOpenThread(chat: OmpChat, states: Record<string, OmpThreadState> | un
 
 /** Chats opened before show at once and refresh in place. Anything that can be answered or sent waits for the live reply. */
 const recentChats = new Map<string, OmpChatDetail>();
-function remember(id: string, { messages, usage, model, thinking, levels, todoPhases, agents, commands }: OmpChatDetail) {
+function remember(id: string, { messages, usage, model, thinking, levels, commands }: OmpChatDetail) {
   recentChats.delete(id);
-  if (messages.length) recentChats.set(id, { busy: false, messages, usage, model, thinking, levels, todoPhases, agents, commands });
-  if (recentChats.size > 12) recentChats.delete(recentChats.keys().next().value!);
+  // The caller hands us messages that went through compactDetail already, so slicing is enough:
+  // compacting them again on every poll was rebuilding the whole transcript for nothing.
+  if (messages.length) recentChats.set(id, { busy: false, messages: messages.slice(-120), usage, model, thinking, levels, commands });
+  if (recentChats.size > 6) recentChats.delete(recentChats.keys().next().value!);
+}
+
+function limitDetail<T extends OmpChatDetail>(detail: T, limit: number): T {
+  return { ...detail, messages: detail.messages.slice(-limit) };
 }
 
 export function OmpChatsView({ kind, call, selected, select, newChat, newChatStarted, linkedChat, clearLinkedChat, onProject, onSettings, schedule, bots, waitingForApproval, asked, onApproved, approvedGuestView, companionCard, ryoku }: {
@@ -236,11 +243,18 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const selectedId = useRef(selected);
   const follow = useRef(true);
   selectedId.current = selected;
+  const historyLimitRef = useRef(800);
+  const detailRef = useRef<{ chatId: string; value: OmpChatDetail } | undefined>(undefined);
   const detail = chatDetail?.chatId === selected ? chatDetail.value : undefined;
-  const setDetail = useCallback((value?: OmpChatDetail) => {
+  const setDetail = useCallback((value?: OmpChatDetail, compacted = false) => {
     if (selectedId.current !== selected) return;
-    setChatDetail(value ? { chatId: selected, value } : undefined);
-  }, [selected]);
+    const previous = detailRef.current?.chatId === selected ? detailRef.current.value : undefined;
+    // A caller that already compacted the value (the poll does) passes compacted so the transcript is
+    // not rebuilt a second time on every update; reuse of unchanged messages stays in compactDetail.
+    const next = value ? (compacted ? value : compactDetail(limitDetail(value, historyLimitRef.current), previous)) : undefined;
+    detailRef.current = next ? { chatId: selected, value: next } : undefined;
+    setChatDetail(next ? { chatId: selected, value: next } : undefined);
+  }, [selected, historyLimitRef]);
   const current = chats?.find(chat => chat.id === selected);
   const handoffChat = current && ryoniChatLink({ kind: "omp", id: current.id });
   const discuss = current && handoffChat ? (text: string) => bots.discuss(text, handoffChat, current.local ? undefined : current.cwd) : undefined;
@@ -499,6 +513,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
 
   useEffect(() => {
     setDetail(recentChats.get(selected));
+    setPromptHistory(undefined);
     setWire(undefined);
     setError(failedFirstSend.current === selected ? "The first message didn’t send. Your draft is ready to retry." : "");
     failedFirstSend.current = undefined;
@@ -522,14 +537,18 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     const canReadChat = () => live && !pendingRemoval.current.has(selected) && selectedId.current === selected;
     const update = (value?: OmpChatDetail) => {
       if (!canReadChat() || !value) return;
-      setDetail(value);
-      remember(selected, value);
+      // Compact against the value already on screen so unchanged messages are reused rather than
+      // rebuilt: a poll that rebuilds every message leaves the previous copy behind in the renderer.
+      const previous = detailRef.current?.chatId === selected ? detailRef.current.value : undefined;
+      const ready = compactDetail(limitDetail(value, historyLimitRef.current), previous);
+      setDetail(ready, true);
+      remember(selected, ready);
       if (value.connected) wasConnected = true;
       else if (wasConnected && !value.busy && !value.nextChat && !reconnectTimer) {
         wasConnected = false;
         reconnectTimer = window.setTimeout(() => {
           reconnectTimer = 0;
-          if (canReadChat()) void call({ op: "omp-connect", chatId: selected, refresh: true }).then(reply => update(reply?.ompChat));
+          if (canReadChat()) void call({ op: "omp-connect", chatId: selected, refresh: true, limit: historyLimitRef.current }).then(reply => update(reply?.ompChat));
         }, 400);
       }
       if (value.replacement !== undefined && value.replacementVersion != null) {
@@ -546,7 +565,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
         select(entry.id);
       }
     };
-    void call({ op: "omp-connect", chatId: selected }).then(data => update(data?.ompChat));
+    void call({ op: "omp-connect", chatId: selected, limit: historyLimitRef.current }).then(data => update(data?.ompChat));
     const receiveStream = (state?: OmpLiveState) => {
       if (!canReadChat()) return;
       const version = ++wireVersion;
@@ -556,9 +575,9 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       }
       if (!state || state.busy || state.stream || state.streamThinking || state.streamActivity?.length || state.streamParts?.length) {
         wasStreaming = !!state;
-        setWire(state);
+        setWire(state ? compactLiveState(state) : undefined);
       } else if (wasStreaming) {
-        void call({ op: "omp-chat", chatId: selected }).then(response => {
+        void call({ op: "omp-chat", chatId: selected, limit: historyLimitRef.current }).then(response => {
           if (!live || wireVersion !== version) return;
           wasStreaming = false;
           update(response?.ompChat);
@@ -570,13 +589,19 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
       if (live) unwatch = window.ryoni?.watchOmpChat?.(selected, receiveStream);
     }
     attachStream();
+    let lastIdlePoll = 0;
     async function poll() {
       if (pending || !canReadChat() || document.hidden) return;
+      // The stream carries a live turn; the poll is the safety net for a missed push. While nothing is
+      // streaming, one check every half minute is enough — a full refresh every 4s rebuilt the whole
+      // transcript and left the previous copy of it behind in the renderer.
+      if (!wasStreaming && Date.now() - lastIdlePoll < 30_000) return;
+      lastIdlePoll = Date.now();
       pending = true;
-      try { update((await call({ op: "omp-chat", chatId: selected }))?.ompChat); }
+      try { update((await call({ op: "omp-chat", chatId: selected, limit: historyLimitRef.current }))?.ompChat); }
       finally { pending = false; }
     }
-    timer = window.setInterval(() => void poll(), 420);
+    timer = window.setInterval(() => void poll(), 4000);
     return () => {
       live = false;
       unwatch?.();
@@ -606,7 +631,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     let active = true;
     void call({ op: "omp-prompt-history", chatId: selected, prompt: focusedPrompt }).then(reply => {
       if (!active) return;
-      if (reply?.ompPromptHistory?.length) setPromptHistory({ chatId: selected, rows: reply.ompPromptHistory });
+      if (reply?.ompPromptHistory?.length) setPromptHistory({ chatId: selected, rows: compactMessages(reply.ompPromptHistory) });
       else { setError("This linked prompt is no longer available."); setLinkedPrompt(undefined); }
     });
     return () => { active = false; };
@@ -1462,7 +1487,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
 
   async function reconnect() {
     setError("");
-    const response = await call({ op: "omp-connect", chatId: selected, refresh: true });
+    const response = await call({ op: "omp-connect", chatId: selected, refresh: true, limit: historyLimitRef.current });
     if (response?.ompChat) setDetail(response.ompChat);
     else setError(`Could not connect to ${harnessName}.`);
   }
@@ -1477,7 +1502,16 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
     project: folder ? { cwd: folder, open: openFile } : undefined, approval: waiting === "approval",
   }), [call, selected, browseUrl, panel.show, folder, openFile, waiting]);
   const forkDivider = origin ? <OmpForkOrigin key="fork-origin" origin={origin} open={sourceChat ? () => show(sourceChat) : undefined} /> : null;
-  const messages = historyRows ?? detail?.messages ?? [];
+  const messages = useMemo(
+    () => (historyRows ? compactMessages(historyRows) : detail?.messages ?? []),
+    [historyRows, detail]
+  );
+  const [historyLimit, setHistoryLimit] = useState(800);
+  historyLimitRef.current = historyLimit;
+  const windowMessages = useMemo(
+    () => (historyRows ? messages : messages.slice(-historyLimit)),
+    [historyRows, messages, historyLimit]
+  );
   // A saved entry carries the harness's own id. A live or rebuilt row has a colon in it and cannot be rewound to.
   const resendable = (message: OmpTranscriptMessage) => !busy && !waiting && !historyRows && message.role === "user" && !message.id.includes(":");
   const rewindable = (message: OmpTranscriptMessage) => resendable(message) && !!message.text && !message.images?.length;
@@ -1490,9 +1524,10 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
   const retryFrom = askedFirst && rewindable(askedFirst) ? askedFirst : undefined;
   const queuedUser = !!(detail?.queued || detail?.queuedImages?.length) && !liveOutput?.streamParts?.some(part => part.kind === "prompt");
   const turns = useMemo(() => {
-    const forkIndex = origin?.createdAt === undefined ? -1 : messages.findIndex(message => message.at >= origin.createdAt!);
-    return foldTurns(ompTimeline(messages, forkIndex, !!origin));
-  }, [messages, origin]);
+    const forkIndex = origin?.createdAt === undefined ? -1 : windowMessages.findIndex(message => message.at >= origin.createdAt!);
+    return foldTurns(ompTimeline(windowMessages, forkIndex, !!origin));
+  }, [windowMessages, origin]);
+  const hasEarlier = !historyRows && messages.length >= historyLimit;
   // The model and the time belong to a reply, not to each step of a turn that never got its answer.
   const replies = useMemo(() => {
     const last = new Set<string>();
@@ -1672,6 +1707,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
             </div>}
           </header>
           {companionCard}
+          {hasEarlier && <div className="omp-load-earlier"><Button size="compact" variant="ghost-muted" onClick={() => setHistoryLimit(value => Math.min(messages.length, value + 500))}>Load earlier turns</Button></div>}
           <div className="omp-transcript-viewport" data-fade={[belowTop && "top", !atBottom && "bottom"].filter(Boolean).join(" ") || undefined}>
           <div className="conversation-scroll" ref={scroll} aria-label="Conversation" onScroll={event => {
             const node = event.currentTarget;
@@ -1775,7 +1811,7 @@ export function OmpChatsView({ kind, call, selected, select, newChat, newChatSta
               onClick={() => void window.ryoni?.openDocumentLink(emberPlanPage)}>Get Ryoku Ember</Button>}
             {current && !detail?.connected && <Button variant="outline" size="compact" disabled={busy} onClick={async () => {
               setError("");
-              const response = await call({ op: "omp-connect", chatId: selected, refresh: true });
+              const response = await call({ op: "omp-connect", chatId: selected, refresh: true, limit: historyLimitRef.current });
               if (selectedId.current === selected && response?.ompChat) setDetail(response.ompChat);
             }}>Retry</Button>}
             {failedTurn && <Button variant="outline" size="compact" disabled={sending}

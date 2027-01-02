@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { OmpLiveState } from "../chat/chat-api";
+import { compactLiveState } from "../chat/compact-detail";
 
 /** Follows one bot conversation while it is on screen. */
 export function useBotLive(threadId?: string) {
@@ -8,7 +9,8 @@ export function useBotLive(threadId?: string) {
     if (!threadId) return;
     let retry: number | undefined;
     const watch = () => window.ryoni?.watchOmpChat(threadId, state => {
-      if (state) { setWire({ id: threadId, state }); return; }
+      if (state && state.busy) { setWire({ id: threadId, state: compactLiveState(state) }); return; }
+      setWire(undefined);
       stop?.();
       retry = window.setTimeout(() => { stop = watch(); }, 600);
     }, "bot");

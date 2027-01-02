@@ -4,7 +4,7 @@ import { paintOni, stillFrame } from "./paint";
 
 // Room around the box for a jump, as a share of it. bot-portrait.css gives the canvas the same share.
 const room = .45;
-const secondsPerLoop = 6, busySpeed = 2, framesPerSecond = 24;
+const secondsPerLoop = 6, busySpeed = 2, framesPerSecond = 12;
 /** Below this many pixels nobody sees the drawing move, so CSS bounces the still picture instead. */
 const smallest = 72;
 /** An idle oni plays this many loops, then stands still until the pointer reaches it. */
